@@ -24,10 +24,10 @@ export interface SubprocessAdapter {
 	 */
 	spec(req: HarnessRequest): Omit<SandboxSpec, "lane">;
 	/**
-	 * A fresh parser per run, so it may keep state. It takes each stdout line that is a JSON object and returns the
-	 * events it carries: none for noise. Other lines never reach it.
+	 * A fresh parser for the run of `req`, so it may keep state. It takes each stdout line that is a JSON object and
+	 * returns the events it carries: none for noise. Other lines never reach it.
 	 */
-	parser(): (event: JsonObject) => HarnessEvent[];
+	parser(req: HarnessRequest): (event: JsonObject) => HarnessEvent[];
 }
 
 /** A JSON object, as a harness prints one per stdout line. */
@@ -217,7 +217,7 @@ export function subprocessHarness(
 			const tally: Tally = { metrics: {}, reply: "", settled: false };
 			let cancelled = false;
 			let settled = false;
-			const parse = adapter.parser();
+			const parse = adapter.parser(req);
 			const pumped = pump(
 				proc,
 				(line) => {

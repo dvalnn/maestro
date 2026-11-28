@@ -16,3 +16,12 @@ test("pi's agent dir is the user's PI_CODING_AGENT_DIR", () => {
 	};
 	expect(() => pi?.run(request)).toThrow("/none/agent");
 });
+
+test("the CLI ships the pi, claude, antigravity and stub harnesses", () => {
+	expect(builtinHarnesses({}).map((h) => h.name)).toEqual([
+		"pi",
+		"claude",
+		"antigravity",
+		"stub",
+	]);
+});

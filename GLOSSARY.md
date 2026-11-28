@@ -228,7 +228,7 @@ data root.
 **Agent node**: A node that runs one profile against a prompt in a lane. [Home](packages/host-repo/README.md#agent-node)
 _Avoid_: leg
 
-**Harness**: The adapter to one coding-agent runtime, such as pi or Claude Code.
+**Harness**: The adapter to one coding-agent runtime, such as pi, Claude Code or Antigravity.
 
 **Runtime**: What an agent runs on: its harness, model and thinking level. _Avoid_: role
 

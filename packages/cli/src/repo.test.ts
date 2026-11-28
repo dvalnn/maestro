@@ -850,6 +850,27 @@ export const trio = composition("trio", { examples: [{}] }, () => {
 	return file;
 }
 
+// Seam: compose seats a profile whose runtime names a harness the CLI registers.
+test("compose seats a profile on the antigravity harness", async () => {
+	const w = await repoWorld(SMOKE_RUNTIME("antigravity", "gemini-4-neon-high"));
+	const composed = await w.call(["compose", await smokeFile()]);
+	expect(composed.err).not.toContain("is not loaded");
+	expect(composed.code).toBe(0);
+});
+
+test("compose refuses harness extras on a profile seated on the antigravity harness", async () => {
+	const w = await repoWorld();
+	profileIn(
+		w.cwd,
+		"smoke",
+		"runtime: { harness: antigravity, model: gemini-4-neon-high }\nharnessExtras: extras\n",
+	);
+	mkdirSync(join(w.cwd, ".maestro/profiles/smoke/extras"));
+	const composed = await w.call(["compose", await smokeFile()]);
+	expect(composed.code).toBe(1);
+	expect(composed.err).toContain("profiles.smoke.harnessExtras");
+});
+
 describe("profiles with no runtime", () => {
 	test("--json on a gapped composition gives one JSON document", async () => {
 		const w = await repoWorld();

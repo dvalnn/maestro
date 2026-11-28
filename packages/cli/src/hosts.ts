@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { Composed } from "@maestro/core/config";
 import type { Host, Roots } from "@maestro/core/host";
+import { antigravityHarness } from "@maestro/harness-antigravity";
 import { claudeHarness } from "@maestro/harness-claude";
 import { piHarness } from "@maestro/harness-pi";
 import {
@@ -184,6 +185,7 @@ function stubEnvironment(text: string | undefined): StubStep {
 export const builtinHarnesses = (env: Record<string, string | undefined>) => [
 	piHarness({ agentDir: env.PI_CODING_AGENT_DIR || undefined }),
 	claudeHarness({ token: env.CLAUDE_CODE_OAUTH_TOKEN }),
+	antigravityHarness(),
 	{
 		...stubHarness((req) => {
 			const delay = env[STUB_DELAY];

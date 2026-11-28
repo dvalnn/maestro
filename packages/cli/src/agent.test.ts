@@ -663,7 +663,7 @@ describe("agent probe", () => {
 		);
 		expect(await w.call(["agent", "probe", "later"])).toMatchObject({
 			code: 2,
-			err: "error: harness 'codex' is not loaded\n  Set 'profiles.later.runtime.harness' to one of: pi, claude, stub",
+			err: "error: harness 'codex' is not loaded\n  Set 'profiles.later.runtime.harness' to one of: pi, claude, antigravity, stub",
 		});
 	});
 });

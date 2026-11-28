@@ -1,0 +1,11 @@
+{
+	"name": "@maestro/harness-antigravity",
+	"version": "0.5.0",
+	"license": "MIT",
+	"private": true,
+	"type": "module",
+	"exports": "./src/index.ts",
+	"dependencies": {
+		"@maestro/host-repo": "workspace:*"
+	}
+}

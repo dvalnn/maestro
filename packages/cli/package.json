@@ -9,6 +9,7 @@
 	},
 	"dependencies": {
 		"@maestro/core": "workspace:*",
+		"@maestro/harness-antigravity": "workspace:*",
 		"@maestro/harness-claude": "workspace:*",
 		"@maestro/harness-pi": "workspace:*",
 		"@maestro/host-repo": "workspace:*",

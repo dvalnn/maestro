@@ -49,10 +49,10 @@ Three properties drive the design:
 
 ## 2. System context
 
-The **operator** is a person or a **conductor**, an agent session that drives the CLI. **Harnesses** (pi, Claude Code)
-are reached through the host's adapters, and model providers only through harnesses. The host reads a **target
-repository** to cut lanes and writes only its lanes (HOST-03). The filesystem holds config, the record store, lanes and
-artifacts. Renderers consume the IR and events.
+The **operator** is a person or a **conductor**, an agent session that drives the CLI. **Harnesses** (pi, Claude Code,
+Antigravity) are reached through the host's adapters, and model providers only through harnesses. The host reads a
+**target repository** to cut lanes and writes only its lanes (HOST-03). The filesystem holds config, the record store,
+lanes and artifacts. Renderers consume the IR and events.
 
 ## 3. Layers and packages
 

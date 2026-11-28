@@ -24,6 +24,7 @@
       },
       "dependencies": {
         "@maestro/core": "workspace:*",
+        "@maestro/harness-antigravity": "workspace:*",
         "@maestro/harness-claude": "workspace:*",
         "@maestro/harness-pi": "workspace:*",
         "@maestro/host-repo": "workspace:*",
@@ -45,6 +46,13 @@
         "@maestro/ir": "workspace:*",
         "ajv": "8.20.0",
         "yaml": "2.9.1",
+      },
+    },
+    "packages/harness-antigravity": {
+      "name": "@maestro/harness-antigravity",
+      "version": "0.5.0",
+      "dependencies": {
+        "@maestro/host-repo": "workspace:*",
       },
     },
     "packages/harness-claude": {
@@ -163,6 +171,8 @@
     "@maestro/cli": ["@maestro/cli@workspace:packages/cli"],
 
     "@maestro/core": ["@maestro/core@workspace:packages/core"],
+
+    "@maestro/harness-antigravity": ["@maestro/harness-antigravity@workspace:packages/harness-antigravity"],
 
     "@maestro/harness-claude": ["@maestro/harness-claude@workspace:packages/harness-claude"],
 

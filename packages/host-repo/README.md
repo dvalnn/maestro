@@ -625,7 +625,7 @@ The agent process is confined:
   run;
 - read-only for declared binds and attachments;
 - no secrets in its environment beyond what the harness needs, and none written to logs;
-- able to reach its own harness's credentials, such as Claude's token and pi's `auth.json`.
+- able to reach its own harness's credentials, such as Claude's token, pi's `auth.json` and agy's token file.
 
 The backend is bubblewrap behind a pluggable interface, on Linux x64 only (D-25). Prepare runs in a check's sandbox.
 
@@ -638,17 +638,35 @@ The backend is bubblewrap behind a pluggable interface, on Linux x64 only (D-25)
 ## Harness adapters
 
 An adapter starts an agent session for a runtime, feeds it the prompt, streams events, reports the final reply and
-supports cancel. The adapters are pi, Claude Code and the built-in `stub` harness below. An adapter drives the harness
-as a sandboxed subprocess over its JSON event stream (D-20, ADR 0001); an in-process agent cannot be confined by
-bubblewrap.
+supports cancel. The adapters are pi, Claude Code, `antigravity` and the built-in `stub` harness below. An adapter
+drives the harness as a sandboxed subprocess over its JSON event stream (D-20, ADR 0001); an in-process agent cannot be
+confined by bubblewrap.
 
 - Events: text, thinking, tool calls, usage, and each tool result as a size only, never its text.
-- Secrets the sandbox is given, Claude's token and the credential values in pi's `auth.json`, are masked in the
-  harness's output before the adapter parses it.
+- Secrets the sandbox is given are masked in the harness's output before the adapter parses it. They are Claude's token
+  and the credential values in pi's `auth.json` and agy's token file.
 - Claude's harness reads its token from `CLAUDE_CODE_OAUTH_TOKEN`, as [INSTALL](../../INSTALL.md#1-requirements) sets
   out. The release binary reads no `.env` or `bunfig.toml` from the cwd; a run through `bun` from the repository still
   does.
 - Nothing of the user's pi dir but `auth.json` reaches an agent.
+- An adapter's parser gets the run's request, so it can keep what the harness reports in the session dir.
+
+### Antigravity
+
+The `antigravity` harness runs Gemini models through Google's `agy` CLI, on a Google AI Pro login.
+
+- agy reads its token from `~/.gemini/antigravity-cli/antigravity-oauth-token`, written by the login in
+  [INSTALL](../../INSTALL.md#1-requirements). A run without that file fails before agy starts.
+- agy's home is `agy-home` in the session dir, kept across the session's runs. Of the user's `~/.gemini`, only the token
+  file reaches it, bound read-write so a refresh writes through.
+- The adapter writes a `maestro` agent into that home. It offers `view_file`, `run_command`, `write_to_file` and
+  `replace_file_content`, which agy joins with `manage_task`. It loads nothing else, and its body is the instructions.
+- agy reports tools under its own names, such as `write_file` for `write_to_file`.
+- agy mints its own conversation id. The adapter keeps the first one in the session dir, and later runs resume it.
+- Usage comes from each agent response, since agy's final total spans the whole conversation.
+- The effort is part of the model id, as in `gemini-4-neon-high`, so pre-flight refuses `runtime.thinking`. agy reports
+  no window, so pre-flight refuses a `compact` policy.
+- agy's self-update is off, through `AGY_CLI_DISABLE_AUTO_UPDATE=1`.
 
 ### Harness extras
 
@@ -663,6 +681,7 @@ new. What each harness reads from it:
 [^cl]: With extras, claude drops `disableAllHooks` and passes `--plugin-dir` when `plugins/` exists.
 
 - pi refuses an entry named `auth.json` or `settings.json`, which it writes itself; claude refuses none.
+- antigravity takes no extras, so pre-flight refuses `harnessExtras` on it.
 - An extension may replace a built-in tool, and maestro adds no check: the extras are the user's opt-in code, and the
   sandbox stays the boundary. pi drops an extension's own tools, so extras bring providers, catalogues and hooks.
 - Claude's named tools, strict MCP config and slash commands off still hold, so extras bring settings, hooks and plugin
