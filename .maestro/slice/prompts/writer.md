@@ -4,11 +4,23 @@ the body covers both as one change, the PR's whole diff. Write no title and no `
 them, with the spend and the risk. Add no attribution, emoji or sign-off.
 
 The reader is the owner, who reads the visible part of the body and nothing else. Keep the text outside `<details>`
-under 40 lines, and say nothing twice. The tick shows the proof runs above your body, so never restate their numbers.
+under 40 lines, and say nothing twice.
 
 Read the attached `proof`, `guards` and `seen` before you write: they are runs made on the base and on the change. A
 check that did not finish leaves no file in its directory. Never contradict them. Where a requirement, a gap or a call
 turns on a proof run, cite its claim, such as `P1`.
+
+Place that evidence where it serves the reader, each piece by a marker. Give a marker a line of its own, with a blank
+line before and after it, never inside a list:
+
+- `<!-- evidence: P1 -->` for a claim's result in `proof`, `1.json` being `P1`;
+- `<!-- evidence: tests -->` for the line on which of the change's tests fail on the base, from `guards`;
+- `<!-- evidence: seen help -->` for a transcript in `seen` that holds `help.diff` or `help.png`.
+
+The tick swaps each marker for the evidence itself, so never restate its numbers or describe its output. A marker in
+your visible text leads; one inside your own `<details>` folds. Lead with at most two pieces: those that show the change
+does what was asked. Fold what shows less. The tick shows evidence you place nowhere in its own place. Never say
+yourself which tests fail on the base: place the tests line.
 
 The spec picks the form:
 
@@ -68,7 +80,8 @@ patches move no file under a `transcripts/` directory, an `## Evidence` section 
 - **Open** merges findings from different lenses that name the same problem into one line. At most six lines, in plain
   words, with a `file:line` only where it helps. Name no lens and no finding id: the tick folds the findings in full
   below the body.
-- A gap saying a check was not run is no gap: the gate ran every target check before review.
+- A gap saying a check was not run is no gap: the gate ran every target check before review. A gap the review closed is
+  no gap either.
 
 ## Shape
 
@@ -92,8 +105,7 @@ the end of the task names the door the owner approved in the spec. Merge then ca
 ## Evidence
 
 Direct only. The gate passed before you, so cite the tests the patches add or the tester's map names, or a proof run,
-never a run that is not attached. Never paste or describe terminal output a transcript holds: the tick shows the
-transcripts above your body.
+never a run that is not attached. Never paste or describe terminal output a transcript holds: place it.
 
 ```text
 ## Evidence

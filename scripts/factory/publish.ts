@@ -22,7 +22,6 @@ import {
 	type ProofResult,
 	type ProofRow,
 	pullBody,
-	seenSection,
 	specCommentOf,
 	unresolvedOf,
 } from "./route";
@@ -96,11 +95,11 @@ const DRAFT_PREFIX = "WIP: ";
 
 /**
  * A PR's title and body, and whether it is a draft, which holds it unarmed. `seen` is the directory of transcripts the
- * slice drew, and the body with a "What the user sees" section in it.
+ * slice drew, and the body with those it moved shown.
  */
 type PullText = Pick<NewPull, "title" | "body"> & {
 	draft: boolean;
-	seen?: { dir: string; bodyWith(section: string): string };
+	seen?: { dir: string; bodyWith(moved: readonly Moved[]): string };
 };
 
 /** What each slice concert of `issue`'s tour spent, oldest first, the one still running left out. */
@@ -243,7 +242,7 @@ function pullText(
 		seen: report.seen
 			? {
 					dir: report.seen,
-					bodyWith: (userSees: string) => pullBody({ ...landed, userSees }),
+					bodyWith: (moved: readonly Moved[]) => pullBody({ ...landed, moved }),
 				}
 			: undefined,
 	};
@@ -325,12 +324,10 @@ async function publish(
 	await tick.forge.push(dir, commit, pull.head);
 	const title = draft ? `${DRAFT_PREFIX}${pull.title}` : pull.title;
 	const number = await openPull(tick.forge, { ...pull, title });
-	// The pictures are attached to the PR, so its body takes their section once it exists.
-	const section = seen
-		? seenSection(await attachMoved(tick.forge, seen.dir, number))
-		: "";
-	if (seen && section)
-		await tick.forge.editPull(number, title, seen.bodyWith(section));
+	// The pictures are attached to the PR, so its body shows them once it exists.
+	const moved = seen ? await attachMoved(tick.forge, seen.dir, number) : [];
+	if (seen && moved.length)
+		await tick.forge.editPull(number, title, seen.bodyWith(moved));
 	// Answering before arming keeps a PR merged at once open for it, and before recording lets a tick cut while
 	// answering land and answer again.
 	if (entry.data.revisionBase) await answer(tick, entry, id, number);

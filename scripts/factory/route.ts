@@ -768,8 +768,8 @@ export type Landed = {
 	guards?: Guards;
 	/** What the slice's prover left, held against the spec's claims. */
 	proof?: Proof;
-	/** The "What the user sees" section, which follows the proof. */
-	userSees?: string;
+	/** The transcripts the change moved, their pictures attached to the PR. */
+	moved?: readonly Moved[];
 	/** The paths the change touches, to hold against the spec's `touches`. */
 	touched?: readonly string[];
 	/** The agents of the last review round. */
@@ -1005,20 +1005,25 @@ function resultBlock(n: number, measured: ProofResult) {
 	];
 }
 
+/** Claim `n`'s result, or `not measured` when the prover left none. */
+function claimBlock({ proof }: Landed, n: number) {
+	const measured = proof?.results[n];
+	return measured ? resultBlock(n, measured) : [`**P${n}:** not measured`];
+}
+
 /**
- * The "Proof" section: each of the spec's claims in order, with its result, or `not measured` when the prover left
- * none. The tick's own, so the writer's cap neither counts nor folds it. None when the spec has no claims.
+ * The "Proof" section: each of the spec's claims the writer did not place, in order, with its result. The tick's own,
+ * so the writer's cap neither counts nor folds it. None when no claim is left to show.
  */
-function proofSection({ result, proof }: Landed) {
-	const claims = result.spec?.proof ?? [];
-	if (!claims.length) return undefined;
-	const blocks = claims.map((_, i) => {
-		const measured = proof?.results[i + 1];
-		return measured
-			? resultBlock(i + 1, measured)
-			: [`**P${i + 1}:** not measured`];
-	});
-	return ["## Proof", ...blocks.flatMap((b) => ["", ...b])].join("\n");
+function proofSection(landed: Landed, placed: ReadonlySet<string>) {
+	const left = (landed.result.spec?.proof ?? [])
+		.map((_, i) => i + 1)
+		.filter((n) => !placed.has(claimKey(n)));
+	if (!left.length) return undefined;
+	return [
+		"## Proof",
+		...left.flatMap((n) => ["", ...claimBlock(landed, n)]),
+	].join("\n");
 }
 
 const SCRIPT_LANGUAGES = ["sh", "py", "ts", "js", "json"];
@@ -1152,19 +1157,64 @@ const block = (heading: string, lines: readonly string[]) => [
 const closing = ({ issue, result }: Landed) =>
 	`Closes #${issue}${result.related?.length ? ` · relates to ${refs(result.related)}` : ""}`;
 
+/** A marker line where the writer places a piece of evidence, by its key. */
+const EVIDENCE = /^<!-- evidence: (.+?) -->$/;
+
+/** The keys a marker names: a claim by its number, the tests line, a moved transcript by its name. */
+const claimKey = (n: number) => `P${n}`;
+const TESTS_KEY = "tests";
+const seenKey = (name: string) => `seen ${name}`;
+
+/** The evidence a writer may place, by its marker's key. */
+function evidenceOf(landed: Landed) {
+	const joined = (lines: readonly string[]) => lines.join("\n").trimEnd();
+	const tests = testsLine(landed);
+	return new Map<string, string>([
+		...(landed.result.spec?.proof ?? []).map(
+			(_, i) => [claimKey(i + 1), joined(claimBlock(landed, i + 1))] as const,
+		),
+		...(tests.length ? [[TESTS_KEY, joined(tests)] as const] : []),
+		...(landed.moved ?? []).map(
+			(m) => [seenKey(m.name), joined(seenBlock(m))] as const,
+		),
+	]);
+}
+
 /**
- * The writer's `pr` capped to VISIBLE_MAX lines, then the tests line, the risk, the planner's contract as the
- * one-way door unless the writer's Merge line says it, then the folds: the tests, findings upheld, the plan, the
- * review's agents and the spend under its total; the closing line last.
+ * `pr` with the first marker of each piece of `evidence` swapped for it, set apart by blank lines so a table renders,
+ * and the keys placed. A marker naming no evidence, or evidence already placed, stays a comment the forge hides.
  */
-function writtenBody(landed: Landed, pr: string) {
+function place(pr: string, evidence: ReadonlyMap<string, string>) {
+	const placed = new Set<string>();
+	const text = pr
+		.split("\n")
+		.map((line) => {
+			const key = EVIDENCE.exec(line.trim())?.[1];
+			const found = key === undefined ? undefined : evidence.get(key);
+			if (key === undefined || found === undefined || placed.has(key))
+				return line;
+			placed.add(key);
+			return `\n${found}\n`;
+		})
+		.join("\n");
+	return { text, placed };
+}
+
+type Placed = ReturnType<typeof place>;
+
+/**
+ * The writer's body, capped to VISIBLE_MAX lines and with its evidence placed, then the tests line unless the writer
+ * placed it, the risk, the planner's contract as the one-way door unless the writer's Merge line says it, then the
+ * folds: the tests, findings upheld, the plan, the review's agents and the spend under its total; the closing line last.
+ */
+function writtenBody(landed: Landed, { text, placed }: Placed) {
 	const { spend } = landed;
 	const total = `${elapsed(sum(spend, (s) => s.elapsedMs))}, ${shorthand(sum(spend, tokenTotal))} tokens`;
 	return [
-		capped(pr),
+		text,
 		"",
-		...testsLine(landed),
-		...dangerLine(landed, pr),
+		...(placed.has(TESTS_KEY) ? [] : testsLine(landed)),
+		...dangerLine(landed, landed.pr),
 		"",
 		...proofRecord(landed),
 		...testsRecord(landed),
@@ -1181,19 +1231,23 @@ function writtenBody(landed: Landed, pr: string) {
 }
 
 /**
- * The PR body of a landed slice (factory.md, Rules, Landing and PRs: PRs), led by its draft notice when it has one, then
- * by what the user sees when a transcript moved: the writer's, capped, followed by the tick's risk line and folds, else
- * one built from the tick's data alone, with the subject and each decision's lead as Summary, the gate as green with the
- * review's upheld count as Evidence, then the folds, risk and spend.
+ * The PR body of a landed slice (factory.md, Rules, Landing and PRs: PRs): the draft notice, the claims and moved
+ * transcripts the writer did not place, then the writer's body with the tick's lines and folds, else `builtBody`.
  */
 export function pullBody(landed: Landed) {
-	const body = landed.pr ? writtenBody(landed, landed.pr) : builtBody(landed);
+	// The cap counts the writer's own lines: its evidence is placed after.
+	const written = landed.pr
+		? place(capped(landed.pr), evidenceOf(landed))
+		: undefined;
+	const placed = written?.placed ?? new Set<string>();
 	return [
 		landed.notice,
 		landed.interim && INTERIM,
-		proofSection(landed),
-		landed.userSees,
-		body,
+		proofSection(landed, placed),
+		seenSection(
+			(landed.moved ?? []).filter((m) => !placed.has(seenKey(m.name))),
+		),
+		written ? writtenBody(landed, written) : builtBody(landed),
 	]
 		.filter(Boolean)
 		.join("\n\n");
@@ -1240,6 +1294,9 @@ function pictureLines({ name, picture }: Moved) {
 			];
 }
 
+/** One moved transcript: its picture, then its text diff. */
+const seenBlock = (m: Moved) => [...pictureLines(m), ...seenText(m)];
+
 /** The "What the user sees" section for the `moved` transcripts, by name; empty when none moved. */
 export function seenSection(moved: readonly Moved[]) {
 	if (!moved.length) return "";
@@ -1248,7 +1305,7 @@ export function seenSection(moved: readonly Moved[]) {
 		"## What the user sees",
 		"",
 		"The transcripts this change moved, the base's on the left, drawn in the concert's sandbox by `just pictures`.",
-		...shown.flatMap((m) => ["", ...pictureLines(m), ...seenText(m)]),
+		...shown.flatMap((m) => ["", ...seenBlock(m)]),
 	]
 		.join("\n")
 		.trimEnd();

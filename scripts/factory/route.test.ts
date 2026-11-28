@@ -8,6 +8,7 @@ import {
 	dataOf,
 	elapsed,
 	FIGURES,
+	type Landed,
 	lastSpecLines,
 	MARKER,
 	parseMasterclass,
@@ -1117,14 +1118,14 @@ test("a PR body places the what-the-user-sees section after the draft notice and
 		risk: "low",
 		result: ready,
 		notice: "Draft: x.",
-		userSees: "## What the user sees",
+		moved: [{ name: "help", picture: "https://x/help.png" }],
 	} as const;
+	const section =
+		"## What the user sees\n\nThe transcripts this change moved, the base's on the left, drawn in the concert's sandbox by `just pictures`.\n\n![help](https://x/help.png)";
 	expect(pullBody({ ...landed, pr: "## Summary" })).toStartWith(
-		"Draft: x.\n\n## What the user sees\n\n## Summary",
+		`Draft: x.\n\n${section}\n\n## Summary`,
 	);
-	expect(pullBody(landed)).toStartWith(
-		"Draft: x.\n\n## What the user sees\n\nCloses #5",
-	);
+	expect(pullBody(landed)).toStartWith(`Draft: x.\n\n${section}\n\nCloses #5`);
 });
 
 test("a PR body opens with the proof, one block per claim of the spec with its first line in bold, over what the user sees, and folds the script, written or built", () => {
@@ -1137,7 +1138,7 @@ test("a PR body opens with the proof, one block per claim of the spec with its f
 		risk: "low",
 		result: proofed,
 		notice: "Draft: x.",
-		userSees: "## What the user sees",
+		moved: [{ name: "help", picture: "https://x/help.png" }],
 		proof: {
 			results: {
 				1: {
@@ -1200,4 +1201,65 @@ test("a PR body opens with the proof, one block per claim of the spec with its f
 	const none = pullBody({ ...landed, result: ready, pr: "## Summary\n\nx" });
 	expect(none).not.toContain("Proof");
 	expect(none).not.toContain("How it was measured");
+});
+
+test("a writer places evidence by marker, each piece once and past its cap; the tick shows what it did not place where it would, and leaves an unknown or repeated marker hidden", () => {
+	const landed: Landed = {
+		issue: 5,
+		spend: [SPENT],
+		risk: "low",
+		guards: {
+			red: [{ file: "a.test.ts", name: "r1" }],
+			unloaded: [],
+			green: [],
+		},
+		result: result("ready-for-agent", { spec: { ...spec, proof: ["a", "b"] } }),
+		moved: [
+			{ name: "help", picture: "https://x/help.png" },
+			{ name: "watch", picture: "https://x/watch.png" },
+		],
+		proof: {
+			results: {
+				1: { result: "One.", rows: [], ignored: [], notCovered: [] },
+				2: { result: "Two.", rows: [], ignored: [], notCovered: [] },
+			},
+			scripts: [],
+		},
+	};
+	const body = pullBody({
+		...landed,
+		pr: [
+			"## Verdict",
+			"",
+			...Array.from({ length: 36 }, (_, i) => `line ${i}\n`),
+			"<!-- evidence: tests -->",
+			"",
+			"<!-- evidence: seen help -->",
+			"",
+			"<details><summary>Requirements</summary>",
+			"<!-- evidence: P2 -->",
+			"",
+			"<!-- evidence: P2 -->",
+			"",
+			"<!-- evidence: P9 -->",
+			"",
+			"</details>",
+		].join("\n"),
+	});
+	const at = (text: string) => body.indexOf(text);
+	// Placed where the writer put them, in the order it chose.
+	expect(at("line 35")).toBeLessThan(at("**Tests:**"));
+	expect(at("**Tests:**")).toBeLessThan(at("![help]"));
+	// Set apart by blank lines, so a block right under the writer's text still renders.
+	expect(body).toContain("<summary>Requirements</summary>\n\n**P2: Two.**\n");
+	// Each once: the tick adds no tests line of its own, and the Proof and seen sections hold only what was left.
+	expect(body.split("**Tests:**").length).toBe(2);
+	expect(body.split("**P2: Two.**").length).toBe(2);
+	expect(body).toStartWith("## Proof\n\n**P1: One.**\n\n## What the user sees");
+	expect(at("![watch]")).toBeLessThan(at("## Verdict"));
+	expect(body.split("![help]").length).toBe(2);
+	expect(body).toContain("<!-- evidence: P2 -->");
+	expect(body).toContain("<!-- evidence: P9 -->");
+	// The cap counts the writer's own lines, not the evidence it placed.
+	expect(body).not.toContain("More from the writer");
 });

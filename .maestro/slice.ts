@@ -345,7 +345,7 @@ export const slice = composition(
 				},
 				seen: {
 					artifact: checks.seen,
-					hint: "before you describe printed output, for how the change moved it",
+					hint: "the transcripts the change moved",
 				},
 			},
 			relay: {
