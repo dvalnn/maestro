@@ -943,15 +943,15 @@ test("no triage task names a ruling, plan or check JSON file", async () => {
 	}
 });
 
-test("compose seats the triager on sonnet, the scouts on haiku, the planner and its revision on opus at high and the spec checker on terra at medium", async () => {
+test("compose seats the triager on sonnet, the scouts on haiku, the planner and its revision on opus at high and the spec checker on Gemini 4 Hydrogen at high", async () => {
 	const { agents } = await composed();
 	const seated = (
-		agents as { profile: string; model: string; thinking: string }[]
+		agents as { profile: string; model: string; thinking?: string }[]
 	)
 		.map((a) => [a.profile, a.model, a.thinking])
 		.sort();
 	expect(seated).toEqual([
-		["checker", "github-copilot/gpt-6.1-terra", "medium"],
+		["checker", "gemini-4-hydrogen-high", undefined],
 		["classics/planner", "claude-opus-5-5", "high"],
 		["classics/planner", "claude-opus-5-5", "high"],
 		["classics/scout", "claude-haiku-5-5", "medium"],

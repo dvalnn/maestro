@@ -1,2 +1,2 @@
 profiles:
-  classics/scout: { runtime: !replace { harness: pi, model: github-copilot/gpt-6-luna, thinking: low } }
+  classics/scout: { runtime: !replace { harness: antigravity, model: gemini-4-hydrogen-medium } }
