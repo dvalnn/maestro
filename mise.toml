@@ -6,7 +6,7 @@ jj = "0.47.1"
 gh = "2.106.0"
 pi = "1.6.1"
 claude = "2.1.332"
-agy = "1.5.18"
+agy = "1.5.19"
 
 [env]
 # agy otherwise updates its own binary in place, past the pinned version.

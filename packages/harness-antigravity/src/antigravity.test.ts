@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { antigravityHarness, declared } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/1.5.18");
+const FIXTURES = join(import.meta.dir, "../fixtures/1.5.19");
 /** The conversation id the recorded runs carry, scrubbed. */
 const CONVERSATION = "0f3a9c2e-5b71-4d8e-9a10-6c2b7e4d1f05";
 const TOKEN = join("antigravity-cli", "antigravity-oauth-token");
