@@ -232,6 +232,7 @@ export const slice = composition(
 			"`guards.json` `just guards` writes of which of the change's tests fail on the base, each an empty directory when its check failed.",
 			"When given claims, a prover writes a script that measures each on the base and on the change, and a check runs it:",
 			"the `proof` directory holds the results and the script, empty when no claim was made or the run failed. Fails when the changeset holds no patch.",
+			"When given a contract, the writer's Merge line names it as the one-way door.",
 		].join("\n"),
 		params: {
 			request: Text({ description: "The brief: what to build" }),
@@ -245,6 +246,11 @@ export const slice = composition(
 				description:
 					"What the change is for, one numbered claim per line, such as `P1 it shrinks`; empty for no proof",
 			}),
+			contract: Text({
+				default: "",
+				description:
+					"The one-way door the planner named, which the writer's Merge line names; empty for none",
+			}),
 		},
 		examples: [
 			{
@@ -252,7 +258,7 @@ export const slice = composition(
 			},
 		],
 	},
-	({ request, revises, claims }) => {
+	({ request, revises, claims, contract }) => {
 		const built = use(
 			buildChange,
 			{ spec: markdownOf(request, "request") },
@@ -304,7 +310,9 @@ export const slice = composition(
 		}).out;
 		const written = writer({
 			label: "writer",
-			task: WRITER_TASK,
+			task: contract
+				? task(WRITER_TASK, `## one-way door\n\n${contract}`)
+				: WRITER_TASK,
 			lane: read(reviewed.out.lane),
 			attachments: {
 				spec: {

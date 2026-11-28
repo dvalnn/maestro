@@ -1606,7 +1606,7 @@ describe("a build", () => {
 				"",
 				"## Merge Danger",
 				"",
-				"**Risk:** low · **Area:** cli",
+				"**Risk:** low",
 				"",
 				"## Spend",
 				"",

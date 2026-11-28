@@ -63,7 +63,8 @@ patches move no file under a `transcripts/` directory, an `## Evidence` section 
 ## Verdict
 
 - **Your call** is a drift the owner must choose on, such as a requirement met otherwise than written, a decision taken
-  another way or a path outside Touches. A drift that needs no choice is a line in the fold.
+  another way or a path outside Touches. A drift that needs no choice is a line in the fold. Tests and transcripts
+  outside Touches are no drift: the tester picks them.
 - **Open** merges findings from different lenses that name the same problem into one line. At most six lines, in plain
   words, with a `file:line` only where it helps. Name no lens and no finding id: the tick folds the findings in full
   below the body.
@@ -85,7 +86,8 @@ reviews.
 
 **Merge** is a two-way door when a revert walks the change back. It is a one-way door when it cannot: a removed command,
 flag or file format, a changed record, IR or config schema, data written that an older build cannot read. The blast
-radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`.
+radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`. A `## one-way door` section at
+the end of the task names the door the owner approved in the spec. Merge then calls it one-way and names it.
 
 ## Evidence
 

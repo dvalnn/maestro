@@ -299,6 +299,21 @@ test.each([
 );
 
 test.each([
+	[["--contract", "the harness value"], true],
+	[[], false],
+])(
+	"with flags %j, the writer's task ends with the planner's one-way door, or holds none",
+	async (flags, named) => {
+		const { nodes } = await composed(["low"], ...flags);
+		expect(
+			JSON.stringify(nodes.find((n) => n.id === "writer")).includes(
+				"## one-way door\\n\\nthe harness value",
+			),
+		).toBe(named);
+	},
+);
+
+test.each([
 	["claims given", ["--claims", "P1 a\nP2 b"], true],
 	// The request's own text never starts a prover: only the claims param does.
 	["none, a Proof heading in the request", [], false],

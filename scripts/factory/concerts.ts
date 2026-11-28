@@ -285,6 +285,8 @@ export function startSlice(
 		risk: Risk;
 		/** What the spec's proof claims, as `claims` takes them; empty for none. */
 		claims?: string;
+		/** The one-way door the planner named; empty for none. */
+		contract?: string;
 		encore?: string;
 		revisionBase?: string;
 	},
@@ -304,6 +306,7 @@ export function startSlice(
 			"--revises",
 			revisionBase ? `${revisionBase}^!` : "",
 			...(input.claims ? ["--claims", input.claims] : []),
+			...(input.contract ? ["--contract", input.contract] : []),
 			// Tests come first only on the first build: an encore's change already holds them.
 			...(input.encore ? ["-c", "classics.build.testFirst=false"] : []),
 		],

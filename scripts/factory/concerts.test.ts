@@ -166,8 +166,13 @@ describe("starting a concert", () => {
 			],
 		],
 		[
-			"a slice for a spec with proof claims, which it takes as a param of their own",
-			(t) => startSlice(t.tick, issue, { ...BUILD_INPUT, claims: "P1 a" }),
+			"a slice for a spec with proof claims and a contract, each a param of its own",
+			(t) =>
+				startSlice(t.tick, issue, {
+					...BUILD_INPUT,
+					claims: "P1 a",
+					contract: "the --json flag",
+				}),
 			MAIN,
 			[
 				"perform",
@@ -178,6 +183,8 @@ describe("starting a concert", () => {
 				"",
 				"--claims",
 				"P1 a",
+				"--contract",
+				"the --json flag",
 				...presets("low"),
 				...NAMED,
 				...pinned(MAIN),

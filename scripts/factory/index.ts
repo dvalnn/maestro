@@ -750,6 +750,7 @@ async function startBuild(
 		claims: (result.spec?.proof ?? [])
 			.map((c, i) => `P${i + 1} ${c.replace(/\s+/g, " ")}`)
 			.join("\n"),
+		contract: result.contract,
 		encore: perform.encore,
 		revisionBase: perform.data.revisionBase,
 	});
