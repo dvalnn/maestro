@@ -16,8 +16,8 @@ in `.claude/settings.json`). Never `gh` or `glab`; `fj --help` lists the command
 - **Labels.** One `kind/` and one `state/` label (`triage-labels.md`). Both scopes are exclusive, so adding a `state/`
   label replaces the old one.
 - **Tour manager.** The ask sits above a `<!-- maestro-tm -->` marker and stops changing; below it the tour manager
-  keeps one line linking its spec comment. The owner answers its questions in a reply mentioning `@forge-bot`, the login
-  it acts as; any other comment is not read. Surfaces and rules: `factory.md`.
+  keeps one line linking its spec comment. The owner answers its questions in a reply mentioning `@maestro-tm`, the
+  login it acts as; any other comment is not read. Surfaces and rules: `factory.md`.
 - **Milestone.** The release that ships it, named by its version (`v0.1.0`). Only the next release or two have one; an
   issue with none is icebox, an indefinite deferral. Planned but not ready is a milestone beside `state/needs-triage`.
   Pre-releases (`-rc.<n>`) have no milestone: they are cuts toward the one that does.

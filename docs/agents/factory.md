@@ -282,7 +282,7 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   asks only the others.
 - **Answers.** Any verdict that asks the owner a question goes to `needs-info`, whatever its risk, never to
   `needs-approval`. The owner answers by replying in a comment that mentions `@<login>`, such as
-  `@forge-bot Q1: no, ok results only`, then moving the ticket to `needs-triage` (to `ready-for-agent` to continue a
+  `@maestro-tm Q1: no, ok results only`, then moving the ticket to `needs-triage` (to `ready-for-agent` to continue a
   blocked build). A waiting spec in `needs-approval` is answered or redirected the same way. A reply is final: a
   re-triage does not ask again what it settled, and rules `direct` when it leaves the change small and clear and the
   issue reports no broken behaviour, unless the last spec is not a brief: the tick then passes `--respec`, and a
