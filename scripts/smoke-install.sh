@@ -32,16 +32,19 @@ run_installer "$home" "$dist" >"$scratch/install.out" 2>"$scratch/install.err" \
 grep -q "^install.sh: warning: $home/.local/bin is not on PATH" "$scratch/install.err" || fail "install.sh did not warn about PATH"
 grep -q '^maestro ' "$scratch/install.out" || fail "install.sh did not print the version on stdout"
 
-step "install.sh warns of a harness at another version, and logs what it ran"
+step "install.sh warns of a harness at another version, logs what it ran, and keeps agy off D-Bus and its updater"
 mkdir -p "$scratch/fakes"
 printf '#!/bin/sh\necho 0.0.1\n' > "$scratch/fakes/pi"
-chmod +x "$scratch/fakes/pi"
+printf '#!/bin/sh\nenv > "$(dirname "$0")/agy.env"\necho 0.0.1\n' > "$scratch/fakes/agy"
+chmod +x "$scratch/fakes/pi" "$scratch/fakes/agy"
 pin=$(sed -n 's/^pi //p' "$dist/harnesses")
 env -i HOME="$scratch/pi-home" PATH="$scratch/fakes:/usr/bin:/bin" MAESTRO_RELEASE_DIR="$dist" sh < "$installer" \
   >/dev/null 2>"$scratch/install.err" || fail "install.sh exited $?: $(cat "$scratch/install.err")"
 grep -q "pi is 0.0.1, and this maestro supports pi $pin" "$scratch/install.err" || fail "install.sh did not warn about pi 0.0.1"
 grep -q "mise use -g pi@$pin" "$scratch/install.err" || fail "install.sh did not give the mise pin"
 grep -q 'install -D -m 755' "$scratch/pi-home/.local/state/maestro/install.log" || fail "install.sh did not log what it ran"
+grep -qx 'DBUS_SESSION_BUS_ADDRESS=disabled:' "$scratch/fakes/agy.env" || fail "install.sh ran agy with a D-Bus session"
+grep -qx 'AGY_CLI_DISABLE_AUTO_UPDATE=1' "$scratch/fakes/agy.env" || fail "install.sh ran agy with its self-update on"
 
 step "install.sh replaces stale files"
 skills=$(tar -tzf "$dist/maestro-skill.tar.gz" | sed 's,/.*,,' | sort -u)
