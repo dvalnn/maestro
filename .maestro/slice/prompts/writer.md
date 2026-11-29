@@ -18,8 +18,8 @@ line before and after it, never inside a list:
 - `<!-- evidence: seen help -->` for a transcript in `seen` that holds `help.diff` or `help.png`.
 
 The tick swaps each marker for the evidence itself, so never restate its numbers or describe its output. A marker in
-your visible text leads; one inside your own `<details>` folds. Lead with at most two pieces: those that show the change
-does what was asked. Fold what shows less. The tick shows evidence you place nowhere in its own place. Never say
+your visible text leads; one inside your own `<details>` folds. Lead only with the pieces Built places: those that show
+the change does what was asked. Fold the rest. The tick shows evidence you place nowhere in its own place. Never say
 yourself which tests fail on the base: place the tests line.
 
 The spec picks the form:
@@ -29,8 +29,8 @@ The spec picks the form:
 - **Direct**, any other spec, such as one opening with `#### Brief` or a hand brief opening with `Slice:`. No spec gate
   ran, so the body shows the calls the builder made.
 
-When `review` is attached, **Built** and the Requirements fold take met and not met from it. Without it, they take them
-from the patches' tests.
+When `review` is attached, the Requirements fold takes met and not met from it, and **Built** answers no part as done
+that it found unmet. Without it, the fold takes them from the patches' tests.
 
 A `## map` or `## overrules` section does not pick the form; Evidence and Requirements apply it.
 
@@ -45,7 +45,11 @@ Specced:
 
 **Asked:** <one sentence: what the spec asked for>
 
-**Built:** <one sentence: how many requirements the change meets, and how they are pinned>
+**Built:** <the first part of Asked: what now holds>
+
+<!-- evidence: P1 -->
+
+<each further part the same, in Asked's order>
 
 **Your call:** <only when a drift needs the owner to choose: the drift, with its file:line, then the question. One per
 paragraph>
@@ -68,12 +72,17 @@ needs no call; then the builder's gaps>
 </details>
 ```
 
-Direct is the same, except **Asked** is the issue's ask, **Built** says what was built, and there is no Requirements
-fold. The builder's gaps, if any, go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the
-patches move no file under a `transcripts/` directory, an `## Evidence` section follows Shape.
+Direct is the same, except **Asked** is the issue's ask, and there is no Requirements fold. The builder's gaps, if any,
+go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the patches move no file under a
+`transcripts/` directory and a pair is left to give, an `## Evidence` section follows Shape.
 
 ## Verdict
 
+- **Built** answers each part of Asked, one outcome it names, its "so that" included. Say what now holds, then the
+  evidence that shows it: a placed marker, or a test named by file and case. A part nothing measured reads
+  `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. Never drop such a part, nor
+  answer it with evidence that shows something less. Built gives no requirement count: the Requirements fold's summary
+  does.
 - **Your call** is a drift the owner must choose on, such as a requirement met otherwise than written, a decision taken
   another way or a path outside Touches. A drift that needs no choice is a line in the fold. Tests and transcripts
   outside Touches are no drift: the tester picks them.
@@ -114,9 +123,9 @@ never a run that is not attached. Never paste or describe terminal output a tran
   **After:** <the test or output that now passes>
 ```
 
-Give one pair for the change the issue asked for, and at most two more for what the owner would otherwise check by hand,
-each Before and After one short line. After names the test that now pins it, as pseudocode of its inputs and outcome, or
-the command output that shows it.
+Built holds the evidence for the change the issue asked for. Give at most two pairs, for what the owner would otherwise
+check by hand, each Before and After one short line. After names the test that now pins it, as pseudocode of its inputs
+and outcome, or the command output that shows it.
 
 - **Overrules:** when the spec has a `## overrules` section, the build overruled those tests: name each in its pair,
   with its why.
