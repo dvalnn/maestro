@@ -108,8 +108,8 @@ reviews.
 
 **Merge** is a two-way door when a revert walks the change back. It is a one-way door when it cannot: a removed command,
 flag or file format, a changed record, IR or config schema, data written that an older build cannot read. The blast
-radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`. A `## one-way door` section at
-the end of the task names the door the owner approved in the spec. Merge then calls it one-way and names it.
+radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`. A `## door` section names the
+door the owner approved in the spec. Merge then calls it one-way and names it.
 
 ## Evidence
 

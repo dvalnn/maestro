@@ -448,27 +448,28 @@ flowchart TD
   settled, and the spend. The spend is a row per slice concert of the ticket's tour, a build or an encore as its record
   says, then a total. `Closes #N` with the `Relates to` links comes last. The plan fold names the paths the spec's
   `touches` planned that the change left alone, and those it touches unplanned. Tests and the transcripts they write are
-  left out of the unplanned: the tester chooses them. A change that moved a transcript has "What the user sees" in its
-  body, after the proof when the spec has claims. The slice's `seen` step, not the writer, runs `just pictures` in the
-  review's sandbox, against the PR's base on a revision too. The tick attaches each picture, one at a time, and shows
-  the diffs. A picture the forge refuses is left out with its reason and never costs the landing. A writer that fails
-  costs the build nothing: the tick builds the body from its data alone, with the upheld findings folded under
-  `Findings` and no gaps. A PR is a draft, opened with the `WIP: ` title prefix, which Forgejo treats as a draft and
-  refuses to merge, when the review left findings upheld, no lens delivered a review, or the change, or an earlier round
-  of the same PR, edits `docs/rulings.md` or `docs/adr/`. The slice's result node decides it and writes the notice that
-  opens the body, a line per reason, which the writer does not write. A draft is never armed, a last child's after its
-  stack review clears included: the owner merges it. Every landing, an encore's included, rewrites the title and body of
-  the PR already open on the branch, so an encore that clears the draft drops the prefix. A revision's landing then
-  comments on the PR that it was revised, by which concert, with the conflicts it resolved, and asks each official
-  reviewer who requested changes on the PR to review it again, before the ticket moves to `in-review`, so a tick cut in
-  between lands and answers again.
+  left out of the unplanned: the tester chooses them. A transcript the change moved and the writer did not place shows
+  under "What the user sees", after the proof when the spec has claims. The slice's `seen` step, not the writer, runs
+  `just pictures` in the review's sandbox, against the PR's base on a revision too. The tick attaches each picture, one
+  at a time, and shows the diffs. A picture the forge refuses is left out with its reason and never costs the landing. A
+  writer that fails costs the build nothing: the tick builds the body from its data alone, with the upheld findings
+  folded under `Findings` and no gaps. A PR is a draft, opened with the `WIP: ` title prefix, which Forgejo treats as a
+  draft and refuses to merge, when the review left findings upheld, no lens delivered a review, or the change, or an
+  earlier round of the same PR, edits `docs/rulings.md` or `docs/adr/`. The slice's result node decides it and writes
+  the notice that opens the body, a line per reason, which the writer does not write. A draft is never armed, a last
+  child's after its stack review clears included: the owner merges it. Every landing, an encore's included, rewrites the
+  title and body of the PR already open on the branch, so an encore that clears the draft drops the prefix. A revision's
+  landing then comments on the PR that it was revised, by which concert, with the conflicts it resolved, and asks each
+  official reviewer who requested changes on the PR to review it again, before the ticket moves to `in-review`, so a
+  tick cut in between lands and answers again.
 - **Placed evidence.** The writer places evidence where it serves the reader, by a marker line per piece.
   `<!-- evidence: P<n> -->` places a claim's result, `<!-- evidence: tests -->` the tests line and
   `<!-- evidence: seen <name> -->` a moved transcript. The tick swaps each marker for the block it would show in its own
   place, once, after the 40-line cap. What the writer places nowhere keeps its own place. A marker that names nothing,
   or a piece already placed, stays a comment the forge hides.
 - **Proof in the PR.** When the spec has claims the writer did not place, the body opens with `## Proof`, after any
-  draft and interim notice. "What the user sees" and the writer's body follow.
+  draft and interim notice. "What the user sees", when the writer leaves a moved transcript unplaced, and the writer's
+  body follow.
   - Per claim, in order, it shows the result sentence in bold. A `Before` and `After` table of up to six rows follows,
     then one line of what the script ignored as the change intends. A cell is cut at 60 characters.
   - A `<n>.json` of the wrong shape, or a claim with none, reads `not measured`.

@@ -303,12 +303,15 @@ test.each([
 	[["--contract", "the harness value"], true],
 	[[], false],
 ])(
-	"with flags %j, the writer's task ends with the planner's one-way door, or holds none",
+	"with flags %j, the writer is relayed the planner's one-way door, or none",
 	async (flags, named) => {
-		const { nodes } = await composed(["low"], ...flags);
+		const { nodes, edges } = await composed(["low"], ...flags);
+		expect(from(edges, "writer", "door")).toEqual(
+			named ? [{ node: "door", port: "file" }] : [],
+		);
 		expect(
-			JSON.stringify(nodes.find((n) => n.id === "writer")).includes(
-				"## one-way door\\n\\nthe harness value",
+			JSON.stringify(nodes.find((n) => n.id === "door") ?? {}).includes(
+				"the harness value",
 			),
 		).toBe(named);
 	},
@@ -466,7 +469,10 @@ test("requirePatch returns a changeset that holds a patch, the writer's body unc
 	) =>
 		requirePatch(
 			{ changeset: ref, upheld, delivered, review, written, ...checks },
-			{ path: () => dir, scratch: ctx } as unknown as CodeContext,
+			{
+				path: () => dir,
+				scratch: ctx,
+			} as unknown as CodeContext,
 		);
 	const patched = made("base", "0001.patch");
 	expect(run(patched, [{ outcome: "ok", value: pr }])).toEqual({

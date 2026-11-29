@@ -310,9 +310,7 @@ export const slice = composition(
 		}).out;
 		const written = writer({
 			label: "writer",
-			task: contract
-				? task(WRITER_TASK, `## one-way door\n\n${contract}`)
-				: WRITER_TASK,
+			task: WRITER_TASK,
 			lane: read(reviewed.out.lane),
 			attachments: {
 				spec: {
@@ -351,6 +349,7 @@ export const slice = composition(
 			relay: {
 				upheld: reviewed.out.upheld,
 				...(brief && { builder: brief }),
+				...(contract && { door: markdownOf(contract, "door") }),
 			},
 			out: { pr: MarkdownOut("pr.md") },
 			tolerate: "rejected",

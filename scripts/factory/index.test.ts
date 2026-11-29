@@ -1470,11 +1470,13 @@ describe("a build", () => {
 		);
 	});
 
-	test("starts a slice of the oldest ready issue free of open blockers before any triage", async () => {
+	test("starts a slice of the oldest ready issue free of open blockers before any triage, handing it the planner's contract", async () => {
 		const blocked = specced(5, "ready-for-agent");
 		const epic = specced(6, "ready-for-agent");
 		epic.labels.push("kind/epic");
-		const medium = specced(8, "ready-for-agent");
+		const medium = specced(8, "ready-for-agent", {
+			result: { ...ready, related: [4], contract: "the --json flag" },
+		});
 		medium.labels = medium.labels.map((l) =>
 			l === "risk/low" ? "risk/medium" : l,
 		);
@@ -1490,6 +1492,7 @@ describe("a build", () => {
 		expect(started(args)).toBe("perform slice.ts");
 		expect(argAfter(args, "--request")).toBe(requestFor(8));
 		expect(argAfter(args, "--preset")).toBe("medium");
+		expect(argAfter(args, "--contract")).toBe("the --json flag");
 		expect(configsOf(args)).toEqual(["target.base=sha-main"]);
 		expect(t.find(8).labels).toEqual([
 			"kind/enhancement",

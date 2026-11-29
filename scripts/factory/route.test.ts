@@ -1213,7 +1213,9 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 			unloaded: [],
 			green: [],
 		},
-		result: result("ready-for-agent", { spec: { ...spec, proof: ["a", "b"] } }),
+		result: result("ready-for-agent", {
+			spec: { ...spec, proof: ["a", "b", "c"] },
+		}),
 		moved: [
 			{ name: "help", picture: "https://x/help.png" },
 			{ name: "watch", picture: "https://x/watch.png" },
@@ -1222,6 +1224,7 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 			results: {
 				1: { result: "One.", rows: [], ignored: [], notCovered: [] },
 				2: { result: "Two.", rows: [], ignored: [], notCovered: [] },
+				3: { result: "Three.", rows: [], ignored: ["x"], notCovered: ["y"] },
 			},
 			scripts: [],
 		},
@@ -1229,12 +1232,26 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	const body = pullBody({
 		...landed,
 		pr: [
+			// 34 visible lines, then 6: the writer's own 40 fit the cap; with P3's three lines placed they would not.
 			"## Verdict",
 			"",
-			...Array.from({ length: 36 }, (_, i) => `line ${i}\n`),
+			...Array.from({ length: 30 }, (_, i) => `line ${i}`),
+			"",
 			"<!-- evidence: tests -->",
 			"",
 			"<!-- evidence: seen help -->",
+			"",
+			"<!-- evidence: P3 -->",
+			"",
+			"## Shape",
+			"",
+			...Array.from({ length: 5 }, (_, i) => `shape ${i}`),
+			"",
+			// Past the cap: folded, its markers still placed.
+			"## Requirements",
+			"",
+			"req 0",
+			"req 1",
 			"",
 			"<details><summary>Requirements</summary>",
 			"<!-- evidence: P2 -->",
@@ -1248,8 +1265,9 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	});
 	const at = (text: string) => body.indexOf(text);
 	// Placed where the writer put them, in the order it chose.
-	expect(at("line 35")).toBeLessThan(at("**Tests:**"));
+	expect(at("line 29")).toBeLessThan(at("**Tests:**"));
 	expect(at("**Tests:**")).toBeLessThan(at("![help]"));
+	expect(at("![help]")).toBeLessThan(at("**P3: Three.**"));
 	// Set apart by blank lines, so a block right under the writer's text still renders.
 	expect(body).toContain("<summary>Requirements</summary>\n\n**P2: Two.**\n");
 	// Each once: the tick adds no tests line of its own, and the Proof and seen sections hold only what was left.
@@ -1260,6 +1278,8 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	expect(body.split("![help]").length).toBe(2);
 	expect(body).toContain("<!-- evidence: P2 -->");
 	expect(body).toContain("<!-- evidence: P9 -->");
-	// The cap counts the writer's own lines, not the evidence it placed.
-	expect(body).not.toContain("More from the writer");
+	// The cap counts the writer's own lines, not the evidence it placed: Shape stays, Requirements folds.
+	expect(at("shape 4")).toBeLessThan(at("More from the writer"));
+	expect(at("More from the writer")).toBeLessThan(at("## Requirements"));
+	expect(at("More from the writer")).toBeLessThan(at("**P2: Two.**"));
 });
