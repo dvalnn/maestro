@@ -14,11 +14,17 @@ tarballs for authoring, a pack and two skills for Claude Code, Codex and pi. Not
 - A harness at the version the release supports, which the install script names: pi logged in (`~/.pi/agent`), or Claude
   Code with `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, exported in the shell or set in
   `~/.config/maestro/.env` (`$XDG_CONFIG_HOME/maestro/.env`) as `CLAUDE_CODE_OAUTH_TOKEN=<token>`. The shell's value
-  wins over the file's. Or agy, Google's Antigravity CLI, at the version `mise.toml` pins, logged in with
-  `DBUS_SESSION_BUS_ADDRESS=disabled: agy` so its token is a file. Start agy that way every time, from every shell, as
-  through a function in `~/.zshenv` (an alias misses non-interactive shells): one started with a D-Bus session moves the
-  token into the keyring and deletes the file, and every antigravity seat then fails. Another version may emit runs
-  maestro misreads; [mise](https://mise.jdx.dev) pins one per user or per project, as in `mise use -g pi@<version>`.
+  wins over the file's. Or agy, Google's Antigravity CLI, logged in with `DBUS_SESSION_BUS_ADDRESS=disabled: agy` so its
+  token is a file. An agy started with a D-Bus session moves the token into the keyring, and every antigravity seat then
+  fails. So start agy that way from every shell, with `AGY_CLI_DISABLE_AUTO_UPDATE=1` to stop it updating itself. A
+  function in `~/.zshenv` does both; an alias misses non-interactive shells:
+
+  ```sh
+  agy() { DBUS_SESSION_BUS_ADDRESS=disabled: AGY_CLI_DISABLE_AUTO_UPDATE=1 command agy "$@"; }
+  ```
+
+  Another version may emit runs maestro misreads; [mise](https://mise.jdx.dev) pins one per user or per project, as in
+  `mise use -g pi@<version>`.
 
 Running maestro needs no Bun.
 

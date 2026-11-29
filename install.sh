@@ -138,9 +138,11 @@ check_requirements() {
     warn "git is $git_version" "Install git $MIN_GIT or newer"
 }
 
-# Prints the version of harness $1 as the target directory resolves it, or nothing when it is not installed.
+# Prints the version of harness $1 as the target directory resolves it, or nothing when it is not installed. agy runs
+# with the D-Bus session hidden, or it moves its file token into the keyring, and with its self-update off.
 harness_version() {
-  (cd "$start_dir" && "$1" --version 2>/dev/null) | head -n 1 | cut -d' ' -f1
+  (cd "$start_dir" && DBUS_SESSION_BUS_ADDRESS=disabled: AGY_CLI_DISABLE_AUTO_UPDATE=1 "$1" --version 2>/dev/null) |
+    head -n 1 | cut -d' ' -f1
 }
 
 # Prints `<tool>@<version>` for each installed harness at another version than the release supports.
