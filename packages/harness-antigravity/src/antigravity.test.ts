@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { antigravityHarness, declared } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/1.5.19");
+const FIXTURES = join(import.meta.dir, "../fixtures/1.5.20");
 /** The conversation id the recorded runs carry, scrubbed. */
 const CONVERSATION = "0f3a9c2e-5b71-4d8e-9a10-6c2b7e4d1f05";
 const TOKEN = join("antigravity-cli", "antigravity-oauth-token");
@@ -237,9 +237,9 @@ describe("stand-in agy", () => {
 			outcome: "ok",
 			reply: "pumpernickel\n",
 			metrics: {
-				tokens_in: 2103,
-				tokens_out: 36,
-				tokens_reasoning: 29,
+				tokens_in: 2069,
+				tokens_out: 7,
+				tokens_reasoning: 0,
 				tokens_cache_read: 0,
 			},
 		});
@@ -356,8 +356,8 @@ describe("stand-in agy", () => {
 		]);
 		const metrics = {
 			tokens_in: 1848,
-			tokens_out: 45,
-			tokens_reasoning: 34,
+			tokens_out: 11,
+			tokens_reasoning: 0,
 			tokens_cache_read: 0,
 		};
 		expect(
@@ -412,14 +412,14 @@ describe("stand-in agy", () => {
 			},
 		]);
 		expect(JSON.stringify(seen)).not.toContain("hello from the lane");
-		// The recorded result's usage: 8397 in, 232 out, 117 thinking.
+		// The recorded result's usage: 8391 in, 226 out, 111 thinking.
 		expect(await run.result).toEqual({
 			outcome: "ok",
 			reply: "ok\n",
 			metrics: {
-				tokens_in: 8397,
-				tokens_out: 232,
-				tokens_reasoning: 117,
+				tokens_in: 8391,
+				tokens_out: 226,
+				tokens_reasoning: 111,
 				tokens_cache_read: 0,
 			},
 		});
