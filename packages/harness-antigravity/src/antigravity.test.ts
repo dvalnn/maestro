@@ -280,6 +280,8 @@ describe("stand-in agy", () => {
 		["agy-home/.gemini", ".gemini"],
 		["agy-home/.gemini/agents", ".gemini/agents"],
 		["agy-home/.gemini/antigravity-cli", ".gemini/antigravity-cli"],
+		["agy-home/.gemini/agents/maestro.md", ".gemini/agents/maestro.md"],
+		[`agy-home/.gemini/${TOKEN}`, `.gemini/${TOKEN}`],
 	])(
 		"a link the sandboxed agy planted at %s, into the user's dir, is unlinked, not followed",
 		async (planted, target) => {
@@ -300,19 +302,42 @@ describe("stand-in agy", () => {
 				readFileSync(join(geminiDir, "agents", "maestro.md"), "utf8"),
 			).toBe("user's own");
 			expect(readdirSync(geminiDir).toSorted()).toEqual(before);
-			expect(lstatSync(at).isDirectory()).toBe(true);
+			expect(lstatSync(at).isSymbolicLink()).toBe(false);
 		},
 	);
 
-	test("a conversation id the agent rewrote into a flag is not passed on", async () => {
+	test.each([
+		["rewrote into a flag", (path: string) => writeFileSync(path, "--help")],
+		[
+			"replaced with a link to an id outside the session",
+			(path: string) => {
+				const outside = join(tmp("outside"), "id");
+				writeFileSync(outside, crypto.randomUUID());
+				rmSync(path);
+				symlinkSync(outside, path);
+			},
+		],
+	])("a conversation id the agent %s is not passed on", async (_, plant) => {
 		const harness = antigravityHarness(standIn(fixture("text")));
 		const session = { dir: tmp("session"), id: crypto.randomUUID() };
 		await harness.run(request("x", { session })).result;
-		writeFileSync(join(session.dir, "agy-conversation"), "--help");
+		plant(join(session.dir, "agy-conversation"));
 		const later = request("x", { session });
 		await harness.run(later).result;
 		expect(read(later, "argv")).not.toContain("--conversation");
 		expect(read(later, "argv")).not.toContain("--help");
+	});
+
+	test("a response's cache reads count toward the context it used", async () => {
+		const lines = fixture("text").map((l) =>
+			l.replace('"cache_read_tokens":0', '"cache_read_tokens":600'),
+		);
+		const seen = await drain(
+			antigravityHarness(standIn(lines)).run(request("x")).events,
+		);
+		expect(seen.filter((e) => e.kind === "context")).toEqual([
+			{ kind: "context", used: 2448 },
+		]);
 	});
 
 	test("a stream that does not open with init fails, naming what it found", async () => {
