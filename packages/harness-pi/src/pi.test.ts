@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { declared, piHarness } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/1.6.1");
+const FIXTURES = join(import.meta.dir, "../fixtures/1.7.0");
 const dirs: string[] = [];
 const tmp = (name: string) => {
 	const d = mkdtempSync(join(tmpdir(), `pi-${name}-`));
@@ -63,7 +63,7 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 }
 
 describe("stand-in pi", () => {
-	test("the recorded 1.6.1 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
+	test("the recorded 1.7.0 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
 		const req = request("write hello.txt");
 		const unknown = '{"type":"future_event","extra":{"a":1}}';
 		const compactions = [
@@ -88,11 +88,11 @@ describe("stand-in pi", () => {
 			outcome: "ok",
 			reply: "done",
 			metrics: {
-				tokens_in: 4482,
-				tokens_out: 166,
+				tokens_in: 4549,
+				tokens_out: 152,
 				tokens_cache_read: 0,
 				tokens_cache_write: 0,
-				tokens_reasoning: 87,
+				tokens_reasoning: 73,
 			},
 		});
 		expect(seen.filter((e) => e.kind === "raw")).toHaveLength(1);
@@ -110,12 +110,11 @@ describe("stand-in pi", () => {
 			{ kind: "tool_result", id: "call_2", bytes: 31, error: true },
 		]);
 		expect(JSON.stringify(results)).not.toContain("Successfully");
-		expect(seen.filter((e) => e.kind === "thinking")).toEqual([]);
 		expect(
 			seen.filter((e) => e.kind === "context" || e.kind === "compaction"),
 		).toEqual([
-			{ kind: "context", used: 2161 },
-			{ kind: "context", used: 2321 },
+			{ kind: "context", used: 2201 },
+			{ kind: "context", used: 2348 },
 			{ kind: "compaction" },
 		]);
 		expect(seen.at(-1)).toEqual({
@@ -541,20 +540,15 @@ describe("stand-in pi", () => {
 	);
 
 	test("a message's thinking text is reported before its text", async () => {
-		let named = false;
-		const lines = fixture().map((l) => {
-			if (named || !l.startsWith('{"type":"message_end"')) return l;
-			named = l.includes('"thinking":""');
-			return l.replace('"thinking":""', '"thinking":"Write the file."');
-		});
 		const seen = await drain(
-			piHarness(standIn(lines)).run(request("x")).events,
+			piHarness(standIn(fixture())).run(request("x")).events,
 		);
-		const kinds = seen.map((e) => e.kind);
-		expect(seen.filter((e) => e.kind === "thinking")).toEqual([
-			{ kind: "thinking", text: "Write the file." },
-		]);
-		expect(kinds.indexOf("thinking")).toBeLessThan(kinds.indexOf("text"));
+		const said = seen.filter((e) => e.kind === "thinking" || e.kind === "text");
+		expect(said.map((e) => e.kind)).toEqual(["thinking", "thinking", "text"]);
+		expect(said.at(-2)).toEqual({
+			kind: "thinking",
+			text: "Great! The file has been written successfully. Now I need to reply with exactly: done",
+		});
 	});
 
 	test("reply is the last assistant message's text, empty when it has none", async () => {
