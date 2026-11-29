@@ -1,7 +1,24 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
 	"extends": ["config:recommended", ":semanticCommits"],
+	"customManagers": [
+		{
+			"customType": "regex",
+			"description": "biome.json's schema URL names the Biome version, which must move with the package",
+			"managerFilePatterns": ["/^biome\\.json$/"],
+			"matchStrings": [
+				"https://biomejs\\.dev/schemas/(?<currentValue>[^/]+)/schema\\.json"
+			],
+			"depNameTemplate": "@biomejs/biome",
+			"datasourceTemplate": "npm"
+		}
+	],
 	"packageRules": [
+		{
+			"description": "Every Biome pin moves in one update",
+			"matchPackageNames": ["@biomejs/biome"],
+			"groupName": "biome"
+		},
 		{
 			"description": "A harness bump changes what the adapters parse, which CI cannot check without credentials",
 			"matchManagers": ["mise"],
