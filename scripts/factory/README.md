@@ -67,7 +67,8 @@ milestone does not exist or a concert's tree cannot be made (the next tick retri
 lock, backlog snapshots and perform logs in `$XDG_RUNTIME_DIR/maestro-factory/`, lands each slice in a jj workspace
 under `$XDG_CACHE_HOME/maestro-factory/`, and performs each fresh concert in a workspace of `main`, and an encore in the
 workspace of its first concert's commit, each with its own installed dependencies, in
-`$XDG_CACHE_HOME/maestro-factory/trees/<commit>/` (`docs/agents/factory.md`, Rules, Landing and PRs: Compositions).
+`$XDG_CACHE_HOME/maestro-factory/trees/<commit>/maestro-tm/`, so `maestro ls` names their workspace `maestro-tm`
+(`docs/agents/factory.md`, Rules, Landing and PRs: Compositions).
 
 ## Install
 

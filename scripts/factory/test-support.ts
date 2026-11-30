@@ -268,7 +268,9 @@ export function fakeMaestro(
 		report: async (id) => reports[id] ?? NO_REPORT,
 		spend: async (id) => spendOf(id),
 		has: async (id) => !pruned.has(id),
-		tree: async (id) => recorded[id] ?? `/cache/trees/${TREE_COMMIT}/.maestro`,
+		tree: async (id) =>
+			recorded[id] ??
+			`/cache/maestro-factory/trees/${TREE_COMMIT}/maestro-tm/.maestro`,
 		apply: async (id, dir) => {
 			applied.push(`${id} in ${dir}`);
 		},
@@ -337,7 +339,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			kept.push(keep === "all" ? keep : [...keep]);
 			if (failing === "tree") throw new Error(output);
 			trees.push(revision);
-			return join(root, revision);
+			return join(root, revision, "maestro-tm");
 		},
 		conflicts: async (head) => {
 			const found = conflicting[head];

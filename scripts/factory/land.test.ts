@@ -171,7 +171,8 @@ test("a tree is a workspace of its commit with its dependencies installed, reuse
 	const root = join(mkdtempSync(join(tmpdir(), "factory-trees-")), "trees");
 	const lands = landing(dir, account);
 	const first = await lands.tree("main", root, []);
-	expect(first).toBe(join(root, main));
+	// Nested under its commit, so `maestro ls` names the workspace after the tour manager, not the commit.
+	expect(first).toBe(join(root, main, "maestro-tm"));
 	expect(readFileSync(join(first, ".maestro/slice.ts"), "utf8")).toBe(
 		"export default 1;\n",
 	);
@@ -185,20 +186,26 @@ test("a tree is a workspace of its commit with its dependencies installed, reuse
 		"export default 2;\n",
 	);
 	expect(jj(dir, "workspace", "list")).not.toContain(
-		`tree-${main.slice(0, 12)}`,
+		`maestro-tm-${main.slice(0, 12)}`,
 	);
 	// A running concert's tree survives the start of another.
 	await lands.tree(main, root, [next]);
 	expect(readdirSync(root).sort()).toEqual([main, next].sort());
 });
 
-test("a tree made with every tree kept removes none", async () => {
+test("a tree made with every tree kept removes none, nor a running concert's older tree of its commit", async () => {
 	const { dir, main, next } = treeRepository();
 	const root = join(mkdtempSync(join(tmpdir(), "factory-trees-")), "trees");
 	const lands = landing(dir, account);
 	await lands.tree(main, root, []);
-	await lands.tree(next, root, "all");
+	// A tree made before the `maestro-tm` directory, which a running concert may still perform in.
+	jj(dir, "workspace", "add", "--name", "old", "-r", next, join(root, next));
+	writeFileSync(join(root, next, "running"), "r\n");
+	const made = await lands.tree(next, root, "all");
 	expect(readdirSync(root).sort()).toEqual([main, next].sort());
+	expect(made).toBe(join(root, next, "maestro-tm"));
+	expect(existsSync(join(root, next, "running"))).toBe(true);
+	expect(existsSync(join(made, ".maestro/slice.ts"))).toBe(true);
 });
 
 test("a tree directory that is no workspace is rebuilt, and a revision naming no single commit is refused", async () => {
@@ -208,7 +215,7 @@ test("a tree directory that is no workspace is rebuilt, and a revision naming no
 	writeFileSync(join(root, main, "half"), "h\n");
 	const lands = landing(dir, account);
 	const tree = await lands.tree(main, root, []);
-	expect(existsSync(join(tree, "half"))).toBe(false);
+	expect(existsSync(join(root, main, "half"))).toBe(false);
 	expect(existsSync(join(tree, ".maestro/slice.ts"))).toBe(true);
 	await expect(lands.tree("main | @", root, [])).rejects.toThrow("not one");
 });

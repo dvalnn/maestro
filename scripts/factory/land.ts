@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Account } from "../../.maestro/forge";
 
+/** The directory a tree sits in under its commit, so `maestro ls` names a factory concert's workspace after it. */
+const TREE_DIR = "maestro-tm";
+
 /** How much of a failed command's output a landing error keeps. */
 const OUTPUT_TAIL = 2000;
 
@@ -32,9 +35,9 @@ export type Landing = {
 	 */
 	commit(revision: string): Promise<string>;
 	/**
-	 * A jj workspace of the repository at the commit `revision` names, at `root/<commit>`, with its dependencies
+	 * A jj workspace of the repository at the commit `revision` names, at `root/<commit>/maestro-tm`, with its dependencies
 	 * installed, and returns its directory. It reuses the tree there, installs again to heal a half install, rebuilds a
-	 * directory that is no workspace and removes every other tree under `root` except those of the commits in `keep`,
+	 * commit's directory whose tree is no workspace and removes every other tree under `root` except those of the commits in `keep`,
 	 * which running concerts perform in; `"all"` keeps every tree.
 	 * @throws Error when `revision` names no single commit, or the workspace or its install fails.
 	 */
@@ -216,8 +219,8 @@ export function landing(
 		await forget(name);
 		rmSync(dir, { recursive: true, force: true });
 	};
-	/** The name of the workspace of the tree of `commit`. */
-	const treeName = (commit: string) => `tree-${commit.slice(0, 12)}`;
+	/** The name of the workspace of the tree of `commit`, apart from `tree-<commit>`, a tree made before `TREE_DIR`. */
+	const treeName = (commit: string) => `${TREE_DIR}-${commit.slice(0, 12)}`;
 	return {
 		fetch: async () => {
 			await run(repo, ["jj", "git", "fetch", "--remote", "origin"]);
@@ -260,14 +263,22 @@ export function landing(
 		commit: (revision) => commitOf(repo, revision),
 		tree: async (revision, root, keep) => {
 			const commit = await commitOf(repo, revision);
-			const dir = join(root, commit);
+			const dir = join(root, commit, TREE_DIR);
 			mkdirSync(root, { recursive: true });
 			for (const other of readdirSync(root).filter(
 				(n) => n !== commit && keep !== "all" && !keep.includes(n),
 			))
 				await close(join(root, other), treeName(other));
-			if (!existsSync(join(dir, ".jj")))
+			if (!existsSync(join(dir, ".jj"))) {
+				// Clears the commit's whole directory: a half tree, or a tree made before `TREE_DIR` unless a running
+				// concert still performs in it.
+				const parent = join(root, commit);
+				const held =
+					existsSync(join(parent, ".jj")) &&
+					(keep === "all" || keep.includes(commit));
+				if (!held) rmSync(parent, { recursive: true, force: true });
 				await open(dir, treeName(commit), commit);
+			}
 			await run(dir, ["bun", "install", "--frozen-lockfile"]);
 			return dir;
 		},

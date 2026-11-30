@@ -129,14 +129,16 @@ const refused = (run: Run, error: unknown) =>
 	] as const;
 
 /**
- * The commit encore `id` ran at, from the tree it recorded.
+ * The commit encore `id` ran at: the tree it recorded sits under it in `root`, as `<commit>/maestro-tm` or, made before
+ * that layout, as `<commit>`.
  * @throws Error when the record names no tree, its tree is at no commit, or the repository does not have the commit.
  */
-async function encoreCommit(tick: Tick, id: string) {
-	const commit = basename(dirname(await tick.maestro.tree(id)));
+async function encoreCommit(tick: Tick, id: string, root: string) {
+	const tree = await tick.maestro.tree(id);
+	const commit = treeNameUnder(root, tree) ?? "";
 	if (!COMMIT.test(commit))
 		throw new Error(
-			`${id}'s tree is not at a commit: ${commit}\nStart a fresh concert for it instead`,
+			`${id}'s tree is not at a commit under ${root}: ${tree}\nStart a fresh concert for it instead`,
 		);
 	try {
 		return await tick.landing.commit(commit);
@@ -207,7 +209,7 @@ async function treeOf(tick: Tick, run: Run) {
 	if (!run.encore) return tick.landing.tree(tick.main, root, keep);
 	let commit: string;
 	try {
-		commit = await encoreCommit(tick, run.encore);
+		commit = await encoreCommit(tick, run.encore, root);
 	} catch (error) {
 		await halt(tick, ...refused(run, error));
 		return undefined;

@@ -39,7 +39,7 @@ import {
 import type { Tick } from "./tick";
 
 const MAIN = "main-sha";
-const TREES = "/cache/trees";
+const TREES = "/cache/maestro-factory/trees";
 const issue: Issue = {
 	number: 7,
 	title: "Greet by name",
@@ -71,7 +71,7 @@ function setup({
 		milestoneId: MILESTONE_ID,
 		presets: ["stub", "xscout"],
 		dir: "/run",
-		cache: "/cache",
+		cache: "/cache/maestro-factory",
 		concerts: [],
 		login: BOT,
 		main: MAIN,
@@ -83,7 +83,7 @@ type Setup = ReturnType<typeof setup>;
 
 /** The path of `.maestro/<file>` in the tree of `commit`. */
 const treeAt = (commit: string, file: string) =>
-	join(TREES, commit, ".maestro", file);
+	join(TREES, commit, "maestro-tm", ".maestro", file);
 /** `--preset` for each of `kinds`, then the tick's own, in order. */
 const presets = (...kinds: string[]) =>
 	[...kinds, "stub", "xscout"].flatMap((p) => ["--preset", p]);
@@ -266,7 +266,7 @@ describe("starting a concert", () => {
 		const t = setup();
 		expect(await start(t)).toBe("started");
 		expect(t.trees).toEqual([commit]);
-		expect(t.cwds).toEqual([join(TREES, commit)]);
+		expect(t.cwds).toEqual([join(TREES, commit, "maestro-tm")]);
 		const starts = t.starts.map((args) => {
 			if (!argv[1]?.endsWith("triage.ts")) return args;
 			const at = args.indexOf("--sightings");
@@ -303,8 +303,8 @@ describe("starting a concert", () => {
 		});
 		expect(t.trees).toEqual([TREE_COMMIT, TREE_COMMIT]);
 		expect(t.cwds).toEqual([
-			join(TREES, TREE_COMMIT),
-			join(TREES, TREE_COMMIT),
+			join(TREES, TREE_COMMIT, "maestro-tm"),
+			join(TREES, TREE_COMMIT, "maestro-tm"),
 		]);
 		expect(t.starts.map((a) => a.slice(0, 2))).toEqual([
 			["encore", "c0"],
@@ -332,10 +332,10 @@ describe("starting a concert", () => {
 	});
 
 	test.each([
-		["names no commit", "/cache/trees/not-a-commit/.maestro", "not-a-commit"],
+		["names no commit", `${TREES}/not-a-commit/.maestro`, "not-a-commit"],
 		[
 			"is at a commit the repository lacks",
-			`/cache/trees/${TREE_COMMIT}/.maestro`,
+			`${TREES}/${TREE_COMMIT}/.maestro`,
 			"does not have",
 		],
 	])("an encore whose tree %s halts without starting", async (_, dir, text) => {
@@ -404,10 +404,10 @@ test("a start keeps the trees of the running concerts, of any kind, and not thos
 			},
 		],
 	});
-	t.recorded.run = `/cache/trees/${busy}/.maestro`;
-	t.recorded.old = `/cache/trees/${done}/.maestro`;
+	t.recorded.run = `${TREES}/${busy}/.maestro`;
+	t.recorded.old = `${TREES}/${done}/.maestro`;
 	await startTriage(t.tick, issue, TRIAGE_INPUT);
-	t.recorded.c0 = `/cache/trees/${done}/.maestro`;
+	t.recorded.c0 = `${TREES}/${done}/.maestro`;
 	await startTriage(t.tick, issue, { ...TRIAGE_INPUT, encore: "c0" });
 	expect(t.kept).toEqual([[busy], [busy]]);
 });
@@ -604,7 +604,7 @@ test("an unreadable running concert leaves all trees, logs its reason and still 
 		expect(existsSync(half)).toBe(false);
 		expect(existsSync(f.calls)).toBe(true);
 		expect(JSON.parse(readFileSync(f.calls, "utf8")).cwd).toBe(
-			join(f.root, f.commits[5] ?? ""),
+			join(f.root, f.commits[5] ?? "", "maestro-tm"),
 		);
 		expect(f.t.writes).toEqual([]);
 	} finally {
