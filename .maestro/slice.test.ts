@@ -386,14 +386,13 @@ test.each(["low", "medium", "high"])(
 );
 
 // Seam: the slice's composed seats and the effective profile attachments exposed by agent show.
-async function profileAttachments(profile: string, risk: string) {
+async function profileAttachments(profile: string, ...presets: string[]) {
 	const shown = JSON.parse(
 		await maestro([
 			"agent",
 			"show",
 			profile,
-			"--preset",
-			risk,
+			...presets.flatMap((p) => ["--preset", p]),
 			"--json",
 			"-c",
 			`packs=[${await classics}]`,
@@ -402,34 +401,40 @@ async function profileAttachments(profile: string, risk: string) {
 	return shown.attachments;
 }
 
+/** Asserts every composed judge profile has the lens's attachment keys, with the lens's paths; returns the lens's attachments. */
+async function expectJudgeParity(presets: string[], expectedKeys?: string[]) {
+	const { nodes, agents } = await composed(presets);
+	const judges = nodes.filter(
+		(n) => n.id.endsWith("/skeptic") || n.id.endsWith("/consolidator"),
+	);
+	expect(judges.length).toBeGreaterThan(0);
+	const profiles = new Set([
+		"classics/skeptic",
+		"classics/consolidator",
+		...judges.map((n) => agents.find((a) => a.node === n.id)?.profile ?? ""),
+	]);
+	const lens = await profileAttachments("classics/lens", ...presets);
+	const keys = expectedKeys ?? Object.keys(lens).sort();
+	const attached = await Promise.all(
+		[...profiles].map((profile) => profileAttachments(profile, ...presets)),
+	);
+	expect(
+		attached.map((one) => ({
+			keys: Object.keys(one).sort(),
+			paths: keys.map((key) => one[key]?.path),
+		})),
+	).toEqual(
+		attached.map(() => ({ keys, paths: keys.map((key) => lens[key]?.path) })),
+	);
+	return lens;
+}
+
 test.each(["low", "medium", "high"])(
 	"under --preset %s, ruling profiles carry the lens's attachment keys and paths",
 	async (risk) => {
-		const { nodes, agents } = await composed([risk]);
-		const judges = nodes.filter(
-			(n) => n.id.endsWith("/skeptic") || n.id.endsWith("/consolidator"),
-		);
-		expect(judges.length).toBeGreaterThan(0);
-		const profiles = new Set([
-			"classics/skeptic",
-			"classics/consolidator",
-			...judges.map((n) => agents.find((a) => a.node === n.id)?.profile ?? ""),
-		]);
-		const lens = await profileAttachments("classics/lens", risk);
-		const keys = Object.keys(
-			projectConfig.profiles["classics/lens"].attachments,
-		).sort();
-		const attached = await Promise.all(
-			[...profiles].map((profile) => profileAttachments(profile, risk)),
-		);
-		expect(attached.length).toBeGreaterThan(0);
-		expect(
-			attached.map((one) => ({
-				keys: Object.keys(one).sort(),
-				paths: keys.map((key) => one[key]?.path),
-			})),
-		).toEqual(
-			attached.map(() => ({ keys, paths: keys.map((key) => lens[key]?.path) })),
+		await expectJudgeParity(
+			[risk],
+			Object.keys(projectConfig.profiles["classics/lens"].attachments).sort(),
 		);
 	},
 );
@@ -444,6 +449,49 @@ test.each(["low", "medium", "high"])(
 		}
 	},
 );
+
+test("under --preset area-cli, ruling profiles carry the lens's area attachment", async () => {
+	const lens = await expectJudgeParity(["low", "area-cli"]);
+	expect(lens.area?.path).toBeTruthy();
+});
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
+
+const attachmentKeys = (entry: unknown): string[] =>
+	isRecord(entry) && isRecord(entry.attachments)
+		? Object.keys(entry.attachments)
+		: [];
+
+function missingJudgeAttachments(file: string): string[] {
+	const parsed = Bun.YAML.parse(readFileSync(file, "utf8"));
+	const profiles =
+		isRecord(parsed) && isRecord(parsed.profiles) ? parsed.profiles : {};
+	const required = [
+		...new Set(
+			Object.entries(profiles)
+				.filter(([name]) => /^classics\/.*lens$/.test(name))
+				.flatMap(([, entry]) => attachmentKeys(entry)),
+		),
+	].sort();
+	return ["classics/skeptic", "classics/consolidator"].flatMap((judge) => {
+		const held = attachmentKeys(profiles[judge]);
+		return required
+			.filter((key) => !held.includes(key))
+			.map((key) => `${file}: ${judge} lacks ${key}`);
+	});
+}
+
+test("each config and preset file gives classics/skeptic and classics/consolidator every attachment key of its classics/*lens profiles", () => {
+	const files = [
+		".maestro/config.yaml",
+		...readdirSync(".maestro/presets")
+			.filter((name) => name.endsWith(".yaml"))
+			.sort()
+			.map((name) => join(".maestro/presets", name)),
+	];
+	expect(files.flatMap(missingJudgeAttachments)).toEqual([]);
+});
 
 test("requirePatch returns a changeset that holds a patch, the writer's body unchanged, an empty body when the writer failed, the review given or an empty one, and the delivered count, 0 included, and rejects one that holds none; it renders the upheld findings once, grouped by cite", () => {
 	const made = (...files: string[]) => {
