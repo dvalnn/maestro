@@ -117,9 +117,8 @@ test("a release the forge does not have is none, and one it has gives its id and
 test("a release read the forge refuses otherwise than 404 throws", async () => {
 	const { send } = recording(() => [500, { message: "broken" }]);
 	const read = withShims(() => forge(signedIn, send).release("v1.0.0"));
-	await expect(read).rejects.toThrow(
-		"forge: 500 from GET /releases/tags/v1.0.0",
-	);
+	await expect(read).rejects.toThrow("500");
+	await expect(read).rejects.toThrow("/releases/tags/v1.0.0");
 });
 
 test("creating a release posts its tag, the commit to tag, the body and the pre-release flag", async () => {

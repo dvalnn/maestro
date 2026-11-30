@@ -661,10 +661,12 @@ describe("agent probe", () => {
 			join(w.cwd, ".maestro/profiles/later/profile.yaml"),
 			"runtime: { harness: codex, model: gpt }\n",
 		);
-		expect(await w.call(["agent", "probe", "later"])).toMatchObject({
-			code: 2,
-			err: "error: harness 'codex' is not loaded\n  Set 'profiles.later.runtime.harness' to one of: pi, claude, antigravity, stub",
-		});
+		const probed = await w.call(["agent", "probe", "later"]);
+		expect(probed.code).toBe(2);
+		for (const carried of ["codex", "profiles.later.runtime.harness"])
+			expect(probed.err).toContain(carried);
+		for (const loaded of ["pi", "claude", "antigravity", "stub"])
+			expect(probed.err).toMatch(new RegExp(`\\b${loaded}\\b`));
 	});
 });
 

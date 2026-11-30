@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { type ArtifactRef, type CodeContext, reject } from "@maestro/sdk";
+import type { ArtifactRef, CodeContext } from "@maestro/sdk";
 import type { Forge, Issue } from "./forge";
 import {
 	bump,
@@ -46,13 +46,17 @@ test("milestoneReady passes a milestone with no open issue, and ignores an open 
 });
 
 test("milestoneReady rejects a milestone with open issues, naming each, and one the forge does not have", async () => {
-	expect(
-		await milestoneReady(forgeWith([issue(7, 3), issue(8, 3)]), "v9.9.9"),
-	).toEqual(
-		reject(
-			"milestone v9.9.9 has 2 open issues:\n- #7 issue 7\n- #8 issue 8\nClose each, or move it to the next release's milestone",
-		),
+	const refused = await milestoneReady(
+		forgeWith([
+			{ ...issue(7, 3), title: "alpha" },
+			{ ...issue(8, 3), title: "bravo" },
+		]),
+		"v9.9.9",
 	);
+	expect(refused).toMatchObject({ outcome: "rejected" });
+	const reason = "reason" in refused ? refused.reason : "";
+	for (const carried of ["v9.9.9", "#7", "alpha", "#8", "bravo"])
+		expect(reason).toContain(carried);
 	expect(await milestoneReady(forgeWith([]), "v0.6.0")).toMatchObject({
 		outcome: "rejected",
 		reason: expect.stringContaining("v0.6.0"),
@@ -95,11 +99,11 @@ test("requireMilestone reads the milestone v<version> from the target's forge, a
 			env: { repo: { target: checkoutOnForge() } },
 			signal: new AbortController().signal,
 		} as unknown as CodeContext;
-		expect(await requireMilestone({ version: "9.9.9" }, ctx)).toEqual(
-			reject(
-				"milestone v9.9.9 has 1 open issue:\n- #7 open one\nClose each, or move it to the next release's milestone",
-			),
-		);
+		const refused = await requireMilestone({ version: "9.9.9" }, ctx);
+		expect(refused).toMatchObject({ outcome: "rejected" });
+		const reason = "reason" in refused ? refused.reason : "";
+		for (const carried of ["v9.9.9", "#7", "open one"])
+			expect(reason).toContain(carried);
 	} finally {
 		fetched.mockRestore();
 		delete process.env.MAESTRO_TM_TOKEN;

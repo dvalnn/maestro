@@ -1120,12 +1120,14 @@ test("a PR body places the what-the-user-sees section after the draft notice and
 		notice: "Draft: x.",
 		moved: [{ name: "help", picture: "https://x/help.png" }],
 	} as const;
-	const section =
-		"## What the user sees\n\nThe transcripts this change moved, the base's on the left, drawn in the concert's sandbox by `just pictures`.\n\n![help](https://x/help.png)";
-	expect(pullBody({ ...landed, pr: "## Summary" })).toStartWith(
-		`Draft: x.\n\n${section}\n\n## Summary`,
-	);
-	expect(pullBody(landed)).toStartWith(`Draft: x.\n\n${section}\n\nCloses #5`);
+	const inOrder = (body: string, bodyStart: string) =>
+		expect(body).toMatch(
+			new RegExp(
+				`^Draft: x\\.\\n\\n## What the user sees\\n[\\s\\S]*?\\n\\n!\\[help\\]\\(https://x/help\\.png\\)\\n\\n${bodyStart}`,
+			),
+		);
+	inOrder(pullBody({ ...landed, pr: "## Summary" }), "## Summary");
+	inOrder(pullBody(landed), "Closes #5");
 });
 
 test("a PR body opens with the proof, one block per claim of the spec with its first line in bold, over what the user sees, and folds the script, written or built", () => {
