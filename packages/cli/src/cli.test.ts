@@ -718,6 +718,77 @@ describe("compose and config", () => {
 		expect(await timesOf()).toBe(5);
 	});
 
+	// Seam: compose's JSON IR and exit code when passing repeated vs comma-joined list param flags.
+	test("compose parses a list param as a repeatable flag taking each occurrence as one item", async () => {
+		const w = await world();
+		const file = join(await scratch(), "list-flags.ts");
+		await Bun.write(
+			file,
+			`import { composition, Enum, Int, List, Struct, Text } from "@maestro/sdk";
+import { hostNode } from "@maestro/sdk/host";
+
+export const listFlags = composition(
+	"list_flags",
+	{
+		params: {
+			lenses: List(Enum(["correctness", "spec", "tests"]), {
+				default: ["spec"],
+			}),
+			tags: List(Text(), { default: [] }),
+			counts: List(Int(), { default: [] }),
+			items: List(Struct({ name: Text() }), { default: [] }),
+		},
+		examples: [{}],
+	},
+	({ lenses, tags, counts, items }) =>
+		hostNode("fake.task", {
+			label: "run",
+			in: { lenses, tags, counts, items },
+		}),
+);
+`,
+		);
+		const composed = await w.call([
+			"compose",
+			file,
+			"--lenses",
+			"tests",
+			"--lenses",
+			"spec",
+			"--tags",
+			"a,b",
+			"--tags",
+			"c",
+			"--counts",
+			"5",
+			"--counts",
+			"9",
+			"--items",
+			'{"name":"one"}',
+			"--items",
+			'{"name":"two"}',
+			"--json",
+		]);
+		expect(composed.code).toBe(0);
+		expect(json(composed).plan.ir.nodes[0].literals).toEqual({
+			lenses: ["tests", "spec"],
+			tags: ["a,b", "c"],
+			counts: [5, 9],
+			items: [{ name: "one" }, { name: "two" }],
+		});
+		const comma = await w.call(["compose", file, "--lenses", "spec,tests"]);
+		expect(comma.code).toBe(2);
+		expect(comma.err).toContain("--lenses");
+		const jsonArray = await w.call([
+			"compose",
+			file,
+			"--items",
+			'[{"name":"one"}]',
+		]);
+		expect(jsonArray.code).toBe(2);
+		expect(jsonArray.err).toContain("--items");
+	});
+
 	// Seams: config's table and JSON, concert resolution and usage exits at the CLI.
 	test("config shows a concert's recorded values, sources, params and invocation from any folder", async () => {
 		const w = await world();
@@ -2777,6 +2848,77 @@ describe("help and color", () => {
 		expect(readBack(lines, at, column)).toBe(DESC);
 		const piped = (await w.call(["compose", DESCRIBED, "--help"])).out;
 		expect(piped).toContain(DESC);
+	});
+
+	// Seam: compose and perform `--help` stdout for list param defaults, and compose param validation on the printed flags.
+	test("--help prints a list param's default as repeated flags in list order, text as typed and non-text as JSON", async () => {
+		const w = await world();
+		const file = join(await scratch(), "lists.ts");
+		await Bun.write(
+			file,
+			`import { composition, Enum, Int, Json, List, Struct, Text } from "@maestro/sdk";
+import { hostNode } from "@maestro/sdk/host";
+
+export const lists = composition(
+	"lists",
+	{
+		params: {
+			lenses: List(Enum(["correctness", "spec", "tests"]), {
+				default: ["spec", "correctness"],
+			}),
+			counts: List(Int(), { default: [2, 1] }),
+			items: List(Struct({ name: Text() }), {
+				default: [{ name: "a" }, { name: "b" }],
+			}),
+			none: List(Text(), { default: [] }),
+			blank: List(Text(), { default: [""] }),
+			data: Json(
+				{
+					oneOf: [
+						{ type: "array", items: { type: "object" } },
+						{ type: "null" },
+					],
+				},
+				{ default: [{ name: "a" }, { name: "b" }] },
+			),
+		},
+		examples: [{}],
+	},
+	({ lenses, counts, items }) =>
+		hostNode("fake.task", { label: "run", in: { lenses, counts, items } }),
+);
+`,
+		);
+		const terminal = () => ({ columns: 100, rows: 40 });
+		const shown = async (verb: string) => ({
+			name: `maestro ${verb} lists.ts --help`,
+			columns: 100,
+			shown: (await w.call([verb, file, "--help"], { terminal })).out,
+		});
+		await transcript(
+			new URL("./transcripts/list-defaults.txt", import.meta.url),
+			[await shown("compose"), await shown("perform")],
+		);
+		const colored = (await w.call(["compose", file, "--help"], { terminal }))
+			.out;
+		expect(colored).toContain(
+			`${ESC}[36m--lenses${ESC}[39m spec ${ESC}[36m--lenses${ESC}[39m correctness`,
+		);
+		const helpLines = (await w.call(["compose", file, "--help"])).out.split(
+			"\n",
+		);
+		const pasted = ["--lenses", "--counts", "--items"].flatMap((flag) => {
+			const line =
+				helpLines.find((row) => row.startsWith(`  ${flag} <list>`)) ?? "";
+			return line.replace(/^ {2}--\S+ <list>\s+/, "").split(" ");
+		});
+		const composed = await w.call(["compose", file, ...pasted, "--json"]);
+		expect(composed.code).toBe(0);
+		expect(json(composed).plan.ir.nodes[0].literals).toEqual({
+			lenses: ["spec", "correctness"],
+			counts: [2, 1],
+			items: [{ name: "a" }, { name: "b" }],
+		});
 	});
 
 	// Seam: `ls --help` on a 40-column terminal, where a host's report field descriptions wrap under their column.

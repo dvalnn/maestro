@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { GraphIndex } from "@maestro/ir";
 import { fakeHost } from "@maestro/testkit";
+import { transcript } from "@maestro/transcript";
 import { cleanup, DEMO, packOf, scratch } from "./fixtures/packs";
 import { json, world } from "./fixtures/world";
 
@@ -282,6 +283,69 @@ describe("repertoire", () => {
 				"  maestro perform staffed.draft --topic <text>",
 			].join("\n"),
 		});
+	});
+
+	// Seam: repertoire <pack>.<composition> stdout and --json for list param defaults.
+	test("repertoire shows a list param's default as repeated flags in list order, and keeps the raw array in --json", async () => {
+		const w =
+			await staffed(`import { composition, Enum, Int, List, Struct, Text } from "@maestro/sdk";
+import { hostNode } from "@maestro/sdk/host";
+
+export const lists = composition(
+	"lists",
+	{
+		doc: "Checks items.",
+		params: {
+			lenses: List(Enum(["correctness", "spec", "tests"]), {
+				default: ["spec", "correctness"],
+			}),
+			counts: List(Int(), { default: [2, 1] }),
+			items: List(Struct({ name: Text() }), {
+				default: [{ name: "a" }, { name: "b" }],
+			}),
+		},
+		examples: [{}],
+	},
+	() => hostNode("fake.task", { label: "check" }),
+);
+`);
+		const terminal = () => ({ columns: 100, rows: 40 });
+		const shown = await w.call(["repertoire", "staffed.lists"], { terminal });
+		expect(shown.code).toBe(0);
+		await transcript(
+			new URL("./transcripts/list-defaults-repertoire.txt", import.meta.url),
+			[
+				{
+					name: "maestro repertoire staffed.lists",
+					columns: 100,
+					shown: shown.out,
+				},
+			],
+		);
+		const data = json(await w.call(["repertoire", "staffed.lists", "--json"]));
+		expect(data.packs[0].compositions[0].params).toEqual([
+			{
+				name: "lenses",
+				flag: "--lenses",
+				type: "list",
+				required: false,
+				default: ["spec", "correctness"],
+			},
+			{
+				name: "counts",
+				flag: "--counts",
+				type: "list",
+				required: false,
+				default: [2, 1],
+			},
+			{
+				name: "items",
+				flag: "--items",
+				type: "list",
+				required: false,
+				default: [{ name: "a" }, { name: "b" }],
+			},
+		]);
 	});
 
 	test("--json prints the same entries as one document", async () => {

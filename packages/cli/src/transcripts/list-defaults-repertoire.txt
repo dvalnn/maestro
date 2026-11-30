@@ -1,0 +1,9 @@
+## maestro repertoire staffed.lists
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+staffed.lists  Checks items.
+Params
+  --lenses <list>  --lenses spec --lenses correctness
+  --counts <list>  --counts 2 --counts 1
+  --items <list>   --items {"name":"a"} --items {"name":"b"}
+
+  maestro perform staffed.lists

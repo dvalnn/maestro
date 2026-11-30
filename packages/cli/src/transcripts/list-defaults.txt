@@ -1,0 +1,70 @@
+## maestro compose lists.ts --help
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Build a composition and check it, without performing it
+
+Usage: maestro compose <composition> [flags]  (alias: c)
+       maestro compose --concert <id> [flags]
+
+Arguments:
+  <composition>  A .ts, .js or .json file, or <pack>.<composition> as 'maestro repertoire' lists it
+
+Flags:
+      --json          Print one JSON document on stdout
+      --concert <id>  Pre-flight the graph this concert was performed from, in place of a
+                      composition
+      --out <file>    Save the IR to this file, with its code beside it
+      --plan          Print the plan in full
+      --graph         Print the graph as a Mermaid flowchart
+      --flow          Draw the authored flow in place of every data path, and set --graph
+                      (experimental)
+
+Params
+  --lenses <list>  --lenses spec --lenses correctness
+  --counts <list>  --counts 2 --counts 1
+  --items <list>   --items {"name":"a"} --items {"name":"b"}
+  --none <list>
+  --blank <list>   --blank ""
+  --data <json>    [{"name":"a"},{"name":"b"}]
+
+Examples:
+  # Pre-flight a pack's composition
+  maestro compose classics.build_then_repair --request "Add a --verbose flag"
+  # Show the plan a concert was performed from
+  maestro compose --concert 7f3c2a --plan
+
+Common flags: --preset, -c/--config, --color, --debug, -h/--help (see 'maestro --help')
+
+## maestro perform lists.ts --help
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Perform a composition as a concert
+
+Usage: maestro perform <composition> [flags]  (alias: p)
+
+Arguments:
+  <composition>  A .ts, .js or .json file, or <pack>.<composition> as 'maestro repertoire' lists it
+
+Flags:
+      --json          Print one JSON document on stdout
+      --tour <slug>   Put the concert on this tour (default: MAESTRO_TOUR)
+      --title <text>  Give the concert a title
+      --detach        Run the concert in the background: print its id once it starts, then exit
+
+Params
+  --lenses <list>  --lenses spec --lenses correctness
+  --counts <list>  --counts 2 --counts 1
+  --items <list>   --items {"name":"a"} --items {"name":"b"}
+  --none <list>
+  --blank <list>   --blank ""
+  --data <json>    [{"name":"a"},{"name":"b"}]
+
+Examples:
+  # Perform a pack's composition with one of its params
+  maestro perform classics.build_then_repair --request "Add a --verbose flag"
+  # Rehearse with the stub preset, which spends nothing
+  maestro perform .maestro/slice.ts --preset stub --request "Add a --verbose flag"
+  # Put the concert on a tour, with a title
+  maestro perform classics.build_then_repair --request "Add a --verbose flag" --tour epic.story --title "Verbose flag"
+  # Start it in the background, then wait for it
+  id=$(maestro perform classics.build_then_repair --request "Add a --verbose flag" --detach) && maestro wait "$id"
+
+Common flags: --preset, -c/--config, --color, --debug, -h/--help (see 'maestro --help')

@@ -186,18 +186,27 @@ export function paramEntries(composition: Described): ParamEntry[] {
 export const flagUsage = (p: ParamEntry) =>
 	p.type === TYPE_LABELS.boolean ? p.flag : `${p.flag} <${p.type}>`;
 
-/** A default as typed: a list of plain values comma-joined, text as is, anything else as JSON. */
-function shownDefault(value: unknown): string {
-	if (typeof value === "string" && value !== "") return value;
-	if (Array.isArray(value) && value.every((v) => !isPlainObject(v)))
-		return value.join(",");
-	return JSON.stringify(value);
+/** An item as one flag occurrence takes it: text as is, anything else as JSON. */
+function shownItem(value: unknown): string {
+	return typeof value === "string" && value !== ""
+		? value
+		: JSON.stringify(value);
+}
+
+/** A default as typed: a list's items as its flag repeated per item (an empty list as nothing), anything else as one item. */
+function shownDefault(p: ParamEntry, value: unknown, color: boolean): string {
+	if (p.type !== TYPE_LABELS.array || !Array.isArray(value))
+		return shownItem(value);
+	const flag = paint("cyan", p.flag, color);
+	return value.map((v) => `${flag} ${shownItem(v)}`).join(" ");
 }
 
 /** What a param falls back to when absent: nothing (`required`), its default, or `optional`. */
-function fallback(p: ParamEntry): string {
+function fallback(p: ParamEntry, color: boolean): string {
 	if (p.required) return "required";
-	return p.default === undefined ? "optional" : shownDefault(p.default);
+	return p.default === undefined
+		? "optional"
+		: shownDefault(p, p.default, color);
 }
 
 /**
@@ -213,7 +222,7 @@ export function paramsBlock(
 	if (!params.length) return undefined;
 	const rows = params.map((p) => [
 		`  ${paint("cyan", flagUsage(p), color)}`,
-		fallback(p),
+		fallback(p, color),
 		p.description ?? "",
 	]);
 	return `${paint("bold", "Params", color)}\n${table(rows, false, wrapping(columns))}`;
