@@ -855,21 +855,24 @@ const ownerOf = (graph: GraphIndex, id: string) => ({
 	composition: graph.compositionOf(id),
 });
 
-/** How to fix `path`, a key of `composition` claimed by no seat: its `near` seat, else the seat keys there or here. */
+/** How to fix `path`, a key of `composition` claimed by no seat: its `near` seat, else the seat keys there or here, with how to list them for `composition` or the `root` one. */
 function unseatedFix(
 	path: string,
 	composition: string,
 	near: string | undefined,
 	names: readonly string[],
 	keys: readonly string[],
+	root: string,
 ): string {
 	if (near !== undefined)
 		return `Did you mean '${SEATS}.${composition}/${near}'? Rename '${path}' to '${SEATS}.${composition}/${near}'`;
 	const remove = `Remove '${path}' from the config`;
+	const plan = (held: string) =>
+		`list its seat keys with 'maestro compose ${held.replace("/", ".")} --plan'`;
 	if (names.length)
-		return `${remove}, or name a seat of '${composition}': ${listed(names.map((n) => `${composition}/${n}`))}`;
+		return `${remove}, or name a seat of '${composition}': ${listed(names.map((n) => `${composition}/${n}`))}; ${plan(composition)}`;
 	return keys.length
-		? `${remove}, or name a seat here: ${listed(keys)}`
+		? `${remove}, or name a seat here: ${listed(keys)}; ${plan(root)}`
 		: `${remove}: this concert seats no agent`;
 }
 
@@ -906,6 +909,7 @@ function unseated(
 			closest(seat, names),
 			names,
 			keys,
+			`${graph.pack}/${graph.compositionOf("")}`,
 		);
 		return [
 			configDiagnostic(

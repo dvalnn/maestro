@@ -224,7 +224,9 @@ describe("compose", () => {
 			[
 				"HOST.seat",
 				"config key 'seats.test/repair/reviewer' is claimed by no seat of composition 'test/repair'",
-				"Remove 'seats.test/repair/reviewer' from the config, or name a seat of 'test/repair': 'test/repair/builder'",
+				expect.stringMatching(
+					/^(?=.*'test\/repair\/builder')(?=.*maestro compose test\.repair --plan)/,
+				),
 			],
 			[
 				"HOST.seat",
@@ -275,7 +277,9 @@ describe("compose", () => {
 			[
 				"HOST.seat",
 				"config key 'seats.test/lint/builder' is claimed by no seat of composition 'test/lint'",
-				"Remove 'seats.test/lint/builder' from the config, or name a seat here: 'test/toy/builder'",
+				expect.stringMatching(
+					/^(?=.*'test\/toy\/builder')(?=.*maestro compose test\.toy --plan)/,
+				),
 			],
 		]);
 	});
@@ -351,6 +355,7 @@ describe("compose", () => {
 	test.each([
 		["its composition and seat", "repair/builder"],
 		["one segment", "builder"],
+		["a file name", "repair.ts"],
 		["four segments", "test/repair/builder/x"],
 	])(
 		"refuses a seats key without its pack at pre-flight: %s",
