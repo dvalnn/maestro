@@ -14,6 +14,7 @@ Place that evidence where it serves the reader, each piece by a marker. Give a m
 line before and after it, never inside a list:
 
 - `<!-- evidence: P1 -->` for a claim's result in `proof`, `1.json` being `P1`;
+- `<!-- evidence: H1 -->` for a hand run in the spec's By hand, shown as a task item the owner ticks;
 - `<!-- evidence: tests -->` for the line on which of the change's tests fail on the base, from `guards`;
 - `<!-- evidence: seen help -->` for a transcript in `seen` that holds `help.diff` or `help.png`.
 
@@ -80,7 +81,8 @@ go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the 
 
 - **Built** answers each part of Asked, one outcome it names, its "so that" included. Say what now holds, then the
   evidence that shows it: a placed marker, or a test named by file and case. A part nothing measured reads
-  `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. Never drop such a part, nor
+  `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. A part the spec gives a hand run
+  reads `Not measured: <the part>. No lane can reach it; run it by hand:`, then its marker. Never drop such a part, nor
   answer it with evidence that shows something less. Built gives no requirement count: the Requirements fold's summary
   does.
 - **Your call** is a drift the owner must choose on, such as a requirement met otherwise than written, a decision taken

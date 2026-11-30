@@ -327,7 +327,8 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   review judges the tests like any other. The writer reads the map in a direct body's Evidence and a specced body's
   Requirements fold. An encore runs with no tester, `-c classics.build.testFirst=false`, as the change it continues
   already holds the tests: its builder continues the last one's session.
-- **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is.
+- **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is. For
+  what no lane can reach, it names up to two hand runs in By hand instead, which no prover runs.
   `.maestro/triage/prompts/planner.md` owns what makes a claim.
   - With claims, the slice composes a `prover` after the last review and a `proved` check, tolerated as `seen` and
     `guarded` are. The prover works on a fork of the reviewed lane, so `.proof/` never enters the changeset.
@@ -463,10 +464,13 @@ flowchart TD
   official reviewer who requested changes on the PR to review it again, before the ticket moves to `in-review`, so a
   tick cut in between lands and answers again.
 - **Placed evidence.** The writer places evidence where it serves the reader, by a marker line per piece.
-  `<!-- evidence: P<n> -->` places a claim's result, `<!-- evidence: tests -->` the tests line and
-  `<!-- evidence: seen <name> -->` a moved transcript. The tick swaps each marker for the block it would show in its own
-  place, once, after the 40-line cap. What the writer places nowhere keeps its own place. A marker that names nothing,
-  or a piece already placed, stays a comment the forge hides.
+  `<!-- evidence: P<n> -->` places a claim's result, `<!-- evidence: H<n> -->` a hand run as a task item,
+  `<!-- evidence: tests -->` the tests line and `<!-- evidence: seen <name> -->` a moved transcript. The tick swaps each
+  marker for the block it would show in its own place, once, after the 40-line cap. What the writer places nowhere keeps
+  its own place. A marker that names nothing, or a piece already placed, stays a comment the forge hides.
+- **By hand in the PR.** A spec's hand runs are commands the owner runs for what no lane can reach; the prover skips
+  them. Those the writer did not place show under `## By hand`, after Proof, as `- [ ] **H<n>**` task items. Nothing
+  waits on the ticks.
 - **Proof in the PR.** When the spec has claims the writer did not place, the body opens with `## Proof`, after any
   draft and interim notice. "What the user sees", when the writer leaves a moved transcript unplaced, and the writer's
   body follow.
@@ -597,6 +601,10 @@ Subject: `<subject>`
 #### Proof
 
 - **P<n>** <claim>
+
+#### By hand
+
+- **H<n>** <run>. It shows: <shows>
 
 #### Shape
 

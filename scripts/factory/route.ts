@@ -7,6 +7,7 @@ import { KINDS } from "../../.maestro/masterclass/kinds";
 import type { Risk } from "../../.maestro/triage/risk";
 import {
 	type Child,
+	type HandRun,
 	type Question,
 	type Spec,
 	Triage,
@@ -337,10 +338,11 @@ const figureLines = ({ kind, caption, source, notes }: Figure) => [
 const shapeLines = (figures: readonly Figure[]) =>
 	figures.flatMap((f, i) => [...(i ? [""] : []), ...figureLines(f)]);
 
-/** The sections the owner approves a spec by, each it has: requirements, proof, shape, decisions, consequences, left out. */
+/** The sections the owner approves a spec by, each it has: requirements, proof, by hand, shape, decisions, consequences, left out. */
 const designSections = (spec: Spec) => [
 	...section("Requirements", numberedLines("R", spec.requirements ?? [])),
 	...section("Proof", numberedLines("P", spec.proof ?? [])),
+	...section("By hand", numberedLines("H", (spec.byHand ?? []).map(handLine))),
 	...section("Shape", shapeLines(spec.figures ?? [])),
 	...section("Decisions", pointLines(spec.decisions)),
 	...section("Consequences", spec.consequences ? [spec.consequences] : []),
@@ -1026,6 +1028,17 @@ function proofSection(landed: Landed, placed: ReadonlySet<string>) {
 	].join("\n");
 }
 
+/** The "By hand" section: each of the spec's hand runs the writer did not place, as task items the owner ticks. */
+function byHandSection(landed: Landed, placed: ReadonlySet<string>) {
+	const left = (landed.result.spec?.byHand ?? [])
+		.map((h, i) => [handKey(i + 1), h] as const)
+		.filter(([key]) => !placed.has(key));
+	if (!left.length) return undefined;
+	return ["## By hand", "", ...left.map(([key, h]) => handItem(key, h))].join(
+		"\n",
+	);
+}
+
 const SCRIPT_LANGUAGES = ["sh", "py", "ts", "js", "json"];
 
 /** The scripts that made the proof, folded, each under its name; none when the spec has no claims or the prover left no script. */
@@ -1160,10 +1173,19 @@ const closing = ({ issue, result }: Landed) =>
 /** A marker line where the writer places a piece of evidence, by its key. */
 const EVIDENCE = /^<!-- evidence: (.+?) -->$/;
 
-/** The keys a marker names: a claim by its number, the tests line, a moved transcript by its name. */
+/** The keys a marker names: a claim or hand run by its number, the tests line, a moved transcript by its name. */
 const claimKey = (n: number) => `P${n}`;
 const TESTS_KEY = "tests";
+const handKey = (n: number) => `H${n}`;
 const seenKey = (name: string) => `seen ${name}`;
+
+/** A hand run as one line: the command, then what it shows. */
+const handLine = ({ run, shows }: HandRun) =>
+	`${run.replace(/\.$/, "")}. It shows: ${shows}`;
+
+/** A hand run as a task item the owner ticks once it ran. */
+const handItem = (key: string, h: HandRun) =>
+	`- [ ] **${key}** ${continued(handLine(h), "  ")}`;
 
 /** The evidence a writer may place, by its marker's key. */
 function evidenceOf(landed: Landed) {
@@ -1172,6 +1194,9 @@ function evidenceOf(landed: Landed) {
 	return new Map<string, string>([
 		...(landed.result.spec?.proof ?? []).map(
 			(_, i) => [claimKey(i + 1), joined(claimBlock(landed, i + 1))] as const,
+		),
+		...(landed.result.spec?.byHand ?? []).map(
+			(h, i) => [handKey(i + 1), handItem(handKey(i + 1), h)] as const,
 		),
 		...(tests.length ? [[TESTS_KEY, joined(tests)] as const] : []),
 		...(landed.moved ?? []).map(
@@ -1244,6 +1269,7 @@ export function pullBody(landed: Landed) {
 		landed.notice,
 		landed.interim && INTERIM,
 		proofSection(landed, placed),
+		byHandSection(landed, placed),
 		seenSection(
 			(landed.moved ?? []).filter((m) => !placed.has(seenKey(m.name))),
 		),

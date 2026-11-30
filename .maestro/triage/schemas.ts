@@ -124,6 +124,14 @@ const Proof = Json<string[]>({
 	items: Text().schema,
 	maxItems: MAX_PROOF,
 });
+/** The most hand runs a spec holds: a command the owner runs for what no lane can reach, and what it shows. */
+const MAX_BY_HAND = 2;
+const HandRun = Struct({ run: Text(), shows: Text() });
+const ByHand = Json<ValueOf<typeof HandRun>[]>({
+	type: "array",
+	items: HandRun.schema,
+	maxItems: MAX_BY_HAND,
+});
 const SPEC_FIELDS = {
 	what: Text(),
 	decisions: List(Point),
@@ -133,7 +141,7 @@ const SPEC_FIELDS = {
 /** The planner's spec: `requirements` in EARS, numbered R1 on by position. */
 const SpecPart = shape(
 	{ ...SPEC_FIELDS, requirements: List(Text()), consequences: Text() },
-	{ figures: Figures, proof: Proof },
+	{ figures: Figures, proof: Proof, byHand: ByHand },
 );
 /** A triage spec; a direct ruling's is marked `brief` and has no figures or consequences. */
 const Spec = shape(
@@ -143,10 +151,12 @@ const Spec = shape(
 		figures: Figures,
 		consequences: Text(),
 		proof: Proof,
+		byHand: ByHand,
 		brief: Bool(),
 	},
 );
 export type Spec = ValueOf<typeof Spec>;
+export type HandRun = ValueOf<typeof HandRun>;
 const Child = Struct({
 	title: Text(),
 	body: Text(),

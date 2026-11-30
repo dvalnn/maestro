@@ -353,6 +353,7 @@ const reviewed = {
 	what: "Greet by name.",
 	requirements: ["When given a name, greet.sh shall greet it.", "Bare\nstays."],
 	proof: ["greet.sh prints a name.", "A bare run\nstill works."],
+	byHand: [{ run: "Run greet.sh", shows: "a greeting" }],
 	figures: [
 		{
 			kind: "seams" as const,
@@ -415,6 +416,10 @@ test("a spec comment reads in order without an Acceptance section", () => {
 			"- **P1** greet.sh prints a name.",
 			"- **P2** A bare run",
 			"  still works.",
+			"",
+			"#### By hand",
+			"",
+			"- **H1** Run greet.sh. It shows: a greeting",
 			"",
 			"#### Shape",
 			"",
@@ -1216,7 +1221,14 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 			green: [],
 		},
 		result: result("ready-for-agent", {
-			spec: { ...spec, proof: ["a", "b", "c"] },
+			spec: {
+				...spec,
+				proof: ["a", "b", "c"],
+				byHand: [
+					{ run: "run one.", shows: "it ends ok" },
+					{ run: "run two", shows: "it names Gemini" },
+				],
+			},
 		}),
 		moved: [
 			{ name: "help", picture: "https://x/help.png" },
@@ -1237,13 +1249,15 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 			// 34 visible lines, then 6: the writer's own 40 fit the cap; with P3's three lines placed they would not.
 			"## Verdict",
 			"",
-			...Array.from({ length: 30 }, (_, i) => `line ${i}`),
+			...Array.from({ length: 28 }, (_, i) => `line ${i}`),
 			"",
 			"<!-- evidence: tests -->",
 			"",
 			"<!-- evidence: seen help -->",
 			"",
 			"<!-- evidence: P3 -->",
+			"",
+			"<!-- evidence: H1 -->",
 			"",
 			"## Shape",
 			"",
@@ -1267,7 +1281,7 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	});
 	const at = (text: string) => body.indexOf(text);
 	// Placed where the writer put them, in the order it chose.
-	expect(at("line 29")).toBeLessThan(at("**Tests:**"));
+	expect(at("line 27")).toBeLessThan(at("**Tests:**"));
 	expect(at("**Tests:**")).toBeLessThan(at("![help]"));
 	expect(at("![help]")).toBeLessThan(at("**P3: Three.**"));
 	// Set apart by blank lines, so a block right under the writer's text still renders.
@@ -1275,7 +1289,14 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	// Each once: the tick adds no tests line of its own, and the Proof and seen sections hold only what was left.
 	expect(body.split("**Tests:**").length).toBe(2);
 	expect(body.split("**P2: Two.**").length).toBe(2);
-	expect(body).toStartWith("## Proof\n\n**P1: One.**\n\n## What the user sees");
+	expect(body).toStartWith(
+		"## Proof\n\n**P1: One.**\n\n## By hand\n\n- [ ] **H2** run two. It shows: it names Gemini\n\n## What the user sees",
+	);
+	// A hand run is a task item where the writer put it, and once.
+	expect(at("**P3: Three.**")).toBeLessThan(
+		at("- [ ] **H1** run one. It shows: it ends ok"),
+	);
+	expect(body.split("**H1**").length).toBe(2);
 	expect(at("![watch]")).toBeLessThan(at("## Verdict"));
 	expect(body.split("![help]").length).toBe(2);
 	expect(body).toContain("<!-- evidence: P2 -->");

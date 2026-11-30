@@ -13,6 +13,7 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
     "what": "the problem, why now and the change that meets it",
     "requirements": ["When <trigger>, the <system> shall <response>."],
     "proof": ["one claim from the need's so-that, in a sentence"],
+    "byHand": [{ "run": "a command to run, as a sentence", "shows": "what it shows when the change works" }],
     "figures": [
       { "kind": "seams", "caption": "Red: an edge that goes.", "source": "flowchart LR ...", "notes": ["one fact"] }
     ],
@@ -60,6 +61,10 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
   leave it out when a test pins the need. A prover measures each claim on the base and on the change. So a claim names
   what differs between the two, or what stays the same. Never claim what the gate shows on every change, such as
   `just check` passing.
+- `byHand`: zero to two hand runs, for a "so that" no lane can reach. Examples are a nested perform, a real harness
+  login, or a network or forge the sandbox lacks. Each names a command the owner runs, in a sentence, not an argv. It
+  says what the command shows when the change works. Never write one for what a claim or a test can reach. Never put a
+  smaller claim in its place.
 - `figures`: the change's shape, drawn before the decisions are written, by Figures below. Leave it out when nothing
   fits.
 - `consequences`: a short paragraph or a line: what the change makes easier or harder, and its cost.
