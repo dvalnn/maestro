@@ -367,30 +367,24 @@ describe("an IR file", () => {
 			"a module whose bytes differ from its codeHash",
 			(text: string) => `${text}\n`,
 			false,
-			/: module 'greet.ts' has codeHash sha256:\w+, not the sha256:54d8\w+ the IR names$/,
-			"Rebuild the pack, or recompute the IR's codeHash",
+			/'greet\.ts'.*sha256:\w+.*sha256:54d8\w+/,
+			/codeHash/,
 		],
 		[
 			"a module that imports a file its codeHash does not cover",
 			(text: string) => `import "./helper";\n${text}`,
 			true,
-			/: module 'greet.ts' imports '.\/helper', which its codeHash does not cover$/,
-			"Bundle it, e.g. through `maestro compose --out`",
+			/'greet\.ts'.*'\.\/helper'/,
+			/maestro compose --out/,
 		],
 		[
 			"a module that imports the SDK's loader subpath",
 			(text: string) => `import "@maestro/sdk/loader";\n${text}`,
 			true,
-			/: module 'greet.ts' imports '@maestro\/sdk\/loader', which its codeHash does not cover$/,
-			"Bundle it, e.g. through `maestro compose --out`",
+			/'greet\.ts'.*'@maestro\/sdk\/loader'/,
+			/maestro compose --out/,
 		],
-		[
-			"a missing module",
-			undefined,
-			false,
-			/: module \S+\/greet.ts not found$/,
-			"Restore it, or fix the module the IR names",
-		],
+		["a missing module", undefined, false, /\S+\/greet\.ts/, /\S/],
 	])(
 		"refuses %s before any node starts",
 		async (_, edit, rehash, message, hint) => {
@@ -408,11 +402,13 @@ describe("an IR file", () => {
 				rehash ? await withCurrentHashes(ir, loader.codeHash) : ir,
 				loader,
 			);
-			expect(
-				result.ok
-					? []
-					: result.diagnostics.map((d) => [d.code, d.message, d.hint]),
-			).toEqual([["SCOPE.export", expect.stringMatching(message), hint]]);
+			expect(result.ok ? [] : result.diagnostics).toMatchObject([
+				{
+					code: "SCOPE.export",
+					message: expect.stringMatching(message),
+					hint: expect.stringMatching(hint),
+				},
+			]);
 		},
 	);
 

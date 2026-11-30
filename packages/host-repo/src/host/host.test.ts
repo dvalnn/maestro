@@ -23,6 +23,7 @@ import { openSession, openTarget } from "./store";
 import {
 	APPROVED,
 	agentOn,
+	carrying,
 	changed,
 	cleanup,
 	commitTo,
@@ -130,25 +131,29 @@ describe("compose", () => {
 			caps: {},
 		});
 		expect(composed.ok).toBe(false);
-		const found = composed.ok
-			? []
-			: composed.diagnostics.map((d) => [d.code, d.node, d.message]);
-		expect(found).toEqual([
-			[
-				"HOST.lane",
-				"c",
-				"'c' extends 'a.lane', which 'b' extends too; a version is extended at most once",
-			],
-			[
-				"HOST.lane",
-				"f",
-				"'f' extends 'm.lane', a version of target commits, which only a fork or a read can take",
-			],
-			[
-				"HOST.session",
-				"c",
-				"'c' runs profile other on harness 'other' and continues the session of 'a', profile builder on harness 'stub'; a session runs on one harness",
-			],
+		expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+			{
+				code: "HOST.lane",
+				node: "c",
+				message: carrying("'c'", "'a.lane'", "'b'"),
+			},
+			{
+				code: "HOST.lane",
+				node: "f",
+				message: carrying("'f'", "'m.lane'"),
+			},
+			{
+				code: "HOST.session",
+				node: "c",
+				message: carrying(
+					"'c'",
+					"other",
+					"'other'",
+					"'a'",
+					"builder",
+					"'stub'",
+				),
+			},
 		]);
 		expect(requests).toEqual([]);
 	});
@@ -178,11 +183,9 @@ describe("compose", () => {
 			loadCode: noCode,
 			caps: {},
 		});
-		expect(
-			composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.message]),
-		).toEqual([
-			["CFG.schema", "config 'profiles.Foo' is not an allowed name"],
-			["CFG.schema", "config 'profiles.a/b/c' is not an allowed name"],
+		expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+			{ code: "CFG.schema", message: carrying("'profiles.Foo'") },
+			{ code: "CFG.schema", message: carrying("'profiles.a/b/c'") },
 		]);
 	});
 
@@ -206,33 +209,33 @@ describe("compose", () => {
 			loadCode: noCode,
 			caps: {},
 		});
-		expect(
-			composed.ok
-				? []
-				: composed.diagnostics.map((d) => [d.code, d.message, d.hint]),
-		).toEqual([
-			[
-				"HOST.profile",
-				"profile nope is in no profile root",
-				expect.stringContaining("name another profile"),
-			],
-			[
-				"HOST.seat",
-				"config key 'seats.test/repair/biulder' is claimed by no seat of composition 'test/repair'",
-				"Did you mean 'seats.test/repair/builder'? Rename 'seats.test/repair/biulder' to 'seats.test/repair/builder'",
-			],
-			[
-				"HOST.seat",
-				"config key 'seats.test/repair/reviewer' is claimed by no seat of composition 'test/repair'",
-				expect.stringMatching(
-					/^(?=.*'test\/repair\/builder')(?=.*maestro compose test\.repair --plan)/,
+		expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+			{
+				code: "HOST.profile",
+				message: carrying("nope"),
+				hint: carrying("profiles/nope/profile.yaml"),
+			},
+			{
+				code: "HOST.seat",
+				message: carrying("'seats.test/repair/biulder'", "'test/repair'"),
+				hint: carrying(
+					"'seats.test/repair/builder'",
+					"'seats.test/repair/biulder'",
 				),
-			],
-			[
-				"HOST.seat",
-				"config key 'seats.test/toy/biulder' is claimed by no seat of composition 'test/toy'",
-				"Did you mean 'seats.test/toy/builder'? Rename 'seats.test/toy/biulder' to 'seats.test/toy/builder'",
-			],
+			},
+			{
+				code: "HOST.seat",
+				message: carrying("'seats.test/repair/reviewer'", "'test/repair'"),
+				hint: carrying(
+					"'test/repair/builder'",
+					"maestro compose test.repair --plan",
+				),
+			},
+			{
+				code: "HOST.seat",
+				message: carrying("'seats.test/toy/biulder'", "'test/toy'"),
+				hint: carrying("'seats.test/toy/builder'", "'seats.test/toy/biulder'"),
+			},
 		]);
 	});
 
@@ -269,18 +272,12 @@ describe("compose", () => {
 			loadCode: noCode,
 			caps: {},
 		});
-		expect(
-			composed.ok
-				? []
-				: composed.diagnostics.map((d) => [d.code, d.message, d.hint]),
-		).toEqual([
-			[
-				"HOST.seat",
-				"config key 'seats.test/lint/builder' is claimed by no seat of composition 'test/lint'",
-				expect.stringMatching(
-					/^(?=.*'test\/toy\/builder')(?=.*maestro compose test\.toy --plan)/,
-				),
-			],
+		expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+			{
+				code: "HOST.seat",
+				message: carrying("'seats.test/lint/builder'", "'test/lint'"),
+				hint: carrying("'test/toy/builder'", "maestro compose test.toy --plan"),
+			},
 		]);
 	});
 
@@ -338,16 +335,12 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok
-					? []
-					: composed.diagnostics.map((d) => [d.code, d.message, d.hint]),
-			).toEqual([
-				[
-					"HOST.seat",
-					"config key 'seats.test/toy/builder' is claimed by no seat of composition 'test/toy'",
-					"Remove 'seats.test/toy/builder' from the config: this concert seats no agent",
-				],
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{
+					code: "HOST.seat",
+					message: carrying("'seats.test/toy/builder'", "'test/toy'"),
+					hint: carrying("'seats.test/toy/builder'"),
+				},
 			]);
 		},
 	);
@@ -371,10 +364,8 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.message]),
-			).toEqual([
-				["CFG.schema", `config 'seats.${key}' is not an allowed name`],
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{ code: "CFG.schema", message: carrying(`'seats.${key}'`) },
 			]);
 		},
 	);
@@ -425,17 +416,15 @@ describe("compose", () => {
 		literals: task,
 		session: from,
 	});
-	/** A row: the nodes after `root`, the result node, where the loop `lp` starts if any, and the messages. */
-	type Row = [string, NodeSpec[], string, string | undefined, string[]];
+	/** A row: the nodes after `root`, the result node, where the loop `lp` starts if any, and the names each message carries. */
+	type Row = [string, NodeSpec[], string, string | undefined, string[][]];
 	test.each([
 		[
 			"two agents continue one session",
 			[continuer("a", "root"), continuer("b", "root")],
 			"b",
 			undefined,
-			[
-				"'b' continues the session of 'root', which 'a' continues too, neither after the other; a session has one runner at a time",
-			],
+			[["'b'", "'root'", "'a'"]],
 		],
 		[
 			"a chain continues one session, each from the one before",
@@ -456,13 +445,11 @@ describe("compose", () => {
 			[writer, continuer("lp/step", "root"), continuer("r", "lp", "other")],
 			"r",
 			"w",
-			[
-				"'r' runs profile other on harness 'other' and continues the session of 'lp/step', profile builder on harness 'stub'; a session runs on one harness",
-			],
+			[["'r'", "other", "'other'", "'lp/step'", "builder", "'stub'"]],
 		],
 	] as Row[])(
 		"when %s, compose rules on the session",
-		async (_, nodes, result, start, messages) => {
+		async (_, nodes, result, start, needles) => {
 			const { host } = stubHost(() => [OK]);
 			const specs: NodeSpec[] = [
 				{
@@ -483,9 +470,12 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.message]),
-			).toEqual(messages.map((m) => ["HOST.session", m]));
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject(
+				needles.map((n) => ({
+					code: "HOST.session",
+					message: carrying(...n),
+				})),
+			);
 		},
 	);
 
@@ -595,13 +585,18 @@ describe("compose", () => {
 			loadCode: noCode,
 			caps: {},
 		});
-		expect(
-			composed.ok ? [] : composed.diagnostics.map((d) => [d.message, d.hint]),
-		).toEqual([
-			[
-				"profiles.shared.context.at: no context window is known for other model 'none' (from -c profiles.shared.context.at)",
-				"Set that key, or !delete it, with -c on the resume",
-			],
+		const diagnostics = composed.ok ? [] : composed.diagnostics;
+		// The key leads the message and its source closes it.
+		const key = "profiles.shared.context.at";
+		const text = diagnostics[0]?.message ?? "";
+		expect(text.startsWith(`${key}: `)).toBe(true);
+		expect(text.endsWith(`(from -c ${key})`)).toBe(true);
+		expect(text.split(key)).toHaveLength(3);
+		expect(diagnostics).toMatchObject([
+			{
+				message: carrying("'none'", "other"),
+				hint: carrying("!delete", "-c"),
+			},
 		]);
 	});
 
@@ -649,142 +644,138 @@ describe("compose", () => {
 			"a profile no root holds",
 			agentOn(fresh, "nobody"),
 			"HOST.profile",
-			expect.stringMatching(
-				/^Create \/.+\/profiles\/nobody\/profile\.yaml, or name another profile$/,
-			),
+			["profiles/nobody/profile.yaml"],
 			toyTarget,
 		],
 		[
 			"a profile on a harness not loaded",
 			agentOn(fresh, "gone"),
 			"HOST.harness",
-			"Set 'profiles.gone.runtime.harness' to one of: 'stub', 'other', 'kit'",
+			["'profiles.gone.runtime.harness'", "'stub'", "'other'", "'kit'"],
 			toyTarget,
 			{},
-			"profile gone runs on harness 'gone', which is not loaded",
+			["gone", "'gone'"],
 		],
 		[
 			"a profile with no model",
 			agentOn(fresh, "modelless"),
 			"HOST.profile",
-			"Set profiles.modelless.runtime.model",
+			["profiles.modelless.runtime.model"],
 			toyTarget,
 		],
 		[
 			"a profile its harness cannot honour",
 			agentOn(fresh, "deep"),
 			"HOST.runtime",
-			"Use one of: low",
+			["low"],
 			toyTarget,
 			{},
-			"profiles.deep.runtime.thinking: other has no thinking level 'max'",
+			["profiles.deep.runtime.thinking", "other", "'max'"],
 		],
 		[
 			"a context trigger in percent of a model whose window is not known",
 			agentOn(fresh, "shared"),
 			"HOST.runtime",
-			"Run maestro agent probe shared, or write at in tokens",
+			["maestro agent probe shared"],
 			toyTarget,
 			{},
-			"profiles.shared.context.at: no context window is known for other model 'none'",
+			["profiles.shared.context.at", "other", "'none'"],
 		],
 		[
 			"a problem whose fix names the profile",
 			agentOn(fresh, "naming"),
 			"HOST.runtime",
-			"Run maestro agent show naming",
+			["maestro agent show naming"],
 			toyTarget,
 			{},
-			"profiles.naming.context.at: other takes no such at",
+			["profiles.naming.context.at", "other"],
 		],
 		[
 			"a capped compaction on a harness that reports none",
 			agentOn(fresh, "capped"),
 			"HOST.runtime",
-			"Drop context.max, or use strategy handoff",
+			["context.max", "handoff"],
 			toyTarget,
 			{},
-			"profiles.capped.context.max: other reports no compaction, so it cannot be capped",
+			["profiles.capped.context.max", "other"],
 		],
 		[
 			"a profile whose file binds host paths",
 			agentOn(fresh, "bound"),
 			"HOST.profile",
-			expect.stringMatching(
-				/and set it in config under 'profiles\.bound\.readOnly'$/,
-			),
+			["'profiles.bound.readOnly'"],
 			toyTarget,
 		],
 		[
 			"a profile attachment named after the agent's own port",
 			agentOn(fresh, "clash"),
 			"HOST.attachment",
-			"Rename attachment 'prompt' in profile clash",
+			["'prompt'", "clash"],
 			toyTarget,
 		],
 		[
 			"a profile attachment named after the directory of earlier copies",
 			agentOn(fresh, "nested"),
 			"HOST.attachment",
-			"Rename attachment 'previous' in profile nested",
+			["'previous'", "nested"],
 			toyTarget,
 			{},
-			"profile nested attaches 'previous', which 'x' reserves",
+			["nested", "'previous'", "'x'"],
 		],
 		[
 			"harness extras on a harness without an extras check",
 			agentOn(fresh, "stub-extras"),
 			"HOST.runtime",
-			"Drop harnessExtras from profile stub-extras, or run it on a harness that takes them",
+			["harnessExtras", "stub-extras"],
 			toyTarget,
 			{},
-			"profiles.stub-extras.harnessExtras: stub takes no harness extras",
+			["profiles.stub-extras.harnessExtras", "stub"],
 		],
 		[
 			"an extras entry named like a file its harness writes itself",
 			agentOn(fresh, "kit-clash"),
 			"HOST.runtime",
-			"Rename or drop settings.json in the extras directory",
+			["settings.json"],
 			toyTarget,
 			{},
-			"profiles.kit-clash.harnessExtras: extras entry settings.json is a file kit writes itself",
+			["profiles.kit-clash.harnessExtras", "settings.json", "kit"],
 		],
 		[
 			"a missing read-only bind of its profile",
 			agentOn(fresh),
 			"HOST.bind",
-			"Create it, or drop the bind",
+			[],
 			toyTarget,
 			{ profiles: { builder: { readOnly: ["/no/such/path"] } } },
-			"profile builder read-only bind",
+			["builder"],
 		],
 		[
 			"a profile attachment config points at a missing path",
 			agentOn(fresh),
 			"HOST.bind",
-			"Create it, or drop the bind",
+			[],
 			toyTarget,
 			{
 				profiles: {
 					builder: { attachments: { kb: { path: "/no/such/kb", hint: "x" } } },
 				},
 			},
-			"profiles.builder.attachments.kb.path '/no/such/kb' does not exist",
+			["profiles.builder.attachments.kb.path", "'/no/such/kb'"],
 		],
 		[
 			"a profile config tunes that no root holds",
 			agentOn(fresh),
 			"HOST.profile",
-			"Did you mean 'builder'?",
+			["'builder'"],
 			toyTarget,
 			{ profiles: { buildr: {} } },
-			"config 'profiles.buildr' tunes profile 'buildr', which no profile root holds",
+			["'profiles.buildr'", "'buildr'"],
 		],
 		[
 			"config roles, which profiles replace",
 			agentOn(fresh),
 			"HOST.roles",
-			"Move each role's fields under 'profiles.<profile>.runtime', and drop 'roles'",
+			["'profiles.<profile>.runtime'", "'roles'"],
 			toyTarget,
 			{ roles: { builder: { harness: "stub", model: "none" } } },
 		],
@@ -792,45 +783,45 @@ describe("compose", () => {
 			"a relative sandbox.path directory",
 			agentOn(fresh),
 			"HOST.bind",
-			"Give an absolute path",
+			[],
 			toyTarget,
 			{ sandbox: { path: ["tools"] } },
-			"sandbox.path",
+			["sandbox.path"],
 		],
 		[
 			"a target that is no git repository",
 			agentOn(fresh),
 			"HOST.target",
-			"Point 'target.repo' at a git repository",
+			["'target.repo'"],
 			() => tmp("plain"),
 		],
 		[
 			"a check with no hint",
 			{ ...agentOn(fresh), checks: ["hello"] },
 			"HOST.check",
-			"Add target.checks.hello.hint, in the inline form { run, hint }",
+			["target.checks.hello.hint"],
 			toyTarget,
 			{},
-			"x: check 'hello' has no hint, and an agent cannot use a check without one",
+			["'hello'"],
 		],
 		[
 			"a target that does not exist",
 			agentOn(fresh),
 			"HOST.target",
-			"Set 'target.repo' relative to the file's workspace root, or the user config's directory",
+			["'target.repo'"],
 			() => join(tmp("gone"), "missing"),
 		],
 	] as [
 		string,
 		Record<string, unknown>,
 		string,
-		unknown,
+		string[],
 		() => string,
 		Record<string, unknown>?,
-		string?,
+		string[]?,
 	][])(
 		"an agent naming %s is a HOST error",
-		async (_, config, code, hint, target, extra = {}, named = "") => {
+		async (_, config, code, hint, target, extra = {}, named = []) => {
 			const { host } = stubHost(() => [OK]);
 			const ir = irOf(
 				host,
@@ -847,12 +838,9 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.hint]),
-			).toEqual([[code, hint as string]]);
-			expect(composed.ok ? "" : composed.diagnostics[0]?.message).toContain(
-				named,
-			);
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{ code, hint: carrying(...hint), message: carrying(...named) },
+			]);
 		},
 	);
 
@@ -976,16 +964,12 @@ describe("compose", () => {
 			loadCode: noCode,
 			caps: {},
 		});
-		expect(
-			composed.ok
-				? []
-				: composed.diagnostics.map((d) => [d.code, d.message, d.hint]),
-		).toEqual([
-			[
-				"HOST.bind",
-				`profiles.kit-clash.harnessExtras '${extras}' is inside a lane`,
-				"Bind a path outside the lanes",
-			],
+		expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+			{
+				code: "HOST.bind",
+				message: carrying("profiles.kit-clash.harnessExtras", `'${extras}'`),
+				hint: carrying(),
+			},
 		]);
 	});
 
@@ -1052,7 +1036,7 @@ describe("compose", () => {
 				wires: { notes: "w.notes" },
 			},
 			"HOST.attachment",
-			"profile noted attaches 'notes', which 'x' takes from the graph",
+			["noted", "'notes'", "'x'"],
 			undefined,
 		],
 		[
@@ -1064,7 +1048,7 @@ describe("compose", () => {
 				literals: { prompt: "go" },
 			},
 			"HOST.seat",
-			"'w' and 'x' sit in two seats 'test/toy/builder'",
+			["'w'", "'x'", "'test/toy/builder'"],
 			undefined,
 		],
 		[
@@ -1080,7 +1064,7 @@ describe("compose", () => {
 				literals: { prompt: "go" },
 			},
 			"HOST.reply",
-			expect.stringMatching(/^'x': 'notes'/),
+			["'x'", "'notes'"],
 			undefined,
 		],
 		[
@@ -1097,7 +1081,7 @@ describe("compose", () => {
 				wires: { notes: "w.notes" },
 			},
 			"HOST.relay",
-			expect.stringMatching(/^'x': 'notes'/),
+			["'x'", "'notes'"],
 			undefined,
 		],
 		[
@@ -1113,7 +1097,7 @@ describe("compose", () => {
 				wires: { previous: "w.notes" },
 			},
 			"HOST.attachment",
-			expect.stringMatching(/^'x': 'previous'/),
+			["'x'", "'previous'"],
 			undefined,
 		],
 		[
@@ -1128,7 +1112,7 @@ describe("compose", () => {
 				literals: { prompt: "go" },
 			},
 			"HOST.output",
-			expect.stringMatching(/^'x': 'report'/),
+			["'x'", "'report'"],
 			undefined,
 		],
 		[
@@ -1140,7 +1124,7 @@ describe("compose", () => {
 				literals: { prompt: "go" },
 			},
 			"HOST.legacy",
-			"agent node 'x' names a role: it was built before profiles replaced roles",
+			["'x'"],
 			(ir: Ir) => {
 				const node = ir.nodes.find((n) => n.id === "x");
 				Object.assign(ir, { irVersion: "1.0" });
@@ -1149,7 +1133,7 @@ describe("compose", () => {
 				});
 			},
 		],
-	] as [string, NodeSpec, string, string, ((ir: Ir) => void)?][])(
+	] as [string, NodeSpec, string, string[], ((ir: Ir) => void)?][])(
 		"a graph with %s is a HOST error",
 		async (_, spec, code, message, edit) => {
 			const { host } = stubHost(() => [OK]);
@@ -1165,9 +1149,9 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.message]),
-			).toEqual([[code, message]]);
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{ code, message: carrying(...message) },
+			]);
 		},
 	);
 
@@ -1175,7 +1159,7 @@ describe("compose", () => {
 		[
 			"a check node",
 			{ id: "x", kind: "check", config: { lane: fresh, check: "lint" } },
-			"Use one of: 'hello', 'red', 'missing'",
+			["'hello'", "'red'", "'missing'"],
 		],
 		[
 			"an agent allowed to run it",
@@ -1190,9 +1174,9 @@ describe("compose", () => {
 				},
 				literals: { prompt: "go" },
 			},
-			"Add it under 'target.checks'",
+			["'target.checks'"],
 		],
-	] as [string, NodeSpec, string][])(
+	] as [string, NodeSpec, string[]][])(
 		"%s naming a check config lacks is a HOST error with the fix",
 		async (_, spec, hint) => {
 			const { host } = stubHost(() => [OK]);
@@ -1207,9 +1191,9 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.hint]),
-			).toEqual([["HOST.check", hint]]);
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{ code: "HOST.check", hint: carrying(...hint) },
+			]);
 		},
 	);
 
@@ -1239,15 +1223,13 @@ describe("compose", () => {
 		expect(
 			composed.ok
 				? []
-				: composed.diagnostics
-						.filter((d) => d.code === "HOST.check")
-						.map((d) => [d.node, d.message, d.unset]),
-		).toEqual([
-			[
-				"a",
-				"'a', 'b' and 'c' may run check 'lint', which config 'target.checks' does not have",
-				[[["target", "checks", "lint"]]],
-			],
+				: composed.diagnostics.filter((d) => d.code === "HOST.check"),
+		).toMatchObject([
+			{
+				node: "a",
+				message: carrying("'a'", "'b'", "'c'", "'lint'", "'target.checks'"),
+				unset: [[["target", "checks", "lint"]]],
+			},
 		]);
 	});
 });

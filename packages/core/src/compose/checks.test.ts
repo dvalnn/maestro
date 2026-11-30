@@ -9,6 +9,7 @@ import {
 import { layered, parseLayer, valuesLayer } from "../config";
 import type { NodeKind } from "../host";
 import {
+	carrying,
 	code,
 	composeWith,
 	DATA_ROOT,
@@ -245,8 +246,8 @@ describe("host nodes", () => {
 		const diagnostics = await failures(irOf([node({ kind: "fake.task" })]), {
 			hosts: [throwing],
 		});
-		expect(diagnostics.map((d) => [d.code, d.message])).toEqual([
-			["HOST.ports", "host 'fake' failed in ports() of node 't': down"],
+		expect(diagnostics).toMatchObject([
+			{ code: "HOST.ports", message: carrying("'fake'", "'t'", "down") },
 		]);
 	});
 
@@ -259,11 +260,11 @@ describe("host nodes", () => {
 		};
 		const ir = irOf([code("a", "a", { out })]);
 		const diagnostics = await failures(ir, { hosts: [fixed] });
-		expect(diagnostics.map((d) => [d.code, d.message])).toEqual([
-			[
-				"TYPE.owner",
-				"the x-maestro-type 'other.thing' at /nodes/0/out/other is owned by neither core nor an installed host",
-			],
+		expect(diagnostics).toMatchObject([
+			{
+				code: "TYPE.owner",
+				message: carrying("'other.thing'", "/nodes/0/out/other"),
+			},
 		]);
 	});
 });
@@ -305,79 +306,71 @@ describe("config", () => {
 	});
 
 	test.each<
-		[string, Record<string, unknown>, string, string, Partial<ComposeInput>?]
+		[string, Record<string, unknown>, string, string[], Partial<ComposeInput>?]
 	>([
 		[
 			"an unclaimed key near a claimed one",
 			{ fak: {} },
 			"CFG.unclaimed",
-			"Did you mean 'fake'? Rename 'fak' to 'fake'",
+			["'fak'", "'fake'"],
 		],
-		[
-			"a short unclaimed key, too far for a hint",
-			{ fa: {} },
-			"CFG.unclaimed",
-			"Remove 'fa' from the config, or install the pack or host that claims it. To configure a composition file, make it a pack",
-		],
-		[
-			"an unclaimed key",
-			{ zzzzz: {} },
-			"CFG.unclaimed",
-			"Remove 'zzzzz' from the config, or install the pack or host that claims it. To configure a composition file, make it a pack",
-		],
+		["an unclaimed key", { zzzzz: {} }, "CFG.unclaimed", ["'zzzzz'"]],
 		[
 			"a key under a pack that names none of its compositions",
 			{ demo: { gret: {} } },
 			"CFG.unclaimed",
-			"Did you mean 'demo.greet'? Rename 'demo.gret' to 'demo.greet'",
+			["'demo.gret'", "'demo.greet'"],
 		],
 		[
 			"a key under a composition that names none of its params",
 			{ demo: { greet: { nmae: "x" } } },
 			"CFG.unclaimed",
-			"Did you mean 'demo.greet.name'? Rename 'demo.greet.nmae' to 'demo.greet.name'",
+			["'demo.greet.nmae'", "'demo.greet.name'"],
 		],
 		[
 			"a pack's value that is not a mapping",
 			{ demo: 3 },
 			"CFG.schema",
-			"Set 'demo' to a mapping of its compositions, or remove it",
+			["'demo'"],
 		],
 		[
 			"a used host's namespace off its schema",
 			{ fake: { retries: "x" } },
 			"CFG.schema",
-			expect.any(String),
+			[],
 		],
-		[
-			"a core namespace off its schema",
-			{ core: { x: 1 } },
-			"CFG.schema",
-			expect.any(String),
-		],
+		["a core namespace off its schema", { core: { x: 1 } }, "CFG.schema", []],
 		[
 			"a used host's absent namespace that requires a key",
 			{},
 			"CFG.schema",
-			"Change 'fake' in the config to match the schema of its owner",
+			["'fake'"],
 			{ hosts: [requiring] },
 		],
 		[
 			"a composition named like an inherited property",
 			{ demo: { constructor: { a: 1 } } },
 			"CFG.unclaimed",
-			"Remove 'demo.constructor' from the config, or install what claims it",
+			["'demo.constructor'"],
 		],
 		[
 			"a pack whose id a host's namespace claims",
 			{},
 			"CFG.claim",
-			"Rename pack 'fake', or uninstall it",
+			["'fake'"],
 			{ packs: { ...packs, fake: {} } },
 		],
 	])("rejects %s", async (_, values, want, hint, over = {}) => {
-		expect((await found(values, over)).map((d) => [d.code, d.hint])).toEqual([
-			[want, hint],
+		expect(await found(values, over)).toMatchObject([
+			{ code: want, hint: carrying(...hint) },
+		]);
+	});
+
+	test("a short unclaimed key is too far from a claimed one to suggest it", async () => {
+		const diagnostics = await found({ fa: {} });
+		expect(diagnostics[0]?.hint).not.toContain("'fake'");
+		expect(diagnostics).toMatchObject([
+			{ code: "CFG.unclaimed", hint: carrying("'fa'") },
 		]);
 	});
 
@@ -404,14 +397,12 @@ describe("config", () => {
 			key: "demo.other.x",
 			base: "/w",
 		} as const;
-		expect(
-			(await via("other", flag)).map((d) => [d.code, d.message, d.hint]),
-		).toEqual([
-			[
-				"CFG.unreached",
-				"config key 'demo.other' reaches no composition of this concert (from -c demo.other.x)",
-				"Drop the -c, or perform a composition that uses 'other'",
-			],
+		expect(await via("other", flag)).toMatchObject([
+			{
+				code: "CFG.unreached",
+				message: carrying("'demo.other'", "-c demo.other.x"),
+				hint: carrying("'other'"),
+			},
 		]);
 		expect(await via("refine-until-done", flag)).toEqual([]);
 		for (const layer of ["workspace" as const, "preset" as const])
@@ -476,11 +467,11 @@ describe("config", () => {
 			config: layered([layer]),
 			packs,
 		});
-		expect(diagnostics.map((d) => [d.message, d.source])).toEqual([
-			[
-				"config key 'demo.greet.nmae' is claimed by no param of composition 'demo.greet'",
-				{ file: "/w/.maestro/config.yaml", line: 3 },
-			],
+		expect(diagnostics).toMatchObject([
+			{
+				message: carrying("'demo.greet.nmae'", "'demo.greet'"),
+				source: { file: "/w/.maestro/config.yaml", line: 3 },
+			},
 		]);
 	});
 });

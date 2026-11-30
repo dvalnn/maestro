@@ -221,36 +221,36 @@ describe("config files", () => {
 			"a preset in neither directory, naming both",
 			"slow",
 			"ws/sub",
-			"--preset slow names no file in WS or XDG",
-			"Create slow.yaml in WS or XDG",
+			["--preset slow", "WS", "XDG"],
+			["slow.yaml", "WS", "XDG"],
 		],
 		[
 			"a preset left in .maestro/profiles/, with where to move it",
 			"old",
 			"ws/sub",
-			"--preset old names no file in WS or XDG",
-			"Move WS/../profiles/old.yaml to WS/",
+			["--preset old", "WS", "XDG"],
+			["WS/../profiles/old.yaml", "WS/"],
 		],
 		[
 			"a near preset name, with the name it is near",
 			"fats",
 			"ws/sub",
-			"--preset fats names no file in WS or XDG",
-			"Did you mean --preset fast?",
+			["--preset fats", "WS", "XDG"],
+			["--preset fast"],
 		],
 		[
 			"a preset outside a workspace, naming the user's presets alone",
 			"slow",
 			"",
-			"--preset slow names no file in XDG",
-			"Create slow.yaml in XDG",
+			["--preset slow", "XDG"],
+			["slow.yaml", "XDG"],
 		],
 		[
 			"a preset name that is a path",
 			"../config",
 			"ws/sub",
-			"--preset takes a name, not a path: '../config'",
-			"Name a preset in WS or XDG, without its .yaml",
+			["--preset", "'../config'"],
+			["WS", "XDG", ".yaml"],
 		],
 	])("refuse %s", async (_, preset, cwd, message, hint) => {
 		const { root, request } = await tree({
@@ -269,9 +269,16 @@ describe("config files", () => {
 			request({ overrides: { presets: [preset] }, cwd: join(root, cwd) }),
 		).catch((e: unknown) => e);
 		if (!(error instanceof ConfigError)) throw error;
-		expect(error.diagnostics.map((d) => [d.code, d.message, d.hint])).toEqual([
-			["CFG.preset", dirs(message), dirs(hint)],
-		]);
+		expect(error.diagnostics).toMatchObject([{ code: "CFG.preset" }]);
+		const [diagnostic] = error.diagnostics;
+		const absent = (text: string, needles: string[]) =>
+			needles.map(dirs).filter((needle) => !text.includes(needle));
+		expect(absent(diagnostic?.message ?? "", message)).toEqual([]);
+		expect(absent(diagnostic?.hint ?? "", hint)).toEqual([]);
+		// A message names the workspace presets directory only when it names WS.
+		expect(diagnostic?.message?.includes(placeholders.WS ?? "")).toBe(
+			message.includes("WS"),
+		);
 	});
 
 	test("a -c with a quote in its value is named as a shell would have it typed", async () => {

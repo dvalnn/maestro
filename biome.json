@@ -9,7 +9,11 @@
 		"ignoreUnknown": true,
 		"includes": ["**", "!.claude", "!.zed", "!docs", "!.scratch", "!.proof"]
 	},
-	"plugins": ["./lint/cp-links.grit", "./lint/loop-expects.grit"],
+	"plugins": [
+		"./lint/cp-links.grit",
+		"./lint/loop-expects.grit",
+		"./lint/diagnostic-wording.grit"
+	],
 	"formatter": {
 		"enabled": true,
 		"indentStyle": "tab"

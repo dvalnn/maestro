@@ -1,0 +1,10 @@
+language js
+
+or {
+	`$d.message`,
+	`$d.hint`
+} as $read where {
+	$read <: within `($d) => [$items]`,
+	$read <: within `expect($args)`,
+	register_diagnostic(span=$read, message="A test that maps a diagnostic to its whole message or hint pins wording no program parses. Pin its code, and the names and values the text must carry, with expect.stringContaining")
+}

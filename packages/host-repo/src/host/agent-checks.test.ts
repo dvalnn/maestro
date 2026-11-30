@@ -11,6 +11,7 @@ import { compose } from "@maestro/core/compose";
 import { CORE_CONFIG } from "@maestro/core/config";
 import { repoSetup } from "./config";
 import {
+	carrying,
 	cleanup,
 	configOf,
 	fresh,
@@ -358,22 +359,14 @@ describe("agent-runnable checks and attachments", () => {
 	});
 
 	test.each([
-		["a missing path", () => "/no/such/dir", "does not exist"],
-		["inside the lanes", (c: Dirs) => c.store, "is inside a lane"],
-		["containing the lanes", (c: Dirs) => c.dataRoot, "contains the lanes"],
-		[
-			"containing the target",
-			(c: Dirs) => dirname(c.repo),
-			"contains the target repository",
-		],
-		[
-			"inside the target",
-			(c: Dirs) => join(c.repo, "sub"),
-			"is inside the target repository",
-		],
+		["a missing path", () => "/no/such/dir"],
+		["inside the lanes", (c: Dirs) => c.store],
+		["containing the lanes", (c: Dirs) => c.dataRoot],
+		["containing the target", (c: Dirs) => dirname(c.repo)],
+		["inside the target", (c: Dirs) => join(c.repo, "sub")],
 	])(
 		"a writable bind %s is a HOST.bind error naming the check",
-		async (_, pick, why) => {
+		async (_, pick) => {
 			const config = configWith({});
 			const { dataRoot } = config.values;
 			const store = join(dataRoot, "hosts", "repo");
@@ -403,9 +396,12 @@ describe("agent-runnable checks and attachments", () => {
 				caps: {},
 			});
 
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => [d.code, d.message]),
-			).toEqual([["HOST.bind", `check 'put' writable bind '${bind}' ${why}`]]);
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{
+					code: "HOST.bind",
+					message: carrying("'put'", `'${bind}'`),
+				},
+			]);
 		},
 	);
 });

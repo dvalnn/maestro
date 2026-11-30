@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Diagnostic, HostNode, Ir } from "@maestro/ir";
 import type { Bounds, Host, HostSetup, NodeKind } from "../host";
 import {
+	carrying,
 	composeWith,
 	DATA_ROOT,
 	fakeHost,
@@ -116,9 +117,9 @@ describe("compose", () => {
 		const result = await composeWith(await golden("minimal.json"), {
 			hosts: [host],
 		});
-		expect(
-			result.ok ? [] : result.diagnostics.map((d) => [d.code, d.message]),
-		).toEqual([["HOST.validate", "host 'fake' failed in validate(): down"]]);
+		expect(result.ok ? [] : result.diagnostics).toMatchObject([
+			{ code: "HOST.validate", message: carrying("'fake'", "down") },
+		]);
 	});
 
 	test("each host's validate gets its own config namespaces and store, and no other host's", async () => {
@@ -229,35 +230,23 @@ describe("bounds (D-23)", () => {
 		expect(plan.diagnostics).toEqual([]);
 	});
 
-	test.each([
+	test.each<[string, Record<string, number>, string[][]]>([
 		["fanout-fanin-loop.json", { instances: 13, calls: 10 }, []],
 		[
 			"fanout-fanin-loop.json",
 			{ instances: 12 },
-			["'instances' may reach at least 13, over its cap of 12"],
+			[["'instances'", "13", "12"]],
 		],
-		[
-			"fanout-fanin-loop.json",
-			{ calls: 5 },
-			["'calls' may reach at least 6, over its cap of 5"],
-		],
-		[
-			"approval.json",
-			{ approvals: 2 },
-			["'approvals' may reach at least 3, over its cap of 2"],
-		],
-		[
-			"minimal.json",
-			{ instances: 0 },
-			["'instances' may reach 1, over its cap of 0"],
-		],
-	])("%s with caps %o gives %o", async (file, caps, messages) => {
+		["fanout-fanin-loop.json", { calls: 5 }, [["'calls'", "6", "5"]]],
+		["approval.json", { approvals: 2 }, [["'approvals'", "3", "2"]]],
+		["minimal.json", { instances: 0 }, [["'instances'", "1", "0"]]],
+	])("%s with caps %o gives %o", async (file, caps, needles) => {
 		const result = await composeWith(await golden(file), {
 			caps,
 			hosts: [calls()],
 		});
-		expect(
-			result.ok ? [] : result.diagnostics.map((d) => [d.code, d.message]),
-		).toEqual(messages.map((m) => ["BOUND.cap", m]));
+		expect(result.ok ? [] : result.diagnostics).toMatchObject(
+			needles.map((n) => ({ code: "BOUND.cap", message: carrying(...n) })),
+		);
 	});
 });

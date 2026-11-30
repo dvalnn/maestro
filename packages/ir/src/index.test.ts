@@ -278,7 +278,7 @@ test.each<[string, Mutation, [string, string][]]>([
 	[
 		"an extra property on the worker",
 		(ir) => (ir.nodes[0].worker.foo = 1),
-		[["/nodes/0/worker", "has unexpected property 'foo'"]],
+		[["/nodes/0/worker", "'foo'"]],
 	],
 	[
 		"an extra property on the node and a bad codeHash",
@@ -286,18 +286,16 @@ test.each<[string, Mutation, [string, string][]]>([
 			ir.nodes[0].foo = 1;
 			ir.nodes[0].worker.codeHash = "sha256:0000";
 		},
-		[
-			[
-				"/nodes/0/worker/codeHash",
-				"must match the pattern '^sha256:[0-9a-f]{64}$'",
-			],
-		],
+		[["/nodes/0/worker/codeHash", "'^sha256:[0-9a-f]{64}$'"]],
 	],
 ])(
 	"schema diagnostics drop unexpected-property noise above an error: %s",
 	(_, mutate, expected) => {
-		expect(rejects(minimal, mutate).map((d) => [d.path, d.message])).toEqual(
-			expected,
+		expect(rejects(minimal, mutate)).toMatchObject(
+			expected.map(([path, needle]) => ({
+				path,
+				message: expect.stringContaining(needle),
+			})),
 		);
 	},
 );

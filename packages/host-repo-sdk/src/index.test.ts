@@ -201,6 +201,17 @@ export const carry = ({ session }: { session: string }) => ({
 const carried = (session: Ref<string>) =>
 	code(carry, { in: { session }, out: { session: Session, done: Bool() } });
 
+/** Matches a text that holds every needle, in any order. */
+const carrying = (...needles: string[]) =>
+	expect.stringMatching(
+		new RegExp(
+			// A needle-less carrying still wants a non-blank text.
+			`(?=[\\s\\S]*\\S)${needles
+				.map((n) => `(?=[\\s\\S]*${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`)
+				.join("")}`,
+		),
+	);
+
 const nodeOf = (ir: Ir, id: string): IrNode | undefined =>
 	ir.nodes.find((n) => n.id === id);
 
@@ -239,11 +250,11 @@ describe("lanes", () => {
 		expect(requests).toEqual([]);
 	});
 
-	test.each<[string, string, string, () => Ref<unknown> | object]>([
+	test.each<[string, string, string[], () => Ref<unknown> | object]>([
 		[
 			"one version extended twice",
 			"HOST.lane",
-			"'y' extends 'agent.lane', which 'x' extends too; a version is extended at most once",
+			["'y'", "'agent.lane'", "'x'"],
 			() => {
 				const first = builder({ task: "a", lane: fresh() });
 				builder({ label: "x", task: "b", lane: extend(first.out.lane) });
@@ -253,7 +264,7 @@ describe("lanes", () => {
 		[
 			"one session continued in a parMap body",
 			"HOST.session",
-			"'parMap/agent' continues the session of 'agent' from outside group 'parMap', whose iterations run side by side; a session has one runner at a time",
+			["'parMap/agent'", "'agent'", "'parMap'"],
 			() => {
 				const first = builder({ task: "a", lane: fresh() });
 				return iter.parMap(
@@ -267,7 +278,7 @@ describe("lanes", () => {
 		[
 			"a session carried through a code node and loop state to another harness",
 			"HOST.session",
-			"'loop/agent' runs profile elsewhere on harness 'other' and continues the session of 'agent', profile builder on harness 'stub'; a session runs on one harness",
+			["'loop/agent'", "elsewhere", "'other'", "'agent'", "builder", "'stub'"],
 			() => {
 				const first = builder({ task: "a", lane: fresh() });
 				return loop.while((s) => not(s.out.done), {
@@ -287,7 +298,7 @@ describe("lanes", () => {
 		[
 			"one session continued by two agents, once through an alias",
 			"HOST.session",
-			"'y' continues the session of 'agent', which 'x' continues too, neither after the other; a session has one runner at a time",
+			["'y'", "'agent'", "'x'"],
 			() => {
 				const first = builder({ task: "a", lane: fresh() });
 				const alias = carried(first.out.session);
@@ -313,8 +324,8 @@ describe("lanes", () => {
 				buildIr(composition("bad", { examples: [{}] }, body), {}, { carry }),
 			);
 			if (composed.ok) throw new Error("expected a refusal");
-			expect(composed.diagnostics.map((d) => [d.code, d.message])).toEqual([
-				[want, message],
+			expect(composed.diagnostics).toMatchObject([
+				{ code: want, message: carrying(...message) },
 			]);
 			expect(requests).toEqual([]);
 		},
