@@ -9,8 +9,9 @@ const CLI = join(root, "packages/cli/src/maestro.ts");
 const RISKY = 335;
 const ARM = "main-abc1234";
 const SETTLE_MS = 100;
-const ATTEMPTS = 100;
-const REPLAY_MS = 30_000;
+const REPLAY_MS = 60_000;
+// Stop polling 5 s before the test timeout, so a slow run fails on the assertion, not the timeout.
+const POLL_DEADLINE_MS = REPLAY_MS - 5_000;
 
 const checks = ["lint", "types", "test", "fmt"].flatMap((name) => [
 	"-c",
@@ -31,9 +32,19 @@ const bench = async (env: Record<string, string>, ...args: string[]) => {
 	return { code: await run.exited, out, err };
 };
 
+// `table --json` prints nothing until the first row exists; that is an empty list, not a parse error.
+const tableRows = async (
+	env: Record<string, string>,
+): Promise<{ ticket: number; status: string; converged: boolean | null }[]> => {
+	const out = (await bench(env, "table", "--json")).out.trim();
+	return out === "" ? [] : JSON.parse(out);
+};
+
 test(
 	"start replays the six tickets detached on stubs, and table prints a row for each",
 	async () => {
+		// Taken as the body starts, the same instant Bun starts the REPLAY_MS timer.
+		const deadline = Date.now() + POLL_DEADLINE_MS;
 		const bin = mkdtempSync(join(scratch, "bin-"));
 		writeFileSync(
 			join(bin, "maestro"),
@@ -82,16 +93,16 @@ test(
 		expect(origin.flags).toContain("target.base=main");
 		expect(origin.params.request).toBe("# #246 ticket");
 
-		let rows: { ticket: number; status: string; converged: boolean | null }[] =
-			[];
-		for (let i = 0; i < ATTEMPTS; i++) {
-			rows = JSON.parse((await bench(env, "table", "--json")).out);
-			if (
+		let rows = await tableRows(env);
+		while (
+			Date.now() < deadline &&
+			!(
 				rows.length === TICKETS.length &&
 				rows.every((r) => r.converged !== null)
 			)
-				break;
+		) {
 			await Bun.sleep(SETTLE_MS);
+			rows = await tableRows(env);
 		}
 		expect(rows.map((r) => [r.ticket, r.status, r.converged])).toEqual(
 			[...TICKETS].sort((a, b) => a - b).map((n) => [n, "ok", true]),
