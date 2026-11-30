@@ -261,7 +261,7 @@ function releaseTarget(): {
 const revOf = (repo: string, rev: string) =>
 	Bun.spawnSync(["git", "-C", repo, "rev-parse", rev]).stdout.toString().trim();
 
-const NOTES = `The first candidate for v0.0.2.
+const NOTES = `v0.0.2-rc.1 adds \`a.ts\` for first-run setups.
 
 ## Install or upgrade
 
@@ -275,16 +275,15 @@ Pin \`v0.0.2-rc.1\`.
 type Instance = {
 	node: string;
 	status: string;
+	reason?: string;
 	inputs?: Record<string, unknown>;
 };
 
 /**
- * Performs the pre-release 0.0.2-rc.1 of a `releaseTarget` on stubs with `--dry-run`, as `MAESTRO_TM_TOKEN` and with
- * `env` and the stub outputs `scripted`, and gives `ruling` at its approval through `maestro approval` once it holds
- * there.
+ * Starts a stub dry run of pre-release `0.0.2-rc.1` on a `releaseTarget` as `MAESTRO_TM_TOKEN`, with `env` and stub
+ * outputs `scripted`.
  */
-async function performRuled(
-	ruling: string[],
+async function performStub(
 	env: Record<string, string>,
 	scripted: Record<string, unknown> = {},
 ) {
@@ -325,16 +324,57 @@ async function performRuled(
 			...env,
 		},
 	);
+	return { ...toy, data, performing };
+}
+
+/**
+ * Performs the pre-release 0.0.2-rc.1 of a `releaseTarget` on stubs with `--dry-run`, as `MAESTRO_TM_TOKEN` and with
+ * `env` and the stub outputs `scripted`, and gives `ruling` at its approval through `maestro approval` once it holds
+ * there.
+ */
+async function performRuled(
+	ruling: string[],
+	env: Record<string, string>,
+	scripted: Record<string, unknown> = {},
+) {
+	const { performing, ...rest } = await performStub(env, scripted);
 	let open: { concert: string }[] = [];
 	for (let tries = 0; !open.length && tries < 1500; tries++) {
 		await Bun.sleep(20);
-		open = JSON.parse((await call(["approval", "--json"], data)).out);
+		open = JSON.parse((await call(["approval", "--json"], rest.data)).out);
 	}
-	await maestro(["approval", open[0]?.concert ?? "", ...ruling], data);
+	await maestro(["approval", open[0]?.concert ?? "", ...ruling], rest.data);
 	const concert: { id: string; status: string } = JSON.parse(
 		(await performing).out,
 	);
-	return { ...toy, data, concert };
+	return { ...rest, concert };
+}
+
+/** Performs pre-release `0.0.2-rc.1` with `notes` from the stub writer, rejecting any approval so base runs settle. */
+async function performNotes(notes: string) {
+	const { data, performing } = await performStub(
+		{},
+		{ "notes/notes.md": notes },
+	);
+	let settled = false;
+	const finished = performing.then((ran) => {
+		settled = true;
+		return ran;
+	});
+	while (!settled) {
+		const open: { concert: string }[] = JSON.parse(
+			(await call(["approval", "--json"], data)).out,
+		);
+		if (open[0]) {
+			await maestro(["approval", open[0].concert, "reject", "stop"], data);
+			break;
+		}
+		await Bun.sleep(20);
+	}
+	const concert: { id: string; status: string } = JSON.parse(
+		(await finished).out,
+	);
+	return { concert, instances: await detailed<Instance>(concert.id, data) };
 }
 
 /** A finding every lens of the stub review raises and its skeptic stands by, which the consolidator upholds as correctness's. */
@@ -425,6 +465,33 @@ test("a rejected ruling settles the concert rejected and publishes nothing", asy
 			.filter((i) => PUBLISH.includes(i.node))
 			.map((i) => [i.node, i.status]),
 	).toEqual(PUBLISH.map((node) => [node, "skipped"]));
+});
+
+test("notes_check rejects notes whose lead does not name the release's exact tag, naming it", async () => {
+	const { concert, instances } = await performNotes(
+		NOTES.replace("v0.0.2-rc.1 adds", "v0.0.2 adds"),
+	);
+	expect(concert.status).toBe("rejected");
+	expect(instances.find((i) => i.node === "notes_check")).toMatchObject({
+		status: "rejected",
+		reason: expect.stringContaining("v0.0.2-rc.1"),
+	});
+	expect(instances.find((i) => i.node === "publish")?.status).toBe("skipped");
+});
+
+test("notes_check rejects notes whose lead counts releases with an ordinal, quoting the count", async () => {
+	const { concert, instances } = await performNotes(
+		NOTES.replace(
+			"adds `a.ts` for first-run setups.",
+			"is the fifth patch release.",
+		),
+	);
+	expect(concert.status).toBe("rejected");
+	expect(instances.find((i) => i.node === "notes_check")).toMatchObject({
+		status: "rejected",
+		reason: expect.stringContaining("fifth patch"),
+	});
+	expect(instances.find((i) => i.node === "publish")?.status).toBe("skipped");
 });
 
 /** A code node's context on `target`, with a fresh scratch directory, whose artifact refs hold absolute paths. */

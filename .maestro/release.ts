@@ -512,7 +512,7 @@ export const release = composition(
 			out: { notes: MarkdownOut("notes.md") },
 		});
 		const notes = code(checkNotes, {
-			in: { notes: written.out.notes },
+			in: { notes: written.out.notes, tag },
 			out: { notes: Markdown() },
 			label: "notes_check",
 		});

@@ -7,8 +7,9 @@ forge release page, in Markdown.
 
 Write these parts in this order, and nothing else:
 
-1. A lead of two to three lines, no heading. Name the release and its theme in what a user can now do: "The fourth
-   stable release." or "The second candidate for v0.4.0.", then what changed for the reader.
+1. A lead of two to three lines, no heading. Open with the release's tag, `<tag>` below, then its theme in what a user
+   can now do: "v0.4.0 lets `ls` read a running concert." or "v0.4.0-rc.2 trims the `ls --json` rows." Never count
+   releases, as in "the fourth release": you cannot know the count.
 2. `## Install or upgrade`, written as below with `<tag>` the release's tag, such as `v0.4.0` or `v0.4.0-rc.2`.
 3. `## Upgrade notes`: one bullet for every breaking change a user of the previous release must act on. Leave the
    heading out when there is none.

@@ -8,10 +8,10 @@ import { checkNotes } from "./notes";
 const REF = { path: "notes.md", contentHash: "sha256:0" };
 
 /** What checkNotes makes of `notes`, written to the file its ref names. */
-function checked(notes: string) {
+function checked(notes: string, tag = "v0.4.0") {
 	const file = join(mkdtempSync(join(scratch, "notes-")), "notes.md");
 	writeFileSync(file, notes);
-	return checkNotes({ notes: REF }, {
+	return checkNotes({ notes: REF, tag }, {
 		path: () => file,
 	} as unknown as CodeContext);
 }
@@ -22,7 +22,7 @@ const ref = (n: number) =>
 /** Notes in the release structure: a heading per section, and the given `fixed` bullet under `## Fixed`. */
 const notesWith = (
 	fixed = `- \`ls\` reads the compact row of a running concert. (${ref(713)}, ${ref(718)})`,
-) => `The fourth stable release. \`ls --json\` is lean.
+) => `v0.4.0 makes \`ls --json\` lean.
 
 ## Install or upgrade
 
@@ -91,4 +91,38 @@ test.each([
 test("notes with two problems report both", () => {
 	const notes = notesWith(BARE).replace("## Install or upgrade", "## Install");
 	expectRejected(checked(notes), "`## Install or upgrade`", "## Fixed", BARE);
+});
+
+test("a lead that names a longer tag than the release's is rejected, naming the tag", () => {
+	const notes = notesWith().replace("v0.4.0 makes", "v0.4.0-rc.1 makes");
+	expectRejected(checked(notes), "`v0.4.0`");
+});
+
+test("a lead with no tag is rejected, naming the tag", () => {
+	const notes = notesWith().replace("v0.4.0 makes", "This release makes");
+	expectRejected(checked(notes), "`v0.4.0`");
+});
+
+test("the published v0.4.0 lead that counts patch releases is rejected, quoting the count", () => {
+	const notes = notesWith().replace(
+		"v0.4.0 makes `ls --json` lean.",
+		"The fifth patch release of v0.5.",
+	);
+	expectRejected(checked(notes), "fifth patch release");
+});
+
+test.each(["4th release", "second candidate", "First stable"])(
+	"a lead that counts '%s' is rejected, quoting it",
+	(count) => {
+		const notes = notesWith().replace("makes", `is the ${count}; it makes`);
+		expectRejected(checked(notes), count);
+	},
+);
+
+test("a candidate tag lead with first-run prose passes unchanged", () => {
+	const notes = notesWith().replace(
+		"v0.4.0 makes",
+		"v0.4.0-rc.2 adds first-run setup and makes",
+	);
+	expect(checked(notes, "v0.4.0-rc.2")).toEqual({ notes: REF });
 });
