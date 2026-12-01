@@ -1,10 +1,38 @@
 language js
 
 or {
-	`$d.message`,
-	`$d.hint`
-} as $read where {
-	$read <: within `($d) => [$items]`,
-	$read <: within `expect($args)`,
-	register_diagnostic(span=$read, message="A test that maps a diagnostic to its whole message or hint pins wording no program parses. Pin its code, and the names and values the text must carry, with expect.stringContaining")
+	or {
+		`$d.message`,
+		`$d.hint`
+	} as $read where {
+		$read <: within `($d) => [$items]`,
+		$read <: within `expect($args)`,
+		register_diagnostic(span=$read, message="A test that maps a diagnostic to its whole message or hint pins wording no program parses. Pin its code, and the names and values the text must carry, with expect.stringContaining")
+	},
+	or {
+		JsPropertyObjectMember(name=or {
+			`message`,
+			`hint`
+		}, value=or {
+			JsStringLiteralExpression(),
+			JsTemplateExpression()
+		}),
+		JsShorthandPropertyObjectMember(name=or {
+			`message`,
+			`hint`
+		})
+	} as $prop where {
+		$prop <: within JsObjectExpression(members=$members) where {
+			$members <: some or {
+				JsPropertyObjectMember(name=`code`),
+				JsShorthandPropertyObjectMember(name=`code`)
+			},
+			$members <: some $prop
+		},
+		$prop <: within or {
+			`expect.objectContaining($arg)` where { $arg <: contains $prop },
+			`$_.toMatchObject($arg)` where { $arg <: contains $prop }
+		},
+		register_diagnostic(span=$prop, message="A matcher object (expect.objectContaining or toMatchObject) that pins a diagnostic's whole message or hint pins wording no program parses. Keep its code exact, and pin the names and values the text must carry with expect.stringContaining")
+	}
 }

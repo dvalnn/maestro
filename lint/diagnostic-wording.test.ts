@@ -100,3 +100,54 @@ test("reports array-bodied arrows reading message or hint inside expect(...) wit
 		},
 	]);
 });
+
+test("reports matcher objects holding code alongside a string, template or shorthand message or hint, and ignores expect.* matchers, objects without code and receivers", async () => {
+	const nameSlot = "$" + "{name}";
+	const sample = [
+		'import { expect } from "bun:test";',
+		"",
+		"declare const code: string;",
+		"declare const message: string;",
+		"declare const hint: string;",
+		"declare const name: string;",
+		"declare const diagnostic: Record<string, unknown>;",
+		"declare const diagnostics: Record<string, unknown>[];",
+		"declare function fn(input: Record<string, unknown>): unknown;",
+		"",
+		'expect(diagnostic).toEqual(expect.objectContaining({ code: "A", message: "m" }));',
+		`expect(diagnostic).toEqual(expect.objectContaining({ code: "A", hint: \`h ${nameSlot}\` }));`,
+		"expect(diagnostics).toContainEqual(expect.objectContaining({ code, message }));",
+		"expect(diagnostics).toContainEqual(expect.objectContaining({ code, hint }));",
+		'expect(diagnostic).toMatchObject({ code: "A", hint: "h" });',
+		`expect(diagnostic).toMatchObject({ code: "A", message: \`m ${nameSlot}\` });`,
+		"expect(diagnostic).toMatchObject({ code, message });",
+		"expect(diagnostic).toMatchObject({ code, hint });",
+		'expect(diagnostics).toMatchObject([{ code: "A", message: "m" }]);',
+		`expect(diagnostics).toMatchObject([{ code: "A", hint: \`h ${nameSlot}\` }]);`,
+		"expect(diagnostics).toMatchObject([{ code, message }]);",
+		"expect(diagnostics).toMatchObject([{ code, hint }]);",
+		'expect(diagnostic).toEqual(expect.objectContaining({ code: "A", message: expect.stringContaining(name), hint: expect.stringMatching(/h/) }));',
+		"expect(diagnostic).toMatchObject({ code, message: expect.stringContaining(name), hint: expect.any(String) });",
+		'expect(diagnostics).toMatchObject([{ code: "A", message: expect.stringContaining(name), hint: expect.stringMatching(/h/) }]);',
+		'expect(diagnostic).toEqual(expect.objectContaining({ path: "/a", message: "m", hint: "h" }));',
+		'expect(diagnostic).toMatchObject({ kind: "assert", message, hint });',
+		`expect(diagnostics).toMatchObject([{ path: "/a", message: \`m ${nameSlot}\` }]);`,
+		'expect(diagnostic).toMatchObject({ attachments: { style: { hint: "for style" } } });',
+		'expect(fn({ code: "A", message: "m", hint: "h" })).toMatchObject({ ok: true });',
+		"expect(fn({ code, message, hint })).toMatchObject([{ ok: true }]);",
+		"",
+	].join("\n");
+
+	const { exitCode, reported } = await biomeCheck(sample);
+	const matcherGuidance =
+		/^(?=.*(?:[Mm]atcher|objectContaining|toMatchObject))(?=.*\bcode\b)(?=.*expect\.stringContaining)/;
+
+	expect(exitCode).not.toBe(0);
+	expect(reported).toEqual(
+		[11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22].map((line) => ({
+			line,
+			category: "plugin",
+			text: expect.stringMatching(matcherGuidance),
+		})),
+	);
+});

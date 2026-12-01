@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_TIMEOUT } from "@maestro/ir";
-import { buildOf, diagnose, nodeOf } from "./fixtures/context";
+import { buildOf, carrying, diagnose, nodeOf } from "./fixtures/context";
 import {
 	copyOut,
 	fetchText,
@@ -103,12 +103,14 @@ describe("code", () => {
 	test.each([0, 1.5, -1, MAX_TIMEOUT + 1, "90", "1.5s", "30d"])(
 		"a timeout of %p fails with BOUND.timeout",
 		(timeout) => {
+			const carried = carrying(
+				"'stamp'",
+				String(MAX_TIMEOUT),
+				JSON.stringify(timeout),
+			);
 			expect(
 				diagnose(() => buildOf(() => code(stamp, { timeout }))),
-			).toMatchObject({
-				code: "BOUND.timeout",
-				message: `timeout of code node 'stamp' must be a duration or a whole number of milliseconds from 1 to ${MAX_TIMEOUT}, got ${JSON.stringify(timeout)}`,
-			});
+			).toMatchObject({ code: "BOUND.timeout", message: carried });
 		},
 	);
 

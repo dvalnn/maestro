@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { settledSchema } from "@maestro/ir";
 import pkg from "../package.json";
-import { buildOf, diagnose, nodeOf } from "./fixtures/context";
+import { buildOf, carrying, diagnose, nodeOf } from "./fixtures/context";
 import { hostNode } from "./host";
 import {
 	allSettled,
@@ -274,8 +274,7 @@ describe("readJson", () => {
 		);
 		expect(error).toMatchObject({
 			code: "TYPE.artifact",
-			message:
-				"readJson reads a core.json-file artifact, and this Ref is a core.file",
+			message: carrying("readJson", "core.json-file", "core.file"),
 		});
 	});
 
@@ -284,8 +283,7 @@ describe("readJson", () => {
 		const error = diagnose(() => buildOf(() => readJson(raw())));
 		expect(error).toMatchObject({
 			code: "TYPE.artifact",
-			message:
-				"readJson reads a core.json-file artifact, and this Ref is not an artifact",
+			message: carrying("readJson", "core.json-file", "not an artifact"),
 		});
 	});
 });
@@ -334,13 +332,9 @@ describe("lift ids", () => {
 	});
 
 	test.each([
-		["the same lift twice", "a", "Reuse the Ref the first or returned"],
-		[
-			"a different lift",
-			"b",
-			"Give one of the nodes with id 'x_text_or' a label of its own",
-		],
-	])("taken by %s fail with SCOPE.duplicate", (_name, second, hint) => {
+		["the same lift twice", "a", ["Reuse the Ref"]],
+		["a different lift", "b", ["'x_text_or'", "label"]],
+	])("taken by %s fail with SCOPE.duplicate", (_name, second, needles) => {
 		const error = diagnose(() =>
 			buildOf(() => {
 				const text = result("x").get("text");
@@ -348,7 +342,10 @@ describe("lift ids", () => {
 				text.or(second);
 			}),
 		);
-		expect(error).toMatchObject({ code: "SCOPE.duplicate", hint });
+		expect(error).toMatchObject({
+			code: "SCOPE.duplicate",
+			hint: carrying(...needles),
+		});
 	});
 });
 
@@ -402,8 +399,8 @@ describe("reducers", () => {
 		);
 		expect(error).toMatchObject({
 			code: "TYPE.path",
-			message: "get path 'result' names no field 'result'",
-			hint: "Get one of: text, done, doc, names, counts",
+			message: carrying("'result'"),
+			hint: carrying("text, done, doc, names, counts"),
 		});
 	});
 
@@ -444,8 +441,8 @@ describe("reducers", () => {
 	])("a build that returns %s fails with TYPE.result", (_name, returned) => {
 		expect(diagnose(() => buildOf(returned))).toMatchObject({
 			code: "TYPE.result",
-			message: "the build of 't' returned no node",
-			hint: "Return the node whose outcome is the concert result, or a reducer over several",
+			message: carrying("'t'"),
+			hint: carrying("result", "reducer"),
 		});
 	});
 });

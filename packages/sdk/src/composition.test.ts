@@ -4,6 +4,7 @@ import pkg from "../package.json";
 import {
 	buildOf,
 	buildValid,
+	carrying,
 	context,
 	diagnose,
 	nodeOf,
@@ -106,7 +107,7 @@ describe("composition", () => {
 			);
 		expect(diagnose(withExamples)).toMatchObject({
 			code: "CFG.examples",
-			message: "composition 'c' has ports and declares examples",
+			message: carrying("'c'", "examples"),
 		});
 		expect(
 			composition("c", { ports: { t: Text() } }, () => 0).examples,
@@ -195,7 +196,7 @@ describe("use", () => {
 		const error = diagnose(() => buildOf(() => use(shout, {} as never)));
 		expect(error).toMatchObject({
 			code: "TYPE.ports",
-			message: "use of 'shout' must feed the required ports [text], got []",
+			message: carrying("'shout'", "[text]", "[]"),
 		});
 	});
 
@@ -368,7 +369,7 @@ describe("a bundle's entry", () => {
 		const root = composition("t", { examples: [{}] }, () => code(stamp));
 		expect(diagnose(() => build(root, {}, throwing))).toMatchObject({
 			code: "SCOPE.export",
-			message: "function 'stamp' is reachable under two names",
+			message: carrying("'stamp'"),
 		});
 	});
 });

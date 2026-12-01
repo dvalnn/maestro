@@ -1,7 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { IMPLICIT_OUT, settledSchema } from "@maestro/ir";
 import type { CodeEntry, KeyFunction } from "../node";
-import { code, composeWith, HASH, irOf, loader } from "./fixtures/support";
+import {
+	carrying,
+	code,
+	composeWith,
+	HASH,
+	irOf,
+	loader,
+} from "./fixtures/support";
 
 const STRING = { type: "string" };
 const BOOLEAN = { type: "boolean" };
@@ -185,7 +192,7 @@ describe("expansion", () => {
 		expect(result.ok ? [] : result.diagnostics).toEqual([
 			expect.objectContaining({
 				code: "SCOPE.key",
-				message: "parMap 'o[1]/m' gives items 0 and 1 the same key 'z'",
+				message: carrying("'o[1]/m'", "0 and 1", "'z'"),
 			}),
 		]);
 	});

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildOf, diagnose, nodeOf } from "./fixtures/context";
+import { buildOf, carrying, diagnose, nodeOf } from "./fixtures/context";
 import { partKey } from "./fixtures/workers";
 import { hostNode } from "./host";
 import {
@@ -103,7 +103,7 @@ describe("parMap", () => {
 		);
 		expect(error).toMatchObject({
 			code: "TYPE.member",
-			hint: "Return that Result handle itself",
+			hint: carrying("Result"),
 		});
 	});
 
@@ -130,7 +130,7 @@ describe("parMap", () => {
 		const error = diagnose(() => buildOf(() => call(["a"], () => task())));
 		expect(error).toMatchObject({
 			code: "TYPE.options",
-			message: `${what} needs an options argument with ${needs}`,
+			message: carrying(what, needs),
 		});
 	});
 
@@ -397,7 +397,7 @@ describe("fold", () => {
 			);
 			expect(error).toMatchObject({
 				code: "TYPE.state",
-				message: `the state of fold 'fold' has a port named '${port}', a name the fold state holds itself`,
+				message: carrying("fold 'fold'", `'${port}'`),
 			});
 		},
 	);
@@ -527,7 +527,7 @@ describe("loop", () => {
 			);
 			expect(error).toMatchObject({
 				code: "TYPE.state",
-				message: `the state of loop 'loop' has a port named '${port}', a name the loop state holds itself`,
+				message: carrying("loop 'loop'", `'${port}'`),
 			});
 		},
 	);

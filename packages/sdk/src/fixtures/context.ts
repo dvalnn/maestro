@@ -1,3 +1,4 @@
+import { expect } from "bun:test";
 import {
 	type Diagnostic,
 	type Ir,
@@ -63,3 +64,14 @@ export function nodeOf(ir: Ir, id: string): IrNode {
 		);
 	return found;
 }
+
+/** Matches a non-blank text that holds every needle, in any order. */
+export const carrying = (...needles: string[]) =>
+	expect.stringMatching(
+		new RegExp(
+			// A needle-less carrying still wants a non-blank text.
+			`(?=[\\s\\S]*\\S)${needles
+				.map((n) => `(?=[\\s\\S]*${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`)
+				.join("")}`,
+		),
+	);

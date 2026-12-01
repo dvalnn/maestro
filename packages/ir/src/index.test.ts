@@ -7,6 +7,20 @@ import { IR_VERSION, irSchema, MAX_TIMEOUT, parseIr } from "./index";
 
 const fixturesDir = `${import.meta.dir}/../fixtures`;
 
+/** Matches a non-blank text that holds every needle, in any order. */
+const carrying = (...needles: string[]) =>
+	expect.stringMatching(
+		new RegExp(
+			// A needle-less carrying still wants a non-blank text.
+			`(?=[\\s\\S]*\\S)${needles
+				.map((n) => `(?=[\\s\\S]*${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`)
+				.join("")}`,
+		),
+	);
+
+// Ajv's raw keywords for "no allowed shape matched", which a plain-words message never names.
+const AJV_KEYWORD = /\b(?:oneOf|anyOf)\b/;
+
 // Seam: parseIr's loaded IR and structured refusals for authored port keys.
 test("shared and inline port schemas load as the same inline IR without a table", () => {
 	const inline = structuredClone({ ...fanoutFaninLoop, irVersion: "1.3" });
@@ -211,13 +225,34 @@ test("schema diagnostics skip noise from the branch that failed", () => {
 	]);
 });
 
-test.each<[string, Mutation, string, string, string]>([
+test.each<[string, Mutation, string, string[], string[]]>([
 	[
 		"enum lists the allowed values",
 		(ir) => (ir.nodes[0].kind = "repeat"),
 		"/nodes/0/kind",
-		'must be one of "code", "assert", "approval", "parMap", "map", "find", "parFind", "fold", "loop"',
-		'Set /nodes/0/kind to one of "code", "assert", "approval", "parMap", "map", "find", "parFind", "fold", "loop"',
+		[
+			'"code"',
+			'"assert"',
+			'"approval"',
+			'"parMap"',
+			'"map"',
+			'"find"',
+			'"parFind"',
+			'"fold"',
+			'"loop"',
+		],
+		[
+			"/nodes/0/kind",
+			'"code"',
+			'"assert"',
+			'"approval"',
+			'"parMap"',
+			'"map"',
+			'"find"',
+			'"parFind"',
+			'"fold"',
+			'"loop"',
+		],
 	],
 	[
 		"const names the required value",
@@ -231,8 +266,8 @@ test.each<[string, Mutation, string, string, string]>([
 				},
 			]),
 		"/edges/0/tolerate",
-		'must be "rejected"',
-		'Set /edges/0/tolerate to "rejected"',
+		['"rejected"'],
+		["/edges/0/tolerate", '"rejected"'],
 	],
 	[
 		"oneOf says no allowed shape matched",
@@ -241,35 +276,44 @@ test.each<[string, Mutation, string, string, string]>([
 			ir.nodes[0].cardinality = { exact: 1, upTo: 1 };
 		},
 		"/nodes/0/cardinality",
-		"must match exactly one of the allowed shapes",
-		"Change /nodes/0/cardinality to match ir.schema.json, which packages/ir/README.md describes",
+		[],
+		["/nodes/0/cardinality", "ir.schema.json", "packages/ir/README.md"],
 	],
 	[
 		"anyOf says no allowed shape matched",
 		(ir) => (ir.nodes[0].kind = "repeat"),
 		"/nodes/0/kind",
-		"must match at least one of the allowed shapes",
-		"Change /nodes/0/kind to match ir.schema.json, which packages/ir/README.md describes",
+		[],
+		["/nodes/0/kind", "ir.schema.json", "packages/ir/README.md"],
 	],
 	[
 		"pattern names the pattern",
 		(ir) => (ir.nodes[0].id = "a//b"),
 		"/nodes/0/id",
-		"must match the pattern '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'",
-		"Change /nodes/0/id to match '^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'",
+		["'^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'"],
+		["/nodes/0/id", "'^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$'"],
 	],
 	[
 		"type names the expected type",
 		(ir) => (ir.nodes[0].id = 3),
 		"/nodes/0/id",
-		"must be of type string",
-		"Set /nodes/0/id to a string",
+		["string"],
+		["/nodes/0/id", "string"],
 	],
 ])(
 	"schema diagnostics say in plain words: %s",
 	(_, mutate, path, message, hint) => {
-		expect(rejects(minimal, mutate)).toContainEqual(
-			expect.objectContaining({ code: "IR.schema", path, message, hint }),
+		const diagnostics = rejects(minimal, mutate);
+		expect(diagnostics).toContainEqual(
+			expect.objectContaining({
+				code: "IR.schema",
+				path,
+				message: carrying(...message),
+				hint: carrying(...hint),
+			}),
+		);
+		expect(diagnostics.map((d) => d.message).join("\n")).not.toMatch(
+			AJV_KEYWORD,
 		);
 	},
 );
@@ -346,86 +390,86 @@ describe.each(workerSites)("a worker reference on %s", (_, base, site) => {
 const node = (ir: { nodes: { id: string }[] }, id: string) =>
 	ir.nodes.find((n) => n.id === id) as never as Record<string, unknown>;
 
-test.each<[string, Mutation, string, string, string, string]>([
+test.each<[string, Mutation, string, string, string[], string[]]>([
 	[
 		"a duplicate id",
 		(ir) => ir.scopes.push({ id: "best", composition: "x", ports: {} }),
 		"SCOPE.duplicate",
 		"/scopes/1",
-		"id 'best' is used more than once",
-		"Rename one of the entries with id 'best' so each node and scope id is unique",
+		["'best'"],
+		["'best'"],
 	],
 	[
 		"a scope under an undeclared id",
 		(ir) => ir.scopes.push({ id: "nowhere/s", composition: "x", ports: {} }),
 		"IR.graph",
 		"/scopes/1",
-		"id 'nowhere/s' sits under 'nowhere', which is not a scope or a group node",
-		"Declare 'nowhere' as a scope or a group node, or move 'nowhere/s' out of it",
+		["'nowhere/s'", "'nowhere'"],
+		["'nowhere'", "'nowhere/s'"],
 	],
 	[
 		"a node under a node that is not a group",
 		(ir) => ir.nodes.push({ id: "best/extra", kind: "fake.task" }),
 		"IR.graph",
 		"/nodes/8",
-		"id 'best/extra' sits under 'best', which is not a scope or a group node",
-		"Declare 'best' as a scope or a group node, or move 'best/extra' out of it",
+		["'best/extra'", "'best'"],
+		["'best'", "'best/extra'"],
 	],
 	[
 		"an edge from an unknown node",
 		(ir) => (ir.edges[2].from.node = "ghost"),
 		"IR.ref",
 		"/edges/2",
-		"edge refers to node 'ghost', which does not exist",
-		"Declare node 'ghost' in nodes, or fix the edge",
+		["'ghost'"],
+		["'ghost'"],
 	],
 	[
 		"an edge into an undeclared port",
 		(ir) => (ir.edges[2].to.port = "txt"),
 		"IR.ref",
 		"/edges/2",
-		"node 'refine/loop' has no input port 'txt'",
-		"Declare 'txt' in in of node 'refine/loop', or fix the edge",
+		["'refine/loop'", "'txt'"],
+		["'txt'", "'refine/loop'"],
 	],
 	[
 		"an edge from an undeclared port",
 		(ir) => (ir.edges[2].from.port = "txt"),
 		"IR.ref",
 		"/edges/2",
-		"node 'text' has no output port 'txt'",
-		"Declare 'txt' in out of node 'text', or fix the edge",
+		["'text'", "'txt'"],
+		["'txt'", "'text'"],
 	],
 	[
 		"a literal for an undeclared port",
 		(ir) => (node(ir, "best").literals = { mode: "first" }),
 		"IR.ref",
 		"/nodes/2",
-		"node 'best' has no input port 'mode'",
-		"Declare 'mode' in in of node 'best', or remove its literal",
+		["'best'", "'mode'"],
+		["'mode'", "'best'"],
 	],
 	[
 		"a result naming an unknown node",
 		(ir) => (ir.result = { node: "ghost" }),
 		"IR.ref",
 		"/result",
-		"node 'ghost' does not exist",
-		"Set result.node to a node declared in nodes",
+		["'ghost'"],
+		["result.node"],
 	],
 	[
 		"an unfed input port",
 		(ir) => ir.edges.splice(2, 1),
 		"IR.graph",
 		"/nodes/3",
-		"input port 'text' of node 'refine/loop' is not fed",
-		"Feed port 'text' of node 'refine/loop' with an edge or a literal",
+		["'text'", "'refine/loop'"],
+		["'text'", "'refine/loop'"],
 	],
 	[
 		"an input port fed twice",
 		(ir) => (node(ir, "best").literals = { results: [] }),
 		"IR.graph",
 		"/nodes/2",
-		"input port 'results' of node 'best' is fed more than once",
-		"Feed port 'results' of node 'best' with one edge or one literal, not several",
+		["'results'", "'best'"],
+		["'results'", "'best'"],
 	],
 	[
 		"an edge leaving a group body",
@@ -437,40 +481,40 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/edges/1",
-		"edge from 'topics/draft' leaves the body of group 'topics'",
-		"Pass the value out through an out port of group 'topics'",
+		["'topics/draft'", "'topics'"],
+		["'topics'"],
 	],
 	[
 		"an inner port read outside the body",
 		(ir) => (ir.edges[2].from = { node: "topics", port: "item" }),
 		"IR.ref",
 		"/edges/2",
-		"node 'topics' has no output port 'item'",
-		"Declare 'item' in out of node 'topics', or fix the edge",
+		["'topics'", "'item'"],
+		["'item'", "'topics'"],
 	],
 	[
 		"a collect edge that does not start at parMap results",
 		(ir) => (ir.edges[2].kind = "collect"),
 		"IR.graph",
 		"/edges/2",
-		"collect edge from 'text' must start at a parMap or map node's 'results' port",
-		"Start the edge at the 'results' port of a parMap or map node, or make it a data edge",
+		["'text'", "'results'"],
+		["'results'"],
 	],
 	[
 		"parMap results leaving through a data edge",
 		(ir) => (ir.edges[1].kind = "data"),
 		"IR.graph",
 		"/edges/1",
-		"results of parMap 'topics' must leave it through a collect edge",
-		'Set the edge kind to "collect"',
+		["'topics'"],
+		['"collect"'],
 	],
 	[
 		"a member outside the group body",
 		(ir) => (node(ir, "topics").members = { result: "best" }),
 		"IR.graph",
 		"/nodes/0",
-		"member 'best' is not in the body of group 'topics'",
-		"Give 'best' an id directly under 'topics/', or fix the member of the group",
+		["'best'", "'topics'"],
+		["'best'", "'topics/'"],
 	],
 	[
 		"a loop with two members",
@@ -481,8 +525,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/nodes/3",
-		`loop 'refine/loop' must have exactly one member in IR ${IR_VERSION}, got 2`,
-		"Keep exactly one entry in members of 'refine/loop'",
+		["'refine/loop'", `IR ${IR_VERSION}`, "got 2"],
+		["'refine/loop'"],
 	],
 	[
 		"a test outside the group body",
@@ -493,8 +537,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/nodes/3",
-		"test 'best' is not in the body of group 'refine/loop'",
-		"Give 'best' an id directly under 'refine/loop/', or fix the test of the group",
+		["'best'", "'refine/loop'"],
+		["'best'", "'refine/loop/'"],
 	],
 	[
 		"a test on a port that is not a boolean",
@@ -505,8 +549,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/nodes/3",
-		"test 'refine/loop/step.text' of group 'refine/loop' is not a boolean port",
-		"Point test of 'refine/loop' at a port whose schema has type boolean",
+		["'refine/loop/step.text'", "'refine/loop'", "boolean"],
+		["'refine/loop'", "boolean"],
 	],
 	[
 		"a test at end on a state port",
@@ -517,8 +561,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/nodes/3",
-		"test 'refine/loop.ok' of loop 'refine/loop' reads the loop state, but a test at end reads a body node",
-		`Point test of 'refine/loop' at a body node, or set test.at to "start"`,
+		["'refine/loop.ok'", "'refine/loop'"],
+		["'refine/loop'", "test.at", '"start"'],
 	],
 	[
 		"a test at start on a state port that is not a boolean",
@@ -529,16 +573,16 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/nodes/3",
-		"test 'refine/loop.index' of group 'refine/loop' is not a boolean port",
-		"Point test of 'refine/loop' at a port whose schema has type boolean",
+		["'refine/loop.index'", "'refine/loop'", "boolean"],
+		["'refine/loop'", "boolean"],
 	],
 	[
 		"a test at start that reads the member through another body node",
 		(ir) => (ir.edges[4].from.node = "refine/loop/step"),
 		"IR.graph",
 		"/nodes/3",
-		"test 'refine/loop/more' of loop 'refine/loop' reads its member 'refine/loop/step', but a test at start reads only the loop state",
-		`Feed 'refine/loop/more' from the inner ports of 'refine/loop', or set test.at to "end"`,
+		["'refine/loop/more'", "'refine/loop'", "'refine/loop/step'"],
+		["'refine/loop/more'", "'refine/loop'", "test.at", '"end"'],
 	],
 	[
 		"a test at start that reads the member through a nested group",
@@ -586,8 +630,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 		},
 		"IR.graph",
 		"/nodes/3",
-		"test 'refine/loop/more' of loop 'refine/loop' reads its member 'refine/loop/step', but a test at start reads only the loop state",
-		`Feed 'refine/loop/more' from the inner ports of 'refine/loop', or set test.at to "end"`,
+		["'refine/loop/more'", "'refine/loop'", "'refine/loop/step'"],
+		["'refine/loop/more'", "'refine/loop'", "test.at", '"end"'],
 	],
 	[
 		"parMap ports other than item and results",
@@ -595,8 +639,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 			((node(ir, "topics").out as object as Record<string, object>).extra = {}),
 		"IR.graph",
 		"/nodes/0",
-		"parMap 'topics' must declare out ports [results], got [extra, results]",
-		"Declare exactly the out ports [results] on 'topics'",
+		["'topics'", "[results]", "[extra, results]"],
+		["[results]", "'topics'"],
 	],
 	[
 		"loop state ports that do not mirror the member",
@@ -606,32 +650,36 @@ test.each<[string, Mutation, string, string, string, string]>([
 			).notes = {}),
 		"IR.graph",
 		"/nodes/3",
-		"loop 'refine/loop' must declare inner ports [index, notes, ok, reason, text], got [index, ok, reason, text]",
-		"Declare exactly the inner ports [index, notes, ok, reason, text] on 'refine/loop'",
+		[
+			"'refine/loop'",
+			"[index, notes, ok, reason, text]",
+			"[index, ok, reason, text]",
+		],
+		["[index, notes, ok, reason, text]", "'refine/loop'"],
 	],
 	[
 		"literal items with an items port",
 		(ir) => (node(ir, "topics").in = { items: {} }),
 		"IR.graph",
 		"/nodes/0",
-		"parMap 'topics' must declare in ports [], got [items]",
-		"Declare exactly the in ports [] on 'topics'",
+		["'topics'", "[]", "[items]"],
+		["[]", "'topics'"],
 	],
 	[
 		"an exact cardinality that disagrees with the items",
 		(ir) => (node(ir, "topics").cardinality = { exact: 2 }),
 		"IR.graph",
 		"/nodes/0",
-		"parMap 'topics' must declare cardinality { exact: 3 }",
-		"Set cardinality of 'topics' to { exact: 3 }",
+		["'topics'", "{ exact: 3 }"],
+		["'topics'", "{ exact: 3 }"],
 	],
 	[
 		"an exact cardinality on a loop",
 		(ir) => (node(ir, "refine/loop").cardinality = { exact: 2 }),
 		"IR.graph",
 		"/nodes/3",
-		"loop 'refine/loop' must declare cardinality { upTo: N }",
-		"Set cardinality of 'refine/loop' to { upTo: N }",
+		["'refine/loop'", "{ upTo: N }"],
+		["'refine/loop'", "{ upTo: N }"],
 	],
 	[
 		"a cycle",
@@ -643,8 +691,8 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/edges",
-		"edges form a cycle: best -> text -> refine/loop -> best",
-		"Remove one of the edges in the cycle",
+		["best -> text -> refine/loop -> best"],
+		[],
 	],
 	[
 		"a cycle through a group body",
@@ -656,20 +704,25 @@ test.each<[string, Mutation, string, string, string, string]>([
 			}),
 		"IR.graph",
 		"/edges",
-		"edges form a cycle: topics -> best -> topics",
-		"Remove one of the edges in the cycle",
+		["topics -> best -> topics"],
+		[],
 	],
 	[
 		"a result node inside a group body",
 		(ir) => (ir.result = { node: "topics/draft" }),
 		"IR.graph",
 		"/result",
-		"result node 'topics/draft' is inside a group body",
-		"Point result.node at a node outside every group body, such as its group 'topics'",
+		["'topics/draft'"],
+		["result.node", "'topics'"],
 	],
 ])("the graph check rejects %s", (_, mutate, code, path, message, hint) => {
 	expect(rejects(fanoutFaninLoop, mutate)).toContainEqual(
-		expect.objectContaining({ code, path, message, hint }),
+		expect.objectContaining({
+			code,
+			path,
+			message: carrying(...message),
+			hint: carrying(...hint),
+		}),
 	);
 });
 
@@ -976,38 +1029,38 @@ describe("a fold", () => {
 		]);
 	});
 
-	test.each<[string, Mutation, string, string]>([
+	test.each<[string, Mutation, string[], string[]]>([
 		[
 			"a first phase that reads the accumulator",
 			(ir) => (ir.edges[0].from.port = "text"),
-			"'fold/first/seed' reads 'fold.text', but the first phase of fold 'fold' has no accumulator",
-			"Feed 'fold/first/seed' from the item, or move it to the step of 'fold'",
+			["'fold/first/seed'", "'fold.text'", "'fold'"],
+			["'fold/first/seed'", "'fold'"],
 		],
 		[
 			"a step that reads the first phase",
 			(ir) => (ir.edges[2].from = { node: "fold/first/seed", port: "text" }),
-			"'fold/step/add' of fold 'fold' reads 'fold/first/seed' of its first phase, which takes a different item",
-			"Build the step of 'fold' from the accumulator and the item alone",
+			["'fold/step/add'", "'fold'", "'fold/first/seed'"],
+			["'fold'"],
 		],
 		[
 			"a first phase that lists the step",
 			(ir) => ir.nodes[0].first.push("fold/step/add"),
-			"first of fold 'fold' must list its member 'fold/first/seed' and not its member 'fold/step/add'",
-			"List in first of 'fold' the body nodes made from the first item",
+			["'fold'", "'fold/first/seed'", "'fold/step/add'"],
+			["'fold'"],
 		],
 		[
 			"members whose out ports differ",
 			(ir) => (ir.nodes[1].out = { text, notes: text }),
-			"members of fold 'fold' must declare the same out ports, got first [notes, text] and step [text]",
-			"Give 'fold/first/seed' and 'fold/step/add' the same out ports",
+			["'fold'", "[notes, text]", "[text]"],
+			["'fold/first/seed'", "'fold/step/add'"],
 		],
 	])("rejects %s", (_, mutate, message, hint) => {
 		expect(rejects(fold, mutate)).toContainEqual(
 			expect.objectContaining({
 				code: "IR.graph",
 				path: "/nodes/0",
-				message,
-				hint,
+				message: carrying(...message),
+				hint: carrying(...hint),
 			}),
 		);
 	});
