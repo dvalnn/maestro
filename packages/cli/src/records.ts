@@ -25,6 +25,7 @@ import {
 	duration,
 	flat,
 	hintLine,
+	layout,
 	type ShortIds,
 	shellArg,
 	shortIds,
@@ -545,12 +546,25 @@ function stepDetail(row: ConcertRecord, i: Step, hostText: TextLookup) {
 	};
 }
 
-/** The nodes of `ir` no step names, in IR node order. */
+/**
+ * The nodes of `ir` no step names, once each in the watch view's layout order. `after` is the name of the instance row
+ * or the id of the pending node the layout puts just before it, `null` when none comes first.
+ */
 function pendingOf(ir: Ir, steps: readonly Step[]) {
-	const named = new Set(steps.map((i) => i.node));
-	return ir.nodes
-		.filter((n) => !named.has(n.id))
-		.map((n) => ({ id: n.id, kind: n.kind }));
+	const ran = new Set(steps.map((i) => i.node));
+	const pending: { id: string; kind: string; after: string | null }[] = [];
+	let before: string | null = null;
+	for (const item of layout(ir, steps)) {
+		if (item.type === "heading") continue;
+		const { node } = item;
+		if (item.instance) before = item.instance.name;
+		// A node that ran in another round or expansion gives an empty row here; it is no pending node.
+		else if (!ran.has(node.id) && !pending.some((p) => p.id === node.id)) {
+			pending.push({ id: node.id, kind: node.kind, after: before });
+			before = node.id;
+		}
+	}
+	return pending;
 }
 
 /** Concert `row`'s `ls <concert> --json` document: its `ls --json` row, its metrics and a row per step and the `pending` nodes with none. */

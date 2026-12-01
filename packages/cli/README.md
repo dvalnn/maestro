@@ -235,10 +235,12 @@ documents a field with no value is left out:
   absolute path:
   `"facts": {"repo": {"target": "/abs/path", "base": "main", "sparse": null, "revision": "<sha>", "profiles": "<digest>"}}`.
 - `ls <concert> --json` is the `ls <concert>` table as one object: the concert's `ls --json` row, `metrics` and
-  `instances`, one step row per instance in graph order. `pending` lists the `{id, kind}` of each IR node no instance
-  names, in IR node order, `[]` when none is left. The row adds `changeset: {name, path}` when the concert has one: the
-  instance `changeset show` would pick, and its artifact path relative to the concert's artifacts directory. It is read
-  from the record alone, so it counts nothing; `changeset show <concert> --stat` gives the counts.
+  `instances`, one step row per instance in graph order. `pending` lists the `{id, kind, after}` of each IR node no
+  instance names, once each in the watch view's layout order, `[]` when none is left. `after` is the `name` of the
+  instance row or the `id` of the pending node the layout puts just before it, `null` when none comes first. The row
+  adds `changeset: {name, path}` when the concert has one: the instance `changeset show` would pick, and its artifact
+  path relative to the concert's artifacts directory. It is read from the record alone, so it counts nothing;
+  `changeset show <concert> --stat` gives the counts.
 - A step row holds `name`, `node`, `kind` (the recorded IR node's), `expansion`, `status`, `stale`, `startedAt`,
   `settledAt`, `elapsedMs`, `tokens` and `reason`. The `name` is what `ls <concert> <instance>` accepts. An agent's row
   adds `harness`, `model`, `thinking` and `profile`, the profile's name. A row with notes adds `notes`, its entries by

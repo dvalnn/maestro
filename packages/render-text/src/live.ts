@@ -13,6 +13,9 @@ import {
 } from "@maestro/ir";
 import { type Fitted, fitted } from "./fit";
 import { arranged, shapeOf } from "./layout";
+
+export { layout } from "./layout";
+
 import { type Browsed, type Nav, resolve } from "./press";
 import {
 	countGlyphs,

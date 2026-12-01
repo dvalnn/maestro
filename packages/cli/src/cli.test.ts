@@ -1324,7 +1324,11 @@ async function shrunk(run: ReturnType<typeof fixedRun>) {
 		const live = await held(
 			w,
 			["perform", ...GREET, "--title", "a very long title"],
-			{ writes, columns: () => columns, env: { TERM: "xterm" } },
+			{
+				writes,
+				columns: () => columns,
+				env: { TERM: "xterm" },
+			},
 		);
 		const drawn = writes.length;
 		columns = 20;
@@ -2629,6 +2633,20 @@ describe("usage errors", () => {
 				"\n",
 			),
 		});
+		const ok = { outcome: "ok", outputs: { text: "t" } } as const;
+		const stoppedHost = fakeHost({
+			steps: {
+				seed: [{ outcome: "rejected", reason: "no" }],
+				"rounds/draft": [ok, { ...ok, metrics: { tokens_in: 10 } }],
+				"rounds/check": [{ outcome: "rejected", reason: "no" }],
+			},
+		});
+		const stopped = idOf(
+			await w.call(
+				["perform", join(FIXTURES, "loop-two.ts"), "-c", "limits.tokens=5"],
+				{ hosts: [stoppedHost] },
+			),
+		);
 		const config = await w.call(["config", "demo.greet", "--json"], { hosts });
 		await transcript(new URL("./transcripts/json.txt", import.meta.url), [
 			await shape("compose demo.greet --name x", "compose", ...GREET),
@@ -2643,6 +2661,15 @@ describe("usage errors", () => {
 			await shape("ls", "ls"),
 			await shape("ls <concert>", "ls", id),
 			await shape("ls <concert> first", "ls", id, "first"),
+			{
+				name: "the shape of maestro ls <concert> --json of a concert with nodes to come",
+				columns: 100,
+				shown: shapeOf(
+					json(
+						await w.call(["ls", stopped, "--json"], { hosts: [stoppedHost] }),
+					),
+				).join("\n"),
+			},
 			await shape("config <concert>", "config", id),
 			await shape("ls nope", "ls", "nope"),
 			{
@@ -3462,7 +3489,10 @@ describe("the record", () => {
 		for (let i = 0; i < 2; i++) {
 			const performed = await w.call(
 				["perform", ...GREET, "--title", "a long concert title ".repeat(8)],
-				{ cwd, hosts: [hostOf()] },
+				{
+					cwd,
+					hosts: [hostOf()],
+				},
 			);
 			expect(performed.code).toBe(0);
 		}
@@ -3477,7 +3507,9 @@ describe("the record", () => {
 				"--workspace",
 				"ws%+=,",
 			],
-			{ terminal: () => ({ columns: 80, rows: 24 }) },
+			{
+				terminal: () => ({ columns: 80, rows: 24 }),
+			},
 		);
 		expect(listed.code).toBe(0);
 		const lines = listed.out.split("\n");
@@ -3823,7 +3855,7 @@ describe("the record", () => {
 		expect(json(shown).pending).toEqual([]);
 	});
 
-	test("ls <concert> --json lists uninstantiated nodes in recorded IR order, or an empty array", async () => {
+	test("ls <concert> --json lists uninstantiated nodes in layout order with after, or an empty array", async () => {
 		const w = await world();
 		const failed = await w.call(["perform", join(FIXTURES, "loop-fan.ts")]);
 		expect(failed.code).toBe(1);
@@ -3835,12 +3867,12 @@ describe("the record", () => {
 			{ node: "rounds", status: "skipped" },
 		]);
 		expect(doc.pending).toEqual([
-			{ id: "rounds/fan", kind: "parMap" },
-			{ id: "rounds/fan/worker", kind: "fake.task" },
-			{ id: "rounds/firstOk", kind: "code" },
-			{ id: "rounds/firstOk_text", kind: "code" },
-			{ id: "rounds/finish", kind: "fake.task" },
-			{ id: "rounds/finish_not", kind: "code" },
+			{ id: "rounds/fan", kind: "parMap", after: "rounds" },
+			{ id: "rounds/fan/worker", kind: "fake.task", after: "rounds/fan" },
+			{ id: "rounds/firstOk", kind: "code", after: "rounds/fan/worker" },
+			{ id: "rounds/firstOk_text", kind: "code", after: "rounds/firstOk" },
+			{ id: "rounds/finish", kind: "fake.task", after: "rounds/firstOk_text" },
+			{ id: "rounds/finish_not", kind: "code", after: "rounds/finish" },
 		]);
 
 		const completed = await w.call(["perform", ...GREET], {
@@ -3850,6 +3882,238 @@ describe("the record", () => {
 		const shown = await w.call(["ls", idOf(completed), "--json"]);
 		expect(shown.code).toBe(0);
 		expect(json(shown).pending).toEqual([]);
+	});
+
+	test("ls <concert> --json orders pending nodes by layout with after naming the previous instance or pending node", async () => {
+		const w = await world();
+		const file = join(await scratch(), "mid-plan.json");
+		const results = {
+			type: "array",
+			items: {
+				type: "object",
+				required: ["outcome"],
+				additionalProperties: false,
+				properties: {
+					outcome: { enum: ["ok", "skipped", "rejected", "failed"] },
+					value: { type: "object" },
+					reason: { type: "string" },
+				},
+			},
+		};
+		const text = { type: "string" };
+		await Bun.write(
+			file,
+			JSON.stringify({
+				irVersion: "1.2",
+				composition: { id: "mid-plan", version: "0.1.0", pack: "fixtures" },
+				emitter: { name: "hand", version: "1" },
+				scopes: [{ id: "panel", composition: "panel", ports: {} }],
+				nodes: [
+					{
+						id: "fan",
+						kind: "parMap",
+						items: ["alpha"],
+						cardinality: { exact: 1 },
+						onError: "stop",
+						inner: { item: text },
+						out: { results },
+						members: { result: "fan/draft" },
+					},
+					{
+						id: "fan/draft",
+						kind: "fake.task",
+						in: { prompt: text },
+						out: { text },
+					},
+					{
+						id: "panel/consolidator",
+						kind: "fake.task",
+						in: { results },
+						out: { text },
+					},
+					{
+						id: "after",
+						kind: "fake.task",
+						in: { text },
+						out: { text },
+					},
+					{
+						id: "panel/report",
+						kind: "fake.task",
+						in: { text },
+						out: { text },
+					},
+				],
+				edges: [
+					{
+						kind: "data",
+						from: { node: "fan", port: "item" },
+						to: { node: "fan/draft", port: "prompt" },
+					},
+					{
+						kind: "collect",
+						from: { node: "fan", port: "results" },
+						to: { node: "panel/consolidator", port: "results" },
+					},
+					{
+						kind: "data",
+						from: { node: "panel/consolidator", port: "text" },
+						to: { node: "panel/report", port: "text" },
+					},
+					{
+						kind: "data",
+						from: { node: "panel/report", port: "text" },
+						to: { node: "after", port: "text" },
+					},
+				],
+				result: { node: "after" },
+			}),
+		);
+		const host = fakeHost({
+			steps: {
+				"fan/draft": [
+					{
+						outcome: "ok",
+						metrics: { tokens_in: 10 },
+						outputs: { text: "alpha" },
+					},
+				],
+			},
+		});
+		const performed = await w.call(["perform", file, "-c", "limits.tokens=5"], {
+			hosts: [host],
+		});
+		expect(performed.code).toBe(1);
+		const shown = await w.call(["ls", idOf(performed), "--json"]);
+		expect(shown.code).toBe(0);
+		const doc = json(shown);
+		expect(doc.instances).toMatchObject([
+			{ name: "fan", status: "failed" },
+			{ name: "fan[alpha]/draft", status: "ok" },
+		]);
+		expect(doc.pending).toEqual([
+			{
+				id: "panel/consolidator",
+				kind: "fake.task",
+				after: "fan[alpha]/draft",
+			},
+			{ id: "panel/report", kind: "fake.task", after: "panel/consolidator" },
+			{ id: "after", kind: "fake.task", after: "panel/report" },
+		]);
+	});
+
+	test("ls <concert> --json lists a node once however many rounds lay it out, and none that ran in an earlier round", async () => {
+		const w = await world();
+		const ok = { outcome: "ok", outputs: { text: "t" } } as const;
+		const host = fakeHost({
+			steps: {
+				seed: [{ ...ok, outcome: "rejected", reason: "no" }],
+				"rounds/draft": [ok, { ...ok, metrics: { tokens_in: 10 } }],
+				"rounds/check": [{ outcome: "rejected", reason: "no" }],
+			},
+		});
+		const performed = await w.call(
+			["perform", join(FIXTURES, "loop-two.ts"), "-c", "limits.tokens=5"],
+			{
+				hosts: [host],
+			},
+		);
+		const doc = json(
+			await w.call(["ls", idOf(performed), "--json"], { hosts: [host] }),
+		);
+		expect(doc.instances.map((i: { name: string }) => i.name)).toContain(
+			"rounds[0]/check",
+		);
+		expect(doc.pending).toEqual([
+			{ id: "rounds/fan/worker", kind: "fake.task", after: "rounds[0]/fan" },
+			{ id: "after", kind: "fake.task", after: "rounds[1]/fan" },
+		]);
+	});
+
+	test("ls <concert> --json gives after: null when a pending node comes first in the layout", async () => {
+		const w = await world();
+		const file = join(await scratch(), "first-pending.json");
+		const text = { type: "string" };
+		await Bun.write(
+			file,
+			JSON.stringify({
+				irVersion: "1.2",
+				composition: {
+					id: "first-pending",
+					version: "0.1.0",
+					pack: "fixtures",
+				},
+				emitter: { name: "hand", version: "1" },
+				scopes: [{ id: "panel", composition: "panel", ports: {} }],
+				nodes: [
+					{
+						id: "panel/first",
+						kind: "fake.task",
+						in: { text },
+						out: { text },
+					},
+					{
+						id: "start",
+						kind: "fake.task",
+						out: { text },
+					},
+					{
+						id: "panel/second",
+						kind: "fake.task",
+						in: { text },
+						out: { text },
+					},
+					{
+						id: "tail",
+						kind: "fake.task",
+						in: { text },
+						out: { text },
+					},
+				],
+				edges: [
+					{
+						kind: "data",
+						from: { node: "start", port: "text" },
+						to: { node: "panel/first", port: "text" },
+					},
+					{
+						kind: "data",
+						from: { node: "panel/first", port: "text" },
+						to: { node: "panel/second", port: "text" },
+					},
+					{
+						kind: "data",
+						from: { node: "start", port: "text" },
+						to: { node: "tail", port: "text" },
+					},
+				],
+				result: { node: "tail" },
+			}),
+		);
+		const host = fakeHost({
+			steps: {
+				start: [
+					{
+						outcome: "ok",
+						metrics: { tokens_in: 10 },
+						outputs: { text: "go" },
+					},
+				],
+			},
+		});
+		const performed = await w.call(["perform", file, "-c", "limits.tokens=5"], {
+			hosts: [host],
+		});
+		expect(performed.code).toBe(1);
+		const shown = await w.call(["ls", idOf(performed), "--json"]);
+		expect(shown.code).toBe(0);
+		const doc = json(shown);
+		expect(doc.instances).toMatchObject([{ name: "start", status: "ok" }]);
+		expect(doc.pending).toEqual([
+			{ id: "panel/first", kind: "fake.task", after: null },
+			{ id: "panel/second", kind: "fake.task", after: "panel/first" },
+			{ id: "tail", kind: "fake.task", after: "start" },
+		]);
 	});
 
 	test("ls <concert> --json keeps the recorded node kind when a host's actor fields name a kind", async () => {
@@ -5713,7 +5977,11 @@ describe("approval", () => {
 			);
 			expect(
 				json(await w.call(["approval", short, "reject", "late", "--json"])),
-			).toEqual({ ok: false, error: expect.any(String), exit: 1 });
+			).toEqual({
+				ok: false,
+				error: expect.any(String),
+				exit: 1,
+			});
 			const broke = idOf(
 				await w.call(["perform", ...GREET], {
 					hosts: [hostOf({ outcome: "failed", reason: "flaky" })],
