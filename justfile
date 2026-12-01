@@ -37,18 +37,26 @@ test *paths:
     #!/usr/bin/env bash
     set -euo pipefail
     targets=()
-    for path in "$@"; do
-      case "$path" in
-        /* | ./*) targets+=("$path") ;;
-        -*)
-          echo "just test takes test file paths, not flags; run bun test <file> -t <pattern> to pick tests by name" >&2
-          exit 2
+    pattern=()
+    refuse() {
+      echo "just test takes test file paths and -t <pattern>; for other flags, run bun test ./<file> <flag>" >&2
+      exit 2
+    }
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        -t | --test-name-pattern)
+          [ "$#" -ge 2 ] || refuse
+          pattern+=("$1" "$2")
+          shift
           ;;
-        *) targets+=("./$path") ;;
+        /* | ./*) targets+=("$1") ;;
+        -*) refuse ;;
+        *) targets+=("./$1") ;;
       esac
+      shift
     done
     [ "${#targets[@]}" -gt 0 ] || targets=(./ ./.maestro)
-    exec bun test {{parallel}} --timeout 30000 --only-failures "${targets[@]}"
+    exec bun test {{parallel}} --timeout 30000 --only-failures "${pattern[@]}" "${targets[@]}"
 
 # rewrite the transcripts from what the code prints now, after an intended change: all, or those of the given test files
 [positional-arguments]
