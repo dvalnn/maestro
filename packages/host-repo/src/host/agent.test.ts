@@ -14,6 +14,7 @@ import { probe, probeRequest } from "./probe";
 import { concertUsage, openSession, openTarget, releaseConcert } from "./store";
 import {
 	agentOn,
+	changed,
 	cleanup,
 	configOf,
 	DONE,
@@ -201,7 +202,7 @@ describe("agent session", () => {
 			"builder",
 			true,
 			{},
-			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`; `git diff \1 \2` shows what changed\.$/,
+			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*(?:checked out fresh[^\n]*`git diff \1 \2`|`git diff \1 \2`[^\n]*checked out fresh)[^\n]*\.$/,
 		],
 		[
 			"an attachment changed, one is new and one dropped",
@@ -260,6 +261,109 @@ describe("agent session", () => {
 			expect(kept).toEqual([undefined, "go", given]);
 		},
 	);
+
+	test("a continuation on a lane checked out at its last turn's commit is told that commit was checked out fresh and files outside it are gone", async () => {
+		let turn = 0;
+		const { host, requests } = stubHost(() =>
+			turn++ === 0 ? [{ write: "w.txt", content: "w" }, OK] : [OK],
+		);
+		const ir = irOf(
+			host,
+			[
+				agent("w"),
+				agent("r", {
+					config: agentOn({ mode: "fork" }),
+					lane: "w",
+					session: "w",
+				}),
+			],
+			"r",
+		);
+		const target = toyTarget();
+		const config = configOf(target);
+		const { id } = await performed(host, ir, config);
+		const patch = await changed(config, target, `${id}.w`);
+		const commit = /^From ([0-9a-f]{40})/m.exec(patch)?.[1] ?? "";
+		expect(commit).toMatch(/^[0-9a-f]{40}$/);
+		const [since = ""] = (requests[1]?.prompt ?? "")
+			.replace("# Since your last turn\n\n", "")
+			.split("\n\n# Task\n\n");
+		const lines = since.split("\n");
+		expect(lines).toHaveLength(3);
+		const wc = lines.find((l) => l.startsWith("- Working copy: ")) ?? "";
+		expect(wc).toContain(commit);
+		expect(wc).toContain("checked out fresh");
+		expect(wc).toMatch(/outside\b.*\bgone/i);
+		expect(wc).not.toMatch(/uncommitted/i);
+		expect(wc).not.toContain("unchanged");
+	});
+
+	test("a continuation extending another node's moved lane keeps today's working copy line without checked out fresh", async () => {
+		let turn = 0;
+		const { host, requests } = stubHost(() => {
+			turn++;
+			if (turn === 1) return [{ write: "w.txt", content: "w" }, OK];
+			if (turn === 2) return [{ write: "m.txt", content: "m" }, OK];
+			return [OK];
+		});
+		const ir = irOf(
+			host,
+			[
+				agent("w"),
+				agent("m", { ...extending, lane: "w" }),
+				agent("r", { ...extending, lane: "m", session: "w" }),
+			],
+			"r",
+		);
+		const target = toyTarget();
+		const config = configOf(target);
+		const { id } = await performed(host, ir, config);
+		const fromPatch = await changed(config, target, `${id}.w`);
+		const toPatch = await changed(config, target, `${id}.m`);
+		const from = /^From ([0-9a-f]{40})/m.exec(fromPatch)?.[1] ?? "";
+		const to =
+			[...toPatch.matchAll(/^From ([0-9a-f]{40})/gm)].at(-1)?.[1] ?? "";
+		expect(from).toMatch(/^[0-9a-f]{40}$/);
+		expect(to).toMatch(/^[0-9a-f]{40}$/);
+		expect(to).not.toBe(from);
+		const [since = ""] = (requests[2]?.prompt ?? "")
+			.replace("# Since your last turn\n\n", "")
+			.split("\n\n# Task\n\n");
+		expect(since).toBe(
+			`- Task: unchanged.\n- Attachments: unchanged.\n- Working copy: was \`${from}\`, now \`${to}\`; \`git diff ${from} ${to}\` shows what changed.`,
+		);
+	});
+
+	test("a continuation whose turn declares outputs is told the outbox is empty and each file is written whole", async () => {
+		const pr = { file: "pr.md", format: "markdown" };
+		const { host, requests } = stubHost(() => [
+			{ write: `${OUTBOX}/pr.md`, content: "draft\n" },
+			OK,
+		]);
+		const ir = irOf(
+			host,
+			[
+				agent("w", {
+					config: { ...agentOn({ mode: "fresh" }), out: { pr } },
+				}),
+				agent("r", {
+					config: { ...agentOn({ mode: "extend" }), out: { pr } },
+					lane: "w",
+					session: "w",
+				}),
+			],
+			"r",
+		);
+		await performed(host, ir, configOf(toyTarget()));
+		const [since = ""] = (requests[1]?.prompt ?? "")
+			.replace("# Since your last turn\n\n", "")
+			.split("\n\n# Task\n\n");
+		const lines = since.split("\n");
+		expect(lines).toHaveLength(4);
+		const outbox = lines.find((l) => l.startsWith("- Outbox: ")) ?? "";
+		expect(outbox).toMatch(/\bempty\b/i);
+		expect(outbox).toMatch(/\bwhole\b/i);
+	});
 
 	test("a continuation whose relay changed is told its task changed, and given the new relay text", async () => {
 		const relayed = (text: string): Partial<NodeSpec> => ({

@@ -130,27 +130,43 @@ function attachmentsSince(session: Session, last: Kept, now: Turn) {
 	return { line: parts.join("; ") || "unchanged", readOnly };
 }
 
-const workingCopy = (last: Turn, now: Turn) =>
-	last.commit === now.commit
-		? "unchanged"
-		: `was \`${last.commit}\`, now \`${now.commit}\`; \`git diff ${last.commit} ${now.commit}\` shows what changed`;
+/** What the host knows of this run alone: how its lane was opened, and whether its turn declares outputs. */
+export type RunFacts = {
+	/** Whether the lane was checked out anew from a commit, rather than an earlier working copy moved in place. */
+	checkedOut: boolean;
+	/** Whether the turn declares outputs. */
+	declaresOutputs: boolean;
+};
+
+function workingCopy(last: Turn, now: Turn, checkedOut: boolean) {
+	const same = last.commit === now.commit;
+	if (!checkedOut)
+		return same
+			? "unchanged"
+			: `was \`${last.commit}\`, now \`${now.commit}\`; \`git diff ${last.commit} ${now.commit}\` shows what changed`;
+	return same
+		? `\`${now.commit}\`, the commit your last turn ended on, checked out fresh: a file outside it, such as an ignored one, is gone`
+		: `was \`${last.commit}\`, now \`${now.commit}\` checked out fresh; \`git diff ${last.commit} ${now.commit}\` shows what changed, and a file outside it, such as an ignored one, is gone`;
+}
 
 /**
  * The user message of a turn that continues `session`, given `now`: what changed since its last settled turn, then
- * `task` as laid out, and the earlier copies of its changed attachments to bind read-only.
+ * `task` as laid out, and `run`'s facts, and the earlier copies of its changed attachments to bind read-only.
  * @throws Error as `lastTurn` does.
  */
 export function continuation(
 	session: Session,
 	now: Turn,
 	task: string,
+	run: RunFacts,
 ): { message: string; readOnly: Bind[] } {
 	const last = lastTurn(session);
 	const attachments = attachmentsSince(session, last, now);
 	const lines = [
 		`- Task: ${last.task === now.task ? "unchanged" : "changed, the new text below"}.`,
 		`- Attachments: ${attachments.line}.`,
-		`- Working copy: ${workingCopy(last, now)}.`,
+		`- Working copy: ${workingCopy(last, now, run.checkedOut)}.`,
+		...(run.declaresOutputs ? ["- Outbox: empty; write each file whole."] : []),
 		...(last.reply === now.reply ? [] : ["- Contract: changed."]),
 	];
 	return {
