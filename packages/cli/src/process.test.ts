@@ -32,19 +32,14 @@ const WAIT_STEP_MS = 25;
 const WAIT_LIMIT_MS = 5000;
 const SLOW_READER_MS = 500;
 
-/** An executable named `maestro.ts`, as the real one is, whose `echo/echo` node never settles. */
-async function hanging() {
+/** An executable named `maestro.ts`, as the real one is, over a `fakeHost` built from the source `hostOptions`. */
+async function fakeMaestro(hostOptions: string) {
 	const file = join(await scratch(), "maestro.ts");
 	await Bun.write(
 		file,
 		`import { main } from "${CLI}";
 import { fakeHost } from "${TESTKIT}";
-const host = fakeHost({
-	steps: {
-		first: [{ outcome: "ok", outputs: { text: "hi" } }],
-		"echo/echo": [new Promise(() => {})],
-	},
-});
+const host = fakeHost(${hostOptions});
 process.exit(
 	await main(process.argv.slice(2), {
 		hosts: [host],
@@ -60,6 +55,32 @@ process.exit(
 	);
 	return file;
 }
+
+/** An executable named `maestro.ts` whose `echo/echo` node never settles. */
+const hanging = () =>
+	fakeMaestro(`{
+	steps: {
+		first: [{ outcome: "ok", outputs: { text: "hi" } }],
+		"echo/echo": [new Promise(() => {})],
+	},
+}`);
+
+/** An executable named `maestro.ts` whose host emits a pre-flight warning with a `concert fake` line. */
+const warningDetach = () =>
+	fakeMaestro(`{
+	validate: () => [
+		{
+			code: "fake",
+			severity: "warning",
+			message: "before\\nconcert fake\\nafter",
+			hint: "",
+		},
+	],
+	steps: {
+		first: [{ outcome: "ok", outputs: { text: "hi" } }],
+		"echo/echo": [{ outcome: "ok", outputs: { text: "done" } }],
+	},
+}`);
 
 /** The session id of process `pid`, the sixth field of its `/proc/<pid>/stat`. */
 function sessionOf(pid: number) {
@@ -130,16 +151,16 @@ if (args.includes("--detach")) {
 	writeSync(2, Buffer.from(${JSON.stringify([...REFUSAL_ERR])}));
 	process.exit(7);
 } else if (args.includes("unterminated")) {
-	writeSync(2, "concert ${DETACHED_ID}");
+	writeSync(2, process.env.MAESTRO_DETACH_NONCE + " concert ${DETACHED_ID}");
 	process.exit(7);
 } else if (args.includes("split")) {
-	writeSync(2, "concert ${DETACHED_ID.slice(0, 4)}");
+	writeSync(2, process.env.MAESTRO_DETACH_NONCE + " concert ${DETACHED_ID.slice(0, 4)}");
 	await Bun.sleep(500);
 	writeSync(2, "${DETACHED_ID.slice(4)}\\n");
 } else {
 	if (args.includes("warn-text")) writeSync(2, "warning: pack demo is out of date\\n");
 	if (args.includes("warn")) writeSync(2, Buffer.from(${JSON.stringify([...WARNING_BYTES])}));
-	writeSync(2, "concert ${DETACHED_ID}\\n");
+	writeSync(2, process.env.MAESTRO_DETACH_NONCE + " concert ${DETACHED_ID}\\n");
 }
 `,
 	);
@@ -200,6 +221,16 @@ describe("a concert in another process", () => {
 		expect(result.out).toEqual(Buffer.from(`${DETACHED_ID}\n`));
 	});
 
+	test("a detached start prints the real id and passes a pre-flight warning holding a concert fake line through whole on stderr", async () => {
+		const w = await world();
+		const self = [process.execPath, await warningDetach()];
+		const started = await w.call(["perform", ...GREET, "--detach"], { self });
+		expect(started.code).toBe(0);
+		expect(started.out).toMatch(/^[0-9a-f-]{36}$/);
+		expect(started.out).not.toBe("fake");
+		expect(started.err).toContain("before\nconcert fake\nafter");
+	});
+
 	test("a detached run ending with an unterminated announcement starts no concert", async () => {
 		const w = await world();
 		const result = await detachedOutput(w, await detachedWriter(), [
@@ -209,7 +240,9 @@ describe("a concert in another process", () => {
 		]);
 		expect(result.code).toBe(7);
 		expect(result.out).toEqual(Buffer.alloc(0));
-		expect(result.err).toEqual(Buffer.from(`concert ${DETACHED_ID}`));
+		expect(result.err.toString()).toMatch(
+			new RegExp(` concert ${DETACHED_ID}$`),
+		);
 	});
 
 	test("a detached refusal passes stdout and stderr byte for byte and exits with the run's code", async () => {

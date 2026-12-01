@@ -86,8 +86,8 @@ const RESUME_OPTIONS = {
 const ENCORE_OPTIONS = { ...RECORDED_OPTIONS, ...PERFORM_FLAGS } as const;
 
 const DETACH = "--detach";
-/** The line a perform announces its concert with on stderr. */
-const ANNOUNCED = /^concert (\S+)\n/m;
+/** The variable a detaching parent sets to a nonce that its run's announcement line must carry. */
+const DETACH_NONCE = "MAESTRO_DETACH_NONCE";
 /** How often a detaching perform looks for the concert its run announces. */
 const DETACH_POLL_MS = 50;
 /** How long a detaching perform waits for its run to announce a concert. */
@@ -99,13 +99,14 @@ function spawnSession(
 	argv: readonly string[],
 	out: string,
 	err: string,
+	env: Deps["env"],
 ) {
 	const fds = [openSync(out, "w"), openSync(err, "w")] as const;
 	const [executable = "", ...rest] = argv;
 	try {
 		return spawn(executable, rest, {
 			cwd: deps.cwd,
-			env: deps.env,
+			env,
 			detached: true,
 			stdio: ["ignore", ...fds],
 		});
@@ -132,7 +133,13 @@ async function detached(
 	const err = join(dir, "err");
 	try {
 		const argv = [...deps.self, command, ...args.filter((a) => a !== DETACH)];
-		const run = spawnSession(deps, argv, out, err);
+		const nonce = crypto.randomUUID();
+		// Only the parent knows the nonce, so no pre-flight output can pass for the announcement.
+		const announced = new RegExp(`^${nonce} concert (\\S+)\n`, "m");
+		const run = spawnSession(deps, argv, out, err, {
+			...deps.env,
+			[DETACH_NONCE]: nonce,
+		});
 		let exit: number | undefined;
 		let failed: Error | undefined;
 		run.once("exit", (code) => {
@@ -146,7 +153,7 @@ async function detached(
 			const ended = exit;
 			if (failed) throw failed;
 			const written = readFileSync(err);
-			const found = ANNOUNCED.exec(written.toString("latin1"));
+			const found = announced.exec(written.toString("latin1"));
 			if (found?.[1]) {
 				run.unref();
 				// latin1 maps one byte to one character, so the match index is a byte offset.
@@ -422,7 +429,10 @@ async function conducted(
 	}).catch((error) => {
 		throw error instanceof Unencorable ? encoreRefused(error) : error;
 	});
-	deps.stderr(`concert ${concert.id}`);
+	const nonce = deps.env[DETACH_NONCE];
+	deps.stderr(
+		nonce ? `${nonce} concert ${concert.id}` : `concert ${concert.id}`,
+	);
 	if (deps.stderrTerminal && !json)
 		deps.stderr(
 			hintLine(
