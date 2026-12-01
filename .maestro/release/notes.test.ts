@@ -93,9 +93,24 @@ test("notes with two problems report both", () => {
 	expectRejected(checked(notes), "`## Install or upgrade`", "## Fixed", BARE);
 });
 
-test("a lead that names a longer tag than the release's is rejected, naming the tag", () => {
-	const notes = notesWith().replace("v0.4.0 makes", "v0.4.0-rc.1 makes");
-	expectRejected(checked(notes), "`v0.4.0`");
+// Each lead puts a longer or glued form of the tag in place of the real one; namesTag must refuse each.
+test.each([
+	"v0.4.0-rc.1 makes",
+	"v0.4.0.1 makes",
+	"xv0.4.0 makes",
+	"1.v0.4.0 makes",
+])(
+	"a lead of '%s' does not name the release's tag, so it is rejected naming the tag",
+	(lead) => {
+		const notes = notesWith().replace("v0.4.0 makes", lead);
+		expectRejected(checked(notes), "`v0.4.0`");
+	},
+);
+
+// A period ending a sentence after the tag is not a longer tag, so the lead passes.
+test("a lead that ends its sentence with the tag and a period passes unchanged", () => {
+	const notes = notesWith().replace("v0.4.0 makes", "This release is v0.4.0.");
+	expect(checked(notes)).toEqual({ notes: REF });
 });
 
 test("a lead with no tag is rejected, naming the tag", () => {
