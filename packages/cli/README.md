@@ -223,11 +223,15 @@ unique ending of whole segments, such as `build` for `loop[0]/build`; a name tha
 error.
 
 `ls` lists things and their state; `ls <concert> <instance> --json` prints one instance's contents. In the `--json`
-documents a field with no value is left out:
+documents a field with no value is left out, except `reason` and `resultNode`, which are `null` then:
 
 - `ls --json` rows hold what places a concert and tells how it fared. They are `id`, `short`, `status`, `pack`,
   `composition`, `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `tokens`, `diskUse`,
-  `facts` and `notes`. A row composes no snapshot, so a concert whose snapshot is unreadable is still listed.
+  `facts`, `notes`, `reason` and `resultNode`. A row composes no snapshot, so a concert whose snapshot is unreadable is
+  still listed.
+- `reason` and `resultNode` are the concert's own verdict, as the last line of `watch --json` gives them: the reason it
+  settled `failed` or `rejected` and the node whose result settled it. Both are `null` while it runs and when it settled
+  `ok`; `resultNode` is also `null` for a concert that settled without a result node. A step row keeps its own `reason`.
 - `facts` is on `ls --json` rows and in `ls <concert> --json`. It holds what each host gave the concert's latest attempt
   at its start, by host name. A new concert has it from its first row. A resumed concert has none until its hosts give
   the new attempt's, so a poller never reads the earlier attempt's. It is also left out for a concert recorded before

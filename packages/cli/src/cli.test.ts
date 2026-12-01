@@ -74,6 +74,8 @@ const LIST_ROW = [
 	"diskUse",
 	"facts",
 	"notes",
+	"reason",
+	"resultNode",
 ];
 
 /** Forgets the disk use the record keeps for `ids`, as a store from before it kept any: `ls` then shows none and `prune` measures it. */
@@ -3810,6 +3812,137 @@ describe("the record", () => {
 				"tokens",
 			].sort(),
 		);
+	});
+
+	test("ls --json and ls <concert> --json give a failed or rejected concert its reason and resultNode, and null while running or when ok", async () => {
+		const w = await world();
+		const perform = async (echo: object) =>
+			idOf(
+				await w.call(["perform", ...GREET, "--tour", "verdicts"], {
+					hosts: [hostOf(echo)],
+				}),
+			);
+		const failed = await perform({ outcome: "failed", reason: "flaky" });
+		const rejected = await perform({
+			outcome: "rejected",
+			reason: "not ready",
+			outputs: { text: "draft" },
+		});
+		const ok = await perform(ECHO);
+		const live = await held(w, ["perform", ...GREET, "--tour", "verdicts"]);
+		try {
+			const running = json(
+				await w.call(["ls", "--status", "running", "--json"]),
+			)[0].id;
+			const expected = [
+				{
+					id: failed,
+					status: "failed",
+					reason: "flaky",
+					resultNode: "echo/echo",
+				},
+				{
+					id: rejected,
+					status: "rejected",
+					reason: "not ready",
+					resultNode: "echo/echo",
+				},
+				{ id: ok, status: "ok", reason: null, resultNode: null },
+				{ id: running, status: "running", reason: null, resultNode: null },
+			];
+			const byId = (rows: { id: string }[]) =>
+				expected.map((want) => rows.find((r) => r.id === want.id));
+			expect(byId(json(await w.call(["ls", "--json"])))).toMatchObject(
+				expected,
+			);
+			expect(
+				byId(json(await w.call(["ls", "--tour", "verdicts", "--json"]))),
+			).toMatchObject(expected);
+			const singles = await Promise.all(
+				expected.map((want) => w.call(["ls", want.id, "--json"])),
+			);
+			expect(singles.map((s) => s.code)).toEqual([0, 0, 0, 0]);
+			expect(singles.map(json)).toMatchObject(expected);
+		} finally {
+			live.finish();
+			await live.running;
+		}
+	});
+
+	test("ls --json and ls <concert> --json give a cancelled concert its reason and a null resultNode", async () => {
+		const w = await world();
+		const id = idOf(
+			await w.call(["perform", ...GREET], {
+				hosts: [
+					hostOf(ECHO, {
+						steps: {
+							first: () => {
+								setTimeout(() => process.emit("SIGINT"), 20);
+								return new Promise<never>(() => {});
+							},
+						},
+					}),
+				],
+			}),
+		);
+		const row = json(await w.call(["ls", id, "--json"]));
+		expect(row.resultNode).toBeNull();
+		expect(typeof row.reason).toBe("string");
+		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+			{ id, reason: row.reason, resultNode: null },
+		]);
+	});
+
+	test("ls <concert> --json keeps each step row's own reason when it differs from the concert's", async () => {
+		const w = await world();
+		const file = join(await scratch(), "differing-reasons.ts");
+		await Bun.write(
+			file,
+			`import { code, composition, reject, Text } from "@maestro/sdk";
+
+export function step() {
+	return reject("step rejected");
+}
+
+export function verdict(inputs: { ok: boolean }) {
+	return inputs.ok ? { text: "ok" } : reject("verdict rejected");
+}
+
+export const differingReasons = composition(
+	"differing_reasons",
+	{ examples: [{}] },
+	() => {
+		const first = code(step, { out: { text: Text() } });
+		return code(verdict, {
+			in: { ok: first.ok },
+			out: { text: Text() },
+			tolerate: "rejected",
+		});
+	},
+);
+`,
+		);
+		const performed = await w.call(["perform", file]);
+		expect(performed.code).toBe(3);
+		const id = idOf(performed);
+		const listed = json(await w.call(["ls", "--json"]));
+		expect(listed.find((r: { id: string }) => r.id === id)).toMatchObject({
+			id,
+			status: "rejected",
+			reason: "verdict rejected",
+			resultNode: "verdict",
+		});
+		const doc = json(await w.call(["ls", id, "--json"]));
+		expect(doc).toMatchObject({
+			id,
+			status: "rejected",
+			reason: "verdict rejected",
+			resultNode: "verdict",
+		});
+		expect(doc.instances).toMatchObject([
+			{ node: "step", status: "rejected", reason: "step rejected" },
+			{ node: "verdict", status: "rejected", reason: "verdict rejected" },
+		]);
 	});
 
 	// Seam: the JSON documents and exit codes of ls on a performed concert and one of its instances.

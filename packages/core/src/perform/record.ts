@@ -215,6 +215,10 @@ export type ConcertRecord = ConcertOrigin & {
 	settledAt?: number;
 	/** The bytes it holds on disk, as last measured, left out when it was never measured. */
 	diskUse?: number;
+	/** Why it settled other than ok, left out until it settles and when it settled ok. */
+	reason?: string;
+	/** The node whose result settled it, left out where it has none. */
+	resultNode?: string;
 	/**
 	 * The config it was performed under, left out in a row recorded before snapshots were kept, and `unreadable` where
 	 * the row holds one this version cannot read.
@@ -1347,6 +1351,8 @@ function laterColumns(row: ConcertRow): Partial<ConcertRecord> {
 		...(row.encore_of !== null && { encoreOf: row.encore_of }),
 		...(row.limits !== null && { limits: JSON.parse(row.limits) }),
 		...(row.disk_use !== null && { diskUse: row.disk_use }),
+		...(row.reason !== null && { reason: row.reason }),
+		...(row.result_node !== null && { resultNode: row.result_node }),
 		...(row.snapshot !== null && { snapshot: snapshotOf(row.snapshot) }),
 		...(row.facts !== null && factsOf(row.facts)),
 	};

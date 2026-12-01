@@ -158,7 +158,7 @@ const rowColumns = (concert: ConcertRecord) => {
 	};
 };
 
-/** A concert's `ls --json` row: its `rowColumns`, `short` id, token total and the count of its notes by heading. */
+/** A concert's `ls --json` row: its `rowColumns`, `short` id, token total, the count of its notes by heading and its verdict, `reason` and `resultNode`, null where it has none. */
 const listRow = (
 	store: Stored["store"],
 	concert: ConcertRecord,
@@ -169,6 +169,10 @@ const listRow = (
 	short,
 	tokens: tokensOf(store.metrics(concert.id)),
 	notes,
+	reason: concert.reason ?? null,
+	// An ok concert keeps its result node in the record, but has no verdict to name it for.
+	resultNode:
+		concert.reason === undefined ? null : (concert.resultNode ?? null),
 });
 
 const tokenCell = (tokens: number, color: boolean) =>

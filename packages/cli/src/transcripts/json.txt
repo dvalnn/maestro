@@ -88,6 +88,8 @@ tokens: number
 [].id: string
 [].notes: {}
 [].pack: string
+[].reason: null
+[].resultNode: null
 [].settledAt: number
 [].short: string
 [].startedAt: number
@@ -116,6 +118,8 @@ metrics: {}
 notes: {}
 pack: string
 pending: []
+reason: null
+resultNode: null
 settledAt: number
 short: string
 startedAt: number
