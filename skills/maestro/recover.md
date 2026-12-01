@@ -30,6 +30,17 @@ again on fresh lanes.
   note in `ls <id>`.
 - An encore matching the concert's params, config and target revision is refused: resume instead.
 
+## Continue a cut-off build
+
+Use this when an agent stopped on a token cap or a timeout. Resume and encore do not fit: resume reruns the agent
+without its partial work, and encore starts every lane fresh. The recipe makes the lane's own work the new base.
+
+- Take the work with `maestro cs show <id> --node <instance> --partial`, then apply it to a checkout with
+  `maestro cs apply <id> --node <instance> --partial`. Apply on the user's yes, as `changesets.md` says.
+- Commit the applied work on a new branch, such as `git switch -c <branch>` then `git commit`.
+- Perform the composition again with `-c target.base=<branch>`, so its lanes cut from the committed work.
+- The request must tell the agent to continue the work in the base, not to start over.
+
 ## Kill
 
 `maestro kill <id>` stops a running concert and waits up to 10 s for it to settle `failed` ("the concert was
