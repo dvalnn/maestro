@@ -10,6 +10,15 @@ export function run(cwd: string, command: string[], env = {}, mayFail = false) {
 	return ran.stdout.toString();
 }
 
+/** Unpacks revision `base` of the repository at the working directory into the empty directory `tree`, with no git directory. */
+export async function unpackBase(base: string, tree: string) {
+	// An archive and no worktree: a sandboxed lane's git directory is read-only.
+	const archive = join(tree, "base.tar");
+	run(process.cwd(), ["git", "archive", "-o", archive, base]);
+	run(tree, ["tar", "-xf", archive]);
+	await rm(archive);
+}
+
 /**
  * Calls `use` with a temporary git repository of one commit holding revision `base` of the repository at the working
  * directory, its dependencies installed, and removes it after.
@@ -20,11 +29,7 @@ export async function withBaseTree<T>(
 ) {
 	const tree = await mkdtemp(join(tmpdir(), "maestro-base-"));
 	try {
-		// An archive and no worktree: a sandboxed lane's git directory is read-only.
-		const archive = join(tree, "base.tar");
-		run(process.cwd(), ["git", "archive", "-o", archive, base]);
-		run(tree, ["tar", "-xf", archive]);
-		await rm(archive);
+		await unpackBase(base, tree);
 		// Tests of this repository run git in their tree, so the base tree is a repository of one commit.
 		run(tree, ["git", "init", "-q"]);
 		run(tree, ["git", "add", "-A"]);

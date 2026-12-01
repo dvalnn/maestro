@@ -143,3 +143,8 @@ maestro-stub *args:
 # build a pack into its dist/
 pack dir="packs/classics":
     bun scripts/pack.ts {{dir}}
+
+# print <path>:<line> of each site a lint plugin flags, then a total, on the tree and, with a base revision, on the base with the plugin copied in
+[positional-arguments]
+lint-sites grit base="":
+    bun scripts/lint-sites.ts "$@"
