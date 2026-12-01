@@ -75,6 +75,7 @@ flowchart LR
     RA -->|"[tick] stale"| NT
     IP -.->|"[slice, tick] blocked"| NI
     IP -->|"[slice] red, infra"| RA
+    IP -->|"[tick] landing conflict"| RA
     IR ==>|"[owner] changes"| IP
     NI ==>|"[owner] answer"| RA
     NI ==>|"[owner] answer triage"| NT
@@ -239,7 +240,8 @@ flowchart TD
     runs again once the halt closes;
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the issue names the concert, and the
     ticket is requeued to `ready-for-agent` with its attempts kept, and builds again;
-  - a landing that fails: the workspace is kept, and the work is redone in a fresh one;
+  - a landing that fails, a conflict no build can be told included: the workspace is kept, and the work is redone in a
+    fresh one;
   - an encore with nothing changed, which is refused;
   - a spec comment's data line the tick cannot read.
 - **Tour and title.** A ticket's concerts run on tour `<version>.i<n>`, such as `v0.1.0.i142`, titled
@@ -368,6 +370,8 @@ flowchart TD
   and a `--request` of the spec and the ask followed by what changed, each part under its heading:
   - a `ready-for-agent` ticket whose `encore` is set: each comment mentioning `@<login>` above `read`, a question
     comment excepted, headed `## Reply by <author>`; `read` moves to the newest comment it considered;
+  - a `ready-for-agent` ticket whose `conflict` is set: the conflict under `## Conflict with main`, with no reply
+    needed. The build is cut at its `revisionBase` and passes `--revises <revisionBase>^!`.
   - an `in-review` ticket whose PR holds an official review requesting changes, not dismissed, above `review`, whose PR
     to `main` conflicts with the tick's `main`, whose `findings` name a stack review, or which is `unresolved`: its
     landed concert, fed each such review headed `## Review by <author>`, its body then its inline comments as
@@ -434,6 +438,10 @@ flowchart TD
   revision: `maestro cs apply`, then `jj describe` with the spec's subject and `Refs: #N`, or for a revision `jj squash`
   into the `revisionBase` with that description. It runs no check of its own: the slice's gate passed in its lane, and
   CI checks the PR against its base. Once the PR is open the ticket moves to `in-review` and the workspace is removed.
+- **Landing conflict.** A fresh slice whose `maestro cs apply` exits 3 is no failure. The tick commits it on its own
+  `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.
+  The ticket moves to `ready-for-agent` and spends no attempt. Its encore is fed `## Conflict with main` and lands
+  folded into the `revisionBase`. The PR it opens anew gets no revision comment.
 - **PRs.** One change per ticket, pushed by `maestro-tm` over HTTPS as `maestro-tm/i<n>`, replacing what the branch
   held, titled with the spec's subject, to `main`. The slice's writer writes the body for the owner, in the form
   `.maestro/slice/prompts/writer.md` gives. It holds a Verdict, a Shape view with the merge line, and the requirements
@@ -681,29 +689,30 @@ Reasons: <reason>; <reason> · Relates to #<n> · Last concert: `<concert id>`
 The `<data>` line is one JSON object, the tick's only state. The `read`, `review` and `revisionBase` fields are
 positions a later tick resumes from. A line the tick cannot read halts the tour manager.
 
-| Field          | Holds                                                | Set by                             | Cleared by                                                   |
-| -------------- | ---------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------ |
-| `concert`      | The last concert the tick routed                     | a routed settle                    | not cleared                                                  |
-| `triage`       | The last ok triage, which a re-triage continues      | a routed or dropped ok triage      | not cleared                                                  |
-| `read`         | Id of the newest comment a triage was fed            | a triage or encore, a reply ask    | a failed triage                                              |
-| `version`      | The spec's version                                   | a routed triage                    | not cleared                                                  |
-| `specBase`     | The `main` commit the routed triage was cut from     | a routed triage                    | not cleared                                                  |
-| `approved`     | The spec version a stale bounce took off ready       | a stale bounce                     | a routed triage                                              |
-| `result`       | That triage's output; a string is a question's ask   | a routed triage                    | the owner moving the ticket in its triage                    |
-| `pending`      | A result whose labels are not yet applied            | a routed triage                    | the labels applied                                           |
-| `filed`        | An approved split's children                         | the split's approval               | not cleared                                                  |
-| `slice`        | The slice concert the last build started             | a build                            | not cleared                                                  |
-| `attempts`     | The slices spent, rejected or left with findings     | a rejected slice, upheld findings  | not cleared                                                  |
-| `failure`      | The reason the last slice failed                     | a slice that does not land         | a landing                                                    |
-| `parked`       | A slice concert routed but not applied               | a settle moved during its run      | routing it, or any other move                                |
-| `revisionBase` | The commit a revision is cut at and lands on         | an encore of a reviewed PR         | a landing, a fresh build, a re-triage, an infra halt         |
-| `conflicted`   | The paths a revision's PR conflicted in with main    | an encore of a conflicting PR      | as `revisionBase` is                                         |
-| `encore`       | The slice concert to continue                        | a slice blocked or out of attempts | a retry, a landing, a parked one, a re-triage, an infra halt |
-| `review`       | Id of the newest review an encore was fed            | an encore of a reviewed PR         | not cleared                                                  |
-| `base`         | An epic's `main` head when its children were filed   | an approved split's filing         | not cleared                                                  |
-| `stackReview`  | The stack review an epic started                     | a stack review                     | a stack review that failed                                   |
-| `findings`     | The stack review whose findings a child awaits       | a rejected stack review            | the encore fed them                                          |
-| `unresolved`   | A landed slice left findings upheld, an attempt left | such a landing                     | the encore fed them, a landing                               |
+| Field          | Holds                                                | Set by                                                 | Cleared by                                                   |
+| -------------- | ---------------------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------ |
+| `concert`      | The last concert the tick routed                     | a routed settle                                        | not cleared                                                  |
+| `triage`       | The last ok triage, which a re-triage continues      | a routed or dropped ok triage                          | not cleared                                                  |
+| `read`         | Id of the newest comment a triage was fed            | a triage or encore, a reply ask                        | a failed triage                                              |
+| `version`      | The spec's version                                   | a routed triage                                        | not cleared                                                  |
+| `specBase`     | The `main` commit the routed triage was cut from     | a routed triage                                        | not cleared                                                  |
+| `approved`     | The spec version a stale bounce took off ready       | a stale bounce                                         | a routed triage                                              |
+| `result`       | That triage's output; a string is a question's ask   | a routed triage                                        | the owner moving the ticket in its triage                    |
+| `pending`      | A result whose labels are not yet applied            | a routed triage                                        | the labels applied                                           |
+| `filed`        | An approved split's children                         | the split's approval                                   | not cleared                                                  |
+| `slice`        | The slice concert the last build started             | a build                                                | not cleared                                                  |
+| `attempts`     | The slices spent, rejected or left with findings     | a rejected slice, upheld findings                      | not cleared                                                  |
+| `failure`      | The reason the last slice failed                     | a slice that does not land                             | a landing, a landing conflict                                |
+| `parked`       | A slice concert routed but not applied               | a settle moved during its run                          | routing it, or any other move                                |
+| `revisionBase` | The commit a revision is cut at and lands on         | an encore of a reviewed PR, a landing conflict         | a landing, a fresh build, a re-triage, an infra halt         |
+| `conflicted`   | The paths a revision conflicted in with main         | an encore of a conflicting PR, a landing conflict      | as `revisionBase` is                                         |
+| `conflict`     | What the encore of a landing conflict is told        | a landing conflict                                     | as `revisionBase` is                                         |
+| `encore`       | The slice concert to continue                        | a slice blocked or out of attempts, a landing conflict | a retry, a landing, a parked one, a re-triage, an infra halt |
+| `review`       | Id of the newest review an encore was fed            | an encore of a reviewed PR                             | not cleared                                                  |
+| `base`         | An epic's `main` head when its children were filed   | an approved split's filing                             | not cleared                                                  |
+| `stackReview`  | The stack review an epic started                     | a stack review                                         | a stack review that failed                                   |
+| `findings`     | The stack review whose findings a child awaits       | a rejected stack review                                | the encore fed them                                          |
+| `unresolved`   | A landed slice left findings upheld, an attempt left | such a landing                                         | the encore fed them, a landing                               |
 
 ### Stack review comment
 

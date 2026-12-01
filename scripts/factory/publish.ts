@@ -40,12 +40,12 @@ import {
 	writeSpec,
 } from "./tick";
 
-/** The open PR of `pull.head` with `pull`'s title and body, else a new one. */
+/** The open PR of `pull.head` with `pull`'s title and body, else a new one; `opened` when it is new. */
 async function openPull(forge: Forge, pull: NewPull) {
 	const open = (await forge.pulls()).find((p) => p.head === pull.head);
-	if (!open) return forge.openPull(pull);
+	if (!open) return { number: await forge.openPull(pull), opened: true };
 	await forge.editPull(open.number, pull.title, pull.body);
-	return open.number;
+	return { number: open.number, opened: false };
 }
 
 /** Forgets and removes a landed workspace; a failure is a warning, since the next landing replaces a leftover. */
@@ -63,16 +63,16 @@ async function closeWorkspace(tick: Tick, dir: string, name: string) {
  * `$XDG_CACHE_HOME/maestro-factory/i<number>`, on revision `base`, then forgets and removes it; undefined when it
  * halted, keeping the workspace for the next tick to replace once the halt closes.
  */
-async function inWorkspace(
+async function inWorkspace<T>(
 	tick: Tick,
 	number: number,
 	base: string,
 	id: string,
-	work: (dir: string) => Promise<number>,
+	work: (dir: string) => Promise<T>,
 ) {
 	const name = `factory-i${number}`;
 	const dir = join(tick.cache, `i${number}`);
-	let done: number;
+	let done: T;
 	try {
 		await tick.landing.open(dir, name, base);
 		done = await work(dir);
@@ -323,14 +323,16 @@ async function publish(
 ) {
 	await tick.forge.push(dir, commit, pull.head);
 	const title = draft ? `${DRAFT_PREFIX}${pull.title}` : pull.title;
-	const number = await openPull(tick.forge, { ...pull, title });
+	const { number, opened } = await openPull(tick.forge, { ...pull, title });
 	// The pictures are attached to the PR, so its body shows them once it exists.
 	const moved = seen ? await attachMoved(tick.forge, seen.dir, number) : [];
 	if (seen && moved.length)
 		await tick.forge.editPull(number, title, seen.bodyWith(moved));
 	// Answering before arming keeps a PR merged at once open for it, and before recording lets a tick cut while
-	// answering land and answer again.
-	if (entry.data.revisionBase) await answer(tick, entry, id, number);
+	// answering land and answer again. A PR this landing opened had no one to answer, nor has the retry of an encore
+	// of a landing conflict, which never had one.
+	const answers = !opened && !entry.data.conflict;
+	if (entry.data.revisionBase && answers) await answer(tick, entry, id, number);
 	if (
 		!draft &&
 		isLow(entry.issue, entry.data) &&
@@ -398,9 +400,13 @@ async function record(
 	);
 }
 
+/** A landing that applied cleanly: the PR it opened; else that the slice conflicts with the base it landed on. */
+type Landed = { pull: number } | "conflicted";
+
 /**
  * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, and
  * publishes it to `main`, force-pushing the branch onto the open PR.
+ * @throws Error when a revision does not apply.
  */
 async function landIn(
 	tick: Tick,
@@ -408,23 +414,112 @@ async function landIn(
 	id: string,
 	report: Report,
 	dir: string,
-) {
+): Promise<Landed> {
 	const { issue, data } = entry;
 	const text = pullText(issue, data, report, await spendOf(tick, issue));
-	await tick.maestro.apply(id, dir);
+	if ((await tick.maestro.apply(id, dir)) === "conflicted") {
+		if (data.revisionBase)
+			throw new Error(`the revision ${id} conflicts in ${dir}`);
+		return "conflicted";
+	}
 	const message = `${text.title}\n\nRefs: #${issue.number}\n`;
 	const commit = data.revisionBase
 		? await tick.landing.squash(dir, message)
 		: await tick.landing.describe(dir, message);
-	return publish(tick, entry, id, dir, commit, {
+	const pull = await publish(tick, entry, id, dir, commit, {
 		...text,
 		head: branchOf(issue.number),
 		base: BASE,
 	});
+	return { pull };
 }
 
 /**
- * Lands ok slice `id` of `entry` in a fresh workspace on its base, then records its PR; false when it halted, keeping the workspace.
+ * Commits slice `id` of `entry` in the workspace at `dir`, on the base it was cut from, and merges it onto the tick's
+ * `main`; what the merge holds for an encore to resolve.
+ * @throws Error when the slice does not apply there, or conflicts with `main` where no build can be told how, or not at all.
+ */
+async function mergeOnMain(
+	tick: Tick,
+	{ issue }: Entry,
+	id: string,
+	text: string,
+	dir: string,
+) {
+	if ((await tick.maestro.apply(id, dir)) === "conflicted")
+		throw new Error(`the slice ${id} conflicts on its own base in ${dir}`);
+	const head = await tick.landing.describe(
+		dir,
+		`${text}\n\nRefs: #${issue.number}\n`,
+	);
+	const merged = await tick.landing.conflicts(head, tick.main);
+	if (!merged)
+		throw new Error(
+			`the slice ${id} conflicted on landing but merges cleanly onto ${tick.main}`,
+		);
+	if ("untold" in merged)
+		throw new Error(
+			`the slice ${id} conflicts with main where no build can be told how: ${merged.untold.join(", ")}`,
+		);
+	return { head, merged };
+}
+
+/**
+ * Routes the landing conflict of fresh slice `id` of `entry`: merges the slice, cut at its own base, onto the tick's
+ * `main` and records the merge as the ticket's `revisionBase`, then moves it to `ready-for-agent` for an encore to
+ * resolve. It spends no attempt. False when it halted.
+ */
+async function routeConflict(
+	tick: Tick,
+	entry: Entry,
+	id: string,
+	title: string,
+) {
+	const { issue, data } = entry;
+	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
+	const tour = await tick.maestro.concerts(
+		tourOf(tick.milestone, issue.number),
+	);
+	const base = tour.find((c) => c.id === id)?.base;
+	if (!base) {
+		await halt(
+			tick,
+			`landing of #${issue.number} failed`,
+			`The slice concert \`${id}\` of #${issue.number} conflicts with \`main\`, and its \`target.base\` is unknown:`,
+			`\`maestro config ${id}\` names none, so it cannot be merged onto \`main\`.`,
+			"Land it by hand: closing this issue lets the next tick land it again.",
+		);
+		return false;
+	}
+	const merged = await inWorkspace(tick, issue.number, base, id, (dir) =>
+		mergeOnMain(tick, entry, id, title, dir),
+	);
+	if (!merged) return false;
+	const { head, merged: found } = merged;
+	await move(tick, issue.number, "ready-for-agent");
+	await writeSpec(tick, issue.number, "ready-for-agent", {
+		...data,
+		concert: id,
+		encore: id,
+		failure: undefined,
+		revisionBase: found.commit,
+		conflicted: found.paths,
+		conflict: {
+			main: tick.main,
+			head,
+			deletedOnto: found.deletedOnto,
+			deletedInHead: found.deletedInHead,
+		},
+	});
+	tick.say(
+		`#${issue.number}'s slice conflicts with main, routed to ready-for-agent: ${found.paths.join(", ")}`,
+	);
+	return true;
+}
+
+/**
+ * Lands ok slice `id` of `entry` in a fresh workspace on its base, then records its PR; a fresh slice that conflicts
+ * with it goes back to `ready-for-agent` for an encore. False when it halted, keeping the workspace.
  */
 export async function land(
 	tick: Tick,
@@ -433,14 +528,16 @@ export async function land(
 	report: Report,
 ) {
 	const { issue, data } = entry;
-	const pull = await inWorkspace(
+	const landed = await inWorkspace(
 		tick,
 		issue.number,
 		data.revisionBase ?? tick.main,
 		id,
 		(dir) => landIn(tick, entry, id, report, dir),
 	);
-	if (pull === undefined) return false;
-	await record(tick, entry, id, pull, report.upheld);
+	if (landed === undefined) return false;
+	if (landed === "conflicted")
+		return routeConflict(tick, entry, id, data.result?.spec?.subject ?? "");
+	await record(tick, entry, id, landed.pull, report.upheld);
 	return true;
 }

@@ -54,6 +54,17 @@ export type { Child, Spec, Triage };
 export type Option = Question["options"][number];
 
 /**
+ * How a fresh slice conflicted on landing: `head` is the commit of the slice cut at its own base, merged onto `main`'s
+ * `main`, and `deletedOnto` and `deletedInHead` the paths that merge holds with one side's deletion.
+ */
+export type LandingConflict = {
+	main: string;
+	head: string;
+	deletedOnto: string[];
+	deletedInHead: string[];
+};
+
+/**
  * The tick's state for one issue (factory.md, Forge surfaces: Data): `concert` is the last settled concert it routed,
  * `triage` the last ok triage concert, which a re-triage continues, `read` the id of the newest comment a triage was
  * fed, `version` the spec's, counting routed triages, `specBase` the commit of `main` the last routed triage was cut
@@ -62,8 +73,9 @@ export type Option = Question["options"][number];
  * `slice` the slice concert its last build started, `attempts` the red slices it spent, `failure` the reason its last
  * slice failed and `parked` a slice concert routed but not applied. `encore` is the slice concert a
  * build continues and `review` the id of the newest review requesting changes an encore was fed. `revisionBase` is the
- * head of the PR a revision is cut at and lands on, until it lands, and `conflicted` the paths it conflicted in with
- * `main` when it is cut at their merge instead. On an epic, `base` is `main`'s head when its
+ * commit a revision is cut at and lands on, until it lands: a PR's head, or its merge onto `main` when it conflicted, or
+ * a fresh slice's on landing, and `conflicted` the paths that merge conflicted in. `conflict` is what the encore of a fresh slice that conflicted on
+ * landing is told, until it lands. On an epic, `base` is `main`'s head when its
  * children were filed and `stackReview` the stack review it started; on its child, `findings` is the stack review whose
  * findings an encore has yet to be fed. `unresolved` marks a landed slice whose review left findings upheld, which an
  * encore has yet to be fed.
@@ -86,6 +98,7 @@ export type Data = {
 	review?: number;
 	revisionBase?: string;
 	conflicted?: string[];
+	conflict?: LandingConflict;
 	base?: string;
 	stackReview?: string;
 	findings?: string;
@@ -122,6 +135,13 @@ function field<T>(
 	if (!is(o[key])) throw new Error(`${key} is not ${what}`);
 	return o[key];
 }
+
+const isLandingConflict = (v: unknown): v is LandingConflict =>
+	isJson(v) &&
+	typeof v.main === "string" &&
+	typeof v.head === "string" &&
+	isStrings(v.deletedOnto) &&
+	isStrings(v.deletedInHead);
 
 function optional<T>(
 	o: Json,
@@ -279,6 +299,12 @@ export function dataOf(comment: string): Data {
 		review: optional(data, "review", isNumber, "a review id"),
 		revisionBase: optional(data, "revisionBase", isString, "a commit"),
 		conflicted: optional(data, "conflicted", isStrings, "a list of paths"),
+		conflict: optional(
+			data,
+			"conflict",
+			isLandingConflict,
+			"a landing conflict",
+		),
 		base: optional(data, "base", isString, "a commit"),
 		stackReview: optional(data, "stackReview", isString, "a concert id"),
 		findings: optional(data, "findings", isString, "a concert id"),

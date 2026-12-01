@@ -273,6 +273,7 @@ export function fakeMaestro(
 			`/cache/maestro-factory/trees/${TREE_COMMIT}/maestro-tm/.maestro`,
 		apply: async (id, dir) => {
 			applied.push(`${id} in ${dir}`);
+			return "applied";
 		},
 	};
 	return {

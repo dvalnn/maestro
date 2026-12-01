@@ -765,7 +765,7 @@ async function startBuild(
 
 /**
  * What a build of ready `entry` performs: an encore of its concert to continue, fed the replies mentioning the login
- * newer than `read`, else a fresh slice, since an encore with nothing changed is refused
+ * newer than `read` and the conflict its landing left, else a fresh slice, since an encore with nothing changed is refused
  * (factory.md, Rules, Build: Encore).
  */
 async function performOf(
@@ -776,13 +776,26 @@ async function performOf(
 	const request = requestOf(issue, spec);
 	const fresh = {
 		request,
-		data: { ...data, revisionBase: undefined, conflicted: undefined },
+		data: {
+			...data,
+			revisionBase: undefined,
+			conflicted: undefined,
+			conflict: undefined,
+		},
 	};
 	if (!data.encore) return fresh;
 	const considered = repliesOf(comments, data.read);
-	const changes = considered
+	const changes: Change[] = considered
 		.filter((c) => isReply(c, tick.login))
 		.map((c) => ({ heading: `Reply by ${c.author}`, body: c.body }));
+	// A landing conflict is told whatever the owner replied: its encore is cut at the merge that holds the markers.
+	if (data.conflict)
+		changes.push(
+			conflictChange("slice", data.conflict.head, data.conflict.main, {
+				...data.conflict,
+				paths: data.conflicted ?? [],
+			}),
+		);
 	if (!changes.length) return fresh;
 	return {
 		request: encoreRequest(request, changes),
@@ -822,13 +835,14 @@ const pathList = (paths: readonly string[]) =>
 	paths.map((p) => `- \`${p}\``).join("\n");
 
 /**
- * What an encore is fed when `pull` conflicts with `main`: it is cut at their merge, whose markers it resolves, and is
- * told which paths one side deleted (factory.md, Rules, Build: Encore).
+ * What an encore is fed when `side`, a PR or a fresh slice, whose commit is `head`, conflicts with `main`: it is cut at
+ * their merge, whose markers it resolves, and is told which paths one side deleted (factory.md, Rules, Build: Encore).
  */
 function conflictChange(
-	pull: Pull,
+	side: "PR" | "slice",
+	head: string,
 	main: string,
-	{ paths, deletedOnto, deletedInHead }: Conflicts,
+	{ paths, deletedOnto, deletedInHead }: Omit<Conflicts, "commit">,
 ): Change {
 	const marked = paths.filter(
 		(p) => !deletedOnto.includes(p) && !deletedInHead.includes(p),
@@ -836,22 +850,22 @@ function conflictChange(
 	return {
 		heading: "Conflict with main",
 		body: [
-			`The PR conflicts with \`main\`, so this build starts from the PR merged onto \`main\`'s \`${main}\`.`,
+			`The ${side} conflicts with \`main\`, so this build starts from the ${side} merged onto \`main\`'s \`${main}\`.`,
 			...(marked.length
 				? [
-						`Resolve every conflict marker git left, keeping what \`main\` changed and what the PR does: \`<<<<<<< ${main}\` opens \`main\`'s side and \`>>>>>>> ${pull.sha}\` closes the PR's, each label followed by \`:<path>\` where a rename is involved. In:`,
+						`Resolve every conflict marker git left, keeping what \`main\` changed and what the ${side} does: \`<<<<<<< ${main}\` opens \`main\`'s side and \`>>>>>>> ${head}\` closes the ${side}'s, each label followed by \`:<path>\` where a rename is involved. In:`,
 						pathList(marked),
 					]
 				: []),
 			...(deletedOnto.length
 				? [
-						"`main` deleted these and the PR changed them, and the build holds the PR's version: delete each, or keep it if the PR still needs it:",
+						`\`main\` deleted these and the ${side} changed them, and the build holds the ${side}'s version: delete each, or keep it if the ${side} still needs it:`,
 						pathList(deletedOnto),
 					]
 				: []),
 			...(deletedInHead.length
 				? [
-						"The PR deleted these and `main` changed them, and the build holds `main`'s version: delete each as the PR does, or keep `main`'s change if the PR still needs it:",
+						`The ${side} deleted these and \`main\` changed them, and the build holds \`main\`'s version: delete each as the ${side} does, or keep \`main\`'s change if the ${side} still needs it:`,
 						pathList(deletedInHead),
 					]
 				: []),
@@ -921,7 +935,8 @@ async function revision(
 		data,
 	);
 	const changes = reviews.map(reviewChange);
-	if (conflicts) changes.push(conflictChange(pull, tick.main, conflicts));
+	if (conflicts)
+		changes.push(conflictChange("PR", pull.sha, tick.main, conflicts));
 	changes.push(...(await recorded(tick, data.concert, data)));
 	if (!changes.length) return undefined;
 	return {
@@ -936,6 +951,7 @@ async function revision(
 			unresolved: undefined,
 			revisionBase: conflicts?.commit ?? pull.sha,
 			conflicted: conflicts?.paths,
+			conflict: undefined,
 		},
 	};
 }

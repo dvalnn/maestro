@@ -132,10 +132,11 @@ export type Maestro = {
 	 */
 	tree(id: string): Promise<string>;
 	/**
-	 * Applies concert `id`'s changeset to the checkout at `dir`, staged.
-	 * @throws Error with maestro's message when it does not apply.
+	 * Applies concert `id`'s changeset to the checkout at `dir`, staged; `conflicted` when it leaves unmerged paths
+	 * there, which `maestro cs apply` reports by exit 3.
+	 * @throws Error with maestro's message when it does not apply otherwise.
 	 */
-	apply(id: string, dir: string): Promise<void>;
+	apply(id: string, dir: string): Promise<"applied" | "conflicted">;
 };
 
 function str(o: Json, key: string): string {
@@ -345,20 +346,24 @@ function refusal(doc: unknown): string {
 }
 
 /**
- * Runs `bin <args>`.
- * @throws Error with its stderr when it exits non-zero.
+ * Runs `bin <args>` and returns its exit code, one of `codes`.
+ * @throws Error with its stderr when it exits with another.
  */
-async function run(bin: string, args: string[]) {
+async function run(bin: string, args: string[], codes: number[] = [0]) {
 	const child = Bun.spawn([bin, ...args], { stdout: "ignore", stderr: "pipe" });
 	const [err, code] = await Promise.all([
 		new Response(child.stderr).text(),
 		child.exited,
 	]);
-	if (code !== 0)
+	if (!codes.includes(code))
 		throw new Error(
 			`maestro ${args.slice(0, 2).join(" ")}: ${err.trim() || `exit ${code}`}`,
 		);
+	return code;
 }
+
+/** The exit code of `maestro cs apply` that leaves unmerged paths in the checkout. */
+const APPLY_CONFLICT = 3;
 
 /**
  * The `--json` document `bin <args>` prints in `cwd`, the process's own when unset, whatever its exit code, since
@@ -546,7 +551,11 @@ export function maestro(bin = "maestro"): Maestro {
 				);
 			return doc.moduleDir;
 		},
-		apply: (id, dir) => run(bin, ["cs", "apply", id, "-C", dir]),
+		apply: async (id, dir) =>
+			(await run(bin, ["cs", "apply", id, "-C", dir], [0, APPLY_CONFLICT])) ===
+			0
+				? "applied"
+				: "conflicted",
 		start: async (args, log, cwd) => {
 			const doc = await json(bin, [...args, "--detach"], log, cwd);
 			if (isJson(doc) && typeof doc.id === "string") return doc.id;
