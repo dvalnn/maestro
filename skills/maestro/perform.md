@@ -14,6 +14,12 @@ lists them; every other flag is in `maestro <verb> --help`.
    one. Done when every required param has a value from a flag or the config.
 3. **Pre-flight**: `maestro compose <c> [flags]`, with the flags perform will get. Done on exit 0. Before a perform on a
    paid harness, give the user the plan's `repo.agent` bound as the spend ceiling.
+
+   **Check the lane** before the perform: a lane has no forge, no tracker client and no concerts, and holds only the
+   base's commits. Every input the task names exists in the tree at the base. Every decision the task cites from a
+   comment or an issue is written into the request or a committed file. When a check fails, fix the request or the base
+   before you perform. Done when both hold.
+
 4. **Perform detached.** `perform` holds its terminal until the concert settles, and a signal to its process group
    cancels it. `--detach` runs it in a session of its own:
 
