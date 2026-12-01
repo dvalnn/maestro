@@ -477,6 +477,42 @@ describe("an IR file", () => {
 	);
 });
 
+describe("a held module", () => {
+	test("a second load returns the first bytes after the file is overwritten", async () => {
+		const dir = await scratch();
+		const file = join(dir, "greet.ts");
+		const source = await Bun.file(join(GOLDEN, "greet.ts")).text();
+		await Bun.write(file, source);
+		await Bun.write(join(dir, "helper.ts"), "");
+		const loader = moduleLoader(dir);
+		const ref: WorkerRef = {
+			runtime: "ts",
+			module: "greet.ts",
+			export: "greet",
+			codeHash: "sha256:unused",
+		};
+		const before = await loader.codeHash(ref);
+		await Bun.write(file, `${source}\n// rebuilt\n`);
+		expect(await loader.codeHash(ref)).toBe(before);
+		expect(await moduleLoader(dir).codeHash(ref)).not.toBe(before);
+	});
+	test("a pack rebuilt after it opened still loads its code nodes from the first build", async () => {
+		const dir = await scratch();
+		const packDir = join(dir, "pack");
+		await mkdir(packDir);
+		await packOf(join(await demoSource(), "index.ts"), packDir);
+		const first = await openPack({ dir: packDir });
+		await packOf(
+			join(await demoSource((t) => t.replace('"v1"', '"v2"')), "index.ts"),
+			packDir,
+		);
+		const ir = built(first.build("greet", { name: "x" }));
+		expect((await composed(ir, first)).ok).toBe(true);
+		const second = await openPack({ dir: packDir });
+		expect((await composed(ir, second)).ok).toBe(false);
+	});
+});
+
 describe("resume", () => {
 	test("a changed bundle reruns its code node, and not an unchanged host node", async () => {
 		const dir = await scratch();

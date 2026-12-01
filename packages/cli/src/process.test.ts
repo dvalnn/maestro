@@ -914,6 +914,49 @@ export const work = composition("work", { examples: [{}] }, () => {
 		expect(refused.err).toContain(w.pack);
 		expect(refused.err).toMatch(/\n {2}\S/);
 	});
+
+	// Seam: resume exit code and JSON outputs when the pack is rebuilt while the resumed concert runs.
+	test("a resumed concert runs its code nodes from the module bytes read at resume start even if the pack is rebuilt mid-run", async () => {
+		const w = await world();
+		const performed = await w.call(["perform", ...GREET], {
+			hosts: [failing("first")],
+		});
+		expect(performed.code).toBe(1);
+		const id = idOf(performed);
+
+		await packOf(
+			join(await demoSource((t) => t.replace('"v1"', '"v2"')), "index.ts"),
+			w.pack,
+		);
+
+		const resumed = await w.call(["resume", id, "--json"], {
+			hosts: [
+				fakeHost({
+					steps: {
+						first: async () => {
+							await packOf(
+								join(
+									await demoSource((t) => t.replace('"v1"', '"v3"')),
+									"index.ts",
+								),
+								w.pack,
+							);
+							return FIRST;
+						},
+						"echo/echo": (_instance, inputs) => ({
+							outcome: "ok",
+							outputs: { text: String(inputs.text) },
+						}),
+					},
+				}),
+			],
+		});
+		expect(resumed.code).toBe(0);
+		expect(json(resumed)).toMatchObject({
+			status: "ok",
+			outputs: { text: "hi v2" },
+		});
+	});
 });
 
 describe("encore", () => {

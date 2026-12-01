@@ -2272,6 +2272,84 @@ describe("perform", () => {
 			err: expect.stringMatching(/ {2}ok {2}\S+$/),
 		});
 	});
+
+	// Seam: perform exit code and JSON outputs when a pack is rebuilt mid-concert and for the next concert.
+	test("a concert whose pack is rebuilt while it runs finishes from the start bytes, and a later concert uses the rebuild", async () => {
+		const w = await world();
+		let rebuilt = false;
+		const host = fakeHost({
+			steps: {
+				first: async () => {
+					if (!rebuilt) {
+						rebuilt = true;
+						await packOf(
+							join(
+								await demoSource((t) => t.replace('"v1"', '"v2"')),
+								"index.ts",
+							),
+							w.pack,
+						);
+					}
+					return FIRST;
+				},
+				"echo/echo": (_instance, inputs) => ({
+					outcome: "ok",
+					outputs: { text: String(inputs.text) },
+				}),
+			},
+		});
+		const during = await w.call(["perform", ...GREET, "--json"], {
+			hosts: [host],
+		});
+		expect(during.code).toBe(0);
+		expect(json(during)).toMatchObject({
+			status: "ok",
+			outputs: { text: "hi v1" },
+		});
+
+		const after = await w.call(["perform", ...GREET, "--json"], {
+			hosts: [host],
+		});
+		expect(after.code).toBe(0);
+		expect(json(after)).toMatchObject({
+			status: "ok",
+			outputs: { text: "hi v2" },
+		});
+	});
+
+	// Seam: perform exit code, host starts and JSON diagnostics when a module's bytes differ from its IR codeHash.
+	test("perform refuses an IR file whose module bytes differ from codeHash before any node starts", async () => {
+		const w = await world();
+		const out = join(w.root, "greet.json");
+		expect((await w.call(["compose", ...GREET, "--out", out])).code).toBe(0);
+		await packOf(
+			join(await demoSource((t) => t.replace('"v1"', '"v2"')), "index.ts"),
+			w.pack,
+		);
+		const started: string[] = [];
+		const host = fakeHost({
+			steps: {
+				first: () => {
+					started.push("first");
+					return FIRST;
+				},
+				"echo/echo": [ECHO],
+			},
+		});
+		const refused = await w.call(["perform", out, "--json"], { hosts: [host] });
+		expect(refused.code).toBe(1);
+		expect(started).toEqual([]);
+		expect(json(await w.call(["ls", "--json"]))).toEqual([]);
+		expect(json(refused)).toMatchObject({
+			ok: false,
+			diagnostics: expect.arrayContaining([
+				expect.objectContaining({
+					code: "SCOPE.export",
+					message: expect.stringContaining("pack/index.js"),
+				}),
+			]),
+		});
+	});
 });
 
 describe("compose --json", () => {

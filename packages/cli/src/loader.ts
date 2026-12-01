@@ -299,9 +299,29 @@ async function openModule(dir: string, module: string): Promise<Opened> {
 	return { hash, load };
 }
 
-/** The loader of worker references whose `module` is a file relative to `dir`, as in an IR file or a pack. */
-export const moduleLoader = (dir: string): Loader =>
-	loaderOver((module) => openModule(dir, module));
+/**
+ * The loader of worker references whose `module` is a file relative to `dir`, as in an IR file or a pack. It holds each
+ * module for its whole life, from the first open or from `held`, so a rewrite of the file does not reach it.
+ */
+export const moduleLoader = (
+	dir: string,
+	held: Record<string, Opened> = {},
+): Loader => {
+	const opened = new Map<string, Promise<Opened>>(
+		Object.entries(held).map(([module, open]) => [
+			module,
+			Promise.resolve(open),
+		]),
+	);
+	return loaderOver((module) => {
+		const known = opened.get(module);
+		if (known) return known;
+		const open = openModule(dir, module);
+		opened.set(module, open);
+		open.catch(() => opened.delete(module));
+		return open;
+	});
+};
 
 /** Each export of `namespace` by name, and each property of a plain-object export by `<export>.<property>`. */
 const entriesOf = (namespace: Namespace): [string, unknown][] =>
@@ -511,7 +531,8 @@ export async function openPack(
 	checkSdk(manifest, sdk, root, remove);
 	const entry = await entryOf(manifest, root);
 	const module = relative(root, entry);
-	const { hash, load } = await openModule(root, module);
+	const entryModule = await openModule(root, module);
+	const { hash, load } = entryModule;
 	const what = `pack '${manifest.id}' at ${root}`;
 	let namespace: Namespace;
 	try {
@@ -527,7 +548,7 @@ export async function openPack(
 		what,
 		{ pack, dir: root, module, hash },
 		namespace,
-		moduleLoader(root),
+		moduleLoader(root, { [module]: entryModule }),
 	);
 	const stray = bundle.compositions.find(
 		(c) => c.pack !== undefined && c.pack !== pack.id,
