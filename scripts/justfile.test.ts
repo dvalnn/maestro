@@ -415,3 +415,75 @@ test("just lint-sites reports Biome's failure and exits non-zero when the .grit 
 	expect(ran.exitCode).not.toBe(0);
 	expect(ran.stderr).toContain("Failed to compile the Grit plugin");
 }, 30_000);
+
+const FMT_CONFIG_FILES = [
+	".prettierignore",
+	".gitignore",
+	"biome.json",
+	"justfile",
+	"package.json",
+];
+
+/** Creates an isolated workspace carrying the repository's formatting config and seed files. */
+function fmtWorkspace(files: Record<string, string>) {
+	const dir = mkdtempSync(join(tmpdir(), "justfile-fmt-"));
+	dirs.push(dir);
+	for (const file of FMT_CONFIG_FILES) {
+		copyFileSync(join(ROOT, file), join(dir, file));
+	}
+	cpSync(join(ROOT, "lint"), join(dir, "lint"), {
+		recursive: true,
+		verbatimSymlinks: true,
+	});
+	symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
+	writeTreeFiles(dir, files);
+	return dir;
+}
+
+const readFiles = (dir: string, paths: string[]) =>
+	Object.fromEntries(
+		paths.map((rel) => [rel, readFileSync(join(dir, rel), "utf8")]),
+	);
+
+test("prettier --write exits 0 and leaves code, JSON and YAML files unchanged", () => {
+	const files = {
+		"src/sample.ts": "const  x=1\n",
+		"src/sample.js": "let  y=2\n",
+		"data.json": '{"a":  1}\n',
+		"config.yaml": "a:   1\n",
+		"nested/other.yml": "b:   2\n",
+	};
+	const dir = fmtWorkspace(files);
+	const paths = Object.keys(files);
+	const ran = Bun.spawnSync(["bunx", "prettier", "--write", ...paths], {
+		cwd: dir,
+	});
+	expect(ran.exitCode).toBe(0);
+	expect(readFiles(dir, paths)).toEqual(files);
+});
+
+test("just fmt formats root and nested Markdown files not listed in .prettierignore", () => {
+	const dir = fmtWorkspace({
+		"README.md": "#   Root heading\n",
+		"docs/guide/intro.md": "#   Nested   heading\n\nFirst   sentence.\n",
+	});
+	const ran = Bun.spawnSync(["just", "fmt"], { cwd: dir });
+	expect(ran.exitCode).toBe(0);
+	expect(readFiles(dir, ["README.md", "docs/guide/intro.md"])).toEqual({
+		"README.md": "# Root heading\n",
+		"docs/guide/intro.md": "# Nested heading\n\nFirst sentence.\n",
+	});
+});
+
+test("just fmt keeps skipping the Markdown paths listed in .prettierignore", () => {
+	const ignored = {
+		".scratch/ticket/spec.md": "#   Scratch   spec\n",
+		"packs/classics/skills/good-tests/tests.md": "#   Good   tests\n",
+		"packs/classics/skills/good-tests/mocking.md": "#   Mocking   guide\n",
+		".proof/report.md": "#   Proof   report\n",
+	};
+	const dir = fmtWorkspace(ignored);
+	const ran = Bun.spawnSync(["just", "fmt"], { cwd: dir });
+	expect(ran.exitCode).toBe(0);
+	expect(readFiles(dir, Object.keys(ignored))).toEqual(ignored);
+});
