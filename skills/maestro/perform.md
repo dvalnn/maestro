@@ -20,10 +20,10 @@ lists them; every other flag is in `maestro <verb> --help`.
    comment or an issue is written into the request or a committed file. When a check fails, fix the request or the base
    before you perform. Done when both hold.
 
-   The lane is cut at `target.base`, so work not in that base is absent from it. In a jj-colocated repository a
-   bookmark such as `main` does not move on a new change, so it can lag the working copy. `jj log -r '@- & ::<base>'`
-   prints the working copy's parent only when the base holds it; when it prints nothing, pass
-   `-c target.base=<commit>` to `compose` and `perform`.
+   The lane is cut at `target.base`, so work not in that base is absent from it. In a jj-colocated repository a bookmark
+   such as `main` does not move on a new change, so it can lag the working copy. `jj log -r '@- & ::<base>'` prints the
+   working copy's parent only when the base holds it; when it prints nothing, pass `-c target.base=<commit>` to
+   `compose` and `perform`.
 
 4. **Perform detached.** `perform` holds its terminal until the concert settles, and a signal to its process group
    cancels it. `--detach` runs it in a session of its own:

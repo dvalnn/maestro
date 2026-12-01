@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmod, symlink } from "node:fs/promises";
-import { availableParallelism } from "node:os";
+import { availableParallelism, homedir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, sourceOf } from "@maestro/core/config";
 import {
@@ -464,6 +464,127 @@ describe("config files", () => {
 		expect(await refusal(loadConfig(request()))).toEqual([
 			["CFG.schema", "config 'packs' must be array"],
 		]);
+	});
+
+	test("anchor relative sandbox.readOnly and sandbox.path entries from workspace file, workspace preset and -c at the workspace root", async () => {
+		const { root, request } = await tree({
+			[WORKSPACE]: "sandbox:\n  readOnly: [ro-ws]\n  path: [bin-ws]\n",
+			[PRESET]: "sandbox:\n  readOnly: [ro-preset]\n  path: [bin-preset]\n",
+		});
+		const ws = (p: string) => join(root, "ws", p);
+		const fromFile = await loadConfig(request());
+		expect(fromFile.composed.values.sandbox).toEqual({
+			readOnly: [ws("ro-ws")],
+			path: [ws("bin-ws")],
+		});
+		const fromPreset = await loadConfig(
+			request({ overrides: { presets: ["fast"] } }),
+		);
+		expect(fromPreset.composed.values.sandbox).toEqual({
+			readOnly: [ws("ro-preset")],
+			path: [ws("bin-preset")],
+		});
+		const fromFlag = await loadConfig(
+			request({
+				overrides: {
+					config: ["sandbox.readOnly=[ro-flag]", "sandbox.path=[bin-flag]"],
+				},
+			}),
+		);
+		expect(fromFlag.composed.values.sandbox).toEqual({
+			readOnly: [ws("ro-flag")],
+			path: [ws("bin-flag")],
+		});
+	});
+
+	test("anchor relative sandbox.readOnly and sandbox.path entries from user file and user preset at the user config directory", async () => {
+		const { root, request } = await tree({
+			[USER]: "sandbox:\n  readOnly: [ro-user]\n  path: [bin-user]\n",
+			[USER_PRESET]:
+				"sandbox:\n  readOnly: [ro-upreset]\n  path: [bin-upreset]\n",
+		});
+		const u = (p: string) => join(root, "xdg/maestro", p);
+		const fromUser = await loadConfig(request());
+		expect(fromUser.composed.values.sandbox).toEqual({
+			readOnly: [u("ro-user")],
+			path: [u("bin-user")],
+		});
+		const fromUserPreset = await loadConfig(
+			request({ overrides: { presets: ["fast"] } }),
+		);
+		expect(fromUserPreset.composed.values.sandbox).toEqual({
+			readOnly: [u("ro-upreset")],
+			path: [u("bin-upreset")],
+		});
+	});
+
+	test("anchor relative readOnly and writable entries in target.prepare and target.checks at the layer's base", async () => {
+		const { root, request } = await tree({
+			[USER]:
+				'target:\n  repo: app\n  prepare:\n    run: "true"\n    readOnly: [u-prep-ro]\n    writable: [u-prep-rw]\n  checks:\n    lint:\n      run: "true"\n      readOnly: [u-chk-ro]\n      writable: [u-chk-rw]\n',
+			[WORKSPACE]:
+				'target:\n  checks:\n    test:\n      run: "true"\n      readOnly: [w-chk-ro]\n      writable: [w-chk-rw]\n',
+			[PRESET]:
+				'target:\n  prepare:\n    run: "true"\n    readOnly: [w-prep-ro]\n    writable: [w-prep-rw]\n',
+		});
+		const u = (p: string) => join(root, "xdg/maestro", p);
+		const ws = (p: string) => join(root, "ws", p);
+		const baseConfig = await loadConfig(request());
+		expect(baseConfig.composed.values.target).toEqual({
+			repo: u("app"),
+			prepare: {
+				run: "true",
+				readOnly: [u("u-prep-ro")],
+				writable: [u("u-prep-rw")],
+			},
+			checks: {
+				lint: {
+					run: "true",
+					readOnly: [u("u-chk-ro")],
+					writable: [u("u-chk-rw")],
+				},
+				test: {
+					run: "true",
+					readOnly: [ws("w-chk-ro")],
+					writable: [ws("w-chk-rw")],
+				},
+			},
+		});
+		const withPreset = await loadConfig(
+			request({ overrides: { presets: ["fast"] } }),
+		);
+		expect(
+			(withPreset.composed.values.target as { prepare: unknown }).prepare,
+		).toEqual({
+			run: "true",
+			readOnly: [ws("w-prep-ro")],
+			writable: [ws("w-prep-rw")],
+		});
+	});
+
+	test("expand ~ and ~/ entries in readOnly and writable of target.prepare and target.checks to the host user's home directory", async () => {
+		const home = homedir();
+		const { request } = await tree({
+			[WORKSPACE]:
+				'target:\n  repo: app\n  prepare:\n    run: "true"\n    readOnly: ["~", ~/prep-ro]\n    writable: [~/prep-rw]\n  checks:\n    lint:\n      run: "true"\n      readOnly: [~/chk-ro]\n      writable: ["~", ~/chk-rw]\n',
+		});
+		const config = await loadConfig(request());
+		const target = config.composed.values.target as {
+			prepare: unknown;
+			checks: unknown;
+		};
+		expect(target.prepare).toEqual({
+			run: "true",
+			readOnly: [home, join(home, "prep-ro")],
+			writable: [join(home, "prep-rw")],
+		});
+		expect(target.checks).toEqual({
+			lint: {
+				run: "true",
+				readOnly: [join(home, "chk-ro")],
+				writable: [home, join(home, "chk-rw")],
+			},
+		});
 	});
 });
 

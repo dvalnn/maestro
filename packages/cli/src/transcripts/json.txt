@@ -92,7 +92,9 @@ tokens: number
 [].notes: {}
 [].pack: string
 [].reason: null
+[].reason: string
 [].resultNode: null
+[].resultNode: string
 [].settledAt: number
 [].short: string
 [].startedAt: number
@@ -170,6 +172,8 @@ pack: string
 pending[].after: string
 pending[].id: string
 pending[].kind: string
+reason: string
+resultNode: string
 settledAt: number
 short: string
 startedAt: number

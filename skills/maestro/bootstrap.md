@@ -54,7 +54,7 @@ Human output reads `error: <message>`; the code, such as `HOST.profile`, shows o
 | `error: target repository '...' does not exist`               | Fix `target.repo`                                                             |
 | `error: config 'target' must have required property 'repo'`   | Set `target.repo`, or `cd` into the workspace                                 |
 | `error: config key 'k' is claimed by no installed ...`        | Rename it as the did-you-mean hint says, or install its pack                  |
-| `error: read-only bind 'p' is not an absolute path`           | Give an absolute path that exists, outside the lanes                          |
+| `error: read-only bind 'p' does not exist`                    | Create it, or drop it from `sandbox.readOnly`                                 |
 | `error: 'repo.agent' may reach at least N, over its cap of M` | Lower the params that size the plan, or ask to raise the cap                  |
 | `error: param 'p' (--p) of 'pack.c' is required`              | Pass `--p`, or for a pack's composition set it under `<pack>: <composition>:` |
 | `no pack 'x' is installed`                                    | Extract it into the packs directory, or add its directory to `packs`          |

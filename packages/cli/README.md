@@ -542,7 +542,8 @@ at its next settled instance unless `-c` raises it.
 A relative `packs`, `target.repo` or other path key is relative to the workspace root, the directory that holds
 `.maestro/`, in the workspace file, a workspace preset and a `-c`, and to the user config directory in the user file and
 a user preset. A `-c` outside a workspace is relative to the cwd. A resume's or encore's `-c` is relative to the
-concert's recorded workspace root, else the cwd.
+concert's recorded workspace root, else the cwd. A leading `~` or `~/` in a path key expands to your home directory
+first; `~user` and `$HOME` do not.
 
 ## Data root
 

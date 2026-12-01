@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { availableParallelism } from "node:os";
+import { availableParallelism, homedir } from "node:os";
+import { join } from "node:path";
 import {
 	ConfigError,
 	commandLineOf,
@@ -298,6 +299,55 @@ describe("provenance", () => {
 			dataRoot: "/w/.maestro/data",
 			packs: ["/home/u/.config/p", "/w/.maestro/q", "/abs"],
 			target: { repo: "/w/repo" },
+		});
+	});
+
+	test("expands ~/ in path keys across config layers and profile files to the host user's home directory", () => {
+		const home = homedir();
+		const composed = layered([
+			parse("packs: [~/p]\n", USER, "user"),
+			parse("packs: !append [~/q]\ntarget:\n  repo: ~/projects/app\n"),
+		]);
+		expect(composed.values).toEqual({
+			packs: [join(home, "p"), join(home, "q")],
+			target: { repo: join(home, "projects/app") },
+		});
+		const profile = layered([
+			parseLayer(
+				"instructions: ~/guide.md\nattachments:\n  kb: { path: ~/kb, hint: h }\n",
+				{
+					file: "/packs/p/profiles/a/profile.yaml",
+					layer: "directory",
+					paths: [["instructions"], ["attachments", "*", "path"]],
+				},
+			),
+		]);
+		expect(profile.values).toEqual({
+			instructions: join(home, "guide.md"),
+			attachments: { kb: { path: join(home, "kb"), hint: "h" } },
+		});
+	});
+
+	test("expands ~ alone in a path key to the host user's home directory", () => {
+		const home = homedir();
+		const composed = layered([
+			parse('dataRoot: "~"\npacks: ["~"]\ntarget:\n  repo: "~"\n'),
+		]);
+		expect(composed.values).toEqual({
+			dataRoot: home,
+			packs: [home],
+			target: { repo: home },
+		});
+	});
+
+	test("treats ~user paths in path keys as relative to the layer's base", () => {
+		const composed = layered([
+			parse("packs: [~alice/p]\n", USER, "user"),
+			parse("packs: !append [~alice]\ntarget:\n  repo: ~bob/app\n"),
+		]);
+		expect(composed.values).toEqual({
+			packs: ["/home/u/.config/maestro/~alice/p", "/w/.maestro/~alice"],
+			target: { repo: "/w/.maestro/~bob/app" },
 		});
 	});
 

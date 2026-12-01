@@ -9,6 +9,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { cp } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host } from "@maestro/core/host";
@@ -2514,4 +2515,27 @@ describe("ls Environment notes", () => {
 		expect(more).toEqual([]);
 		expect(entry).toContain(name);
 	});
+});
+
+test("config --json shows expanded ~ and workspace-anchored sandbox entries", async () => {
+	const w = await repoWorld(
+		`${SMOKE_RUNTIME("stub")}sandbox:\n  readOnly: [vendor, ~/tools]\n`,
+	);
+	const file = await smokeFile();
+	const shown = await w.call(["config", file, "--json"]);
+	expect(shown.code).toBe(0);
+	expect(configValues(shown)["sandbox.readOnly"]).toEqual([
+		join(w.cwd, "vendor"),
+		join(homedir(), "tools"),
+	]);
+});
+
+test("compose accepts a relative sandbox.readOnly entry that exists in the workspace", async () => {
+	const w = await repoWorld(
+		`${SMOKE_RUNTIME("stub")}sandbox:\n  readOnly: [vendor]\n`,
+	);
+	mkdirSync(join(w.cwd, "vendor"), { recursive: true });
+	const composed = await w.call(["compose", await smokeFile(), "--json"]);
+	expect(composed.code).toBe(0);
+	expect(json(composed).ok).toBe(true);
 });

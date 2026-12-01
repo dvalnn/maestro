@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import type { HarnessRequest } from "@maestro/host-repo/harness";
 import { cleanup } from "./fixtures/packs";
 import { GREET, hostOf, json, world } from "./fixtures/world";
 import * as hosts from "./hosts";
@@ -667,6 +668,68 @@ describe("agent probe", () => {
 			expect(probed.err).toContain(carried);
 		for (const loaded of ["pi", "claude", "antigravity", "stub"])
 			expect(probed.err).toMatch(new RegExp(`\\b${loaded}\\b`));
+	});
+
+	test("passes anchored and home-expanded sandbox.readOnly and sandbox.path entries as absolute paths to the harness probe", async () => {
+		const w = await roster();
+		const vendor = join(w.cwd, "vendor");
+		const bin = join(w.cwd, "bin");
+		const homeTools = join(w.root, "tools");
+		const homeBin = join(w.root, "bin");
+		await Promise.all(
+			[vendor, bin, homeTools, homeBin].map((d) =>
+				mkdir(d, { recursive: true }),
+			),
+		);
+		await Bun.write(
+			join(w.cwd, ".maestro/config.yaml"),
+			`packs: [${w.pack}]\nsandbox:\n  readOnly: [vendor]\n  path: [bin]\n`,
+		);
+		let seen: HarnessRequest | undefined;
+		const shipped = hosts.builtinHarnesses;
+		const spy = spyOn(hosts, "builtinHarnesses").mockImplementation((env) =>
+			shipped(env).map((h) =>
+				h.name === "stub"
+					? {
+							...h,
+							run: (req) => {
+								seen = req;
+								return h.run(req);
+							},
+						}
+					: h,
+			),
+		);
+		try {
+			const probed = await w.call(["agent", "probe", "demo/reviewer"]);
+			expect(probed.code).toBe(0);
+			expect(seen?.readOnly).toContainEqual({ src: vendor });
+			expect(seen?.readOnly).toContainEqual({ src: bin });
+			expect(seen?.env?.PATH).toStartWith(`${bin}:`);
+		} finally {
+			spy.mockRestore();
+		}
+
+		await Bun.write(
+			join(w.cwd, ".maestro/config.yaml"),
+			`packs: [${w.pack}]\nsandbox:\n  readOnly: [vendor, ~/tools, "~"]\n  path: [bin, ~/bin]\n`,
+		);
+		const child = Bun.spawn(
+			[
+				process.execPath,
+				join(import.meta.dir, "maestro.ts"),
+				"agent",
+				"probe",
+				"demo/reviewer",
+			],
+			{
+				cwd: w.cwd,
+				env: { ...process.env, ...w.env, HOME: w.root },
+				stdout: "pipe",
+				stderr: "pipe",
+			},
+		);
+		expect(await child.exited).toBe(0);
 	});
 });
 

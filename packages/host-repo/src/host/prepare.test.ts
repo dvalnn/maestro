@@ -9,7 +9,12 @@ import {
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { compose } from "@maestro/core/compose";
-import { CORE_CONFIG } from "@maestro/core/config";
+import {
+	CORE_CONFIG,
+	coreDefaults,
+	layered,
+	parseLayer,
+} from "@maestro/core/config";
 import { openRecord } from "@maestro/core/perform";
 import { OUTBOX } from "../harness/index";
 import * as sandbox from "../sandbox/index";
@@ -550,6 +555,41 @@ describe("target.prepare", () => {
 				}),
 			),
 		);
+	});
+
+	test("refuses a parsed config whose target.prepare.cache.path is neither absolute nor under ~/ with CFG.schema", async () => {
+		const { host } = stubHost(() => [OK]);
+		const ir = irOf(host, [inline("x", fresh, "true")], "x");
+		const target = toyTarget();
+		const defaults = coreDefaults(tmp("data"), "");
+		for (const cachePath of ["rel", '"~"', "~alice/cache"]) {
+			const yaml = `target:\n  repo: ${target}\n  prepare:\n    run: "true"\n    cache: { path: ${cachePath}, at: /c, env: C }\n`;
+			const layer = parseLayer(yaml, {
+				file: "/ws/.maestro/config.yaml",
+				layer: "workspace",
+				paths: host.paths,
+			});
+			const config = layered([defaults, layer], host.deferred);
+			const composed = await compose({
+				ir,
+				config,
+				roots: ROOTS,
+				core: CORE_CONFIG,
+				packs: {},
+				hosts: [host],
+				loadCode: noCode,
+				caps: {},
+			});
+			const found = composed.ok ? [] : composed.diagnostics;
+			expect(found).toContainEqual(
+				expect.objectContaining({
+					code: "CFG.schema",
+					message: expect.stringContaining(
+						"config 'target.prepare.cache.path'",
+					),
+				}),
+			);
+		}
 	});
 
 	test("a sparse step git refuses fails the node with git's message, leaving no lane", async () => {

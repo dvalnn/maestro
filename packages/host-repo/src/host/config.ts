@@ -1,6 +1,4 @@
-import { homedir } from "node:os";
-import { join } from "node:path";
-import type { KeyPath } from "@maestro/core/config";
+import { expandHome, type KeyPath } from "@maestro/core/config";
 import type { HostSetup } from "@maestro/core/host";
 import {
 	CORE_TYPES,
@@ -95,6 +93,12 @@ const PREPARE = {
 /** The host's config key paths that hold file paths. */
 export const HOST_PATHS: readonly KeyPath[] = [
 	["target", "repo"],
+	["sandbox", "readOnly"],
+	["sandbox", "path"],
+	...["readOnly", "writable"].flatMap((bind) => [
+		["target", "prepare", bind],
+		["target", "checks", "*", bind],
+	]),
 	...PROFILE_PATHS.map((p) => [PROFILES, "*", ...p]),
 ];
 
@@ -439,10 +443,7 @@ function prepareSpec(raw: RawPrepare): PrepareSpec {
 		return spec;
 	const { cache } = raw;
 	if (!cache) return spec;
-	const path = cache.path.startsWith("~/")
-		? join(homedir(), cache.path.slice(2))
-		: cache.path;
-	return { ...spec, cache: { ...cache, path } };
+	return { ...spec, cache: { ...cache, path: expandHome(cache.path) } };
 }
 
 function targetOf(raw: RawSetup["target"]): Target | undefined {

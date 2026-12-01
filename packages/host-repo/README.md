@@ -554,8 +554,10 @@ The host owns four namespaces, and a code node sees its target as `env.repo`.
 
 Layers, presets, `-c` and the core keys are in [architecture](../../docs/architecture.md#8-configuration); the
 [CLI README](../cli/README.md#config) shows `-c` examples. A relative path key is relative to the workspace root in the
-workspace file, to the user config directory in a user file, and to the cwd for a `-c` outside a workspace. Quote a YAML
-value that would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
+workspace file, to the user config directory in a user file, and to the cwd for a `-c` outside a workspace. A leading
+`~` or `~/` expands to the home directory. The path keys are `target.repo`, `sandbox.readOnly`, `sandbox.path`, the
+`readOnly` and `writable` of `target.prepare` and each `target.checks` entry, and a profile's paths. Quote a YAML value
+that would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
 
 ```yaml
 target:
@@ -587,8 +589,8 @@ A check is a shell line, a list of them, or the long form `{ run, hint, timeout,
 | `run`      | the line or lines                                                          |
 | `hint`     | what an agent is told the check covers; required for a check an agent runs |
 | `timeout`  | a duration such as `10m` (ms, s, m, h or d)[^timeout]                      |
-| `readOnly` | absolute host paths bound read-only at their own paths                     |
-| `writable` | absolute host paths bound read-write at their own paths                    |
+| `readOnly` | host paths bound read-only at their own paths                              |
+| `writable` | host paths bound read-write at their own paths                             |
 | `env`      | environment variables for that check                                       |
 
 [^timeout]: None means no limit, in the agent's `check` command as on the node.
@@ -635,8 +637,9 @@ The backend is bubblewrap behind a pluggable interface, on Linux x64 only (D-25)
 
 - Sandbox policy is host config. A node can add read-only binds. Config or a check node may name writable binds; an
   agent node never does (ADR 0011).
-- Every bind, read-only or writable, is absolute, exists and is not inside a lane. A writable bind also neither contains
-  nor lies inside the lanes or the target repository.
+- Every bind, read-only or writable, is absolute once config anchors it, exists and is not inside a lane. An inline
+  check on a `repo.check` node is not config, so its binds must be absolute as written. A writable bind also neither
+  contains nor lies inside the lanes or the target repository.
 - No sandbox can write a lane's git directory (ADR 0005).
 
 ## Harness adapters

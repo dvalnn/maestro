@@ -19,8 +19,8 @@ target:
       run: cargo build
       hint: the release build # what an agent is told it covers; required for a check an agent runs
       timeout: 20m # a duration: ms, s, m, h or d; none means no limit
-      writable: [/home/me/.cargo/registry] # absolute paths bound read-write: toolchain caches, shared locks
-      readOnly: [/opt/sdk] # absolute paths bound read-only
+      writable: [~/.cargo/registry] # paths bound read-write: toolchain caches, shared locks
+      readOnly: [/opt/sdk] # paths bound read-only
       env: { CARGO_TERM_COLOR: never } # set for this check alone
 
 profiles: # tunes profiles by name, over each one's profile.yaml
@@ -29,7 +29,7 @@ profiles: # tunes profiles by name, over each one's profile.yaml
 seats: # points a seat at another profile, keyed <pack>/<composition id>/<seat>: the pack the concert runs, the innermost composition the seat runs in
   classics/repair_until_green/builder: builder # a bare file mine.ts has the pack mine
 
-packs: [/home/me/packs/mine] # a pack outside the packs directory; absolute: paths are not expanded
+packs: [~/packs/mine] # a pack outside the packs directory
 
 caps:
   repo.agent: 12 # compose refuses a plan that may start more than 12 agents: a spend guard
@@ -37,16 +37,18 @@ caps:
 # limits: { timeout: 2h, tokens: 2000000 } # the whole concert's ceiling, not a profile's: past one it settles failed
 
 sandbox:
-  readOnly: [/home/me/docs] # bound read-only into every agent and check
-  path: [/home/me/.cargo/bin] # put first on every sandboxed PATH, and bound read-only; belongs in the user config
+  readOnly: [vendor/python, ~/docs] # bound read-only into every agent and check
+  path: [~/.cargo/bin] # put first on every sandboxed PATH, and bound read-only; belongs in the user config
 
 classics: # composition params, under <pack>: <composition>: <param>
   build_then_repair:
     maxRepairs: 3
 ```
 
-`concurrency` is optional too. Quote a YAML value that would read as another type or break the line: `"true"`, `"3"`, a
-line holding `: ` or ` #`.
+`concurrency` is optional too. A path key is `target.repo`, `packs`, a sandbox entry, or a check's or prepare's bind. It
+takes an absolute path, or `~` or `~/` for your home. A relative path is relative to the workspace root in a workspace
+file, and to the user config directory in a user file. `~user` and `$HOME` are not expanded. Quote a YAML value that
+would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
 
 ## Checks
 

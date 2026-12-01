@@ -1235,6 +1235,40 @@ describe("compose", () => {
 			},
 		]);
 	});
+
+	test("a repo.check node's inline check with a relative bind is refused with HOST.bind naming it", async () => {
+		const { host } = stubHost(() => [OK]);
+		const target = toyTarget();
+		for (const [key, bind] of [
+			["readOnly", "rel-ro"],
+			["writable", "rel-rw"],
+		] as const) {
+			const ir = irOf(
+				host,
+				[
+					{
+						id: "x",
+						kind: "check",
+						config: { lane: fresh, check: { run: "true", [key]: [bind] } },
+					},
+				],
+				"x",
+			);
+			const composed = await compose({
+				ir,
+				config: configOf(target),
+				roots: ROOTS,
+				core: CORE_CONFIG,
+				packs: {},
+				hosts: [host],
+				loadCode: noCode,
+				caps: {},
+			});
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject([
+				{ code: "HOST.bind", node: "x", message: carrying(`'${bind}'`) },
+			]);
+		}
+	});
 });
 
 describe("perform", () => {

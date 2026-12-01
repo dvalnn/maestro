@@ -372,6 +372,8 @@ composition's keys live under its pack id and then its composition id, and hosts
 - A relative path is relative to the workspace root, the directory holding `.maestro/`, in a workspace file, preset and
   `-c`, and to the user config directory in a user file and preset. A `-c` outside a workspace is relative to the cwd. A
   resume's or encore's `-c` is relative to the concert's recorded workspace root, else the cwd.
+- A path key's leading `~` or `~/` expands to the host user's home directory first, in every layer and profile file. A
+  `~user` path stays relative, and `$HOME` and other variables stay literal.
 
 ### Core keys
 

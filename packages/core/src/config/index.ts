@@ -1,5 +1,5 @@
-import { availableParallelism } from "node:os";
-import { dirname, resolve } from "node:path";
+import { availableParallelism, homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import type {
 	Diagnostic,
 	JsonSchema,
@@ -285,10 +285,24 @@ function anchoredTree(
 	return { ...tree, entries };
 }
 
-/** Makes each relative path among the values at `paths` relative to `dir` instead. An empty string stays empty. */
+/**
+ * `path` with a leading `~` alone or `~/` replaced by the host user's home directory. A `~user` form and any variable
+ * stay as written.
+ */
+export function expandHome(path: string): string {
+	if (path === "~") return homedir();
+	return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
+}
+
+/**
+ * Makes each path among the values at `paths` absolute: a leading `~` expanded by `expandHome`, then a relative one
+ * resolved against `dir`. An empty string stays empty.
+ */
 function anchored(layer: Layer, paths: readonly KeyPath[], dir: string): Layer {
 	const anchor = (value: unknown) =>
-		typeof value === "string" && value !== "" ? resolve(dir, value) : value;
+		typeof value === "string" && value !== ""
+			? resolve(dir, expandHome(value))
+			: value;
 	return paths.reduce(
 		(l, path) => anchoredTree(l, path, anchor) as Layer,
 		layer,
