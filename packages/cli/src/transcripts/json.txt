@@ -54,6 +54,9 @@ plan.bounds.nodes.shape.exact: number
 plan.diagnostics: []
 plan.expansion: {}
 plan.nodes[].id: string
+plan.nodes[].inputs: []
+plan.nodes[].inputs[].kind: string
+plan.nodes[].inputs[].node: string
 plan.nodes[].kind: string
 
 ## the shape of maestro perform demo.greet --name x --json

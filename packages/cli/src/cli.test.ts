@@ -477,14 +477,38 @@ describe("compose and config", () => {
 		expansion: { rounds: { "": { upTo: 2 } } },
 		diagnostics: [],
 		nodes: [
-			{ id: "init", kind: "fake.task" },
-			{ id: "rounds", kind: "loop" },
-			{ id: "rounds/fan", kind: "parMap" },
-			{ id: "rounds/fan/worker", kind: "fake.task" },
-			{ id: "rounds/firstOk", kind: "code" },
-			{ id: "rounds/firstOk_text", kind: "code" },
-			{ id: "rounds/finish", kind: "fake.task" },
-			{ id: "rounds/finish_not", kind: "code" },
+			{ id: "init", kind: "fake.task", inputs: [] },
+			{
+				id: "rounds",
+				kind: "loop",
+				inputs: [{ node: "init", kind: "data" }],
+			},
+			{ id: "rounds/fan", kind: "parMap", inputs: [] },
+			{
+				id: "rounds/fan/worker",
+				kind: "fake.task",
+				inputs: [{ node: "rounds/fan", kind: "data" }],
+			},
+			{
+				id: "rounds/firstOk",
+				kind: "code",
+				inputs: [{ node: "rounds/fan", kind: "collect" }],
+			},
+			{
+				id: "rounds/firstOk_text",
+				kind: "code",
+				inputs: [{ node: "rounds/firstOk", kind: "data" }],
+			},
+			{
+				id: "rounds/finish",
+				kind: "fake.task",
+				inputs: [{ node: "rounds/firstOk_text", kind: "data" }],
+			},
+			{
+				id: "rounds/finish_not",
+				kind: "code",
+				inputs: [{ node: "rounds/finish", kind: "data" }],
+			},
 		],
 	};
 
@@ -534,6 +558,15 @@ describe("compose and config", () => {
 		expect(shown.code).toBe(0);
 		const document = json(shown);
 		expect(Object.keys(document).sort()).toEqual(["agents", "ok", "plan"]);
+		expect(Object.keys(document.plan).sort()).toEqual([
+			"bounds",
+			"diagnostics",
+			"expansion",
+			"ir",
+		]);
+		expect(
+			document.plan.ir.nodes.filter((node: object) => "inputs" in node),
+		).toEqual([]);
 		expect(document).toMatchObject({
 			ok: true,
 			agents: [],
@@ -587,6 +620,164 @@ describe("compose and config", () => {
 			exit: 1,
 		});
 		expect(json(shown)).toEqual({ ok: true, plan: loopFanPlan, agents: [] });
+	});
+
+	test('compose --plan --json gives each node its inputs in IR edge order with per: "item" on same fan-out data edges', async () => {
+		const w = await world();
+		const file = join(await scratch(), "plan-inputs.ts");
+		await Bun.write(
+			file,
+			`import { code, composition, firstOk, iter, Text, use } from "@maestro/sdk";
+import { hostNode } from "@maestro/sdk/host";
+
+export function joinText(inputs: { text: string; extra: string }) {
+	return { text: \`\${inputs.text}:\${inputs.extra}\` };
+}
+
+const panel = composition("panel", { ports: { note: Text() } }, (_, { note }) => {
+	const fan = iter.parMap(
+		["a", "b"],
+		(item) => {
+			const lens = hostNode("fake.task", {
+				label: "lens",
+				in: { item },
+				out: { text: Text(), tag: Text() },
+			});
+			return hostNode("fake.task", {
+				label: "skeptic",
+				in: { a: lens.out.text, fromGate: note, b: lens.out.tag },
+				out: { text: Text() },
+			});
+		},
+		{ label: "fan", onError: "continue" },
+	);
+	return firstOk(fan, { label: "pick" });
+});
+
+export const planInputs = composition("plan_inputs", { examples: [{}] }, () => {
+	const gate = hostNode("fake.task", {
+		label: "gate",
+		out: { text: Text(), note: Text() },
+	});
+	const picked = use(panel, { note: gate.out.text });
+	iter.map(
+		["x"],
+		(item) => {
+			const step1 = hostNode("fake.task", {
+				label: "step1",
+				in: { item },
+				out: { text: Text() },
+			});
+			return hostNode("fake.task", {
+				label: "step2",
+				in: { text: step1.out.text },
+				out: { text: Text() },
+			});
+		},
+		{ label: "seq", onError: "stop" },
+	);
+	return code(joinText, {
+		label: "summary",
+		in: {
+			text: picked.out.value.get("text"),
+			extra: gate.out.note,
+		},
+		out: { text: Text() },
+		when: gate.ok,
+	});
+});
+`,
+		);
+		const shown = await w.call(["compose", file, "--plan", "--json"]);
+		expect(shown.code).toBe(0);
+		expect(json(shown).plan.nodes).toEqual([
+			{ id: "gate", kind: "fake.task", inputs: [] },
+			{ id: "panel/fan", kind: "parMap", inputs: [] },
+			{
+				id: "panel/fan/lens",
+				kind: "fake.task",
+				inputs: [{ node: "panel/fan", kind: "data" }],
+			},
+			{
+				id: "panel/fan/skeptic",
+				kind: "fake.task",
+				inputs: [
+					{ node: "panel/fan/lens", kind: "data", per: "item" },
+					{ node: "gate", kind: "data" },
+				],
+			},
+			{
+				id: "panel/pick",
+				kind: "code",
+				inputs: [{ node: "panel/fan", kind: "collect" }],
+			},
+			{ id: "seq", kind: "map", inputs: [] },
+			{
+				id: "seq/step1",
+				kind: "fake.task",
+				inputs: [{ node: "seq", kind: "data" }],
+			},
+			{
+				id: "seq/step2",
+				kind: "fake.task",
+				inputs: [{ node: "seq/step1", kind: "data", per: "item" }],
+			},
+			{
+				id: "pick_text",
+				kind: "code",
+				inputs: [{ node: "panel/pick", kind: "data" }],
+			},
+			{
+				id: "summary",
+				kind: "code",
+				inputs: [
+					{ node: "pick_text", kind: "data" },
+					{ node: "gate", kind: "data" },
+					{ node: "gate", kind: "control" },
+				],
+			},
+		]);
+	});
+
+	test("compose --plan --json gives a control edge inside one fan-out no per", async () => {
+		const w = await world();
+		const file = join(await scratch(), "plan-control.ts");
+		await Bun.write(
+			file,
+			`import { composition, firstOk, iter, Text } from "@maestro/sdk";
+import { hostNode } from "@maestro/sdk/host";
+
+export const planControl = composition("plan_control", { examples: [{}] }, () => {
+	const fan = iter.parMap(
+		["a", "b"],
+		(item) => {
+			const lens = hostNode("fake.task", {
+				label: "lens",
+				in: { item },
+				out: { text: Text() },
+			});
+			return hostNode("fake.task", {
+				label: "skeptic",
+				in: { a: lens.out.text },
+				out: { text: Text() },
+				when: lens.ok,
+			});
+		},
+		{ label: "fan", onError: "continue" },
+	);
+	return firstOk(fan, { label: "pick" });
+});
+`,
+		);
+		const shown = await w.call(["compose", file, "--plan", "--json"]);
+		expect(shown.code).toBe(0);
+		const skeptic = json(shown).plan.nodes.find(
+			(n: { id: string }) => n.id === "fan/skeptic",
+		);
+		expect(skeptic.inputs).toEqual([
+			{ node: "fan/lens", kind: "data", per: "item" },
+			{ node: "fan/lens", kind: "control" },
+		]);
 	});
 
 	test("compose highlights the composition name on a terminal and leaves piped output plain", async () => {

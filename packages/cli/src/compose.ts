@@ -192,10 +192,41 @@ function printDiagnostics(
 	for (const line of renderDiagnostics(diagnostics, err)) deps.stderr(line);
 }
 
-/** The `--plan --json` document: bounds, expansion, diagnostics and each node's id and kind, with no ports, edges or scopes. */
+/** The edges into `node` as `{node, kind}`, one per source and kind in edge order; a `data` edge inside one fan-out gets `per: "item"`. */
+function inputsOf(
+	edges: Plan["ir"]["edges"],
+	node: string,
+	sameScope: (a: string, b: string) => boolean,
+) {
+	const seen = new Set<string>();
+	const inputs: { node: string; kind: string; per?: "item" }[] = [];
+	for (const edge of edges) {
+		const key = `${edge.kind}\0${edge.from.node}`;
+		if (edge.to.node !== node || seen.has(key)) continue;
+		seen.add(key);
+		const per = edge.kind === "data" && sameScope(edge.from.node, node);
+		inputs.push({
+			node: edge.from.node,
+			kind: edge.kind,
+			...(per && { per: "item" as const }),
+		});
+	}
+	return inputs;
+}
+
+/** The `--plan --json` document: bounds, expansion, diagnostics and each node's id, kind and inputs, with no ports, edges or scopes. */
 function leanPlan(plan: Plan, agents: unknown) {
 	const { bounds, expansion, diagnostics, ir } = plan;
-	const nodes = ir.nodes.map(({ id, kind }) => ({ id, kind }));
+	const fanOuts = ir.nodes
+		.filter(({ kind }) => kind === "parMap" || kind === "map")
+		.map(({ id }) => `${id}/`);
+	const sameScope = (a: string, b: string) =>
+		fanOuts.some((group) => a.startsWith(group) && b.startsWith(group));
+	const nodes = ir.nodes.map(({ id, kind }) => ({
+		id,
+		kind,
+		inputs: inputsOf(ir.edges, id, sameScope),
+	}));
 	return {
 		ok: true,
 		plan: { bounds, expansion, diagnostics, nodes },

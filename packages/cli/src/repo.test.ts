@@ -1156,7 +1156,7 @@ describe("profiles", () => {
 			},
 		]);
 		expect(document.plan.nodes).toEqual(
-			expect.arrayContaining([{ id: "a", kind: "repo.agent" }]),
+			expect.arrayContaining([{ id: "a", kind: "repo.agent", inputs: [] }]),
 		);
 	});
 
