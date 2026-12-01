@@ -10,10 +10,13 @@ import { join } from "node:path";
 import { compose } from "@maestro/core/compose";
 import { CORE_CONFIG, valuesLayer } from "@maestro/core/config";
 import type { Host } from "@maestro/core/host";
-import { openRecord } from "@maestro/core/perform";
+import type { Inputs, LoadCode } from "@maestro/core/node";
+import { openRecord, perform } from "@maestro/core/perform";
 import {
 	IR_VERSION,
 	type Ir,
+	type IrEdge,
+	type IrNode,
 	indexGraph,
 	parseIr,
 	TS_RUNTIME,
@@ -2075,6 +2078,363 @@ describe("perform", () => {
 		expect(
 			await changed(config, config.values.target.repo, `${first.id}.x`),
 		).toContain("seen.txt");
+	});
+
+	test("a resume releases an earlier attempt's lane extension before any instance of the resumed attempt runs", async () => {
+		const { host } = stubHost(() => [
+			{ write: "gate.txt", content: "g\n" },
+			OK,
+		]);
+		const gate: NodeSpec = {
+			id: "gate",
+			kind: "agent",
+			config: agentOn(fresh),
+			literals: { prompt: "gate" },
+		};
+		const firstIr = irOf(
+			host,
+			[
+				gate,
+				{
+					id: "ext1",
+					kind: "check",
+					config: { lane: { mode: "extend" }, check: { run: "exit 1" } },
+					lane: "gate",
+				},
+			],
+			"ext1",
+		);
+		const config = configOf(toyTarget());
+		const first = await performed(host, firstIr, config);
+		expect(first.result).toMatchObject({ outcome: "rejected", node: "ext1" });
+
+		const secondIr = irOf(
+			host,
+			[
+				gate,
+				{
+					id: "ext2",
+					kind: "check",
+					config: {
+						lane: { mode: "extend" },
+						check: { run: "test -f gate.txt" },
+					},
+					lane: "gate",
+				},
+			],
+			"ext2",
+		);
+		const again = await performed(host, secondIr, config, {
+			resume: first.id,
+		});
+		expect(again.result).toMatchObject({ outcome: "ok", node: "ext2" });
+	});
+
+	test("a resume that reuses an ok extender keeps its sealed version for its dependents", async () => {
+		const flags = tmp("flags");
+		const { host, requests } = stubHost((req) =>
+			req.prompt === "a"
+				? [{ write: "from-a.txt", content: "a\n" }, OK]
+				: [{ write: "from-b.txt", content: "b\n" }, OK],
+		);
+		const ir = irOf(
+			host,
+			[
+				{
+					id: "a",
+					kind: "agent",
+					config: agentOn(fresh),
+					literals: { prompt: "a" },
+				},
+				{
+					id: "b",
+					kind: "agent",
+					config: agentOn({ mode: "extend" }),
+					literals: { prompt: "b" },
+					lane: "a",
+				},
+				{
+					id: "c",
+					kind: "check",
+					config: {
+						lane: { mode: "fork" },
+						check: {
+							run: `test -f from-a.txt && test -f from-b.txt && test -f ${flags}/go`,
+						},
+					},
+					lane: "b",
+				},
+			],
+			"c",
+		);
+		const config = configOf(toyTarget(), { sandbox: { readOnly: [flags] } });
+		const first = await performed(host, ir, config);
+		expect(first.result).toMatchObject({ outcome: "rejected", node: "c" });
+		expect(requests).toHaveLength(2);
+
+		writeFileSync(join(flags, "go"), "");
+		const again = await performed(host, ir, config, { resume: first.id });
+		expect(again.result).toMatchObject({ outcome: "ok", node: "c" });
+		expect(requests).toHaveLength(2);
+		const record = openRecord(join(config.values.dataRoot, "record.db"));
+		const bEvents = record
+			.events(first.id)
+			.filter((e) => e.node === "b")
+			.map((e) => e.type);
+		record.close();
+		expect(bEvents).toContain("reused");
+		const patches = await changed(
+			config,
+			config.values.target.repo,
+			`${first.id}.b`,
+		);
+		expect(patches).toContain("from-a.txt");
+		expect(patches).toContain("from-b.txt");
+	});
+
+	const notCode: LoadCode = async () => (inputs: Inputs) => ({
+		value: !inputs.value,
+	});
+
+	function hostNodeFor(host: Host, spec: NodeSpec): IrNode {
+		const kind = `repo.${spec.kind}` as const;
+		const draft = { id: spec.id, kind, config: spec.config };
+		const ports = host.kinds.find((k) => k.name === kind)?.ports(draft);
+		return {
+			...draft,
+			in: ports?.in,
+			out: ports?.out,
+			literals: spec.literals,
+		};
+	}
+
+	function testLoopGraph(
+		host: Host,
+		checkRun: string,
+		extraNodes: NodeSpec[],
+		extraEdges: IrEdge[],
+		result: string,
+	): Ir {
+		const repairSpec: NodeSpec = {
+			id: "lp/repair",
+			kind: "agent",
+			config: agentOn({ mode: "extend" }),
+			literals: { prompt: "repair" },
+		};
+		const specs: NodeSpec[] = [
+			{
+				id: "gate",
+				kind: "agent",
+				config: agentOn(fresh),
+				literals: { prompt: "gate" },
+			},
+			{
+				id: "lp/test",
+				kind: "check",
+				config: { lane: { mode: "read" }, check: { run: checkRun } },
+			},
+			repairSpec,
+			...extraNodes,
+		];
+		const state = hostNodeFor(host, repairSpec).out ?? {};
+		const lpNode: IrNode = {
+			id: "lp",
+			kind: "loop",
+			cardinality: { upTo: 3 },
+			in: state,
+			inner: {
+				...state,
+				ok: { type: "boolean" },
+				reason: { type: "string" },
+				index: { type: "integer" },
+			},
+			out: state,
+			members: { result: "lp/repair" },
+			test: { at: "start", port: { node: "lp/more", port: "value" } },
+		};
+		const moreNode: IrNode = {
+			id: "lp/more",
+			kind: "code",
+			worker: {
+				runtime: TS_RUNTIME,
+				module: "m.ts",
+				export: "not",
+				codeHash: `sha256:${"0".repeat(64)}`,
+			},
+			in: { value: { type: "boolean" } },
+			out: { value: { type: "boolean" } },
+		};
+		const wired: IrEdge[] = specs.flatMap((s) =>
+			s.lane
+				? [
+						{
+							kind: "data" as const,
+							from: { node: s.lane, port: "lane" },
+							to: { node: s.id, port: "lane" },
+						},
+					]
+				: [],
+		);
+		const gateToLoop: IrEdge[] = Object.keys(state).map((port) => ({
+			kind: "data",
+			from: { node: "gate", port },
+			to: { node: "lp", port },
+		}));
+		const parsed = parseIr({
+			irVersion: IR_VERSION,
+			composition: { id: "toy", version: "0.1.0", pack: "test" },
+			emitter: { name: "hand", version: "0.1.0" },
+			scopes: [],
+			nodes: [...specs.map((s) => hostNodeFor(host, s)), lpNode, moreNode],
+			edges: [
+				...wired,
+				...extraEdges,
+				...gateToLoop,
+				{
+					kind: "data",
+					from: { node: "lp", port: "lane" },
+					to: { node: "lp/test", port: "lane" },
+				},
+				{
+					kind: "data",
+					from: { node: "lp/test", port: "ok" },
+					to: { node: "lp/more", port: "value" },
+				},
+				{
+					kind: "control",
+					from: { node: "lp/test" },
+					to: { node: "lp/more" },
+					tolerate: "rejected",
+				},
+				{
+					kind: "data",
+					from: { node: "lp", port: "lane" },
+					to: { node: "lp/repair", port: "lane" },
+				},
+			],
+			result: { node: result },
+		});
+		if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+		return parsed.ir;
+	}
+
+	async function startWithCode(
+		host: Host,
+		ir: Ir,
+		config: ReturnType<typeof configOf>,
+		resume?: string,
+	) {
+		const composed = await compose({
+			ir,
+			config,
+			roots: ROOTS,
+			core: CORE_CONFIG,
+			packs: {},
+			hosts: [host],
+			loadCode: notCode,
+			caps: {},
+		});
+		if (!composed.ok) throw new Error(JSON.stringify(composed.diagnostics));
+		return perform({
+			ir,
+			hosts: [host],
+			config,
+			roots: ROOTS,
+			loadCode: notCode,
+			recordPath: join(config.values.dataRoot, "record.db"),
+			dir: join(config.values.dataRoot, "concerts"),
+			concurrency: 4,
+			...(resume !== undefined && { resume }),
+		});
+	}
+
+	test("a second instance of one attempt extending a version is refused, naming the version", async () => {
+		const { host } = stubHost((req) =>
+			req.prompt === "gate"
+				? [{ write: "app.txt", content: "v1\n" }, OK]
+				: [{ write: "fix.txt", content: "fixed\n" }, OK],
+		);
+		const ir = testLoopGraph(
+			host,
+			"test -f fix.txt",
+			[
+				{
+					id: "r",
+					kind: "check",
+					config: { lane: { mode: "extend" }, check: { run: "true" } },
+					lane: "gate",
+				},
+			],
+			[{ kind: "control", from: { node: "lp" }, to: { node: "r" } }],
+			"r",
+		);
+		const concert = await startWithCode(host, ir, configOf(toyTarget()));
+		const result = await concert.done;
+		expect(result).toMatchObject({
+			outcome: "failed",
+			node: "r",
+			reason: expect.stringContaining(`${concert.id}.gate`),
+		});
+	});
+
+	const comm = (pid: number) => {
+		try {
+			return readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+		} catch {
+			return ""; // exited since it was listed
+		}
+	};
+
+	test("a concert cancelled during a test loop's retest resumes to ok with its final gate and changeset", async () => {
+		const flags = tmp("flags");
+		const { host } = stubHost((req) =>
+			req.prompt === "gate"
+				? [{ write: "app.txt", content: "v1\n" }, OK]
+				: [{ write: "fix.txt", content: "fixed\n" }, OK],
+		);
+		const ir = testLoopGraph(
+			host,
+			`test -f ${flags}/pass || { [ ! -f fix.txt ] && exit 1 || sleep 300; }`,
+			[
+				{
+					id: "final",
+					kind: "check",
+					config: {
+						lane: { mode: "extend" },
+						check: { run: "test -f app.txt" },
+					},
+				},
+				{ id: "proof", kind: "changeset", config: {}, lane: "final" },
+			],
+			[
+				{
+					kind: "data",
+					from: { node: "lp", port: "lane" },
+					to: { node: "final", port: "lane" },
+				},
+			],
+			"proof",
+		);
+		const config = configOf(toyTarget(), { sandbox: { readOnly: [flags] } });
+		const first = await startWithCode(host, ir, config);
+		while (!sandboxed().some((pid) => comm(pid) === "sleep"))
+			await Bun.sleep(0);
+		await first.cancel();
+		expect(await first.done).toMatchObject({ outcome: "failed" });
+
+		writeFileSync(join(flags, "pass"), "");
+		const resumed = await startWithCode(host, ir, config, first.id);
+		const result = await resumed.done;
+		expect(result).toMatchObject({ outcome: "ok", node: "proof" });
+		const record = openRecord(join(config.values.dataRoot, "record.db"));
+		const final = record
+			.instances(first.id)
+			.find((i) => i.node === "final" && !i.stale);
+		record.close();
+		expect(final?.status).toBe("ok");
+		expect(
+			await changed(config, config.values.target.repo, `${first.id}.final`),
+		).toContain("app.txt");
 	});
 
 	test("a check line killed by a signal fails, naming the signal and the line", async () => {

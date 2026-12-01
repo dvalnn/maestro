@@ -32,22 +32,24 @@ The shape is:
   `target.checks.<name>`, as key paths. The CLI lists them for a composition built from its example set and reads no
   host node config itself. A host that reads nothing by name omits it.
 - **`param` stays flat and optional.** It reads one of the host's types from text and has no partner member.
+- **`resume` stays flat and optional.** Core calls it once as a concert resumes, before any instance runs. There a host
+  frees what the earlier attempt's stale instances hold. It has no partner member.
 - **`paths` is optional and lists the `config` keys that hold file paths**, namespace first, `*` matching any one key,
   which the CLI anchors to the workspace root, or to the user file's directory for a value in the user file.
 - **`deferred` is optional and lists the `config` keys whose base arrives later**, such as `profiles.*`, whose base is a
   profile's `profile.yaml`. The first merge leaves a merge tag there that finds nothing beneath pending. The composed
   config keeps its layers, and core's `layeredOver` merges a setup's layers again over that subtree with the base as the
   lowest layer, when the host asks, so every merge tag acts on the base as on any layer.
-- **A setup goes to `validate`, `environment`, `resources.release` and `resources.usage`**, and to `execute` through
-  `HostContext.setup`. It holds the values of the config namespaces the host owns, as compose checked them, their
-  sources and the layers they merged from, each cut to those namespaces, the part of them the preset and `-c` layers set
-  (`commandLine`, at its key paths), and its store, `<data root>/hosts/<host name>`. The host creates its store on first
-  write, so core holds no host directory a host never uses. It also holds the roots the CLI builds, which core never
-  reads: the workspace's `.maestro`, `maestro` in the user's config directory, and each installed pack's directory by
-  pack id. A host keeps its own entries under them. The context also names, in `HostContext.encore`, the concert an
-  encore repeats, and each instance gives in `HostInstance.groups` the kind of each group enclosing it, outermost first.
-  Core reads nothing a host keeps of them: a host that continues work across concerts matches an instance to its
-  counterpart from its own store, never from the record.
+- **A setup goes to `validate`, `environment`, `resume`, `resources.release` and `resources.usage`**, and to `execute`
+  through `HostContext.setup`. It holds the values of the config namespaces the host owns, as compose checked them,
+  their sources and the layers they merged from, each cut to those namespaces, the part of them the preset and `-c`
+  layers set (`commandLine`, at its key paths), and its store, `<data root>/hosts/<host name>`. The host creates its
+  store on first write, so core holds no host directory a host never uses. It also holds the roots the CLI builds, which
+  core never reads: the workspace's `.maestro`, `maestro` in the user's config directory, and each installed pack's
+  directory by pack id. A host keeps its own entries under them. The context also names, in `HostContext.encore`, the
+  concert an encore repeats, and each instance gives in `HostInstance.groups` the kind of each group enclosing it,
+  outermost first. Core reads nothing a host keeps of them: a host that continues work across concerts matches an
+  instance to its counterpart from its own store, never from the record.
 - **No host version, and no host range in a pack manifest.** Hosts ship inside the binary, and the `sdk` range a pack
   declares pins them. The interface is frozen for V1 as an exercise, not as a promise to third parties.
 

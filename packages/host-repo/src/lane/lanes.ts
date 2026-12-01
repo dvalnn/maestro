@@ -75,10 +75,13 @@ export interface Lanes {
 	read(v: Version, at: Version): Promise<Lane>;
 	/**
 	 * Continues `v`'s working copy in place (ignored files kept) as node instance `at`'s lane. When `at` extended `v`
-	 * before, it re-opens `v`'s sealed content instead.
-	 * @throws if another instance extended `v`, or `v` belongs to another concert.
+	 * before, or `v`'s working copy is gone, it checks out `v`'s sealed content instead. A failed extend leaves `v`'s
+	 * one extension unused.
+	 * @throws if another instance extended `v` since the last `releaseExtensions`, or `v` belongs to another concert.
 	 */
 	extend(v: Version, at: Version): Promise<Lane>;
+	/** Frees every version of `concert` for one more `extend`. Its versions and lanes stay. */
+	releaseExtensions(concert: string): Promise<void>;
 	/**
 	 * Records the target commits `revs` names (`A..B`, `C^!`, or a bare `B` from `base`) as version `at`, its base the
 	 * one merge base of the head and the commit `revs` excludes. It opens no lane.
@@ -129,6 +132,9 @@ const NO_COMMON_ANCESTOR = 1;
 
 /** `git merge-base --is-ancestor` exits 1 when the first commit is not an ancestor of the second. */
 const NOT_ANCESTOR = 1;
+
+/** A ref `extend` holds under a version: `<concert>/<node>/extended` or `<concert>/<node>/extended-by/<node>`. */
+const EXTENSION_REF = /^refs\/maestro\/[^/]+\/[^/]+\/extended(-by\/[^/]+)?$/;
 
 /** The fix line of revisions git cannot resolve to commits of the target. */
 const REVS_FIX = "Pass A..B, C^!, or a branch, tag or commit id";
@@ -260,6 +266,8 @@ const LANES_NAMES: Names = {
 	fork: ([v, at]) => `fork the lane of ${v} for ${at}`,
 	read: ([v, at]) => `read the lane of ${v} for ${at}`,
 	extend: ([v, at]) => `extend the lane of ${v} for ${at}`,
+	releaseExtensions: ([concert]) =>
+		`release the lane extensions of concert ${concert}`,
 	commits: ([, , at]) => `record the target commits as ${at}`,
 	changeset: ([v]) => `read the changeset of ${v}`,
 	diskUse: ([concert]) => `measure the disk use of concert ${concert}`,
@@ -708,10 +716,26 @@ export function openLanes(options: LanesOptions): Lanes {
 		return bytesOnDisk(concertDir(concert));
 	}
 
-	async function forkLane(v: Version, at: Version) {
-		const { commit, base } = await resolve(v);
+	async function checkedOutAt(at: Version, commit: string, base: string) {
 		await checkout(at, commit);
 		return checkedOutLane(at, commit, base);
+	}
+
+	async function forkLane(v: Version, at: Version) {
+		const { commit, base } = await resolve(v);
+		return checkedOutAt(at, commit, base);
+	}
+
+	// Moves `v`'s working copy, ignored files kept, to be `at`'s lane.
+	async function moveIn(v: Version, at: Version, commit: string, base: string) {
+		const to = (await claim(at)).home;
+		try {
+			renameSync(paths(v).home, to); // replaces the empty claimed directory
+		} catch (e) {
+			rmdirSync(to);
+			throw e;
+		}
+		return open(at, commit, base, false);
 	}
 
 	return guarded<Lanes>(
@@ -731,32 +755,25 @@ export function openLanes(options: LanesOptions): Lanes {
 					);
 				const { commit, base } = await resolve(v);
 				const r = refs(v);
-				if (await exists(r.extendedBy(at))) {
-					await checkout(at, commit);
-					return checkedOutLane(at, commit, base);
-				}
-				const from = paths(v).home;
-				const to = (await claim(at)).home;
+				if (await exists(r.extendedBy(at)))
+					return checkedOutAt(at, commit, base);
+				const held = [r.extended, r.extendedBy(at)];
+				await createOnce(
+					held.map((ref) => `create ${ref} ${commit}`),
+					`version ${v} is already extended`,
+				);
 				try {
-					const { extended } = r;
-					await createOnce(
-						[
-							`create ${extended} ${commit}`,
-							`create ${r.extendedBy(at)} ${commit}`,
-						],
-						`version ${v} is already extended`,
-					);
-					try {
-						renameSync(from, to); // replaces the empty claimed directory
-					} catch (e) {
-						await deleteRefs([extended, r.extendedBy(at)]);
-						throw e;
-					}
+					return existsSync(paths(v).home)
+						? await moveIn(v, at, commit, base)
+						: await checkedOutAt(at, commit, base);
 				} catch (e) {
-					rmdirSync(to);
+					await deleteRefs(held);
 					throw e;
 				}
-				return open(at, commit, base, false);
+			},
+			async releaseExtensions(concert) {
+				const held = await refsUnder(`refs/maestro/${enc(concert)}/`);
+				await deleteRefs(held.filter((ref) => EXTENSION_REF.test(ref)));
 			},
 			async commits(revs, base, at) {
 				parse(at);

@@ -33,7 +33,7 @@ import {
 	SESSION_TYPE,
 } from "./config";
 import { baseOf } from "./lane-input";
-import { concertUsage, releaseConcert } from "./store";
+import { concertUsage, releaseConcert, releaseExtensions } from "./store";
 import { repoText } from "./text";
 import { needsRepo, validateRepo } from "./validate";
 
@@ -209,6 +209,8 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 			};
 		},
 		text: repoText,
+		// A resume reruns what stale instances extended; a reused extender keeps its own sealed version.
+		resume: (concert, setup) => releaseExtensions(setup.store, concert),
 		resources: {
 			release: (concert, setup) => releaseConcert(setup.store, concert),
 			usage: (concert, setup) => concertUsage(setup.store, concert),

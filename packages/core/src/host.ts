@@ -203,6 +203,11 @@ export interface Host {
 		type: string,
 		text: string,
 	): { value: unknown } | { diagnostics: Diagnostic[] };
+	/**
+	 * Called once when concert `concert` resumes, before any instance of the new attempt starts. Every instance of its
+	 * earlier attempt is stale by then. A throw fails the concert with the error as its reason.
+	 */
+	resume?(concert: string, setup: HostSetup): Awaitable<void>;
 	/** What the host holds for a concert, for hosts that hold any. */
 	readonly resources?: HostResources;
 	/** How the host's records read as text, for hosts that say more than the generic line. */

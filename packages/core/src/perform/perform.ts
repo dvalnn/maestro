@@ -400,6 +400,7 @@ async function performed(
 	const setup = (host: Host) => hostSetup(host, options.config, options.roots);
 	const index = indexGraph(ir);
 	const env = await recordedFacts(id, options);
+	if (options.resume !== undefined) await resumeHosts(id, options.hosts, setup);
 	await makeDirs(dirs);
 	await stage(dirs.artifacts, options.stage ?? []);
 	const check = portCheck(validator());
@@ -445,6 +446,15 @@ async function recordedFacts(
 	const facts = await env();
 	if (resume !== undefined) record.setFacts(id, facts);
 	return facts;
+}
+
+/** Tells each host that concert `id` resumes, one at a time, before any instance starts. */
+async function resumeHosts(
+	id: string,
+	hosts: readonly Host[],
+	setup: (host: Host) => HostSetup,
+) {
+	for (const host of hosts) await host.resume?.(id, setup(host));
 }
 
 async function environments(

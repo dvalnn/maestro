@@ -182,6 +182,7 @@ members sit flat on the host; a `?` marks an optional one.
 | `validate(graph, s)`  | Core, at compose, once per graph, after core's checks.[^validate]       | `HOST.`-prefixed diagnostics.         |
 | `bounds(node)`        | Core, at compose, per node of the host's kinds.                         | Named counts per instance.            |
 | `environment(s)`      | Core, at perform start, once per concert.                               | Facts for code nodes' `env`.          |
+| `resume?(concert, s)` | Core, as a concert resumes, after `environment`, before any instance.   | Nothing; a throw fails the concert.   |
 | `param?(type, text)`  | CLI: reads a param of one of the host's `types`.                        | A value, or diagnostics.              |
 | `resources?.release`  | CLI, for `prune`, on a settled concert.                                 | Nothing.                              |
 | `resources?.usage`    | Core, as a concert settles, and its encore's; CLI, for `prune` if none. | Bytes on disk.                        |
@@ -292,6 +293,8 @@ recomputed from the current code, and its input values with artifact content has
   reruns when its inputs changed. A resume whose recomputed code hashes differ from the recorded ones warns that the
   composition changed and goes on.
 - Any other instance runs again, from `pending`. Nothing is reused across concerts.
+- Before any instance runs, core calls each host's `resume?`, so the host can free what the earlier attempt's stale
+  instances hold. A host that fails it fails the concert, its error the reason.
 - A concert whose process is still alive cannot be resumed.
 
 **Encore** (`encore <concert>`) starts a new concert, its row recording `encoreOf`, that performs the earlier concert's

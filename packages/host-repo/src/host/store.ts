@@ -292,3 +292,9 @@ export async function releaseConcert(store: string, concert: string) {
 			rmSync(p, { recursive: true, force: true });
 	}
 }
+
+/** Frees every lane version of `concert`, over every target in the host store `store`, for one more extend. */
+export async function releaseExtensions(store: string, concert: string) {
+	for (const root of targetRoots(store))
+		await lanesAt(root).releaseExtensions(concert);
+}

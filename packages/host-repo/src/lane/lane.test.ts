@@ -302,10 +302,76 @@ describe("fork and extend", () => {
 		const first = await sealed(lanes, "c1.build");
 		const home = join(first.dir, "..");
 		renameSync(home, `${home}.away`);
+		writeFileSync(home, "");
 		await expect(lanes.extend("c1.build", "c1.fix")).rejects.toThrow(home);
+		rmSync(home);
 		renameSync(`${home}.away`, home);
 		const next = await lanes.extend("c1.build", "c1.fix");
+		expect(next.checkedOut).toBe(false);
 		expect(readFileSync(join(next.dir, "a.txt"), "utf8")).toBe("v1\n");
+	});
+
+	test("a released extension lets another instance extend the version, and its sealed versions stay", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		await sealed(lanes, "c1.build");
+		const fix = await lanes.extend("c1.build", "c1.fix");
+		writeFileSync(join(fix.dir, "a.txt"), "v2\n");
+		await fix.seal();
+		await (await lanes.extend("c1.fix", "c1.check")).seal();
+		await expect(lanes.extend("c1.build", "c1.other")).rejects.toThrow(
+			"c1.build",
+		);
+
+		await lanes.releaseExtensions("c1");
+		const other = await lanes.extend("c1.build", "c1.other");
+		expect(readFileSync(join(other.dir, "a.txt"), "utf8")).toBe("v1\n");
+		const again = await lanes.extend("c1.fix", "c1.again");
+		expect(readFileSync(join(again.dir, "a.txt"), "utf8")).toBe("v2\n");
+		expect((await lanes.changeset("c1.check")).patches).toHaveLength(2);
+		await expect(lanes.extend("c1.build", "c1.third")).rejects.toThrow(
+			"c1.build",
+		);
+	});
+
+	test("an instance that extends a version again after a release holds it against another instance", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		await sealed(lanes, "c1.build");
+		await lanes.extend("c1.build", "c1.fix");
+
+		await lanes.releaseExtensions("c1");
+		await lanes.extend("c1.build", "c1.fix");
+		await expect(lanes.extend("c1.build", "c1.other")).rejects.toThrow(
+			"c1.build",
+		);
+	});
+
+	test("releasing one concert's extensions leaves another concert's held", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		await sealed(lanes, "c1.build");
+		await sealed(lanes, "c2.build");
+		await lanes.extend("c1.build", "c1.fix");
+		await lanes.extend("c2.build", "c2.fix");
+
+		await lanes.releaseExtensions("c1");
+		await lanes.extend("c1.build", "c1.other");
+		await expect(lanes.extend("c2.build", "c2.other")).rejects.toThrow(
+			"c2.build",
+		);
+	});
+
+	test("extend opens a lane from the version's sealed commit when its working copy is gone", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		const first = await sealed(lanes, "c1.build");
+		first.discard();
+		const next = await lanes.extend("c1.build", "c1.fix");
+		expect(next.checkedOut).toBe(true);
+		expect(readFileSync(join(next.dir, "a.txt"), "utf8")).toBe("v1\n");
+		expect(existsSync(join(next.dir, "ignored.log"))).toBe(false);
+		writeFileSync(join(next.dir, "a.txt"), "v2\n");
+		await next.seal();
+		expect((await lanes.changeset("c1.fix", "c1.build")).patches).toHaveLength(
+			1,
+		);
 	});
 
 	const errno = (code: string, message: string, path: string) =>

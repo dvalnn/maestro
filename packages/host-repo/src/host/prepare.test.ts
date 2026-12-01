@@ -148,6 +148,49 @@ describe("target.prepare", () => {
 		expect(log()).toBe("base\nx\n");
 	});
 
+	test("runs when a new extender extends a version whose working copy is gone", async () => {
+		const runs = tmp("runs");
+		const { host } = stubHost(() => [
+			{ write: "built.txt", content: "built\n" },
+			{ write: ".gitignore", content: "*.log\n" },
+			{ write: "ignored.log", content: "scratch\n" },
+			OK,
+		]);
+		const config = prepared(toyTarget(), {
+			run: `${NODE} >> ${runs}/log`,
+			writable: [runs],
+		});
+		const base = agent("base", "fresh");
+		const firstIr = irOf(
+			host,
+			[base, inline("ext1", { mode: "extend" }, "exit 1", "base")],
+			"ext1",
+		);
+		const first = await performed(host, firstIr, config);
+		expect(first.result).toMatchObject({ outcome: "rejected", node: "ext1" });
+		const log = () => readFileSync(join(runs, "log"), "utf8");
+		expect(log()).toBe("base\n");
+
+		const secondIr = irOf(
+			host,
+			[
+				base,
+				inline(
+					"ext2",
+					{ mode: "extend" },
+					"test -f built.txt && test ! -e ignored.log",
+					"base",
+				),
+			],
+			"ext2",
+		);
+		const again = await performed(host, secondIr, config, {
+			resume: first.id,
+		});
+		expect(again.result).toMatchObject({ outcome: "ok", node: "ext2" });
+		expect(log()).toBe("base\next2\n");
+	});
+
 	test("runs before the node's work, and the ignored files it makes are carried by an extend and never sealed", async () => {
 		const { host } = stubHost(() => [OK]);
 		const ir = irOf(

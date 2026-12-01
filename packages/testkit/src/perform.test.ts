@@ -3088,6 +3088,62 @@ test("a host that rejects then accepts resumes to completion, the spend of both 
 	]);
 });
 
+test("a resume tells each host the concert resumes before any instance starts, and a new concert tells none", async () => {
+	const seen: string[] = [];
+	const ir = graph([task("v")], [], "v");
+	const host: Host = {
+		...fakeHost({
+			steps: {
+				v: () => {
+					seen.push("v started");
+					return seen.length === 1
+						? { outcome: "rejected", reason: "not yet" }
+						: { outcome: "ok", outputs: {} };
+				},
+			},
+		}),
+		resume: (concert) => {
+			seen.push(`resume ${concert}`);
+		},
+	};
+	const first = await play(ir, { hosts: [host] });
+	expect(seen).toEqual(["v started"]);
+	const { result } = await play(first.concert, {
+		hosts: [host],
+		dir: first.dir,
+	});
+	expect(result).toMatchObject({ node: "v", outcome: "ok" });
+	expect(seen).toEqual(["v started", `resume ${first.concert}`, "v started"]);
+});
+
+test("a host that fails to resume fails the resumed concert with its error, and starts no instance", async () => {
+	let starts = 0;
+	const ir = graph([task("v")], [], "v");
+	const steps = {
+		v: (): HostNodeResult => {
+			starts++;
+			return { outcome: "rejected", reason: "not yet" };
+		},
+	};
+	const first = await play(ir, { hosts: [fakeHost({ steps })] });
+	expect(first.result).toMatchObject({ node: "v", outcome: "rejected" });
+	const failing: Host = {
+		...fakeHost({ steps }),
+		resume: () => {
+			throw new Error("cannot free the earlier attempt");
+		},
+	};
+	const { result } = await play(first.concert, {
+		hosts: [failing],
+		dir: first.dir,
+	});
+	expect(result).toMatchObject({
+		outcome: "failed",
+		reason: expect.stringContaining("cannot free the earlier attempt"),
+	});
+	expect(starts).toBe(1);
+});
+
 test("each host gets its own config namespaces and store in environment and execute, and no other host's", async () => {
 	const { dir } = await workspace();
 	const seen: Record<string, HostSetup> = {};

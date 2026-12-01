@@ -352,7 +352,9 @@ a `read` outputs its lane version. A commits node's version has no working copy,
 extended.
 
 A lane belongs to its node instance. A failed or cancelled instance drops its lane, and a resume takes back whatever an
-earlier run left, its sealed version included.
+earlier run left, its sealed version included. Before any instance runs, a resume also releases every extension the
+earlier attempt holds, so a version stays extended at most once per attempt. Sealed versions stay, so a reused extender
+keeps its output. An extend of a version whose working copy is gone checks the version out from its sealed commit.
 
 ### Partials
 
@@ -600,8 +602,8 @@ list them with `git ls-files --others --exclude-standard`.
 
 `target.prepare` takes a check's shape and sets a lane up, with a dependency sync or the like (HOST-16). It runs in the
 sandbox, network included, in every working copy checked out from a commit, before the node's own work: `fresh`, `fork`,
-`read` and a re-opened extension, for every kind. An in-place `extend` keeps its ignored files and git state, so prepare
-runs once per working copy.
+`read`, and an extension that is re-opened or whose version's working copy is gone, for every kind. An in-place `extend`
+keeps its ignored files and git state, so prepare runs once per working copy.
 
 - Its lines run as a check's do, each emitting a `prepare` progress event. A line that does not exit 0 fails the node,
   never rejects it, the reason ending with the line's last output, as
