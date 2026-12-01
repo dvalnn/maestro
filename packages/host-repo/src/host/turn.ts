@@ -167,6 +167,7 @@ export function continuation(
 		`- Attachments: ${attachments.line}.`,
 		`- Working copy: ${workingCopy(last, now, run.checkedOut)}.`,
 		...(run.declaresOutputs ? ["- Outbox: empty; write each file whole."] : []),
+		"- /tmp: empty; scratch files there are gone.",
 		...(last.reply === now.reply ? [] : ["- Contract: changed."]),
 	];
 	return {

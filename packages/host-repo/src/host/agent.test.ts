@@ -101,6 +101,13 @@ async function run(steps: (n: number) => StubStep[]) {
 	return { result, metrics: instances[0]?.metrics, requests };
 }
 
+/** The continuation text without its `/tmp` line, whose wording a test does not pin. */
+const withoutTmp = (text: string) =>
+	text
+		.split("\n")
+		.filter((l) => !l.startsWith("- /tmp: "))
+		.join("\n");
+
 describe("agent retry", () => {
 	test("a transient failure then success ends ok with every attempt's metrics", async () => {
 		const { result, metrics, requests } = await run((n) =>
@@ -202,7 +209,7 @@ describe("agent session", () => {
 			"builder",
 			true,
 			{},
-			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*(?:checked out fresh[^\n]*`git diff \1 \2`|`git diff \1 \2`[^\n]*checked out fresh)[^\n]*\.$/,
+			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*(?:checked out fresh[^\n]*`git diff \1 \2`|`git diff \1 \2`[^\n]*checked out fresh)[^\n]*\.\n- \/tmp: [^\n]*$/,
 		],
 		[
 			"an attachment changed, one is new and one dropped",
@@ -253,7 +260,7 @@ describe("agent session", () => {
 				.replace("# Since your last turn\n\n", "")
 				.split("\n\n# Task\n\n");
 			expect(since).toMatch(delta);
-			expect(since.split("\n")).toHaveLength(3);
+			expect(since.split("\n")).toHaveLength(4);
 			const given = String(second.literals?.prompt ?? "go");
 			expect(task).toStartWith(given);
 			expect(previous).toEqual(first === "before" ? ["a\n"] : []);
@@ -289,7 +296,7 @@ describe("agent session", () => {
 			.replace("# Since your last turn\n\n", "")
 			.split("\n\n# Task\n\n");
 		const lines = since.split("\n");
-		expect(lines).toHaveLength(3);
+		expect(lines).toHaveLength(4);
 		const wc = lines.find((l) => l.startsWith("- Working copy: ")) ?? "";
 		expect(wc).toContain(commit);
 		expect(wc).toContain("checked out fresh");
@@ -329,7 +336,7 @@ describe("agent session", () => {
 		const [since = ""] = (requests[2]?.prompt ?? "")
 			.replace("# Since your last turn\n\n", "")
 			.split("\n\n# Task\n\n");
-		expect(since).toBe(
+		expect(withoutTmp(since)).toBe(
 			`- Task: unchanged.\n- Attachments: unchanged.\n- Working copy: was \`${from}\`, now \`${to}\`; \`git diff ${from} ${to}\` shows what changed.`,
 		);
 	});
@@ -359,10 +366,82 @@ describe("agent session", () => {
 			.replace("# Since your last turn\n\n", "")
 			.split("\n\n# Task\n\n");
 		const lines = since.split("\n");
-		expect(lines).toHaveLength(4);
+		expect(lines).toHaveLength(5);
 		const outbox = lines.find((l) => l.startsWith("- Outbox: ")) ?? "";
 		expect(outbox).toMatch(/\bempty\b/i);
 		expect(outbox).toMatch(/\bwhole\b/i);
+	});
+
+	function tmpLineOf(prompt: string | undefined) {
+		expect(prompt).toStartWith("# Since your last turn\n\n");
+		const [since = ""] = (prompt ?? "")
+			.replace("# Since your last turn\n\n", "")
+			.split("\n\n# Task\n\n");
+		const line = since
+			.split("\n")
+			.find((l) => l.startsWith("- ") && l.includes("/tmp"));
+		expect(line).toBeDefined();
+		return line ?? "";
+	}
+
+	test("a continuation on a forked lane with outputs is told scratch files under /tmp are gone", async () => {
+		const pr = { file: "pr.md", format: "markdown" };
+		const { host, requests } = stubHost(() => [
+			{ write: `${OUTBOX}/pr.md`, content: "draft\n" },
+			OK,
+		]);
+		const ir = irOf(
+			host,
+			[
+				agent("w", {
+					config: { ...agentOn({ mode: "fresh" }), out: { pr } },
+				}),
+				agent("r", {
+					config: { ...agentOn({ mode: "fork" }), out: { pr } },
+					lane: "w",
+					session: "w",
+				}),
+			],
+			"r",
+		);
+		await performed(host, ir, configOf(toyTarget()));
+		expect(requests[0]?.prompt).not.toContain("# Since your last turn");
+		expect(tmpLineOf(requests[1]?.prompt)).toMatch(/\b(?:gone|empty)\b/i);
+	});
+
+	test("a continuation extending in place is told scratch files under /tmp are gone", async () => {
+		const pr = { file: "pr.md", format: "markdown" };
+		const { host, requests } = stubHost(() => [
+			{ write: `${OUTBOX}/pr.md`, content: "draft\n" },
+			OK,
+		]);
+		const ir = irOf(
+			host,
+			[
+				agent("w", {
+					config: { ...agentOn({ mode: "fresh" }), out: { pr } },
+				}),
+				agent("r", {
+					config: { ...agentOn({ mode: "extend" }), out: { pr } },
+					lane: "w",
+					session: "w",
+				}),
+			],
+			"r",
+		);
+		await performed(host, ir, configOf(toyTarget()));
+		expect(tmpLineOf(requests[1]?.prompt)).toMatch(/\b(?:gone|empty)\b/i);
+	});
+
+	test("a continuation with no declared outputs is told scratch files under /tmp are gone", async () => {
+		const { host, requests } = stubHost(() => [OK]);
+		const ir = irOf(
+			host,
+			[agent("w"), agent("r", { ...extending, session: "w" })],
+			"r",
+		);
+		await performed(host, ir, configOf(toyTarget()));
+		expect(tmpLineOf(requests[1]?.prompt)).toMatch(/\b(?:gone|empty)\b/i);
 	});
 
 	test("a continuation whose relay changed is told its task changed, and given the new relay text", async () => {
@@ -391,7 +470,7 @@ describe("agent session", () => {
 			"r",
 		);
 		await performed(host, ir, configOf(toyTarget()));
-		expect(requests[1]?.prompt).toBe(
+		expect(withoutTmp(requests[1]?.prompt ?? "")).toBe(
 			"# Since your last turn\n\n- Task: changed, the new text below.\n- Attachments: unchanged.\n- Working copy: unchanged.\n\n# Task\n\ngo\n\n## Findings\n\nnew",
 		);
 	});

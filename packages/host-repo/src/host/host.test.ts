@@ -1323,7 +1323,12 @@ describe("perform", () => {
 			instances.find((i) => i.node === node)?.outputs?.session;
 		expect(sessionOf("first")).toBe(`${id}.first`);
 		expect(sessionOf("second")).toBe(`${id}.first`);
-		expect(second?.prompt).toBe(
+		expect(
+			(second?.prompt ?? "")
+				.split("\n")
+				.filter((l) => !l.startsWith("- /tmp: "))
+				.join("\n"),
+		).toBe(
 			[
 				"# Since your last turn",
 				"- Task: changed, the new text below.\n- Attachments: unchanged.\n- Working copy: unchanged.\n- Contract: changed.",

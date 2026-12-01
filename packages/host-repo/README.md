@@ -311,6 +311,7 @@ Each line is unchanged or says what changed:
 | `Attachments`       | by content hash, each changed, new or dropped[^previous]                                                                                            |
 | `Working copy`      | the commits it stood on then and now, with the `git diff` between them; a lane checked out anew says so, and that a file outside the commit is gone |
 | `Outbox`            | present only when outputs are declared: the outbox is empty, each file written whole                                                                |
+| `/tmp`              | always: scratch files under `/tmp` are gone, as it starts empty each turn                                                                           |
 | `Contract: changed` | present only when the frame's `## Reply` section differs                                                                                            |
 
 [^previous]:
