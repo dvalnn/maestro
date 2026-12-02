@@ -1,10 +1,5 @@
 /// <reference path="./md.d.ts" />
-import {
-	copyFileSync,
-	readdirSync,
-	readFileSync,
-	writeFileSync,
-} from "node:fs";
+import { copyFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Report } from "@maestro/host-repo-sdk";
 import { yamlOf } from "@maestro/host-repo-sdk/yaml";
@@ -17,6 +12,7 @@ import {
 	type Settled,
 	type ValueOf,
 } from "@maestro/sdk";
+import { linesOf } from "./patch";
 import { task } from "./prompt";
 import {
 	type Brief,
@@ -326,76 +322,6 @@ export function resultOf({
 	return upheld.length ? rejection(upheld, result) : result;
 }
 
-const PATCH_EXT = ".patch";
-const MAIL_START = /^From [0-9a-f]{40} .*$/gm;
-const MESSAGE_END = "\n---\n";
-const SIGNATURE = /\n-- \n[^\n]*\n*$/;
-const DIFF_START = /^diff --git /m;
-const HUNK_START = /^@@.*$/m;
-const PLAIN_PATH = /^(?:\+\+\+ b\/|--- a\/|rename to )(.+?)\t?$/;
-const QUOTED_PATH = /^(?:\+\+\+ "b\/|--- "a\/|rename to ")(.+)"\t?$/;
-const ESCAPES: Record<string, number> = {
-	a: 7,
-	b: 8,
-	t: 9,
-	n: 10,
-	v: 11,
-	f: 12,
-	r: 13,
-};
-const OCTAL_LENGTH = 4;
-
-/** Git's C-style quoting of a path undone: the escapes `\ooo`, `\\`, `\"`, `\t` and the like. */
-function unquote(quoted: string): string {
-	const bytes = quoted.split(/(\\\d{3}|\\.)/).flatMap((part) => {
-		if (!part.startsWith("\\")) return [...Buffer.from(part)];
-		if (part.length === OCTAL_LENGTH)
-			return [Number.parseInt(part.slice(1), 8)];
-		return [ESCAPES[part[1] as string] ?? part.charCodeAt(1)];
-	});
-	return Buffer.from(bytes).toString("utf8");
-}
-
-/** The path a `+++ b/`, `--- a/` or `rename to` header line names, unquoted; undefined for any other line. */
-function pathOf(line: string): string | undefined {
-	const quoted = QUOTED_PATH.exec(line)?.[1];
-	return quoted === undefined ? PLAIN_PATH.exec(line)?.[1] : unquote(quoted);
-}
-
-/** The path one file's diff names and the lines its hunks add or remove; undefined for a diff naming no path. */
-function countFile(file: string): [string, number] | undefined {
-	const [header = "", ...hunks] = file.split(HUNK_START);
-	const path = header
-		.split("\n")
-		.reduce<string | undefined>(
-			(found, line) => pathOf(line) ?? found,
-			undefined,
-		);
-	if (path === undefined) return undefined;
-	const changed = hunks
-		.join("\n")
-		.split("\n")
-		.filter((line) => /^[+-]/.test(line));
-	return [path, changed.length];
-}
-
-/**
- * Adds to `lines`, by path, the lines the diffs of `patch` add or remove inside a hunk.
- * A path touched without a hunk counts 0; a commit message and git's signature count none.
- */
-function countPatch(patch: string, lines: Map<string, number>) {
-	for (const mail of patch.split(MAIL_START)) {
-		const end = mail.indexOf(MESSAGE_END);
-		if (end < 0) continue;
-		const diffs = mail.slice(end).replace(SIGNATURE, "");
-		for (const file of diffs.split(DIFF_START).slice(1)) {
-			const counted = countFile(file);
-			if (counted)
-				lines.set(counted[0], (lines.get(counted[0]) ?? 0) + counted[1]);
-		}
-	}
-}
-
 const matchesAny = (globs: readonly string[], path: string) =>
 	globs.some((g) => new Bun.Glob(g).match(path));
 
@@ -447,12 +373,9 @@ export function tieredOf(
 	},
 	ctx: CodeContext,
 ) {
-	const patches = new Map<string, number>();
-	const dir = ctx.path(changeset);
-	for (const name of readdirSync(dir).sort())
-		if (name.endsWith(PATCH_EXT))
-			countPatch(readFileSync(join(dir, name), "utf8"), patches);
-	const counted = [...patches].filter(([path]) => !matchesAny(ignore, path));
+	const counted = [...linesOf(ctx.path(changeset))]
+		.map(([path, { added, removed }]) => [path, added + removed] as const)
+		.filter(([path]) => !matchesAny(ignore, path));
 	const lines = counted.reduce((sum, [, n]) => sum + n, 0);
 	const limits = { small, medium, large, xlarge: Number.POSITIVE_INFINITY };
 	const tier =

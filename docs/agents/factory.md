@@ -482,21 +482,22 @@ flowchart TD
   upheld after the last fix round, the plan held against the change, the review's agents with their runtime and how each
   settled, and the spend. The spend is a row per slice concert of the ticket's tour, a build or an encore as its record
   says, then a total. `Closes #N` with the `Relates to` links comes last. The plan fold names the paths the spec's
-  `touches` planned that the change left alone, and those it touches unplanned. Tests and the transcripts they write are
-  left out of the unplanned: the tester chooses them. A transcript the change moved and the writer did not place shows
-  under "What the user sees", after the proof when the spec has claims. The slice's `seen` step, not the writer, runs
-  `just pictures` in the review's sandbox, against the PR's base on a revision too. The tick attaches each picture, one
-  at a time, and shows the diffs. A picture the forge refuses is left out with its reason and never costs the landing. A
-  writer that fails costs the build nothing: the tick builds the body from its data alone, with the upheld findings
-  folded under `Findings` and no gaps. A PR is a draft, opened with the `WIP: ` title prefix, which Forgejo treats as a
-  draft and refuses to merge, when the review left findings upheld, no lens delivered a review, or the change, or an
-  earlier round of the same PR, edits `docs/rulings.md` or `docs/adr/`. The slice's result node decides it and writes
-  the notice that opens the body, a line per reason, which the writer does not write. A draft is never armed, a last
-  child's after its stack review clears included: the owner merges it. Every landing, an encore's included, rewrites the
-  title and body of the PR already open on the branch, so an encore that clears the draft drops the prefix. A revision's
-  landing onto a PR already open then comments on the PR that it was revised, by which concert, with the conflicts it
-  resolved, and asks each official reviewer who requested changes on the PR to review it again, before the ticket moves
-  to `in-review`, so a tick cut in between lands and answers again.
+  `touches` planned that the change left alone, and those it touches unplanned. Tests, the transcripts they write,
+  `test-support.ts` files and files under `fixtures/` are left out of the unplanned: the tester chooses them. A
+  transcript the change moved and the writer did not place shows under "What the user sees", after the proof when the
+  spec has claims. The slice's `seen` step, not the writer, runs `just pictures` in the review's sandbox, against the
+  PR's base on a revision too. The tick attaches each picture, one at a time, and shows the diffs. A picture the forge
+  refuses is left out with its reason and never costs the landing. A writer that fails costs the build nothing: the tick
+  builds the body from its data alone, with the upheld findings folded under `Findings` and no gaps. A PR is a draft,
+  opened with the `WIP: ` title prefix, which Forgejo treats as a draft and refuses to merge, when the review left
+  findings upheld, no lens delivered a review, or the change, or an earlier round of the same PR, edits
+  `docs/rulings.md` or `docs/adr/`. The slice's result node decides it and writes the notice that opens the body, a line
+  per reason, which the writer does not write. A draft is never armed, a last child's after its stack review clears
+  included: the owner merges it. Every landing, an encore's included, rewrites the title and body of the PR already open
+  on the branch, so an encore that clears the draft drops the prefix. A revision's landing onto a PR already open then
+  comments on the PR that it was revised, by which concert, with the conflicts it resolved, and asks each official
+  reviewer who requested changes on the PR to review it again, before the ticket moves to `in-review`, so a tick cut in
+  between lands and answers again.
 - **Placed evidence.** The writer places evidence where it serves the reader, by a marker line per piece.
   `<!-- evidence: P<n> -->` places a claim's result, `<!-- evidence: H<n> -->` a hand run as a task item,
   `<!-- evidence: tests -->` the tests line and `<!-- evidence: seen <name> -->` a moved transcript. The tick swaps each

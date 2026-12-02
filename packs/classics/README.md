@@ -17,8 +17,8 @@ as `profiles.classics/<name>.runtime`.
 | Seats     | One agent role each, bound to a profile                                   |
 
 A consumer takes the layer it needs. It can perform an entry, `use` a pattern in its own composition, or call a move or
-seat among its own nodes. The exports are in `src/index.ts`; `@maestro/classics/code` exports the code-node functions
-alone.
+seat among its own nodes. The exports are in `src/index.ts`. `@maestro/classics/code` exports the code-node functions
+alone. `linesOf` counts the lines a changeset adds and removes per path; it is exported from `src/index.ts`.
 
 ## Entries
 

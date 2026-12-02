@@ -87,16 +87,17 @@ ticket, then start. A concert still running shows `-` under `converged`, and so 
 
 ## Metrics
 
-| Column                      | Meaning                                                  |
-| --------------------------- | -------------------------------------------------------- |
-| `arm`, `ticket`, `status`   | The arm, the ticket and how the concert settled          |
-| `fixes`                     | Fix rounds the run took                                  |
-| `converged`                 | The run's last review delivered and upheld nothing       |
-| `pinned`, `deferred`        | Requirements the tester pinned with a test, and deferred |
-| `untestable`                | Requirements the tester marked untestable                |
-| `in`, `out`                 | Input and output tokens; reasoning counts in `out`       |
-| `cache read`, `cache write` | Cache read and cache write tokens                        |
-| `time`                      | Wall time                                                |
+| Column                       | Meaning                                                                                                                                      |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `arm`, `ticket`, `status`    | The arm, the ticket and how the concert settled                                                                                              |
+| `fixes`                      | Fix rounds the run took                                                                                                                      |
+| `converged`                  | The run's last review delivered and upheld nothing                                                                                           |
+| `pinned`, `deferred`         | Requirements the tester pinned with a test, and deferred                                                                                     |
+| `untestable`                 | Requirements the tester marked untestable                                                                                                    |
+| `test lines`, `source lines` | Lines the run's changeset adds to test files and to source files, summed over its commits; `-` while it runs or when no changeset is on disk |
+| `in`, `out`                  | Input and output tokens; reasoning counts in `out`                                                                                           |
+| `cache read`, `cache write`  | Cache read and cache write tokens                                                                                                            |
+| `time`                       | Wall time                                                                                                                                    |
 
 ### Not in the table yet
 

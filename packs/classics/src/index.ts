@@ -12,6 +12,7 @@ export {
 } from "./code";
 export { fixUntilClean, maxFixes } from "./fix-until-clean";
 export { challenge, fix, reviewReads, tally } from "./moves";
+export { type Changed, linesOf } from "./patch";
 export { fill } from "./prompt";
 export { buildThenRepair, maxRepairs, repairUntilGreen } from "./repair";
 export {

@@ -905,6 +905,27 @@ test("a PR body folds the change held against the plan above the review's record
 			"- Touched, not planned: none",
 		].join("\n"),
 	);
+	// Test support and fixtures are the tester's to choose too, while testkit remains planned source.
+	expect(
+		planned(
+			["a.ts"],
+			[
+				"a.ts",
+				"test-support.ts",
+				"scripts/factory/test-support.ts",
+				"fixtures/a.ts",
+				"packages/cli/src/fixtures/hello.ts",
+				"packages/testkit/src/a.ts",
+			],
+		),
+	).toContain(
+		[
+			"<details><summary>Plan: touches 1 of 1 planned path, 1 unplanned</summary>",
+			"",
+			"- Planned, not touched: none",
+			"- Touched, not planned: `packages/testkit/src/a.ts`",
+		].join("\n"),
+	);
 	// A spec that planned no path, or a concert from before `touched`, holds nothing to compare.
 	expect(planned([], ["a.ts"])).not.toContain("Plan:");
 	expect(planned(["a.ts"])).not.toContain("Plan:");

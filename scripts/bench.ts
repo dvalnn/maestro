@@ -8,7 +8,7 @@ import {
 	type Report,
 	type Spend,
 } from "./factory/maestro";
-import { elapsed, shorthand, unresolvedOf } from "./factory/route";
+import { elapsed, isTest, shorthand, unresolvedOf } from "./factory/route";
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
@@ -31,6 +31,8 @@ type Row = {
 	pinned: number | null;
 	deferred: number | null;
 	untestable: number | null;
+	testLines: number | null;
+	sourceLines: number | null;
 	input: number;
 	output: number;
 	cacheRead: number;
@@ -104,6 +106,20 @@ async function start(
 const convergedOf = (c: Concert, report: Report) =>
 	c.status === "ok" && !unresolvedOf(report.upheld) && report.delivered !== 0;
 
+const SOURCE = /\.(?:[cm]?[jt]sx?|sh)$/;
+
+/** The lines added to test files and to source files among `added`, null for both when there is no changeset. */
+function linesOf(added?: Record<string, number>) {
+	if (!added) return { testLines: null, sourceLines: null };
+	let testLines = 0;
+	let sourceLines = 0;
+	for (const [path, n] of Object.entries(added)) {
+		if (isTest(path)) testLines += n;
+		else if (SOURCE.test(path)) sourceLines += n;
+	}
+	return { testLines, sourceLines };
+}
+
 /** The row of concert `c` on `arm`'s ticket, `report` being none while it runs. */
 export const rowOf = (
 	c: Concert,
@@ -119,6 +135,7 @@ export const rowOf = (
 	pinned: report?.tests?.pinned ?? null,
 	deferred: report?.tests?.deferred ?? null,
 	untestable: report?.tests?.untestable ?? null,
+	...linesOf(report?.added),
 	input: spend.input,
 	output: spend.output,
 	cacheRead: spend.cacheRead,
@@ -164,6 +181,8 @@ const HEADER = [
 	"pinned",
 	"deferred",
 	"untestable",
+	"test lines",
+	"source lines",
 	"in",
 	"out",
 	"cache read",
@@ -184,6 +203,8 @@ function render(found: Row[]) {
 			unknown(r.pinned),
 			unknown(r.deferred),
 			unknown(r.untestable),
+			unknown(r.testLines),
+			unknown(r.sourceLines),
 			shorthand(r.input),
 			shorthand(r.output),
 			shorthand(r.cacheRead),

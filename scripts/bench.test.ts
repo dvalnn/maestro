@@ -107,11 +107,16 @@ test(
 		expect(rows.map((r) => [r.ticket, r.status, r.converged])).toEqual(
 			[...TICKETS].sort((a, b) => a - b).map((n) => [n, "ok", true]),
 		);
+		const cols = (line: string) => line.trim().split(/ {2,}/);
 		const table = (await bench(env, "table")).out.split("\n");
-		expect(table[0]).toMatch(
-			/^arm\s+ticket\s+status\s+fixes\s+converged\s+pinned\s+deferred\s+untestable\s+in\s+out/,
-		);
+		expect(cols(table[0] ?? "").slice(7, 11)).toEqual([
+			"untestable",
+			"test lines",
+			"source lines",
+			"in",
+		]);
 		expect(table[1]).toMatch(/^main-abc1234\s+#138\s+ok/);
+		expect(cols(table[1] ?? "").slice(8, 10)).toEqual(["0", "1"]);
 	},
 	REPLAY_MS,
 );
@@ -132,6 +137,23 @@ test("start without a recorded file exits 1 naming it, and a bad verb exits 2", 
 	expect((await bench({}, "start", ARM, empty, "999")).code).toBe(2);
 });
 
+const SPEND = {
+	short: "c",
+	elapsedMs: 0,
+	input: 0,
+	output: 0,
+	cacheRead: 0,
+	cacheWrite: 0,
+	fixes: 0,
+	encore: false,
+};
+const concertOf = (status: string) => ({
+	id: "c",
+	status,
+	pack: "",
+	composition: "slice",
+});
+
 test.each([
 	[1, true],
 	[0, false],
@@ -139,20 +161,31 @@ test.each([
 ])(
 	"a settled ok run with nothing upheld whose last review's delivered is %p converged: %p",
 	(delivered, converged) => {
-		const spend = {
-			short: "c",
-			elapsedMs: 0,
-			input: 0,
-			output: 0,
-			cacheRead: 0,
-			cacheWrite: 0,
-			fixes: 0,
-			encore: false,
-		};
-		const concert = { id: "c", status: "ok", pack: "", composition: "slice" };
 		const report = { obstacles: [], lessons: [], sightings: [], delivered };
-		expect(rowOf(concert, ["", ARM, "246"], spend, report).converged).toBe(
-			converged,
-		);
+		expect(
+			rowOf(concertOf("ok"), ["", ARM, "246"], SPEND, report).converged,
+		).toBe(converged);
+	},
+);
+
+test.each([
+	[
+		"a settled run whose changeset adds",
+		"ok",
+		{ "a.test.ts": 2, "a.ts": 3, "a.md": 4 },
+		2,
+		3,
+	],
+	["a settled run with no changeset on disk", "ok", undefined, null, null],
+	["a running concert", "running", undefined, null, null],
+])(
+	"%s shows its test and source lines",
+	(_, status, added, testLines, sourceLines) => {
+		const report =
+			status === "running"
+				? undefined
+				: { obstacles: [], lessons: [], sightings: [], added };
+		const row = rowOf(concertOf(status), ["", ARM, "246"], SPEND, report);
+		expect([row.testLines, row.sourceLines]).toEqual([testLines, sourceLines]);
 	},
 );

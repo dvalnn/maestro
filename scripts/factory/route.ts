@@ -873,9 +873,14 @@ const paths = (found: readonly string[]) =>
 /** The end of a folded record on a PR: a blank line when open, since the forge draws none between two folds. */
 const FOLD_END = ["<br>", "", "</details>", ""];
 
-/** A test file, or a transcript a test writes: the tester's to choose, so no spec plans it. */
-const isTest = (path: string) =>
-	/\.test\.[a-z]+$|(^|\/)transcripts\//.test(path);
+/**
+ * A test file, a transcript a test writes, a `test-support.ts` file or a file under `fixtures/`: the tester's to
+ * choose, so no spec plans it.
+ */
+export const isTest = (path: string) =>
+	/\.test\.[a-z]+$|(^|\/)(transcripts|fixtures)\/|(^|\/)test-support\.ts$/.test(
+		path,
+	);
 
 /**
  * The change held against the plan, folded: the paths the spec planned that it left alone, and those it touches that

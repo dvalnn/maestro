@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { linesOf } from "@maestro/classics";
 import { isJson, type Json } from "../../.maestro/json";
 import { unresolvedOf } from "./route";
 
@@ -82,6 +83,8 @@ export type Report = {
 	review?: string;
 	/** The paths the slice's change touches, when its result names them. */
 	touched?: string[];
+	/** The lines the slice's changeset adds per path, read from the `changeset` on disk; absent when none is. */
+	added?: Record<string, number>;
 	/** The agents of the last review round, none when the concert ran no review. */
 	reviewers?: Reviewer[];
 	blocking?: string[];
@@ -299,6 +302,15 @@ function outputPath(doc: unknown, name: string): string | undefined {
 }
 
 const isPatch = (file: string) => file.endsWith(".patch");
+
+/** The lines per path the `changeset` output of a `wait <concert> --json` document adds, when it is on disk. */
+function addedOf(doc: unknown): Record<string, number> | undefined {
+	const dir = outputPath(doc, "changeset");
+	if (!dir) return undefined;
+	return Object.fromEntries(
+		[...linesOf(dir)].map(([path, { added }]) => [path, added]),
+	);
+}
 
 /** The text of output `name` of a `wait <concert> --json` document, trimmed. */
 const outputText = (doc: unknown, name: string) => {
@@ -549,6 +561,7 @@ export function maestro(bin = "maestro"): Maestro {
 				review: outputText(result, "review"),
 				reviewers: reviewersOf(instancesOf(doc)),
 				touched: touchedOf(result),
+				added: addedOf(result),
 				blocking: blockingOf(result),
 				tests: testsOf(agents),
 			};
