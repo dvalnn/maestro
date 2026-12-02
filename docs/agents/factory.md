@@ -326,13 +326,15 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   the ticket has an `area/<area>` label and `.maestro/presets/area-<area>.yaml` exists, then the tick's own `--preset`s.
   The ticket moves to `in-progress` as the perform starts.
 - **Tests first.** At medium and high risk, a `tester` on another model family first writes the tests that pin the
-  spec's requirements at its public seam, mapping each requirement to its test, with what that test misses, or marking
-  it deferred or untestable. The builder extends the tester's lane with the map relayed into its task, makes the tests
-  pass, and writes the tests for the deferred requirements and what each pin misses; it changes a tester's test only
-  where it contradicts the spec or the interface it builds, naming that test and why in its `overrules` reply. The
-  review judges the tests like any other. The writer reads the map in a direct body's Evidence and a specced body's
-  Requirements fold. An encore runs with no tester, `-c classics.build.testFirst=false`, as the change it continues
-  already holds the tests: its builder continues the last one's session.
+  spec's requirements at its public seam where a user or operator would see one break and no existing test covers it,
+  mapping each requirement to its test (one test may serve several), with what that test misses, or marking it deferred
+  or untestable. A change to wiring, config or prompts only leaves the map empty. The builder extends the tester's lane
+  with the map relayed into its task, makes the tests pass, and writes a test for a deferred requirement or a miss only
+  where CODING_STANDARDS.md "Tests" earns one; it changes a tester's test only where it contradicts the spec or the
+  interface it builds, naming that test and why in its `overrules` reply. The review judges the tests like any other.
+  The writer reads the map in a direct body's Evidence and a specced body's Requirements fold. An encore runs with no
+  tester, `-c classics.build.testFirst=false`, as the change it continues already holds the tests: its builder continues
+  the last one's session.
 - **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is. For
   what no lane can reach, it names up to two hand runs in By hand instead, which no prover runs.
   `.maestro/triage/prompts/planner.md` owns what makes a claim.

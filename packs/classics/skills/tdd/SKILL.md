@@ -1,8 +1,8 @@
 ---
 name: tdd
 description:
-  "Test-driven development: red-green-refactor, one test per cycle. Use when the task asks to build a feature, fix a bug
-  or change behaviour, before you write the code."
+  "Test-driven development: red-green-refactor, a test first for each branch, computation or fixed bug. Use when the
+  task asks to build a feature, fix a bug or change behaviour, before you write the code."
 ---
 
 # Test-Driven Development
@@ -41,5 +41,6 @@ not a session to run.
   add speculative features.
 - **The exception: tests the spec fixes.** Tests the spec fixes at the observable boundary come first, from the tester;
   write the rest of your tests in the vertical loop.
-- **One slice at a time.** One seam, one test, one minimal implementation per cycle.
+- **One slice at a time.** One seam, one minimal implementation per cycle; a test first only for a branch, computation
+  or fixed bug.
 - **Refactoring is not part of the loop.** It belongs to the review stage, not the red → green implementation cycle.

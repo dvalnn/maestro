@@ -60,7 +60,8 @@ The brief is the issue body, in the template of `implementation-loop.md`. Where 
 The report is the closing comment, in this order:
 
 1. **Summary**, only where what landed differs from the brief's.
-2. **Evidence**: the acceptance table, each item and the test that pins it, and the `just check` result.
+2. **Evidence**: the acceptance table, each item and how it is met: the test that pins it, or `met, no new test: …`, and
+   the `just check` result.
 3. **Door**: one-way (a contract: IR field, public CLI flag or exit code, config key, an id or path format users type,
    pack manifest) or two-way, then the **blast radius** in a few words.
 4. **Derived, not ruled**, **Review triage** and **Loop**: the tables `implementation-loop.md` requires.

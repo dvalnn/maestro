@@ -45,8 +45,7 @@ export const TestMap = Struct({
 			file: Text(),
 			test: Text(),
 			misses: Text({
-				description:
-					"what the test leaves uncovered, for the builder's own tests to pin",
+				description: "what the test leaves uncovered",
 			}),
 		}),
 	),

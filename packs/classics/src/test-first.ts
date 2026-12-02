@@ -31,7 +31,7 @@ function testThenBuild(
 		lane: fresh(),
 		checks,
 		attachments: {
-			spec: { artifact: spec, hint: "first, for the requirements to pin" },
+			spec: { artifact: spec, hint: "first, the requirements to map" },
 		},
 	});
 	const map = tested.out.map;

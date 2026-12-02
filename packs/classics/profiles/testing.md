@@ -25,7 +25,9 @@ expect(add(2, 3)).toBe(5); // pinned by a worked literal
 ## Mocks
 
 Mock only at **system boundaries**: external APIs, time and randomness, and a file system or database where a real or
-temporary one is impractical. Everything the project owns runs for real in the test.
+temporary one is impractical. Everything the project owns runs for real in the test. A fake returns fixed replies at the
+boundary. One that re-implements a module the project owns, such as a fake of its own CLI re-running its parsing, tests
+itself.
 
 ## Coupling
 

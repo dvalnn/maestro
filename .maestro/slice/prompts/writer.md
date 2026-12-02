@@ -79,8 +79,8 @@ go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the 
 
 ## Verdict
 
-- **Built** answers each part of Asked, one outcome it names, its "so that" included. Say what now holds, then the
-  evidence that shows it: a placed marker, or a test named by file and case. A part nothing measured reads
+- **Built** answers each part of Asked, one outcome it names, its "so that" included. Say what now holds, then show it:
+  a placed marker, a test by file and case, or the file whose code meets it. A part nothing measured reads
   `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. A part the spec gives a hand run
   reads `Not measured: <the part>. No lane can reach it; run it by hand:`, then its marker. Never drop such a part, nor
   answer it with evidence that shows something less. Built gives no requirement count: the Requirements fold's summary
@@ -127,17 +127,18 @@ never a run that is not attached. Never paste or describe terminal output a tran
 
 Built holds the evidence for the change the issue asked for. Give at most two pairs, for what the owner would otherwise
 check by hand, each Before and After one short line. After names the test that now pins it, as pseudocode of its inputs
-and outcome, or the command output that shows it.
+and outcome, or the command output that shows it. A requirement has no test of its own by default: name a test only
+where one exists.
 
 - **Overrules:** when the spec has a `## overrules` section, the build overruled those tests: name each in its pair,
   with its why.
 - **Map:** when the spec has a `## map` section, a tester pinned the requirements, and its tests are the ones to name:
-  each pair names the map's test, by file and name, or for a deferred requirement the test the patches add. An
-  untestable requirement says so, with its why.
+  each pair names the map's test, by file and name, or for a deferred requirement the test the patches add or, where
+  they added none, its reason. An untestable requirement says so, with its why.
 
 ## Requirements
 
-One line per requirement, in order, of the patches' tests and those the spec's `## map` names. Say met or not, and the
-case or path no test reaches, if any; leave the case out when the tests pin the requirement whole. An untestable
-requirement gives its why. A test the spec's `## overrules` lists was overruled by the build: name it on its
-requirement's line, with its why.
+One line per requirement, in order. Say met or not, and the case or path no test reaches, if any. The code meets a
+requirement, and one test may pin several: `met, no new test: already pinned by <test>` and `met, trivial` are valid
+lines. Name the tests of the patches and the spec's `## map` where they pin one. An untestable requirement gives its
+why. A test the spec's `## overrules` lists was overruled by the build: name it on its requirement's line, with its why.

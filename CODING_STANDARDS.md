@@ -117,7 +117,21 @@ A seat hands structured data on in a typed `reply` field, and Markdown or a larg
 never has an agent write a JSON file for data a `reply` field can carry
 ([Handing work on](packages/host-repo/README.md#handing-work-on)).
 
-Review and tests, under [File rules](docs/sdk-spec.md#file-rules):
+Review of prompts, under [File rules](docs/sdk-spec.md#file-rules):
 
 - Prompt wording is reviewed as Markdown in the diff, never pinned by substring, unless a parser reads the text.
 - Every composition composes, which runs each import and each `fill`; a missing or extra placeholder fails there.
+
+## Tests
+
+The rule of what a test must earn, for all code:
+
+- Add a test only when it covers behaviour no existing test covers: a new branch, a fixed bug, or a contract the code
+  must keep. Check what the suite already pins first. A requirement is met by the code, not by a test of its own. One
+  test may pin several, and a requirement the suite pins or the code shows plainly needs none.
+- A test must fail when the behaviour it guards is removed. Drop or merge a test that duplicates another's coverage.
+  Drop one that restates the implementation rather than pinning an outcome. Prefer extending an existing test's cases
+  over adding a near-copy.
+- A test covers this project's code. It never re-tests a third-party tool or its config. It never varies inputs the code
+  under test does not branch on. A fake returns fixed replies at a system boundary; it never re-implements a module this
+  project owns.

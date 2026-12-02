@@ -15,8 +15,8 @@ step for a slice where it cannot pay off, and says why in one line of the slice 
    default is a code node or a stdlib helper.
 4. **Do not guess.** A question the docs settle is derived; anything else goes to the owner ("Owner calls" below). A
    decision with lasting weight gets an ADR with its reason and the alternative rejected.
-5. **Evidence.** A slice is done when its acceptance items pass, shown by command output. A claim without output is not
-   evidence.
+5. **Evidence.** A slice is done when its acceptance items pass, shown by command output or the file whose code meets
+   them. A claim without either is not evidence.
 6. **Scope.** A slice changes the packages its brief names. A needed change elsewhere is raised, unless trivial.
 7. **IR changes** need an IR version note and updated golden fixtures.
 8. **Bounded rework.** At most two fix rounds per slice. A blocker, or a slice still failing after its second round,
@@ -31,7 +31,7 @@ Slice:        <name>
 Goal:         <who gets what, and why, in a sentence or two>
 Read:         CODING_STANDARDS.md, then the code, tests and docs the slice touches
 Deliverables: <each one traced to a requirement ID, an ADR, a ruling or the issue>
-Acceptance:   <the tests that pin each deliverable>; `just check` green
+Acceptance:   <how each deliverable is shown met: a test only where CODING_STANDARDS.md "Tests" earns one, else the code>; `just check` green
 Constraints:  <reuse, no new module, ...>
 Out of scope: <what a reader might expect and does not get>
 Contract:     <the one-way doors it sets, or none>
@@ -64,7 +64,8 @@ A slice run as the slice composition adds `Leave your changes uncommitted; maest
    - A duplicate of a helper or pattern the codebase already has?
    - An interface wider than the brief needs?
    - A decision taken in code with no ADR or owner ruling behind it (rule 4)?
-   - A changed branch no test pins? Mutate each one in a scratch copy and name the test that fails.
+   - A changed branch, computation or fixed bug no test pins? Mutate each one in a scratch copy and name the test that
+     fails.
 
    Every finding cites the rule, requirement or ADR it breaks, names `file:line` and states the failure. A finding
    without a citation is dropped.
