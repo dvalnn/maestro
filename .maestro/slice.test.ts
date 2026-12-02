@@ -52,14 +52,12 @@ const granular = ["lint", "types", "test", "fmt"].flatMap((name) => [
 	`target.checks.${name}={run: "true", hint: ${name}}`,
 ]);
 
-type Runtime = [string, string, string | undefined];
-/** An antigravity runtime, whose model id carries the effort in place of a thinking level. */
-const agy = (model: string): Runtime => ["antigravity", model, undefined];
+type Runtime = [string, string, string];
 const LENSES: Record<string, Runtime> = {
 	"classics/lens": ["claude", "claude-haiku-5-5", "medium"],
 	"classics/deep-lens": ["claude", "claude-sonnet-5-5", "medium"],
 	"classics/top-lens": ["claude", "claude-opus-5-5", "medium"],
-	"classics/cross-lens": agy("gemini-4-neon-high"),
+	"classics/cross-lens": ["pi", "github-copilot/gpt-6.2-sol", "medium"],
 };
 const WRITER: Runtime = ["claude", "claude-sonnet-5-5", "high"];
 
@@ -69,8 +67,8 @@ const seated: [string, Record<string, Runtime>][] = [
 		"low",
 		{
 			...LENSES,
-			"classics/lens": agy("gemini-4-hydrogen-high"),
-			"classics/deep-lens": agy("gemini-4-neon-medium"),
+			"classics/lens": ["pi", "github-copilot/gpt-6-luna", "medium"],
+			"classics/deep-lens": ["pi", "github-copilot/gpt-6.1-terra", "medium"],
 			"classics/builder": ["claude", "claude-haiku-5-5", "medium"],
 			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
 			writer: WRITER,
@@ -80,11 +78,11 @@ const seated: [string, Record<string, Runtime>][] = [
 		"medium",
 		{
 			...LENSES,
-			"classics/lens": agy("gemini-4-hydrogen-high"),
-			"classics/deep-lens": agy("gemini-4-neon-high"),
+			"classics/lens": ["pi", "github-copilot/gpt-6-luna", "high"],
+			"classics/deep-lens": ["pi", "github-copilot/gpt-6.1-terra", "high"],
 			"classics/builder": ["claude", "claude-sonnet-5-5", "medium"],
 			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
-			"classics/tester": agy("gemini-4-hydrogen-high"),
+			"classics/tester": ["pi", "github-copilot/gpt-6.1-terra", "medium"],
 			writer: WRITER,
 		},
 	],
@@ -93,9 +91,10 @@ const seated: [string, Record<string, Runtime>][] = [
 		{
 			...LENSES,
 			"classics/top-lens": ["claude", "claude-opus-5-5", "high"],
+			"classics/cross-lens": ["pi", "github-copilot/gpt-6.2-sol", "high"],
 			"classics/builder": ["claude", "claude-opus-5-5", "medium"],
 			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
-			"classics/tester": agy("gemini-4-hydrogen-high"),
+			"classics/tester": ["pi", "github-copilot/gpt-6.2-sol", "medium"],
 			writer: WRITER,
 		},
 	],
@@ -144,7 +143,7 @@ async function composed(presets: string[], ...flags: string[]) {
 			profile: string;
 			harness: string;
 			model: string;
-			thinking?: string;
+			thinking: string;
 		}[],
 	};
 }

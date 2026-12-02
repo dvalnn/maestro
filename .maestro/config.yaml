@@ -33,8 +33,6 @@ profiles:
   classics/lens:
     instructions: !append [CODING_STANDARDS.md]
     runtime: { harness: claude, model: claude-haiku-5-5, thinking: medium }
-    # Hydrogen seats it; agy's cache reads, most of what it spends, count toward the limit.
-    limits: { tokens: 20000000 }
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
@@ -62,7 +60,7 @@ profiles:
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
   classics/cross-lens:
     instructions: !append [CODING_STANDARDS.md]
-    runtime: !replace { harness: antigravity, model: gemini-4-neon-high }
+    runtime: { harness: pi, model: github-copilot/gpt-6.2-sol, thinking: medium }
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
@@ -72,9 +70,7 @@ profiles:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before drawing any Mermaid diagram: SKILL.md" }
   classics/tester:
     instructions: !append [CODING_STANDARDS.md]
-    runtime: !replace { harness: antigravity, model: gemini-4-hydrogen-high }
-    # Hydrogen seats it; agy's cache reads, most of what it spends, count toward the limit.
-    limits: { tokens: 20000000 }
+    runtime: { harness: pi, model: github-copilot/gpt-6.1-terra, thinking: medium }
   classics/planner:
     instructions: !append [CODING_STANDARDS.md]
   designer:
