@@ -44,7 +44,7 @@ curl -fsSL https://raw.githubusercontent.com/dvalnn/maestro/next/install.sh | MA
 Set `MAESTRO_VERSION` to a tag, `v` included, to pin a release. A pin wins over the channel:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/dvalnn/maestro/next/install.sh | MAESTRO_VERSION=v0.5.2 sh
+curl -fsSL https://raw.githubusercontent.com/dvalnn/maestro/next/install.sh | MAESTRO_VERSION=v0.5.3 sh
 ```
 
 The script needs `curl` and `sha256sum`, checks every asset against `SHA256SUMS` before touching anything, and refuses
