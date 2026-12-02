@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { classics, maestro } from "./testing/stub";
+import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { call, classics, maestro, targetRepo } from "./testing/stub";
 
 type Node = { id: string; kind?: string; config?: unknown };
 
@@ -25,19 +27,45 @@ test("landing-check composes one check running just check on a fresh lane, then 
 	expect(JSON.stringify(check)).toContain("fresh");
 });
 
-test("landing-check hands a rejected check's logs on: its edge into the node that outputs them tolerates a rejection", async () => {
-	const {
-		edges,
-	}: {
-		edges: {
-			from: { node: string };
-			to: { node: string };
-			tolerate?: string;
-		}[];
-	} = (await planOf()).ir;
+/** A stub perform of `.maestro/landing-check.ts` on a repository whose `just check` runs `recipe`. */
+async function performOn(recipe: string) {
+	const repo = targetRepo();
+	writeFileSync(join(repo, "justfile"), `check:\n\t${recipe}\n`);
+	Bun.spawnSync(["git", "-C", repo, "add", "."]);
+	Bun.spawnSync([
+		"git",
+		"-C",
+		repo,
+		"-c",
+		"user.name=t",
+		"-c",
+		"user.email=t@t",
+		"commit",
+		"-qm",
+		"justfile",
+	]);
+	const ran = await call([
+		"perform",
+		".maestro/landing-check.ts",
+		"--json",
+		"-c",
+		`packs=[${await classics}]`,
+		"-c",
+		`target.repo=${repo}`,
+		"-c",
+		'target.prepare="true"',
+		"-c",
+		`sandbox.path=[${dirname(Bun.which("just") ?? "")}]`,
+	]);
+	return JSON.parse(ran.out);
+}
+
+// A tolerant dependent would settle ok after a failed check, and the factory would publish a merge that fails.
+test("a failing just check settles the landing check rejected with the check's logs, a passing one ok", async () => {
+	const failed = await performOn("echo broken; exit 1");
+	expect(failed.status).toBe("rejected");
 	expect(
-		edges.find(
-			(e) => e.from.node === "check" && e.to.node === "landed" && e.tolerate,
-		),
-	).toMatchObject({ tolerate: "rejected" });
+		readFileSync(join(failed.artifacts, failed.outputs.logs.path), "utf8"),
+	).toContain("broken");
+	expect((await performOn("true")).status).toBe("ok");
 });

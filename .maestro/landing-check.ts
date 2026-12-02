@@ -26,16 +26,11 @@ export const landingCheck = composition(
 			{ run: "just check", timeout: "30m" },
 			{ label: "check" },
 		);
-		// A rejected check still hands its logs on: the tolerant edges let the dependents run after it.
-		const writes = changeset(checked.out.lane, {
-			label: "changeset",
-			tolerate: "rejected",
-		});
+		const writes = changeset(checked.out.lane, { label: "changeset" });
 		return code(landed, {
 			in: { logs: checked.out.logs, changeset: writes.out.changeset },
 			out: { logs: File(), changeset: Dir() },
 			label: "landed",
-			tolerate: "rejected",
 		});
 	},
 );
