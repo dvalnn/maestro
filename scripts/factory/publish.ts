@@ -11,7 +11,7 @@ import {
 import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
 import { isSlice, tourOf } from "./concerts";
-import type { Report, Spend } from "./maestro";
+import type { Concert, Report, Spend } from "./maestro";
 import { riskOf } from "./pick";
 import {
 	type Data,
@@ -102,11 +102,8 @@ type PullText = Pick<NewPull, "title" | "body"> & {
 	seen?: { dir: string; bodyWith(moved: readonly Moved[]): string };
 };
 
-/** What each slice concert of `issue`'s tour spent, oldest first, the one still running left out. */
-async function spendOf(tick: Tick, issue: Issue) {
-	const tour = await tick.maestro.concerts(
-		tourOf(tick.milestone, issue.number),
-	);
+/** What each slice concert of `tour` spent, oldest first, the one still running left out. */
+async function spendOf(tick: Tick, tour: readonly Concert[]) {
 	const slices = tour.filter((c) => isSlice(c) && c.status !== "running");
 	return Promise.all(slices.reverse().map((c) => tick.maestro.spend(c.id)));
 }
@@ -311,7 +308,7 @@ async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 /**
  * Pushes `commit` of slice `id` from `dir` as `entry`'s branch and opens or rewrites its PR, a draft when `draft`,
  * shows the transcripts it moved in its body, answers its reviewers when it revised the PR, then arms a low one unless
- * it is a draft.
+ * it is a draft. Returns its number.
  */
 async function publish(
 	tick: Tick,
@@ -330,8 +327,9 @@ async function publish(
 		await tick.forge.editPull(number, title, seen.bodyWith(moved));
 	// Answering before arming keeps a PR merged at once open for it, and before recording lets a tick cut while
 	// answering land and answer again. A PR this landing opened had no one to answer, nor has the retry of an encore
-	// of a landing conflict, which never had one.
-	const answers = !opened && !entry.data.conflict;
+	// of a landing conflict or of a failed landing check, which never had one.
+	const answers =
+		!opened && !entry.data.conflict && entry.data.checked === undefined;
 	if (entry.data.revisionBase && answers) await answer(tick, entry, id, number);
 	if (
 		!draft &&
@@ -400,12 +398,27 @@ async function record(
 	);
 }
 
-/** A landing that applied cleanly: the PR it opened; else that the slice conflicts with the base it landed on. */
-type Landed = { pull: number } | "conflicted";
+/**
+ * A landing that applied cleanly: the PR it opened, or the merge that failed `just check`; else that the slice conflicts
+ * with the base it landed on.
+ */
+type Landed = { pull: number } | { failed: CheckFailure } | "conflicted";
+
+/** A slice whose merge onto `main` failed `just check`: the `commit` of the merge and the `output` tail. */
+type CheckFailure = { commit: string; output: string };
+
+/**
+ * Whether the slice `id` was cut at a commit other than `base`, `main` having moved since; true when its cut commit
+ * cannot be read.
+ */
+function moved(tour: readonly Concert[], id: string, base: string) {
+	return tour.find((c) => c.id === id)?.base !== base;
+}
 
 /**
  * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, and
- * publishes it to `main`, force-pushing the branch onto the open PR.
+ * publishes it to `main`, force-pushing the branch onto the open PR. When `main` moved since the slice was cut, it
+ * checks the merge first and returns the failure instead of publishing.
  * @throws Error when a revision does not apply.
  */
 async function landIn(
@@ -416,16 +429,24 @@ async function landIn(
 	dir: string,
 ): Promise<Landed> {
 	const { issue, data } = entry;
-	const text = pullText(issue, data, report, await spendOf(tick, issue));
+	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
+	const tour = await tick.maestro.concerts(
+		tourOf(tick.milestone, issue.number),
+	);
+	const text = pullText(issue, data, report, await spendOf(tick, tour));
 	if ((await tick.maestro.apply(id, dir)) === "conflicted") {
 		if (data.revisionBase)
 			throw new Error(`the revision ${id} conflicts in ${dir}`);
 		return "conflicted";
 	}
+	const output = data.revisionBase
+		? undefined
+		: moved(tour, id, tick.main) && (await tick.landing.check(dir));
 	const message = `${text.title}\n\nRefs: #${issue.number}\n`;
 	const commit = data.revisionBase
 		? await tick.landing.squash(dir, message)
 		: await tick.landing.describe(dir, message);
+	if (output) return { failed: { commit, output } };
 	const pull = await publish(tick, entry, id, dir, commit, {
 		...text,
 		head: branchOf(issue.number),
@@ -518,8 +539,34 @@ async function routeConflict(
 }
 
 /**
+ * Sends `entry`'s slice `id`, whose merge onto `main` failed `just check`, back to `ready-for-agent` for an encore cut
+ * at the merge, with its attempts kept (factory.md, Rules, Landing and PRs).
+ */
+async function reencore(
+	tick: Tick,
+	{ issue, data }: Entry,
+	id: string,
+	{ commit, output }: CheckFailure,
+) {
+	await move(tick, issue.number, "ready-for-agent");
+	await writeSpec(tick, issue.number, "ready-for-agent", {
+		...data,
+		...UNCONTINUED,
+		concert: id,
+		failure: `just check failed on the slice merged onto main:\n${output}`,
+		encore: id,
+		revisionBase: commit,
+		checked: output,
+	});
+	tick.say(
+		`#${issue.number}'s slice failed just check on main, back to ready-for-agent`,
+	);
+}
+
+/**
  * Lands ok slice `id` of `entry` in a fresh workspace on its base, then records its PR; a fresh slice that conflicts
- * with it goes back to `ready-for-agent` for an encore. False when it halted, keeping the workspace.
+ * with it goes back to `ready-for-agent` for an encore, as does one whose merge onto `main` failed `just check`. False
+ * when it halted, keeping the workspace.
  */
 export async function land(
 	tick: Tick,
@@ -538,6 +585,7 @@ export async function land(
 	if (landed === undefined) return false;
 	if (landed === "conflicted")
 		return routeConflict(tick, entry, id, data.result?.spec?.subject ?? "");
-	await record(tick, entry, id, landed.pull, report.upheld);
+	if ("failed" in landed) await reencore(tick, entry, id, landed.failed);
+	else await record(tick, entry, id, landed.pull, report.upheld);
 	return true;
 }

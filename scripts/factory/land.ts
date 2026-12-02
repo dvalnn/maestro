@@ -8,6 +8,9 @@ const TREE_DIR = "maestro-tm";
 /** How much of a failed command's output a landing error keeps. */
 const OUTPUT_TAIL = 2000;
 
+/** The command that installs a tree's dependencies as its lockfile has them. */
+const INSTALL = ["bun", "install", "--frozen-lockfile"];
+
 /** The jj workspace a slice lands in (factory.md, Rules, Landing and PRs). */
 export type Landing = {
 	/** Brings the commits `origin` gained since the last fetch into the repository. */
@@ -34,6 +37,12 @@ export type Landing = {
 	 * @throws Error when it names none or more than one.
 	 */
 	commit(revision: string): Promise<string>;
+	/**
+	 * Installs the dependencies of the workspace at `dir` with `bun install --frozen-lockfile`, then runs `just check`
+	 * there; undefined when it passes, else the tail of its output.
+	 * @throws Error when the install fails or a command cannot start.
+	 */
+	check(dir: string): Promise<string | undefined>;
 	/**
 	 * A jj workspace of the repository at the commit `revision` names, at `root/<commit>/maestro-tm`, with its dependencies
 	 * installed, and returns its directory. It reuses the tree there, installs again to heal a half install, rebuilds a
@@ -88,21 +97,25 @@ function stagesOf(entries: readonly string[]) {
 /** The jj fileset naming exactly the file at root-relative `path`. */
 const rootFile = (path: string) => `root-file:${JSON.stringify(path)}`;
 
-/**
- * The stdout of `command` in `cwd` and its exit code, one of `codes`.
- * @throws Error with the tail of its output when it exits with another.
- */
-async function exec(cwd: string, command: string[], codes: number[]) {
+/** The stdout, the `tail` of the output and the exit code of `command` in `cwd`. */
+async function capture(cwd: string, command: string[]) {
 	const child = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
 	const [out, err, code] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
 		child.exited,
 	]);
+	return { out, tail: `${out}${err}`.trim().slice(-OUTPUT_TAIL), code };
+}
+
+/**
+ * The stdout of `command` in `cwd` and its exit code, one of `codes`.
+ * @throws Error with the tail of its output when it exits with another.
+ */
+async function exec(cwd: string, command: string[], codes: number[]) {
+	const { out, tail, code } = await capture(cwd, command);
 	if (!codes.includes(code))
-		throw new Error(
-			`${command.join(" ")} exited ${code}:\n${`${out}${err}`.trim().slice(-OUTPUT_TAIL)}`,
-		);
+		throw new Error(`${command.join(" ")} exited ${code}:\n${tail}`);
 	return { out, code };
 }
 
@@ -279,8 +292,14 @@ export function landing(
 				if (!held) rmSync(parent, { recursive: true, force: true });
 				await open(dir, treeName(commit), commit);
 			}
-			await run(dir, ["bun", "install", "--frozen-lockfile"]);
+			await run(dir, INSTALL);
 			return dir;
+		},
+		check: async (dir) => {
+			await run(dir, INSTALL);
+			const { tail, code } = await capture(dir, ["just", "check"]);
+			if (code === 0) return undefined;
+			return tail || `just check exited ${code}`;
 		},
 		conflicts: async (head, onto) => {
 			// git's merge exits 1 on a conflict, writing the tree with the markers in.

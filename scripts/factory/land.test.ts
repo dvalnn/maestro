@@ -317,3 +317,39 @@ test.each([
 		expect(jj(dir, "bookmark", "list")).not.toContain("conflicts");
 	},
 );
+
+/** A directory holding a package and a `justfile` whose `check` recipe runs `script`. */
+function checkable(script: string) {
+	const dir = mkdtempSync(join(tmpdir(), "factory-check-"));
+	writeFileSync(join(dir, "package.json"), '{"name":"t","private":true}\n');
+	Bun.spawnSync(["bun", "install"], { cwd: dir });
+	writeFileSync(join(dir, "justfile"), `check:\n\t${script}\n`);
+	return dir;
+}
+
+const checkIn = (dir: string) => landing(dir, account).check(dir);
+
+test("a passing check reports nothing", async () => {
+	const dir = checkable("true");
+	expect(await checkIn(dir)).toBeUndefined();
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test("a failing check with no output names its exit code", async () => {
+	const dir = checkable("@exit 1");
+	writeFileSync(
+		join(dir, "justfile"),
+		"[no-exit-message]\ncheck:\n\t@exit 1\n",
+	);
+	expect(await checkIn(dir)).toBeTruthy();
+	rmSync(dir, { recursive: true, force: true });
+});
+
+test("a failing check keeps the last 2000 characters of its stdout and stderr", async () => {
+	const dir = checkable("@printf 'HEAD%02000d' 0; printf 'TAIL' >&2; exit 1");
+	const tail = (await checkIn(dir)) ?? "";
+	expect(tail).toHaveLength(2000);
+	expect(tail).toContain("TAIL");
+	expect(tail).not.toContain("HEAD");
+	rmSync(dir, { recursive: true, force: true });
+});

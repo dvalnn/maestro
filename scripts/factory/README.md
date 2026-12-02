@@ -44,8 +44,9 @@ right. `.maestro/release.ts` pushes `main` as it, so it needs a place on `main`'
 its forge account. Its login, name and email come from `GET /user` and author every commit the tick describes. The
 systemd unit needs no new `Environment=`, since the keys live in the `.env`.
 
-A PR that conflicts with `main` is encored from its merge onto it and lands rebased, and the tick answers a PR it
-revises; see `docs/agents/factory.md`, Rules, Build: Encore and Landing and PRs.
+A slice merged onto a moved `main` is checked before it lands, and one that fails is encored from the merge. A PR that
+conflicts with `main` is encored from its merge onto it and lands rebased, and the tick answers a PR it revises; see
+`docs/agents/factory.md`, Rules, Build: Encore and Landing and PRs.
 
 ```sh
 bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-only]

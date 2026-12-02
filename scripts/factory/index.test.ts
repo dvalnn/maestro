@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import type { Comment, Pull, Review } from "../../.maestro/forge";
+import type { Account, Comment, Pull, Review } from "../../.maestro/forge";
 import { titleOf } from "./concerts";
 import { HALT, lock, milestoneOf, type Options, tick } from "./index";
 import { landing } from "./land";
@@ -242,7 +242,7 @@ function setup(
 		milestone?: string;
 		landing?: Pick<
 			ReturnType<typeof fakeLanding>,
-			"landing" | "steps" | "events" | "conflicting"
+			"landing" | "steps" | "checks" | "events" | "conflicting"
 		>;
 	} = {},
 ) {
@@ -272,6 +272,7 @@ function setup(
 		...forge,
 		...maestro,
 		steps: landing.steps,
+		checks: landing.checks,
 		events: landing.events,
 		conflicting: landing.conflicting,
 		said,
@@ -2555,6 +2556,7 @@ describe("a PR that conflicts with main", () => {
 				expect(t.pullComments[0]).toContain(named);
 			expect(t.writes.some((w) => w.startsWith("request review"))).toBe(false);
 			expect(dataAt(t.find(7)).conflicted).toBeUndefined();
+			expect(t.checks).toEqual([]);
 		},
 	);
 
@@ -3105,6 +3107,529 @@ if (args[0] === "ls" && args.includes("--tour")) {
 			expect(f.starts()).toEqual([]);
 		},
 	);
+});
+
+// Seams: tick's forge-visible PRs, issues and spec comments, maestro start arguments, and real jj/bun/just landing workspaces.
+describe("a landing check on moved main", () => {
+	const dirs: string[] = [];
+	afterEach(() => {
+		for (const dir of dirs.splice(0))
+			rmSync(dir, { recursive: true, force: true });
+	});
+
+	const OWNER_ENV = {
+		JJ_USER: "Owner",
+		JJ_EMAIL: "owner@example.com",
+		JJ_CONFIG: "",
+	};
+
+	const jjIn = (cwd: string, ...args: string[]) => {
+		const run = Bun.spawnSync(["jj", ...args], {
+			cwd,
+			env: { ...process.env, ...OWNER_ENV },
+		});
+		if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+		return run.stdout.toString().trim();
+	};
+
+	const PASSING_CHECK =
+		"#!/bin/sh\nset -eu\ntest -f node_modules/dep/package.json\ntest -f slice.txt\nprintf 'ok\\n' > checked.txt\n";
+
+	const FAILING_CHECK = [
+		"#!/bin/sh",
+		"if [ ! -f fixed.txt ]; then",
+		"  printf 'HEAD_DROPPED_%02200d\\nCHECK_FAILED_TAIL\\n' 0 >&2",
+		"  exit 1",
+		"fi",
+		"",
+	].join("\n");
+
+	/** A jj repo cloned from `origin` whose `main` moved past `cut`, with a local package dependency and `just check`. */
+	function movedRepo(checkScript: string) {
+		const root = mkdtempSync(join(tmpdir(), "factory-check-"));
+		dirs.push(root);
+		const origin = join(root, "origin");
+		const repo = join(root, "repo");
+		const cache = join(root, "cache");
+		mkdirSync(join(origin, "dep"), { recursive: true });
+		jjIn(origin, "git", "init");
+		writeFileSync(
+			join(origin, "dep/package.json"),
+			'{"name":"dep","version":"1.0.0"}\n',
+		);
+		writeFileSync(
+			join(origin, "package.json"),
+			'{"name":"t","private":true,"dependencies":{"dep":"file:./dep"}}\n',
+		);
+		writeFileSync(join(origin, ".gitignore"), "node_modules\n");
+		const installed = Bun.spawnSync(["bun", "install"], { cwd: origin });
+		if (installed.exitCode !== 0) throw new Error(installed.stderr.toString());
+		rmSync(join(origin, "node_modules"), { recursive: true });
+		writeFileSync(join(origin, "check.sh"), checkScript);
+		writeFileSync(join(origin, "justfile"), "check:\n\tsh check.sh\n");
+		jjIn(origin, "commit", "-m", "cut");
+		jjIn(origin, "bookmark", "create", "main", "-r", "@-");
+		const cut = jjIn(
+			origin,
+			"log",
+			"-r",
+			"main",
+			"--no-graph",
+			"-T",
+			"commit_id",
+		);
+		writeFileSync(join(origin, "main2.txt"), "on main\n");
+		jjIn(origin, "commit", "-m", "move main");
+		jjIn(origin, "bookmark", "set", "main", "-r", "@-");
+		const main = jjIn(
+			origin,
+			"log",
+			"-r",
+			"main",
+			"--no-graph",
+			"-T",
+			"commit_id",
+		);
+		jjIn(root, "git", "clone", origin, "repo");
+		return { root, repo, cache, cut, main };
+	}
+
+	function setupRepo(
+		repoInfo: ReturnType<typeof movedRepo>,
+		issues: Stored[],
+		concerts: Concert[],
+		results: Record<string, Result> = {},
+		onApply?: (id: string, dir: string) => void,
+		cut?: string,
+	) {
+		const account: Account = { login: BOT, name: BOT, email: `${BOT}@x` };
+		const forge = fakeForge(issues, cut, [], MILESTONE);
+		const origHead = forge.forge.head;
+		forge.forge.head = async (branch) =>
+			branch === "main" ? repoInfo.main : origHead(branch);
+		const maestroPort = fakeMaestro(concerts, results, {});
+		const origApply = maestroPort.maestro.apply;
+		maestroPort.maestro.apply = async (id, dir) => {
+			const applied = await origApply(id, dir);
+			onApply?.(id, dir);
+			return applied;
+		};
+		const said: string[] = [];
+		const options: Options = {
+			milestone: MILESTONE,
+			presets: ["stub"],
+			dir: join(repoInfo.root, "runtime"),
+			cache: repoInfo.cache,
+		};
+		mkdirSync(options.dir, { recursive: true });
+		const lands = landing(repoInfo.repo, account);
+		const run = () =>
+			tick(
+				{
+					forge: forge.forge,
+					maestro: maestroPort.maestro,
+					landing: lands,
+					lock: () => true,
+					say: (l) => said.push(l),
+					has: () => false,
+				},
+				options,
+			);
+		return { ...forge, ...maestroPort, said, options, run };
+	}
+
+	const targetBaseOf = (args: string[] = []) =>
+		configsOf(args)
+			.find((c) => c.startsWith("target.base="))
+			?.slice("target.base=".length) ?? "";
+
+	/** Sets up a ticket whose `s1` fails `just check` on moved `main` after `routeOnly` routing. */
+	async function afterFailedCheck(attempts?: number, cut?: string) {
+		const repoInfo = movedRepo(FAILING_CHECK);
+		const concerts: Concert[] = [
+			{ ...sliceConcert("s1", 7), base: repoInfo.cut },
+		];
+		const results: Record<string, Result> = {
+			s1: { status: "ok", outputs: {} },
+		};
+		const t = setupRepo(
+			repoInfo,
+			[specced(7, "in-progress", { slice: "s1", attempts })],
+			concerts,
+			results,
+			(id, dir) => {
+				writeFileSync(
+					join(dir, id === "s1" ? "slice.txt" : "fixed.txt"),
+					`${id}\n`,
+				);
+			},
+			cut,
+		);
+		t.recorded.s1 = join(
+			repoInfo.cache,
+			"trees",
+			repoInfo.cut,
+			"maestro-tm",
+			".maestro",
+		);
+		t.options.routeOnly = true;
+		await t.run();
+		t.options.routeOnly = false;
+		return { repoInfo, concerts, results, t };
+	}
+
+	test("runs bun install and just check before publishing when an ok slice lands on a moved main", async () => {
+		const repoInfo = movedRepo(PASSING_CHECK);
+		const t = setupRepo(
+			repoInfo,
+			[specced(7, "in-progress", { slice: "s1" })],
+			[{ ...sliceConcert("s1", 7), base: repoInfo.cut }],
+			{ s1: { status: "ok", outputs: {} } },
+			(_, dir) => writeFileSync(join(dir, "slice.txt"), "slice\n"),
+		);
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(t.find(7).labels).toContain("state/in-review");
+		expect(t.writes.some((w) => w.startsWith("file"))).toBe(false);
+		const commit =
+			(await t.forge.pulls()).find((p) => p.head === "maestro-tm/i7")?.sha ??
+			"";
+		expect(commit).not.toBe("");
+		expect(
+			jjIn(repoInfo.repo, "file", "list", "-r", commit).split("\n"),
+		).toEqual(
+			expect.arrayContaining(["checked.txt", "main2.txt", "slice.txt"]),
+		);
+	});
+
+	test("lands an ok slice without running just check when its cut commit equals the landing base", async () => {
+		const repoInfo = movedRepo(
+			"#!/bin/sh\necho 'check should not run' >&2\nexit 1\n",
+		);
+		const t = setupRepo(
+			repoInfo,
+			[specced(7, "in-progress", { slice: "s1" })],
+			[{ ...sliceConcert("s1", 7), base: repoInfo.main }],
+			{ s1: { status: "ok", outputs: {} } },
+			(_, dir) => writeFileSync(join(dir, "slice.txt"), "slice\n"),
+		);
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(t.find(7).labels).toContain("state/in-review");
+		expect(t.writes.some((w) => w.startsWith("file"))).toBe(false);
+		expect(t.starts).toEqual([]);
+	});
+
+	test("runs bun install and just check when an ok slice's cut commit cannot be read", async () => {
+		const repoInfo = movedRepo(PASSING_CHECK);
+		const t = setupRepo(
+			repoInfo,
+			[specced(7, "in-progress", { slice: "s1" })],
+			[sliceConcert("s1", 7)],
+			{ s1: { status: "ok", outputs: {} } },
+			(_, dir) => writeFileSync(join(dir, "slice.txt"), "slice\n"),
+		);
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(t.find(7).labels).toContain("state/in-review");
+		const commit =
+			(await t.forge.pulls()).find((p) => p.head === "maestro-tm/i7")?.sha ??
+			"";
+		expect(commit).not.toBe("");
+		expect(
+			jjIn(repoInfo.repo, "file", "list", "-r", commit).split("\n"),
+		).toContain("checked.txt");
+	});
+
+	test("encores a slice whose landing check failed from its merge onto main, feeds the failure tail, and lands its first PR in one commit without a revision comment", async () => {
+		const { repoInfo, concerts, results, t } = await afterFailedCheck(1);
+		expect(t.opened).toEqual([]);
+		expect(t.writes.filter((w) => w.startsWith("pull"))).toEqual([]);
+		expect(stateOf(t.find(7))).toBe("ready-for-agent");
+		expect(t.writes.some((w) => w.startsWith("file"))).toBe(false);
+		expect(existsSync(join(t.options.cache, "i7"))).toBe(false);
+		expect(dataAt(t.find(7)).attempts).toBe(1);
+		const specBody = specAt(t.find(7))?.body ?? "";
+		expect(specBody).toContain("#### Last failure");
+		expect(specBody.slice(specBody.indexOf("#### Last failure"))).toContain(
+			"CHECK_FAILED_TAIL",
+		);
+		expect(specBody).not.toContain("HEAD_DROPPED_");
+
+		t.options.routeOnly = false;
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["encore s1"]);
+		const args = t.starts[0] ?? [];
+		const merged = targetBaseOf(args);
+		expect(merged).not.toBe("");
+		expect(merged).not.toBe(repoInfo.main);
+		expect(merged).not.toBe(repoInfo.cut);
+		expect(argAfter(args, "--revises")).toBe(`${merged}^!`);
+		expect(
+			jjIn(
+				repoInfo.repo,
+				"log",
+				"-r",
+				`${merged}-`,
+				"--no-graph",
+				"-T",
+				"commit_id",
+			),
+		).toBe(repoInfo.main);
+		expect(
+			jjIn(repoInfo.repo, "file", "list", "-r", merged).split("\n"),
+		).toEqual(expect.arrayContaining(["main2.txt", "slice.txt"]));
+		const checkSection =
+			argAfter(args, "--request").split("\n## Check on main\n")[1] ?? "";
+		expect(checkSection).toContain("CHECK_FAILED_TAIL");
+		expect(checkSection).not.toContain("HEAD_DROPPED_");
+
+		concerts.unshift({ ...sliceConcert("started", 7), base: merged });
+		results.started = { status: "ok", outputs: {} };
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(stateOf(t.find(7))).toBe("in-review");
+		const pushed =
+			(await t.forge.pulls()).find((p) => p.head === "maestro-tm/i7")?.sha ??
+			"";
+		expect(pushed).not.toBe("");
+		expect(
+			jjIn(
+				repoInfo.repo,
+				"log",
+				"-r",
+				`${repoInfo.main}..${pushed}`,
+				"--no-graph",
+				"-T",
+				'commit_id ++ "\\n"',
+			)
+				.split("\n")
+				.filter(Boolean),
+		).toEqual([pushed]);
+		expect(
+			jjIn(
+				repoInfo.repo,
+				"log",
+				"-r",
+				`${pushed}-`,
+				"--no-graph",
+				"-T",
+				"commit_id",
+			),
+		).toBe(repoInfo.main);
+		expect(
+			jjIn(repoInfo.repo, "file", "list", "-r", pushed).split("\n"),
+		).toEqual(expect.arrayContaining(["fixed.txt", "main2.txt", "slice.txt"]));
+		expect(t.pullComments).toEqual([]);
+		expect(t.writes.some((w) => w.startsWith("request review"))).toBe(false);
+	});
+
+	test("a ticket with a failed landing check receives no Check on main section when retried fresh, halted, or triaged again", async () => {
+		// Retried fresh after the encore settles rejected.
+		const retried = await afterFailedCheck();
+		await retried.t.run();
+		expect(stateOf(retried.t.find(7))).toBe("in-progress");
+		retried.concerts.unshift({
+			...sliceConcert("started", 7, "rejected"),
+			base: targetBaseOf(retried.t.starts[0]),
+		});
+		retried.results.started = rejected("still red");
+		await retried.t.run();
+		expect(started(retried.t.starts[1])).toBe("perform slice.ts");
+		expect(argAfter(retried.t.starts[1] ?? [], "--request")).not.toContain(
+			"## Check on main",
+		);
+		expect(configsOf(retried.t.starts[1])).toEqual([
+			`target.base=${retried.repoInfo.main}`,
+		]);
+
+		// Halted after the encore settles failed without a blocked reason.
+		const halted = await afterFailedCheck();
+		await halted.t.run();
+		halted.concerts.unshift({
+			...sliceConcert("started", 7, "failed"),
+			base: targetBaseOf(halted.t.starts[0]),
+		});
+		halted.results.started = failed("no workspace");
+		await halted.t.run();
+		halted.t.find(100).open = false;
+		await halted.t.run();
+		expect(started(halted.t.starts[1])).toBe("perform slice.ts");
+		expect(argAfter(halted.t.starts[1] ?? [], "--request")).not.toContain(
+			"## Check on main",
+		);
+		expect(configsOf(halted.t.starts[1])).toEqual([
+			`target.base=${halted.repoInfo.main}`,
+		]);
+
+		// Triaged again before the encore runs.
+		const triaged = await afterFailedCheck();
+		expect(stateOf(triaged.t.find(7))).toBe("ready-for-agent");
+		triaged.t.find(7).labels = [
+			"kind/enhancement",
+			"risk/low",
+			"state/needs-triage",
+		];
+		triaged.t.find(7).comments.push({
+			id: 900,
+			body: "@forge-bot re-triage",
+			author: OWNER,
+		});
+		triaged.t.pruned.add("c0");
+		await triaged.t.run();
+		expect(started(triaged.t.starts[0])).toBe("perform triage.ts");
+		triaged.concerts.unshift({
+			...triageConcert("started", 7),
+			base: triaged.repoInfo.main,
+		});
+		triaged.results.started = { status: "ok", outputs: { triage: ready } };
+		await triaged.t.run();
+		expect(started(triaged.t.starts[1])).toBe("perform slice.ts");
+		expect(argAfter(triaged.t.starts[1] ?? [], "--request")).not.toContain(
+			"## Check on main",
+		);
+		expect(configsOf(triaged.t.starts[1])).toEqual([
+			`target.base=${triaged.repoInfo.main}`,
+		]);
+	});
+
+	test("posts no revision comment when the first PR of a check encore is landed again after a cut tick", async () => {
+		const { concerts, results, t } = await afterFailedCheck(undefined, "arm #");
+		await t.run();
+		concerts.unshift({
+			...sliceConcert("started", 7),
+			base: targetBaseOf(t.starts[0]),
+		});
+		results.started = { status: "ok", outputs: {} };
+		await t.run();
+		t.find(100).open = false;
+		await t.run();
+		expect(stateOf(t.find(7))).toBe("in-review");
+		expect(t.pullComments).toEqual([]);
+		expect(dataAt(t.find(7)).checked).toBeUndefined();
+	});
+
+	test("clears the failed check tail when a re-triaged ticket's fresh slice lands", async () => {
+		const { repoInfo, concerts, results, t } = await afterFailedCheck();
+		t.find(7).labels = ["kind/enhancement", "risk/low", "state/needs-triage"];
+		t.find(7).comments.push({
+			id: 900,
+			body: "@forge-bot re-triage",
+			author: OWNER,
+		});
+		t.pruned.add("c0");
+		await t.run();
+		concerts.unshift({
+			...triageConcert("started", 7),
+			base: repoInfo.main,
+		});
+		results.started = { status: "ok", outputs: { triage: ready } };
+		await t.run();
+		concerts.unshift({ ...sliceConcert("s2", 7), base: repoInfo.main });
+		results.s2 = { status: "ok", outputs: {} };
+		await t.run();
+		expect(stateOf(t.find(7))).toBe("in-review");
+		expect(dataAt(t.find(7)).checked).toBeUndefined();
+	});
+
+	test("posts no revision comment when a blocked check encore's follow-up lands its first PR after a cut tick", async () => {
+		const { concerts, results, t } = await afterFailedCheck(undefined, "arm #");
+		await t.run();
+		concerts.unshift({
+			...sliceConcert("blocked", 7, "failed"),
+			base: targetBaseOf(t.starts[0]),
+		});
+		results.blocked = failed("blocked: which fix?");
+		t.recorded.blocked = t.recorded.s1 ?? "";
+		await t.run();
+		t.find(7).comments.push({
+			id: 99999,
+			body: "@forge-bot fix it",
+			author: OWNER,
+		});
+		t.find(7).labels = [
+			"kind/enhancement",
+			"risk/low",
+			"state/ready-for-agent",
+		];
+		await t.run();
+		concerts.unshift({ ...sliceConcert("last", 7), base: "merged" });
+		results.last = { status: "ok", outputs: {} };
+		await t.run();
+		t.find(100).open = false;
+		await t.run();
+		expect(stateOf(t.find(7))).toBe("in-review");
+		expect(t.pullComments).toEqual([]);
+	});
+
+	test("lands a parked slice cut at main without a check when the tick's window no longer lists it", async () => {
+		const repoInfo = movedRepo("#!/bin/sh\nexit 1\n");
+		const concerts = [{ ...sliceConcert("s1", 7), base: repoInfo.main }];
+		const t = setupRepo(
+			repoInfo,
+			[specced(7, "in-progress", { slice: "s1", concert: "s1", parked: "s1" })],
+			concerts,
+			{ s1: { status: "ok", outputs: {} } },
+			(_, dir) => writeFileSync(join(dir, "slice.txt"), "slice\n"),
+		);
+		const listed = t.maestro.concerts;
+		t.maestro.concerts = async (tour, limit, kind) =>
+			tour === MILESTONE ? [] : listed(tour, limit, kind);
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(stateOf(t.find(7))).toBe("in-review");
+	});
+
+	test("feeds a later encore no Check on main once the check encore blocked", async () => {
+		const { concerts, results, t } = await afterFailedCheck();
+		await t.run();
+		concerts.unshift({
+			...sliceConcert("started", 7, "failed"),
+			base: targetBaseOf(t.starts[0]),
+		});
+		results.started = failed("blocked: which fix?");
+		t.recorded.started = t.recorded.s1 ?? "";
+		await t.run();
+		expect(stateOf(t.find(7))).toBe("needs-info");
+		t.find(7).comments.push({
+			id: 99999,
+			body: "@forge-bot use fixed.txt",
+			author: OWNER,
+		});
+		t.find(7).labels = [
+			"kind/enhancement",
+			"risk/low",
+			"state/ready-for-agent",
+		];
+		await t.run();
+		const request = argAfter(t.starts[1] ?? [], "--request");
+		expect(request).toContain("use fixed.txt");
+		expect(request).not.toContain("## Check on main");
+	});
+
+	test("halts when dependency install fails on a moved main during landing", async () => {
+		const repoInfo = movedRepo(PASSING_CHECK);
+		const t = setupRepo(
+			repoInfo,
+			[specced(7, "in-progress", { slice: "s1" })],
+			[{ ...sliceConcert("s1", 7), base: repoInfo.cut }],
+			{ s1: { status: "ok", outputs: {} } },
+			(_, dir) => {
+				writeFileSync(
+					join(dir, "package.json"),
+					'{"name":"t","private":true,"dependencies":{"missing":"1.0.0"}}\n',
+				);
+			},
+		);
+		await t.run();
+		expect(t.writes).toEqual([
+			`file #100 Tour manager halted: landing of #7 failed: ${HALT}`,
+		]);
+		expect(stateOf(t.find(7))).toBe("in-progress");
+		expect(t.opened).toEqual([]);
+		expect(t.starts).toEqual([]);
+		expect(existsSync(join(t.options.cache, "i7"))).toBe(true);
+	});
 });
 
 const reviewConcert = (id: string, status = "ok"): Concert => ({

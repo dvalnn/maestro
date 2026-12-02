@@ -765,7 +765,8 @@ async function startBuild(
 
 /**
  * What a build of ready `entry` performs: an encore of its concert to continue, fed the replies mentioning the login
- * newer than `read` and the conflict its landing left, else a fresh slice, since an encore with nothing changed is refused
+ * newer than `read`, the conflict its landing left and the `checked` tail of a landing check that failed, else a
+ * fresh slice, since an encore with nothing changed is refused
  * (factory.md, Rules, Build: Encore).
  */
 async function performOf(
@@ -776,18 +777,16 @@ async function performOf(
 	const request = requestOf(issue, spec);
 	const fresh = {
 		request,
-		data: {
-			...data,
-			revisionBase: undefined,
-			conflicted: undefined,
-			conflict: undefined,
-		},
+		data: { ...data, ...UNCONTINUED, encore: data.encore },
 	};
 	if (!data.encore) return fresh;
 	const considered = repliesOf(comments, data.read);
 	const changes: Change[] = considered
 		.filter((c) => isReply(c, tick.login))
 		.map((c) => ({ heading: `Reply by ${c.author}`, body: c.body }));
+	// A failed landing check is told whatever the owner replied: its encore is cut at the merge that failed.
+	if (data.checked)
+		changes.push({ heading: "Check on main", body: data.checked });
 	// A landing conflict is told whatever the owner replied: its encore is cut at the merge that holds the markers.
 	if (data.conflict)
 		changes.push(
@@ -800,7 +799,12 @@ async function performOf(
 	return {
 		request: encoreRequest(request, changes),
 		encore: data.encore,
-		data: { ...data, read: considered.at(-1)?.id ?? data.read },
+		data: {
+			...data,
+			read: considered.at(-1)?.id ?? data.read,
+			// Fed once: an empty tail still marks a ticket with no PR yet.
+			checked: data.checked === undefined ? undefined : "",
+		},
 	};
 }
 

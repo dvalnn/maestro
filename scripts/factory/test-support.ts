@@ -297,6 +297,8 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
 	const compared: string[] = [];
 	const steps: string[] = [];
+	/** The directory of each check run. */
+	const checks: string[] = [];
 	const trees: string[] = [];
 	const kept: (string[] | "all")[] = [];
 	const conflicting: Record<
@@ -308,6 +310,8 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	/** The shared trace of each forge head read, the fetch and each start, in order. */
 	const events: string[] = [];
 	let failing = failAt;
+	/** The output tail a failing check reports; undefined for a passing one. */
+	let checkFailure: string | undefined;
 	const step = (name: keyof Landing, line: string) => {
 		if (name === failing) throw new Error(output);
 		steps.push(line);
@@ -336,6 +340,11 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			compared.push(`${from}..${to}`);
 			return paths.filter((p) => changed.includes(p));
 		},
+		check: async (dir) => {
+			if (failing === "check") throw new Error(output);
+			checks.push(dir);
+			return checkFailure;
+		},
 		tree: async (revision, root, keep) => {
 			kept.push(keep === "all" ? keep : [...keep]);
 			if (failing === "tree") throw new Error(output);
@@ -352,6 +361,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	return {
 		landing,
 		steps,
+		checks,
 		events,
 		trees,
 		kept,
@@ -360,5 +370,6 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		compared,
 		conflicting,
 		heal: () => (failing = undefined),
+		failCheck: (tail?: string) => (checkFailure = tail),
 	};
 }
