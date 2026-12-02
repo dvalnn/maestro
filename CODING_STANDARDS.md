@@ -78,16 +78,21 @@ Human output on a terminal shares one look. Color and fitting apply only on a te
 
 ## Compositions and prompts
 
-An agent reads five layers, in this order, each with one home; no layer restates another's text. Layers are defined
-under [Prompts](packages/host-repo/README.md#prompts). Review each home against what it never holds:
+An agent reads its layers top to bottom, each with one home; no layer restates another's text. Layers and their order
+are defined under [Prompts](packages/host-repo/README.md#prompts). Review each home against what it never holds:
 
-| Layer         | Home in this repo                                      | Never holds                             |
-| ------------- | ------------------------------------------------------ | --------------------------------------- |
-| 1 Frame       | host `frame.ts`                                        | a task, a rule of one composition       |
-| 2 Profile     | `profiles/<seat>/instructions.md`                      | an attachment name, an output shape     |
-| 3 Area        | a preset's `attachments`, e.g. `.maestro/areas/<a>.md` | the call's task                         |
-| 4 Task        | `prompts/<call>.md` and its `_` fragments[^fragments]  | who the agent is, what the frame states |
-| 5 Attachments | data a code node writes for the call                   | instructions                            |
+| Layer         | Home in this repo                                      | Never holds                                         |
+| ------------- | ------------------------------------------------------ | --------------------------------------------------- |
+| 1 Profile     | `profiles/<seat>/instructions.md`, listed first        | an attachment name, an output shape                 |
+| 2 Shared      | a profile's further `instructions` file                | a seat's name, a rule of one seat                   |
+| 3 Repo file   | config's `!append`, e.g. this file                     | a rule against a shared file its profiles load      |
+| 4 Frame       | host `frame.ts`                                        | a task, a rule of one composition, who the agent is |
+| 5 Task        | `prompts/<call>.md` and its `_` fragments[^fragments]  | who the agent is, what the frame states             |
+| 6 Relays      | host `task.ts`, one section per relayed value          | instructions                                        |
+| 7 Area        | a preset's `attachments`, e.g. `.maestro/areas/<a>.md` | the call's task                                     |
+| 8 Attachments | data a code node writes for the call                   | instructions                                        |
+
+A layer points at an earlier layer's text only by its heading, and never at a later layer's text or headings.
 
 [^fragments]:
     Where each fragment lives and who may import it: [Prompts](packages/host-repo/README.md#prompts). `just lint`

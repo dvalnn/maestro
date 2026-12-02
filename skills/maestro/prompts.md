@@ -4,14 +4,27 @@ How an agent's prompt is layered, and how a composition or pack writes its task 
 
 ## Layers
 
-An agent reads five layers, in this order, each with one home; no layer restates another's text:
+An agent reads two messages, each top to bottom, general before specific. Each layer has one home, and no layer restates
+another's text.
 
-1. **Frame**, from the host: working copy, checks, output schema. Never restated.
-2. **Profile**, `profiles/<name>/instructions.md`: who the agent is and how it works, true in every call.
-3. **Area**, a preset's profile `attachments`: what is true of one part of the target.
-4. **Task**, one Markdown file per call, and its fragments: what this call asks, its inputs by name, its outputs, its
+The system prompt, the same in every call of the profile:
+
+1. **Profile**, the profile's first `instructions` file, its `instructions.md`: who the agent is and how it works, true
+   in every call.
+2. **Shared**, the profile's further `instructions` files: guidance several profiles share. A shared file names no seat.
+3. **Repo files**, config's `!append` to `instructions`, such as a coding standard: the target's own rules. Where a
+   fragment covers the same rule, the two agree.
+4. **Frame**, from the host: working copy, checks, the reply contract. Never restated.
+
+The user message, one per call:
+
+5. **Task**, one Markdown file per call, and its fragments: what this call asks, its inputs by name, its outputs, its
    bar. The host adds the call's `relay` sections, then a tree of its attachments with type and size.
-5. **Attachments**, written by code nodes: the run's data, never instructions.
+6. **Area**, a preset's profile `attachments`: what is true of one part of the target.
+7. **Attachments**, written by code nodes: the run's data, never instructions.
+
+A layer points at an earlier layer's text only by its heading, such as "by `# Tests`", and never at a later layer's text
+or headings.
 
 `maestro art show <id> <instance> staged/prompt.md` and `staged/instructions.md` show what an agent was told.
 
@@ -39,6 +52,7 @@ Each text takes the form of its scope:
 | Scope                            | Form                                                               |
 | -------------------------------- | ------------------------------------------------------------------ |
 | True of the agent in every call  | the profile's `instructions.md`, direct instructions               |
+| True of several profiles         | a further `instructions` file in the namespace directory           |
 | True of one area or run          | a preset's profile `attachments`, a file of facts                  |
 | One call                         | the task file, direct instructions                                 |
 | Several tasks of one composition | a `_` fragment in that composition's prompts directory             |

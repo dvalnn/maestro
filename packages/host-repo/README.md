@@ -484,17 +484,29 @@ compose. Passing one cancels the agent and ends it `failed` with a reason naming
 
 ### Prompts
 
-An agent reads five layers, in this order, each with one home; no layer restates another's text.
+An agent reads two messages, each top to bottom, general before specific. Each layer has one home, and no layer restates
+another's text.
 
-| Layer       | From                                                        | Holds                                                                                                        |
-| ----------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Frame       | the host                                                    | working copy, checks, output schema                                                                          |
-| Profile     | `profiles/<name>/instructions.md`, its `attachments`        | who the agent is, how it works and what it never does, and its reference material, true in every call        |
-| Area        | a preset's profile `attachments`                            | what is true of one area or run, added to a profile                                                          |
-| Task        | one Markdown file per call, then the host's relays and tree | what this call asks, its inputs by name, its outputs, its bar, the relayed values and the files it must read |
-| Attachments | code nodes                                                  | the run's data, never instructions                                                                           |
+| Layer       | From                                                             | Holds                                                                          |
+| ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+|             | **System prompt**, the same in every call of the profile         |                                                                                |
+| Profile     | the profile's first `instructions` file, its `instructions.md`   | who the agent is, how it works and what it never does, true in every call      |
+| Shared      | the profile's further `instructions` files, such as `testing.md` | guidance several profiles share                                                |
+| Repo files  | config's `!append` to `instructions`, such as a coding standard  | the target's own rules, which agree with the fragments where both cover a rule |
+| Frame       | the host                                                         | working copy, checks, the reply contract                                       |
+|             | **User message**, one per call                                   |                                                                                |
+| Task        | one Markdown file per call, then the fragments joined to it      | what this call asks, its inputs by name, its outputs and its bar               |
+| Relays      | the host, a `## <title>` section per relayed value               | the relayed values                                                             |
+| Area        | a preset's profile `attachments`                                 | what is true of one area or run, added to a profile                            |
+| Attachments | code nodes and the profile's `attachments`                       | the run's data and its reference material, never instructions                  |
 
-`maestro art show <id> <instance> staged/prompt.md` shows what an agent was told.
+- A profile lists its own `instructions.md` first, before any shared fragment.
+- A layer points at an earlier layer's text only by its heading, such as "by `# Tests`". It never points at a later
+  layer's text or headings, nor at a file the agent does not read.
+- A shared file names no seat: each profile that loads it reads it as written.
+
+`maestro art show <id> <instance> staged/instructions.md` shows an agent's system prompt, and `staged/prompt.md` its
+user message. `maestro agent prompt <composition> <node>` shows the system prompt before any run.
 
 A task file is one `.md` file per call, named for its `label`, in `.maestro/<id>/prompts/` beside a bare file or
 `src/prompts/` in a pack. Import it as text: `import task from "./prompts/build.md" with { type: "text" }`. The
@@ -507,13 +519,14 @@ under it, so a formatter does not reflow it.
 
 Prompt text lives where its scope says:
 
-| Scope                    | True of                            | Home                                                       |
-| ------------------------ | ---------------------------------- | ---------------------------------------------------------- |
-| Profile                  | the agent, in every call           | `profiles/<name>/instructions.md`                          |
-| Area                     | one part of the target or one run  | a preset's profile `attachments`                           |
-| Task                     | one call                           | `<label>.md` in its owner's prompts directory              |
-| A composition's fragment | several tasks of one composition   | `_<name>.md` in `.maestro/<id>/prompts/` or `src/prompts/` |
-| A shared fragment        | tasks of more than one composition | `_<name>.md` in `.maestro/prompts/`                        |
+| Scope                  | True of                            | Home                                                       |
+| ---------------------- | ---------------------------------- | ---------------------------------------------------------- |
+| Profile                | the agent, in every call           | `profiles/<name>/instructions.md`                          |
+| Shared                 | several profiles of one namespace  | a further `instructions` file in the namespace directory   |
+| Area                   | one part of the target or one run  | a preset's profile `attachments`                           |
+| Task                   | one call                           | `<label>.md` in its owner's prompts directory              |
+| A task fragment        | several tasks of one composition   | `_<name>.md` in `.maestro/<id>/prompts/` or `src/prompts/` |
+| A shared task fragment | tasks of more than one composition | `_<name>.md` in `.maestro/prompts/`                        |
 
 A composition imports prompts only from its own prompts directory or the shared `.maestro/prompts/`; a pack only from
 its `src/prompts/`. A composition owns `.maestro/<id>.ts`, its tests and everything under `.maestro/<id>/`. A module
