@@ -49,7 +49,7 @@ export type { KeyPath, LayerName };
 /** Layered config: its plain values, and the source of each value by key path. */
 export type Composed = {
 	values: Readonly<Record<string, unknown>>;
-	sources: readonly { path: KeyPath; source: Source; under?: Under }[];
+	sources: readonly { path: KeyPath; source: Source }[];
 	/** The mappings a `--preset` or `-c` layer replaced whole with `!replace`, which no layer above merged back into. */
 	replaced?: readonly KeyPath[];
 	/** The layers merged, lowest first. */
@@ -64,9 +64,7 @@ interface MapOf<T> {
 	replace: boolean;
 }
 type List = { kind: "list"; source: Source; items: Item[]; append: boolean };
-/** The value a flag displaced, and the layer beneath the flags that gave it. */
-export type Under = { value: unknown; source: Source };
-type Scalar = { kind: "scalar"; source: Source; value: unknown; under?: Under };
+type Scalar = { kind: "scalar"; source: Source; value: unknown };
 type Deletion = { kind: "delete"; source: Source };
 type Tagged = MapOf<Tagged> | List | Scalar | Deletion;
 type Merged = MapOf<Merged> | List | Scalar;
@@ -474,23 +472,13 @@ function mergedMap(
 	};
 }
 
-/** A scalar a flag set, with the value the layers beneath the flags gave it, when they did. */
-function flagged(beneath: Merged | undefined, top: Scalar): Scalar {
-	if (top.source.layer !== "flag" || beneath?.kind !== "scalar") return top;
-	const under =
-		beneath.source.layer === "flag"
-			? beneath.under
-			: { value: beneath.value, source: beneath.source };
-	return under ? { ...top, under } : top;
-}
-
 function merged(
 	beneath: Merged | undefined,
 	top: Exclude<Tagged, Deletion>,
 	path: KeyPath,
 	deferred: readonly KeyPath[],
 ): Merged {
-	if (top.kind === "scalar") return flagged(beneath, top);
+	if (top.kind === "scalar") return top;
 	if (top.kind === "map") return mergedMap(beneath, top, path, deferred);
 	if (!top.append || beneath === undefined) return { ...top, append: false };
 	if (beneath.kind === "scalar")
@@ -540,13 +528,7 @@ function plainOf(tree: Merged): unknown {
 
 function sourcesOf(tree: Merged, path: KeyPath): Composed["sources"] {
 	if (tree.kind === "scalar")
-		return [
-			{
-				path,
-				source: tree.source,
-				...(tree.under && { under: tree.under }),
-			},
-		];
+		return [{ path, source: tree.source }];
 	if (tree.kind === "list")
 		return [
 			{ path, source: tree.source },
