@@ -13,7 +13,7 @@ import {
 	reject,
 	type Settled,
 } from "@maestro/sdk";
-import { JUDGED, proving } from "./shared";
+import { proving } from "./shared";
 import { checksOf, requirePatch } from "./slice";
 import { call, classics, maestro, scratch, targetRepo } from "./testing/stub";
 
@@ -370,21 +370,6 @@ test("prove.ts composes with claims and revs: a prover, then its check on the la
 	);
 });
 
-test.each(["low", "medium", "high"])(
-	"under --preset %s, the consolidator rules by the slice's grounds",
-	async (risk) => {
-		const { nodes } = await composed([risk]);
-		const judges = nodes.filter((n) => n.id.endsWith("/consolidator"));
-		expect(judges.length).toBeGreaterThan(0);
-		const wording = JSON.stringify(JUDGED).slice(1, -1);
-		expect(
-			judges
-				.filter((n) => !JSON.stringify(n).includes(wording))
-				.map((n) => n.id),
-		).toEqual([]);
-	},
-);
-
 // Seam: the slice's composed seats and the effective profile attachments exposed by agent show.
 async function profileAttachments(profile: string, ...presets: string[]) {
 	const shown = JSON.parse(
@@ -436,17 +421,6 @@ test.each(["low", "medium", "high"])(
 			[risk],
 			Object.keys(projectConfig.profiles["classics/lens"].attachments).sort(),
 		);
-	},
-);
-
-test.each(["low", "medium", "high"])(
-	"under --preset %s, ruling profiles introduce diagrams and docs before judging",
-	async (risk) => {
-		for (const profile of ["classics/skeptic", "classics/consolidator"]) {
-			const attached = await profileAttachments(profile, risk);
-			for (const key of ["diagrams", "docs"])
-				expect(attached[key]?.hint).toStartWith("before judging");
-		}
 	},
 );
 

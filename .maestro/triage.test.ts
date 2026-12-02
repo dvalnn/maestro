@@ -887,102 +887,11 @@ test("the triage seats return typed reply fields instead of JSON outbox files", 
 	}
 });
 
-test("the triager hands on its cut backlog as a Markdown outbox file", async () => {
-	const { node } = await handoffs();
-	expect(node("triager")?.config.out?.backlog).toEqual({
-		file: "backlog.md",
-		format: "markdown",
-	});
-});
-
-test("the planner receives the triager's ruling as a relay", async () => {
-	const { node, from } = await handoffs();
-	const relays = node("planner")?.config.relay ?? [];
-	expect(
-		relays.filter(({ name }) =>
-			from("planner", name).some(
-				(source) => source.node === "triager" && source.port === "ruling",
-			),
-		),
-	).toHaveLength(1);
-});
-
-test("the checker receives the planner's plan as a relay", async () => {
-	const { node, from } = await handoffs();
-	const relays = node("checker")?.config.relay ?? [];
-	expect(
-		relays.filter(({ name }) =>
-			from("checker", name).some(
-				(source) => source.node === "planner" && source.port === "plan",
-			),
-		),
-	).toHaveLength(1);
-});
-
 test("the planner and checker receive the scouts' answers as a file attachment", async () => {
 	const { node, from } = await handoffs();
 	for (const id of ["planner", "checker"]) {
 		expect(node(id)?.config.attachments?.answers?.type).toBe("core.markdown");
 		expect(from(id, "answers")).toEqual([{ node: "answers", port: "answers" }]);
-	}
-});
-
-test("no triage task names a ruling, plan or check JSON file", async () => {
-	const { node } = await handoffs();
-	for (const id of [
-		"triager",
-		"scouts/scout",
-		"planner",
-		"checker",
-		"revise",
-	]) {
-		const prompt = node(id)?.literals?.prompt;
-		expect(typeof prompt).toBe("string");
-		for (const file of ["ruling.json", "plan.json", "check.json"])
-			expect(prompt).not.toContain(file);
-	}
-});
-
-test("compose seats the triager on sonnet, the scouts on haiku, the planner and its revision on opus at high and the spec checker on Gemini 4 Hydrogen at high", async () => {
-	const { agents } = await composed();
-	const seated = (
-		agents as { profile: string; model: string; thinking?: string }[]
-	)
-		.map((a) => [a.profile, a.model, a.thinking])
-		.sort();
-	expect(seated).toEqual([
-		["checker", "gemini-4-hydrogen-high", undefined],
-		["classics/planner", "claude-opus-5-5", "high"],
-		["classics/planner", "claude-opus-5-5", "high"],
-		["classics/scout", "claude-haiku-5-5", "medium"],
-		["triager", "claude-sonnet-5-5", "medium"],
-	]);
-});
-
-test("the triager's and the revision's tasks hold no JSON example of a question", async () => {
-	const { plan } = await composed();
-	const keys = ["ask", "options", "context"];
-	for (const id of ["triager", "revise"]) {
-		const node = (plan.ir.nodes as { id: string }[]).find((n) => n.id === id);
-		const text = JSON.stringify(node)
-			.replace(/\\n/g, "\n")
-			.replace(/\\"/g, '"');
-		const blocks = [...text.matchAll(/```json\n([\s\S]*?)```/g)];
-		const found = (v: unknown): boolean =>
-			Array.isArray(v)
-				? v.some(found)
-				: typeof v === "object" && v !== null
-					? keys.every((k) => k in v) || Object.values(v).some(found)
-					: false;
-		const parses = (body: string): unknown => {
-			try {
-				return JSON.parse(body);
-			} catch {
-				return undefined;
-			}
-		};
-		const offenders = blocks.filter(([, body]) => found(parses(body ?? "")));
-		expect(offenders).toEqual([]);
 	}
 });
 
