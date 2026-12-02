@@ -230,6 +230,8 @@ export function fakeMaestro(
 	/** The concert ids the record no longer holds. */
 	const pruned = new Set<string>();
 	let refusal: string | undefined;
+	/** What each `apply` answers, in order, before it answers `applied`. */
+	const replies: ("applied" | "conflicted")[] = [];
 	/** How a landing check settles: ok, writing nothing, until a test says otherwise. */
 	let checked: Check = { status: "ok", patch: false };
 	/** The ids of the landing check concerts waited on. */
@@ -281,7 +283,7 @@ export function fakeMaestro(
 			`/cache/maestro-factory/trees/${TREE_COMMIT}/maestro-tm/.maestro`,
 		apply: async (id, dir) => {
 			applied.push(`${id} in ${dir}`);
-			return "applied";
+			return replies.shift() ?? "applied";
 		},
 	};
 	return {
@@ -294,6 +296,8 @@ export function fakeMaestro(
 		applied,
 		checks,
 		refuse: (r: string) => (refusal = r),
+		replyApply: (...next: ("applied" | "conflicted")[]) =>
+			replies.push(...next),
 		settleCheck: (settle: Check) => (checked = settle),
 	};
 }

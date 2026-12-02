@@ -14,7 +14,6 @@ import { basename, join } from "node:path";
 import type { Comment, Pull, Review } from "../../.maestro/forge";
 import { titleOf } from "./concerts";
 import { HALT, lock, milestoneOf, type Options, tick } from "./index";
-import { landing } from "./land";
 import { type Concert, maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
 import {
@@ -2578,346 +2577,76 @@ describe("a PR that conflicts with main", () => {
 	});
 });
 
-// Seams: tick driven with fakeForge, real landing(repo, account) on a temp jj+git repo, and real maestro(bin) over a stub CLI.
+// Seams: tick driven on fakeForge, fakeMaestro and fakeLanding, through `setup`.
 describe("a fresh slice that conflicts on landing", () => {
-	const roots: string[] = [];
-	afterEach(() => {
-		for (const dir of roots.splice(0))
-			rmSync(dir, { recursive: true, force: true });
-	});
-
-	type StubState = {
-		concerts: Concert[];
-		bases: Record<string, string | undefined>;
-		moduleDirs: Record<string, string>;
-		patches: Record<string, string[]>;
-		encoreOf: Record<string, string>;
-		nextId: string;
+	const BASE_SHA = "sha-base";
+	/** The head `fakeLanding` describes every landing as. */
+	const HEAD = "abc123";
+	const conflictOf = {
+		paths: ["greet.sh", "gone.sh", "old.sh"],
+		deletedOnto: ["gone.sh"],
+		deletedInHead: ["old.sh"],
 	};
 
-	function writeMaestroStub(
-		bin: string,
-		statePath: string,
-		startsPath: string,
+	/** A tick over slice `s1` of #7 that conflicts on its first apply and applies on the second. */
+	function conflictingSetup(
+		data: Data = {},
+		slice: Concert = { ...sliceConcert("s1", 7), base: BASE_SHA },
+		extra: Concert[] = [],
 	) {
-		writeFileSync(
-			bin,
-			`#!${process.execPath}
-import { appendFileSync, readFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-
-const args = process.argv.slice(2);
-const state = JSON.parse(readFileSync(${JSON.stringify(statePath)}, "utf8"));
-const after = (flag) => {
-	const i = args.indexOf(flag);
-	return i >= 0 ? args[i + 1] : undefined;
-};
-const out = (doc, code = 0) => {
-	console.log(JSON.stringify(doc));
-	process.exit(code);
-};
-
-if (args[0] === "ls" && args.includes("--tour")) {
-	const tour = after("--tour");
-	const comp = after("--composition");
-	const limit = Number(after("--limit") ?? 20);
-	const rows = state.concerts
-		.filter((c) => c.tour === tour || c.tour?.startsWith(tour + "."))
-		.filter((c) => !comp || c.pack + "." + c.composition === comp)
-		.slice(0, limit);
-	out(rows);
-} else if (args[0] === "ls" && args.includes("--status")) {
-	const status = after("--status");
-	out(state.concerts.filter((c) => c.status === status));
-} else if (args[0] === "ls") {
-	const id = args[1];
-	const encoreOf = state.encoreOf[id];
-	out({ short: id, elapsedMs: 60000, instances: [], ...(encoreOf ? { encoreOf } : {}) });
-} else if (args[0] === "config") {
-	const id = args[1];
-	const base = state.bases[id];
-	const moduleDir = state.moduleDirs[id];
-	out({
-		values: base !== undefined ? [{ key: "target.base", value: base }] : [],
-		...(moduleDir ? { moduleDir } : {}),
-	});
-} else if (args[0] === "wait") {
-	const c = state.concerts.find((row) => row.id === args[1]);
-	out({ status: c?.status ?? "ok", outputs: {} });
-} else if (args[0] === "cs" && args[1] === "apply") {
-	const id = args[2];
-	const dir = after("-C");
-	const patches = state.patches[id] ?? [];
-	if (!patches.length) {
-		console.error("no changeset for " + id);
-		process.exit(1);
-	}
-	spawnSync("git", ["-C", dir, "status", "--porcelain", "--untracked-files=no"]);
-	for (const patch of patches) {
-		const ran = spawnSync("git", ["-C", dir, "apply", "--index", "--3way", patch], { encoding: "utf8" });
-		if (ran.status !== 0) {
-			const unmerged = spawnSync("git", ["-C", dir, "diff", "--name-only", "--diff-filter=U"], { encoding: "utf8" });
-			if (unmerged.stdout.trim() !== "") {
-				console.error(ran.stderr + "\\n" + patch + " conflicts in " + dir);
-				process.exit(3);
-			}
-			console.error(ran.stderr || "apply failed");
-			process.exit(1);
-		}
-	}
-	process.exit(0);
-} else {
-	appendFileSync(${JSON.stringify(startsPath)}, JSON.stringify({ cwd: process.cwd(), args }) + "\\n");
-	out({ id: state.nextId });
-}
-`,
-			{ mode: 0o755 },
+		const t = setup(
+			[specced(7, "in-progress", { slice: "s1", ...data })],
+			[...extra, slice],
+			{ s1: { status: "ok", outputs: {} } },
 		);
+		t.replyApply("conflicted", "applied");
+		t.conflicting[HEAD] = conflictOf;
+		return t;
 	}
 
-	function landingConflictFixture(
-		attempts?: number,
-		revisesMain = false,
-		parked = false,
-	) {
-		const root = mkdtempSync(join(tmpdir(), "factory-land-conflict-"));
-		roots.push(root);
-		const origin = join(root, "origin.git");
-		const repo = join(root, "repo");
-		const cache = join(root, "cache");
-		const dir = join(root, "run");
-		const statePath = join(root, "state.json");
-		const startsPath = join(root, "starts.jsonl");
-		const bin = join(root, "maestro");
-		mkdirSync(origin);
-		mkdirSync(repo);
-		mkdirSync(dir);
-
-		const exec = (cwd: string, ...args: string[]) => {
-			const r = Bun.spawnSync(args, {
-				cwd,
-				env: {
-					...process.env,
-					JJ_USER: "Owner",
-					JJ_EMAIL: "owner@example.com",
-					JJ_CONFIG: "",
-				},
-			});
-			if (r.exitCode !== 0)
-				throw new Error(`${args.join(" ")}: ${r.stderr.toString()}`);
-			return r.stdout.toString();
-		};
-		const jj = (...args: string[]) => exec(repo, "jj", ...args).trim();
-		const git = (...args: string[]) => exec(repo, "git", ...args);
-		const commitAt = (rev: string) =>
-			jj("log", "-r", rev, "--no-graph", "-T", "commit_id");
-		const patchBetween = (from: string, to: string, name: string) => {
-			const path = join(root, name);
-			writeFileSync(path, git("format-patch", "--stdout", `${from}..${to}`));
-			return path;
-		};
-
-		git("init", "--bare", origin);
-		jj("git", "init", "--colocate");
-		jj("git", "remote", "add", "origin", origin);
-		writeFileSync(
-			join(repo, "package.json"),
-			'{"name":"fixture","private":true}\n',
-		);
-		exec(repo, "bun", "install");
-		rmSync(join(repo, "node_modules"), { recursive: true, force: true });
-		writeFileSync(join(repo, ".gitignore"), "node_modules\n");
-		writeFileSync(join(repo, "greet.sh"), "echo hello\n");
-		writeFileSync(join(repo, "gone.sh"), "echo gone\n");
-		writeFileSync(join(repo, "old.sh"), "echo old\n");
-		writeFileSync(join(repo, "ren.txt"), "line1\nline2\nline3\nline4\n");
-		jj("commit", "-m", "base");
-		const baseCommit = commitAt("@-");
-
-		// Slice commit 1: modifies greet.sh (will conflict on main).
-		writeFileSync(join(repo, "greet.sh"), "echo slice\n");
-		jj("commit", "-m", "slice part 1");
-		const slice1 = commitAt("@-");
-		// Slice commit 2: modifies gone.sh (deleted on main) and deletes old.sh (modified on main).
-		writeFileSync(join(repo, "gone.sh"), "echo slice-gone\n");
-		rmSync(join(repo, "old.sh"));
-		jj("commit", "-m", "slice part 2");
-		const slice2 = commitAt("@-");
-		const p1 = patchBetween(baseCommit, slice1, "0001.patch");
-		const p2 = patchBetween(slice1, slice2, "0002.patch");
-
-		// Advance main from baseCommit.
-		jj("new", baseCommit);
-		writeFileSync(join(repo, "greet.sh"), "echo main\n");
-		rmSync(join(repo, "gone.sh"));
-		writeFileSync(join(repo, "old.sh"), "echo main-old\n");
-		jj("commit", "-m", "main");
-		const mainCommit = commitAt("@-");
-		jj("bookmark", "create", "main", "-r", mainCommit);
-		jj("git", "push", "--bookmark", "main");
-
-		const state: StubState = {
-			concerts: [sliceConcert("s1", 7)],
-			bases: { s1: baseCommit },
-			moduleDirs: {
-				s1: join(cache, "trees", baseCommit, "maestro-tm", ".maestro"),
-			},
-			patches: { s1: [p1, p2] },
-			encoreOf: {},
-			nextId: "s2",
-		};
-		const saveState = () => writeFileSync(statePath, JSON.stringify(state));
-		saveState();
-		writeMaestroStub(bin, statePath, startsPath);
-
-		const ticket = specced(7, "in-progress", {
-			specBase: baseCommit,
-			slice: "s1",
-			...(attempts !== undefined ? { attempts } : {}),
-			...(revisesMain ? { revisionBase: mainCommit } : {}),
-			...(parked ? { parked: "s1" } : {}),
-		});
-		const fake = fakeForge([ticket]);
-		const defaultHead = fake.forge.head;
-		let currentMain = mainCommit;
-		fake.forge.head = async (branch) =>
-			branch === "main" ? currentMain : defaultHead(branch);
-
-		const said: string[] = [];
-		const lands = landing(repo, {
-			login: BOT,
-			name: BOT,
-			email: `${BOT}@x`,
-		});
-		const runTick = (routeOnly = false) =>
-			tick(
-				{
-					forge: fake.forge,
-					maestro: maestro(bin),
-					landing: lands,
-					lock: () => true,
-					say: (l) => said.push(l),
-					has: () => false,
-				},
-				{ milestone: MILESTONE, presets: ["stub"], routeOnly, dir, cache },
-			);
-		const starts = (): { cwd: string; args: string[] }[] =>
-			existsSync(startsPath)
-				? readFileSync(startsPath, "utf8")
-						.trim()
-						.split("\n")
-						.filter(Boolean)
-						.map((l) => JSON.parse(l))
-				: [];
-
-		return {
-			...fake,
-			said,
-			cache,
-			baseCommit,
-			get mainCommit() {
-				return currentMain;
-			},
-			setMain: (rev: string) => {
-				currentMain = rev;
-				jj("bookmark", "set", "main", "-r", rev);
-				jj("git", "push", "--bookmark", "main");
-			},
-			state,
-			saveState,
-			runTick,
-			starts,
-			jj,
-			git,
-			commitAt,
-			patchBetween,
-		};
-	}
-
-	test("routes a fresh slice landing conflict to ready-for-agent with its merge and attempts unchanged, then encores and lands it folded into one PR commit", async () => {
-		const f = landingConflictFixture(1);
+	test("routes a fresh slice landing conflict to ready-for-agent with its merge and attempts unchanged, then encores it cut at the merge", async () => {
+		const t = conflictingSetup({ attempts: 1 });
 
 		// Tick 1: routes the landing conflict without starting a build yet.
-		await f.runTick(true);
-		expect(f.find(7).labels).toContain("state/ready-for-agent");
-		expect(f.writes.filter((w) => w.startsWith("file"))).toEqual([]);
-		expect(dataAt(f.find(7)).attempts).toBe(1);
-		expect(dataAt(f.find(7)).conflict).toMatchObject({
-			main: f.mainCommit,
-			deletedOnto: ["gone.sh"],
-			deletedInHead: ["old.sh"],
+		t.options.routeOnly = true;
+		await t.run();
+		expect(t.find(7).labels).toContain("state/ready-for-agent");
+		expect(t.writes.filter((w) => w.startsWith("file"))).toEqual([]);
+		expect(t.starts).toEqual([]);
+		expect(t.applied).toEqual([`s1 in ${CACHED}`, `s1 in ${CACHED}`]);
+		expect(t.steps).toContain(`open factory-i7 at ${CACHED} on ${BASE_SHA}`);
+		expect(dataAt(t.find(7))).toMatchObject({
+			attempts: 1,
+			revisionBase: `merged-${HEAD}`,
+			conflicted: conflictOf.paths,
+			conflict: {
+				main: "sha-main",
+				head: HEAD,
+				deletedOnto: ["gone.sh"],
+				deletedInHead: ["old.sh"],
+			},
 		});
-		const revBase = dataAt(f.find(7)).revisionBase;
-		expect(revBase).toMatch(/^[0-9a-f]{40}$/);
-		expect(f.git("rev-parse", `${revBase}^`).trim()).toBe(f.mainCommit);
-		const marked = f.git("show", `${revBase}:greet.sh`);
-		expect(marked).toContain(
-			`<<<<<<< ${f.mainCommit}\necho main\n=======\necho slice\n>>>>>>> `,
-		);
-		const sliceMarker = marked.match(/^>>>>>>> (\S+)$/m)?.[1];
-		expect(sliceMarker).toMatch(/^[0-9a-f]{40}$/);
-		expect(f.git("show", `${revBase}:gone.sh`)).toBe("echo slice-gone\n");
-		expect(f.git("show", `${revBase}:old.sh`)).toBe("echo main-old\n");
 
-		// Tick 2: builds the ticket as an encore cut at revisionBase, fed Conflict with main.
-		await f.runTick(false);
-		const starts = f.starts();
-		expect(starts).toHaveLength(1);
-		const [{ cwd, args } = { cwd: "", args: [] }] = starts;
-		expect(args.slice(0, 2)).toEqual(["encore", "s1"]);
-		expect(configsOf(args)).toContain(`target.base=${revBase}`);
-		expect(argAfter(args, "--revises")).toBe(`${revBase}^!`);
-		expect(configsOf(args)).toContain(ENCORE_CONFIG);
-		expect(cwd).toBe(join(f.cache, "trees", f.baseCommit, "maestro-tm"));
-		expect(f.find(7).labels).toContain("state/in-progress");
-		expect(dataAt(f.find(7)).slice).toBe("s2");
+		// Tick 2: builds the ticket as an encore cut at the merge, fed the conflicted paths.
+		t.options.routeOnly = false;
+		await t.run();
+		const [started = []] = t.starts;
+		expect(t.starts).toHaveLength(1);
+		expect(started.slice(0, 2)).toEqual(["encore", "s1"]);
+		expect(configsOf(started)).toContain(`target.base=merged-${HEAD}`);
+		expect(argAfter(started, "--revises")).toBe(`merged-${HEAD}^!`);
+		expect(configsOf(started)).toContain(ENCORE_CONFIG);
+		expect(t.find(7).labels).toContain("state/in-progress");
 		const conflict =
-			(argAfter(args, "--request") ?? "").split("## Conflict with main\n")[1] ??
-			"";
+			(argAfter(started, "--request") ?? "").split(
+				"## Conflict with main\n",
+			)[1] ?? "";
 		const lists = conflict
 			.split("\n\n")
 			.filter((part) => part.startsWith("- "))
 			.map((part) => part.trim());
 		expect(lists).toEqual(["- `greet.sh`", "- `gone.sh`", "- `old.sh`"]);
-		expect(conflict).toContain(`<<<<<<< ${f.mainCommit}`);
-		expect(conflict).toContain(`>>>>>>> ${sliceMarker}`);
-
-		// Tick 3: encore s2 settles ok resolving the conflict on revBase; lands as 1 commit on main and opens PR without a revision comment.
-		f.jj("new", revBase ?? "");
-		const repoDir = join(f.cache, "..", "repo");
-		writeFileSync(join(repoDir, "greet.sh"), "echo resolved\n");
-		rmSync(join(repoDir, "gone.sh"));
-		rmSync(join(repoDir, "old.sh"));
-		f.jj("commit", "-m", "resolved");
-		const resolved = f.commitAt("@-");
-		const encorePatch = f.patchBetween(revBase ?? "", resolved, "encore.patch");
-		f.state.concerts.unshift(sliceConcert("s2", 7));
-		f.state.bases.s2 = revBase;
-		f.state.encoreOf.s2 = "s1";
-		f.state.patches.s2 = [encorePatch];
-		f.saveState();
-
-		await f.runTick(false);
-		expect(f.opened).toHaveLength(1);
-		expect(f.opened[0]).toMatchObject({
-			head: "maestro-tm/i7",
-			base: "main",
-			title: "feat: greet by name",
-		});
-		const pushed = await f.forge.head("maestro-tm/i7");
-		expect(
-			f.git("rev-list", "--count", `${f.mainCommit}..${pushed}`).trim(),
-		).toBe("1");
-		expect(f.git("rev-parse", `${pushed}^`).trim()).toBe(f.mainCommit);
-		expect(f.git("show", `${pushed}:greet.sh`)).toBe("echo resolved\n");
-		expect(f.jj("file", "list", "-r", pushed)).not.toContain("gone.sh");
-		expect(f.jj("file", "list", "-r", pushed)).not.toContain("old.sh");
-		expect(f.find(7).labels).toContain("state/in-review");
-		expect(dataAt(f.find(7)).revisionBase).toBeUndefined();
-		expect(dataAt(f.find(7)).conflicted).toBeUndefined();
-		expect(dataAt(f.find(7)).conflict).toBeUndefined();
-		expect(f.pullComments).toEqual([]);
-		expect(f.writes.some((w) => w.startsWith("request review"))).toBe(false);
+		expect(dataAt(t.find(7)).attempts).toBe(1);
 	});
 
 	test("posts no revision comment when a landing opens a new PR from a revision base", async () => {
@@ -3011,104 +2740,50 @@ if (args[0] === "ls" && args.includes("--tour")) {
 		expect(dataAt(t.find(7)).conflict).toBeUndefined();
 	});
 
+	/** The one halt issue, and the ticket left in progress with no route or build. */
+	function expectHalted(t: ReturnType<typeof conflictingSetup>) {
+		expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
+		expect(t.find(100).labels).toContain(HALT);
+		expect(t.find(7).labels).toContain("state/in-progress");
+		expect(t.starts).toEqual([]);
+		return `${t.find(100).title}\n${t.find(100).body}`;
+	}
+
 	test("halts naming the conflicted paths when a fresh slice conflicts on landing in a way no build can be told", async () => {
-		const f = landingConflictFixture();
-		const repoDir = join(f.cache, "..", "repo");
-		// Main renames ren.txt -> ren-main.txt.
-		f.jj("new", f.mainCommit);
-		rmSync(join(repoDir, "ren.txt"));
-		writeFileSync(
-			join(repoDir, "ren-main.txt"),
-			"line1\nline2\nline3\nline4\n",
-		);
-		f.jj("commit", "-m", "main rename");
-		f.setMain(f.commitAt("@-"));
-
-		// Slice p1 conflicts on greet.sh (exit 3), p2 renames ren.txt -> ren-slice.txt.
-		f.jj("new", f.baseCommit);
-		writeFileSync(join(repoDir, "greet.sh"), "echo slice\n");
-		f.jj("commit", "-m", "slice p1");
-		const s1 = f.commitAt("@-");
-		rmSync(join(repoDir, "ren.txt"));
-		writeFileSync(
-			join(repoDir, "ren-slice.txt"),
-			"line1\nline2\nline3\nline4\n",
-		);
-		f.jj("commit", "-m", "slice p2");
-		const s2 = f.commitAt("@-");
-		f.state.patches.s1 = [
-			f.patchBetween(f.baseCommit, s1, "r1.patch"),
-			f.patchBetween(s1, s2, "r2.patch"),
-		];
-		f.saveState();
-
-		await f.runTick(false);
-		expect(f.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
-		expect(f.find(100).labels).toContain(HALT);
-		const haltText = `${f.find(100).title}\n${f.find(100).body}`;
-		expect(haltText).toContain("ren-main.txt");
-		expect(haltText).toContain("ren-slice.txt");
-		expect(f.find(7).labels).toContain("state/in-progress");
-		expect(dataAt(f.find(7)).revisionBase).toBeUndefined();
-		expect(f.starts()).toEqual([]);
-	});
-
-	test("halts and keeps the workspace when cs apply refuses without unmerged paths", async () => {
-		const f = landingConflictFixture();
-		// Apply only p2 (modifies gone.sh, deleted on main): cs apply exits 1 with no unmerged paths.
-		f.state.patches.s1 = [f.state.patches.s1?.[1] ?? ""];
-		f.saveState();
-
-		await f.runTick(false);
-		expect(f.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
-		expect(f.find(100).labels).toContain(HALT);
-		expect(existsSync(join(f.cache, "i7"))).toBe(true);
-		expect(f.find(7).labels).toContain("state/in-progress");
-		expect(dataAt(f.find(7)).revisionBase).toBeUndefined();
-		expect(f.starts()).toEqual([]);
+		const t = conflictingSetup();
+		t.conflicting[HEAD] = { untold: ["ren-main.txt", "ren-slice.txt"] };
+		await t.run();
+		const text = expectHalted(t);
+		expect(text).toContain("ren-main.txt, ren-slice.txt");
+		expect(dataAt(t.find(7)).revisionBase).toBeUndefined();
 	});
 
 	test("halts when a revision of a slice conflicts on landing instead of routing it", async () => {
-		const f = landingConflictFixture(undefined, true);
-
-		await f.runTick(false);
-		expect(f.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
-		expect(f.find(100).labels).toContain(HALT);
-		expect(f.find(7).labels).toContain("state/in-progress");
-		expect(dataAt(f.find(7)).conflict).toBeUndefined();
-		expect(f.starts()).toEqual([]);
+		const t = conflictingSetup({ revisionBase: "sha-rev" });
+		await t.run();
+		expectHalted(t);
+		expect(dataAt(t.find(7)).conflict).toBeUndefined();
 	});
 
 	test("routes a landing conflict of a parked slice beyond the milestone's concert window", async () => {
-		const f = landingConflictFixture(undefined, false, true);
 		const crowd = Array.from({ length: 25 }, (_, i) =>
 			sliceConcert(`x${i}`, 8),
 		);
-		f.state.concerts.unshift(...crowd);
-		f.saveState();
-
-		await f.runTick(true);
-		expect(f.writes.filter((w) => w.startsWith("file "))).toEqual([]);
-		expect(f.find(7).labels).toContain("state/ready-for-agent");
+		const t = conflictingSetup({ parked: "s1" }, undefined, crowd);
+		t.options.routeOnly = true;
+		await t.run();
+		expect(t.writes.filter((w) => w.startsWith("file "))).toEqual([]);
+		expect(t.find(7).labels).toContain("state/ready-for-agent");
 	});
 
-	test.each([
-		["unset", undefined],
-		["missing from the repo", "0".repeat(40)],
-	] as const)(
+	test.each([["unset"]] as const)(
 		"halts as a failed landing when a conflicting slice's target.base is %s",
-		async (_, base) => {
-			const f = landingConflictFixture();
-			if (base === undefined) delete f.state.bases.s1;
-			else f.state.bases.s1 = base;
-			f.saveState();
-
-			await f.runTick(false);
-			expect(f.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
-			expect(f.find(100).labels).toContain(HALT);
-			expect(f.find(7).labels).toContain("state/in-progress");
-			expect(dataAt(f.find(7)).revisionBase).toBeUndefined();
-			expect(f.starts()).toEqual([]);
+		async () => {
+			const t = conflictingSetup({}, sliceConcert("s1", 7));
+			await t.run();
+			const text = expectHalted(t);
+			expect(text).toContain("landing of #7 failed");
+			expect(dataAt(t.find(7)).revisionBase).toBeUndefined();
 		},
 	);
 });

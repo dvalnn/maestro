@@ -86,6 +86,10 @@ case "$1 $2 $3" in
 	"config l203 --json") echo '{"ok":false,"error":"no concert l203 in the record"}' ;;
 	"config l204 --json") echo '{"values":[{"key":"target.base","value":"","layer":"file"}],"presets":[],"flags":[],"params":{}}' ;;
 	"ls c5 --json") echo '{"instances":[{"name":"tester","node":"tester","harness":"stub"}]}' ;;
+	"cs apply a0") [ "$4" = "-C" ] && [ "$5" = "${dir}" ] || exit 64 ;;
+	"cs apply a3") [ "$4" = "-C" ] && [ "$5" = "${dir}" ] || exit 64; printf '%s\n' 'conflict in greet.sh' >&2; exit 3 ;;
+	"cs apply a1") printf '%s\n' 'checkout is dirty' >&2; exit 1 ;;
+	"cs apply a2") exit 2 ;;
 esac
 case "$1 $2" in
 	"ls --status") echo '[{"id":"r1","status":"running","pack":"slice","composition":"slice","tour":"v1.i1"},{"id":"r2","status":"running","pack":"triage","composition":"triage","tour":"v2.i3"}]' ;;
@@ -292,6 +296,20 @@ test("a perform started with a log writes what it printed there", async () => {
 	const log = join(dir, "perform.log");
 	await expect(fake.start(["perform", "refused"], log)).rejects.toThrow();
 	expect(readFileSync(log, "utf8")).toBe("refused.ts does not compose\n");
+});
+
+test("cs apply reads exit 0 as applied and exit 3 as conflicted", async () => {
+	expect(await fake.apply("a0", dir)).toBe("applied");
+	expect(await fake.apply("a3", dir)).toBe("conflicted");
+});
+
+test("cs apply fails with maestro's message on any other exit code", async () => {
+	await expect(fake.apply("a1", dir)).rejects.toThrow(
+		"maestro cs apply: checkout is dirty",
+	);
+	await expect(fake.apply("a2", dir)).rejects.toThrow(
+		"maestro cs apply: exit 2",
+	);
 });
 
 test.each([

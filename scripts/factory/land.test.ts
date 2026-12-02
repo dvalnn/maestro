@@ -304,6 +304,14 @@ test("conflicts names a path one side deleted while the other changed it apart",
 		deletedOnto: ["c"],
 		deletedInHead: ["b"],
 	});
+	const commit = found && "commit" in found ? found.commit : "";
+	const workspace = join(
+		mkdtempSync(join(tmpdir(), "factory-conflicts-deleted-")),
+		"w",
+	);
+	await lands.open(workspace, "conflicts-deleted", commit);
+	expect(readFileSync(join(workspace, "b"), "utf8")).toBe("changed\n");
+	expect(readFileSync(join(workspace, "c"), "utf8")).toBe("changed\n");
 });
 
 test.each([
@@ -331,6 +339,10 @@ test.each([
 		const onto = side(7);
 		const found = await lands.conflicts(side(9), onto);
 		expect(found && "untold" in found && found.untold.length > 0).toBe(true);
+		const untold = found && "untold" in found ? found.untold : [];
+		expect(untold).toEqual(
+			kind === "binary" ? ["bin"] : expect.arrayContaining(["b7", "b9"]),
+		);
 		expect(jj(dir, "bookmark", "list")).not.toContain("conflicts");
 	},
 );
