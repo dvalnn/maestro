@@ -18,7 +18,7 @@
     },
     "packages/cli": {
       "name": "@maestro/cli",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "bin": {
         "maestro": "./src/maestro.ts",
       },
@@ -41,7 +41,7 @@
     },
     "packages/core": {
       "name": "@maestro/core",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/ir": "workspace:*",
         "ajv": "8.20.0",
@@ -50,28 +50,28 @@
     },
     "packages/harness-antigravity": {
       "name": "@maestro/harness-antigravity",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/host-repo": "workspace:*",
       },
     },
     "packages/harness-claude": {
       "name": "@maestro/harness-claude",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/host-repo": "workspace:*",
       },
     },
     "packages/harness-pi": {
       "name": "@maestro/harness-pi",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/host-repo": "workspace:*",
       },
     },
     "packages/host-repo": {
       "name": "@maestro/host-repo",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/core": "workspace:*",
         "@maestro/host-repo-sdk": "workspace:*",
@@ -80,7 +80,7 @@
     },
     "packages/host-repo-sdk": {
       "name": "@maestro/host-repo-sdk",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/ir": "workspace:*",
         "@maestro/sdk": "workspace:*",
@@ -94,14 +94,14 @@
     },
     "packages/ir": {
       "name": "@maestro/ir",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "ajv": "8.20.0",
       },
     },
     "packages/render-text": {
       "name": "@maestro/render-text",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/ir": "workspace:*",
       },
@@ -111,14 +111,14 @@
     },
     "packages/sdk": {
       "name": "@maestro/sdk",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/ir": "workspace:*",
       },
     },
     "packages/testkit": {
       "name": "@maestro/testkit",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/core": "workspace:*",
         "@maestro/ir": "workspace:*",
@@ -127,11 +127,11 @@
     },
     "packages/transcript": {
       "name": "@maestro/transcript",
-      "version": "0.5.1",
+      "version": "0.5.2",
     },
     "packs/classics": {
       "name": "@maestro/classics",
-      "version": "0.5.1",
+      "version": "0.5.2",
       "dependencies": {
         "@maestro/host-repo-sdk": "workspace:*",
         "@maestro/sdk": "workspace:*",
