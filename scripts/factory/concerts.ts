@@ -27,6 +27,12 @@ const MASTERCLASS: Kind = {
 	pack: "masterclass",
 	composition: "masterclass",
 };
+/** The check of a landing: no factory kind, so it fills no slot and no slice, spend or masterclass counts it. */
+const LANDING_CHECK: Kind = {
+	file: "landing-check.ts",
+	pack: "landing-check",
+	composition: "landing-check",
+};
 /** The preset a triage and a masterclass perform with, ahead of the tick's own. */
 const TRIAGE_PRESET = "triage";
 /** The preset a stack review rules at. */
@@ -175,7 +181,7 @@ function treeNameUnder(root: string, dir: string) {
  */
 async function busyTrees(tick: Tick, root: string) {
 	const running = (await tick.maestro.running()).filter((c) =>
-		FACTORY_KINDS.some((k) => is(k)(c)),
+		[...FACTORY_KINDS, LANDING_CHECK].some((k) => is(k)(c)),
 	);
 	const reads = await Promise.allSettled(
 		running.map((c) => tick.maestro.tree(c.id)),
@@ -198,15 +204,24 @@ async function busyTrees(tick: Tick, root: string) {
 }
 
 /**
+ * The tree of the tick's `main`, so only approved code runs.
+ * @throws Error when the tree cannot be made.
+ */
+async function mainTree(tick: Tick) {
+	const root = join(tick.cache, "trees");
+	return tick.landing.tree(tick.main, root, await busyTrees(tick, root));
+}
+
+/**
  * The tree `run`'s concert performs in, at the tick's `main` whatever its cut, so only approved code runs, or, for an
  * encore, at the commit its first concert's tree holds; undefined once an encore halted on a commit that is not one the
  * repository has.
  * @throws Error when the tree cannot be made, so the tick ends without a halt and the next retries.
  */
 async function treeOf(tick: Tick, run: Run) {
+	if (!run.encore) return mainTree(tick);
 	const root = join(tick.cache, "trees");
 	const keep = await busyTrees(tick, root);
-	if (!run.encore) return tick.landing.tree(tick.main, root, keep);
 	let commit: string;
 	try {
 		commit = await encoreCommit(tick, run.encore, root);
@@ -217,10 +232,11 @@ async function treeOf(tick: Tick, run: Run) {
 	return tick.landing.tree(commit, root, keep);
 }
 
-/** Starts `run`'s concert in its tree and returns its id; undefined once it halted on a refusal. */
-async function startConcert(tick: Tick, run: Run) {
-	const dir = await treeOf(tick, run);
-	if (!dir) return undefined;
+/**
+ * Starts `run`'s concert in the tree at `dir` and returns its id.
+ * @throws Error with maestro's refusal when it does not start.
+ */
+function launch(tick: Tick, run: Run, dir: string) {
 	const head = run.encore
 		? ["encore", run.encore]
 		: ["perform", join(dir, ".maestro", run.kind.file)];
@@ -237,8 +253,15 @@ async function startConcert(tick: Tick, run: Run) {
 		"-c",
 		`target.base=${run.cut}`,
 	];
+	return tick.maestro.start(args, run.log, dir);
+}
+
+/** Starts `run`'s concert in its tree and returns its id; undefined once it halted on a refusal. */
+async function startConcert(tick: Tick, run: Run) {
+	const dir = await treeOf(tick, run);
+	if (!dir) return undefined;
 	try {
-		return await tick.maestro.start(args, run.log, dir);
+		return await launch(tick, run, dir);
 	} catch (error) {
 		await halt(tick, ...refused(run, error));
 		return undefined;
@@ -367,3 +390,24 @@ export const startMasterclass = (
 		title: "factory: masterclass",
 		log: join(tick.dir, "masterclass.log"),
 	});
+
+/**
+ * Starts the check of the landing merge `merge` of `issue`, in the sandbox of a lane cut at it, performing the
+ * composition of the tick's `main` on the ticket's tour. It is no factory kind, so it fills no slot. Returns its id.
+ * @throws Error when its tree cannot be made or maestro refuses it, for the landing to halt on.
+ */
+export async function startLandingCheck(
+	tick: Tick,
+	issue: Issue,
+	merge: string,
+) {
+	const run: Run = {
+		kind: LANDING_CHECK,
+		what: `landing check of #${issue.number}`,
+		cut: merge,
+		params: [],
+		presets: [],
+		...named(tick, issue),
+	};
+	return launch(tick, run, await mainTree(tick));
+}

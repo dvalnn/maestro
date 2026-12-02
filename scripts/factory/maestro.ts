@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isJson, type Json } from "../../.maestro/json";
 import { unresolvedOf } from "./route";
@@ -8,6 +8,8 @@ import { unresolvedOf } from "./route";
  * settle is among them.
  */
 const WINDOW = 20;
+/** How much of a check's output its `tail` keeps, in characters. */
+const CHECK_TAIL = 2000;
 /** The slice's fix agent, one instance per fix round, directly or under `fix_until_clean`'s scope. */
 const FIX_NODE = /^(.*\/)?fixes\/fix$/;
 /** What the instances of one review round are named under. */
@@ -101,6 +103,15 @@ export type Reviewer = {
 /** A defect an agent saw outside its task: `cites` is the rule or behaviour it breaches. */
 export type Sighting = { path: string; cites: string; text: string };
 
+/**
+ * How a landing check concert settled: `ok` with whether its changeset holds a patch; `rejected` with the `tail` of its
+ * check output, else its reason; `failed` with why, whatever else it settled.
+ */
+export type Check =
+	| { status: "ok"; patch: boolean }
+	| { status: "rejected"; tail: string }
+	| { status: "failed"; reason: string };
+
 /** maestro as the tick sees it, through its `--json` documents. */
 export type Maestro = {
 	/**
@@ -122,6 +133,8 @@ export type Maestro = {
 	 */
 	start(args: string[], log?: string, cwd?: string): Promise<string>;
 	report(id: string): Promise<Report>;
+	/** The settle of landing check concert `id`, waiting for it while it runs. */
+	check(id: string): Promise<Check>;
 	/** What concert `id` spent. */
 	spend(id: string): Promise<Spend>;
 	/** Whether maestro's record still holds concert `id`, which `maestro prune` may have deleted. */
@@ -284,6 +297,8 @@ function outputPath(doc: unknown, name: string): string | undefined {
 	const path = join(doc.artifacts, output.path);
 	return existsSync(path) ? path : undefined;
 }
+
+const isPatch = (file: string) => file.endsWith(".patch");
 
 /** The text of output `name` of a `wait <concert> --json` document, trimmed. */
 const outputText = (doc: unknown, name: string) => {
@@ -537,6 +552,22 @@ export function maestro(bin = "maestro"): Maestro {
 				blocking: blockingOf(result),
 				tests: testsOf(agents),
 			};
+		},
+		check: async (id) => {
+			const doc = await json(bin, ["wait", id]);
+			const { status, reason } = resultOf(doc);
+			if (status === "ok") {
+				const changes = outputPath(doc, "changeset");
+				return {
+					status,
+					patch: changes !== undefined && readdirSync(changes).some(isPatch),
+				};
+			}
+			if (status === "rejected") {
+				const logs = outputText(doc, "logs") ?? "";
+				return { status, tail: logs.slice(-CHECK_TAIL) || reason || "" };
+			}
+			return { status: "failed", reason: reason || `settled ${status}` };
 		},
 		spend: async (id) => spendOf(await json(bin, ["ls", id])),
 		has: async (id) => {

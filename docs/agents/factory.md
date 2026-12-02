@@ -448,11 +448,18 @@ flowchart TD
   into the `revisionBase` with that description. Once the PR is open the ticket moves to `in-review` and the workspace
   is removed.
   - **Check.** A fresh slice is checked first when its cut commit differs from the landing base or cannot be read. After
-    the apply and before the describe, `bun install --frozen-lockfile` and `just check` run in the landing workspace.
-    They run on the tick's host, not in a sandbox. What fmt and lint write joins the landed commit.
-  - A failed install halts. A failing `just check` opens no PR. The merged tree is committed and kept as `revisionBase`.
-    The ticket moves to `ready-for-agent` for an encore (Build: Encore, Check on main). Its attempts are kept. The tail
-    shows under Last failure.
+    the apply the landing describes the merge, then starts a landing check concert on the ticket's tour. It performs
+    `.maestro/landing-check.ts` from the tree of the tick's `main`, with its lane cut at the merge commit through
+    `-c target.base`. The lane installs through `target.prepare` and runs `just check` in its sandbox. The tick waits
+    for its settle. The concert fills no slot, and no spend or masterclass counts it.
+  - The tour manager never runs a slice's code on its own host. It installs only in trees of `main`. The check runs in a
+    lane's sandbox.
+  - A settle `ok` whose changeset holds a patch applies what fmt and lint wrote to the merge. The landing describes the
+    merge again and pushes that commit. A settle `failed`, or a check that does not start, halts and keeps the
+    workspace.
+  - A settle `rejected` opens no PR. The merge commit is kept as `revisionBase`. The ticket moves to `ready-for-agent`
+    for an encore (Build: Encore, Check on main). Its attempts are kept. The tail of the check's logs, else the settle's
+    reason, shows under Last failure.
   - A slice cut at the landing base and a revision run no check. CI checks each PR against its base.
 - **Landing conflict.** A fresh slice whose `maestro cs apply` exits 3 is no failure. The tick commits it on its own
   `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.

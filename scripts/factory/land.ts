@@ -26,7 +26,10 @@ export type Landing = {
 	 * there.
 	 */
 	open(dir: string, name: string, base: string): Promise<void>;
-	/** Describes the change of the workspace at `dir` as `message`, and returns its commit id. */
+	/**
+	 * Describes the change of the workspace at `dir` as `message` and returns its commit id. The workspace moves to a new
+	 * empty change on it, so git sees a clean checkout at the commit, as `maestro cs apply` requires.
+	 */
 	describe(dir: string, message: string): Promise<string>;
 	/** Folds the change of the workspace at `dir` into its parent, described as `message`, and returns its commit id. */
 	squash(dir: string, message: string): Promise<string>;
@@ -37,12 +40,6 @@ export type Landing = {
 	 * @throws Error when it names none or more than one.
 	 */
 	commit(revision: string): Promise<string>;
-	/**
-	 * Installs the dependencies of the workspace at `dir` with `bun install --frozen-lockfile`, then runs `just check`
-	 * there; undefined when it passes, else the tail of its output.
-	 * @throws Error when the install fails or a command cannot start.
-	 */
-	check(dir: string): Promise<string | undefined>;
 	/**
 	 * A jj workspace of the repository at the commit `revision` names, at `root/<commit>/maestro-tm`, with its dependencies
 	 * installed, and returns its directory. It reuses the tree there, installs again to heal a half install, rebuilds a
@@ -258,7 +255,8 @@ export function landing(
 		open,
 		describe: async (dir, message) => {
 			await run(dir, ["jj", ...as, "describe", "-m", message]);
-			return claim(dir, "@");
+			await run(dir, ["jj", ...as, "new"]);
+			return claim(dir, "@-");
 		},
 		squash: async (dir, message) => {
 			await run(dir, [
@@ -294,12 +292,6 @@ export function landing(
 			}
 			await run(dir, INSTALL);
 			return dir;
-		},
-		check: async (dir) => {
-			await run(dir, INSTALL);
-			const { tail, code } = await capture(dir, ["just", "check"]);
-			if (code === 0) return undefined;
-			return tail || `just check exited ${code}`;
 		},
 		conflicts: async (head, onto) => {
 			// git's merge exits 1 on a conflict, writing the tree with the markers in.

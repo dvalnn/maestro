@@ -10,7 +10,7 @@ import type {
 	Review,
 } from "../../.maestro/forge";
 import type { Conflicts, Landing } from "./land";
-import type { Concert, Maestro, Report, Result, Spend } from "./maestro";
+import type { Check, Concert, Maestro, Report, Result, Spend } from "./maestro";
 
 export const MILESTONE = "v0.1.0";
 export const MILESTONE_ID = 11;
@@ -230,6 +230,10 @@ export function fakeMaestro(
 	/** The concert ids the record no longer holds. */
 	const pruned = new Set<string>();
 	let refusal: string | undefined;
+	/** How a landing check settles: ok, writing nothing, until a test says otherwise. */
+	let checked: Check = { status: "ok", patch: false };
+	/** The ids of the landing check concerts waited on. */
+	const checks: string[] = [];
 	const maestro: Maestro = {
 		// Real maestro stamps every concert; a list with no times takes its place in `concerts`, newest first.
 		concerts: async (tour, limit = 20, kind) =>
@@ -252,6 +256,10 @@ export function fakeMaestro(
 				)
 				.slice(0, limit),
 		running: async () => concerts.filter((c) => c.status === "running"),
+		check: async (id) => {
+			checks.push(id);
+			return checked;
+		},
 		result: async (id) => {
 			const result = results[id];
 			if (!result) throw new Error(`no result for ${id}`);
@@ -284,7 +292,9 @@ export function fakeMaestro(
 		recorded,
 		pruned,
 		applied,
+		checks,
 		refuse: (r: string) => (refusal = r),
+		settleCheck: (settle: Check) => (checked = settle),
 	};
 }
 
@@ -297,8 +307,6 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
 	const compared: string[] = [];
 	const steps: string[] = [];
-	/** The directory of each check run. */
-	const checks: string[] = [];
 	const trees: string[] = [];
 	const kept: (string[] | "all")[] = [];
 	const conflicting: Record<
@@ -310,8 +318,6 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	/** The shared trace of each forge head read, the fetch and each start, in order. */
 	const events: string[] = [];
 	let failing = failAt;
-	/** The output tail a failing check reports; undefined for a passing one. */
-	let checkFailure: string | undefined;
 	const step = (name: keyof Landing, line: string) => {
 		if (name === failing) throw new Error(output);
 		steps.push(line);
@@ -340,11 +346,6 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			compared.push(`${from}..${to}`);
 			return paths.filter((p) => changed.includes(p));
 		},
-		check: async (dir) => {
-			if (failing === "check") throw new Error(output);
-			checks.push(dir);
-			return checkFailure;
-		},
 		tree: async (revision, root, keep) => {
 			kept.push(keep === "all" ? keep : [...keep]);
 			if (failing === "tree") throw new Error(output);
@@ -361,7 +362,6 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	return {
 		landing,
 		steps,
-		checks,
 		events,
 		trees,
 		kept,
@@ -370,6 +370,5 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		compared,
 		conflicting,
 		heal: () => (failing = undefined),
-		failCheck: (tail?: string) => (checkFailure = tail),
 	};
 }

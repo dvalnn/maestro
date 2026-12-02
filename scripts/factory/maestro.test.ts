@@ -97,6 +97,11 @@ case "$1 $2" in
 	"ls gone") echo '{"ok":false,"error":"no concert gone in the record"}' ;;
 	"ls d"*) echo '{}' ;;
 	"wait d"*) echo '{"status":"ok","outputs":{"delivered":'"\${2#d}"'}}' ;;
+	"wait k1") echo '{"status":"rejected","reason":"check exited 1","artifacts":"${dir}","outputs":{"logs":{"path":"k-long.log"},"changeset":{"path":"k-bare"}}}'; exit 3 ;;
+	"wait k2") echo '{"status":"rejected","reason":"check exited 1","artifacts":"${dir}","outputs":{"logs":{"path":"k-empty.log"},"changeset":{"path":"k-bare"}}}'; exit 3 ;;
+	"wait k3") echo '{"status":"ok","artifacts":"${dir}","outputs":{"changeset":{"path":"k-patched"}}}' ;;
+	"wait k4") echo '{"status":"ok","artifacts":"${dir}","outputs":{"changeset":{"path":"k-bare"}}}' ;;
+	"wait k5") echo '{"status":"failed","reason":"sandbox crashed"}'; exit 1 ;;
 	"wait c1") echo '{"id":"c1","status":"failed","reason":"boom"}'; exit 1 ;;
 	"perform refused") echo "refused.ts does not compose" >&2; exit 2 ;;
 	"perform diagnosed") echo '{"ok":false,"diagnostics":[{"code":"CFG.preset","severity":"error","message":"--preset x names no file","hint":"Create x.yaml"},{"code":"HOST.profile","severity":"error","message":"profile p is in no profile root"}]}'; exit 2 ;;
@@ -116,6 +121,12 @@ writeFileSync(join(dir, "pr.md"), "## Summary\n\nx\n");
 writeFileSync(join(dir, "review.md"), "# Review\n\nA seam breaks.\n");
 writeFileSync(join(dir, "empty.md"), "");
 mkdirSync(join(dir, "seen"));
+writeFileSync(join(dir, "k-long.log"), `HEAD${"0".repeat(2000)}`);
+writeFileSync(join(dir, "k-empty.log"), "");
+mkdirSync(join(dir, "k-patched"));
+writeFileSync(join(dir, "k-patched", "0001.patch"), "x\n");
+mkdirSync(join(dir, "k-bare"));
+writeFileSync(join(dir, "k-bare", "base"), "x\n");
 const fake = maestro(bin);
 
 test("reads a settled concert's result whatever wait exits with", async () => {
@@ -224,6 +235,24 @@ test("a concert's base is its target.base config value, and undefined when that 
 		undefined,
 		undefined,
 	]);
+});
+
+test("a rejected landing check keeps the last 2000 characters of its logs, else its reason", async () => {
+	const long = await fake.check("k1");
+	expect(long.status === "rejected" && long.tail).toBe("0".repeat(2000));
+	expect(await fake.check("k2")).toEqual({
+		status: "rejected",
+		tail: "check exited 1",
+	});
+});
+
+test("an ok landing check has a patch only when its changeset holds one, and a failed one says why", async () => {
+	expect(await fake.check("k3")).toEqual({ status: "ok", patch: true });
+	expect(await fake.check("k4")).toEqual({ status: "ok", patch: false });
+	expect(await fake.check("k5")).toEqual({
+		status: "failed",
+		reason: "sandbox crashed",
+	});
 });
 
 test("a concert with no draft output is a draft when it upheld findings", async () => {

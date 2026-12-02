@@ -10,7 +10,7 @@ import {
 } from "../../.maestro/forge";
 import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
-import { isSlice, tourOf } from "./concerts";
+import { isSlice, startLandingCheck, tourOf } from "./concerts";
 import type { Concert, Report, Spend } from "./maestro";
 import { riskOf } from "./pick";
 import {
@@ -416,9 +416,34 @@ function moved(tour: readonly Concert[], id: string, base: string) {
 }
 
 /**
+ * Checks the landing merge commit `merge` of `issue`, in the workspace at `dir`, in a concert whose lane is cut at it,
+ * and waits for its settle: the failure when it settled rejected, else the commit to publish, which is `merge`, or
+ * `merge` with what the check wrote folded in, described as `message`.
+ * @throws Error when the check does not start, settles failed, or its writes do not apply.
+ */
+async function checkMerge(
+	tick: Tick,
+	issue: Issue,
+	merge: string,
+	dir: string,
+	message: string,
+): Promise<{ commit: string } | { failed: CheckFailure }> {
+	const id = await startLandingCheck(tick, issue, merge);
+	const settled = await tick.maestro.check(id);
+	if (settled.status === "rejected")
+		return { failed: { commit: merge, output: settled.tail } };
+	if (settled.status === "failed")
+		throw new Error(`the landing check ${id} failed: ${settled.reason}`);
+	if (!settled.patch) return { commit: merge };
+	if ((await tick.maestro.apply(id, dir)) === "conflicted")
+		throw new Error(`the writes of the landing check ${id} conflict in ${dir}`);
+	return { commit: await tick.landing.squash(dir, message) };
+}
+
+/**
  * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, and
  * publishes it to `main`, force-pushing the branch onto the open PR. When `main` moved since the slice was cut, it
- * checks the merge first and returns the failure instead of publishing.
+ * checks the merge in a sandboxed concert first and returns the failure instead of publishing.
  * @throws Error when a revision does not apply.
  */
 async function landIn(
@@ -439,14 +464,16 @@ async function landIn(
 			throw new Error(`the revision ${id} conflicts in ${dir}`);
 		return "conflicted";
 	}
-	const output = data.revisionBase
-		? undefined
-		: moved(tour, id, tick.main) && (await tick.landing.check(dir));
 	const message = `${text.title}\n\nRefs: #${issue.number}\n`;
-	const commit = data.revisionBase
+	const merge = data.revisionBase
 		? await tick.landing.squash(dir, message)
 		: await tick.landing.describe(dir, message);
-	if (output) return { failed: { commit, output } };
+	let commit = merge;
+	if (!data.revisionBase && moved(tour, id, tick.main)) {
+		const checked = await checkMerge(tick, issue, merge, dir, message);
+		if ("failed" in checked) return checked;
+		commit = checked.commit;
+	}
 	const pull = await publish(tick, entry, id, dir, commit, {
 		...text,
 		head: branchOf(issue.number),

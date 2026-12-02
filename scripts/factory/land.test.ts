@@ -75,6 +75,23 @@ test("a described commit carries the account as author and committer, unsigned w
 	expect(who(dir, described)).toBe(`${WHO}|unsigned`);
 });
 
+test("a described commit leaves git a clean checkout, which maestro cs apply accepts, and writes after it squash into it", async () => {
+	const { dir } = repository();
+	const lands = landing(dir, account);
+	writeFileSync(join(dir, "d"), "d\n");
+	const described = await lands.describe(dir, "feat: x");
+	const status = () =>
+		Bun.spawnSync(["git", "status", "--porcelain"], { cwd: dir })
+			.stdout.toString()
+			.trim();
+	expect(status()).toBe("");
+	writeFileSync(join(dir, "e"), "e\n");
+	const squashed = await lands.squash(dir, "feat: x");
+	expect(jj(dir, "file", "list", "-r", squashed)).toBe("a\nb\nc\nd\ne");
+	expect(squashed).not.toBe(described);
+	expect(status()).toBe("");
+});
+
 test("a squash folds the change into its parent, even a pushed branch head, described anew and the account's", async () => {
 	const { dir, top } = repository();
 	const remote = mkdtempSync(join(tmpdir(), "factory-remote-"));
@@ -317,39 +334,3 @@ test.each([
 		expect(jj(dir, "bookmark", "list")).not.toContain("conflicts");
 	},
 );
-
-/** A directory holding a package and a `justfile` whose `check` recipe runs `script`. */
-function checkable(script: string) {
-	const dir = mkdtempSync(join(tmpdir(), "factory-check-"));
-	writeFileSync(join(dir, "package.json"), '{"name":"t","private":true}\n');
-	Bun.spawnSync(["bun", "install"], { cwd: dir });
-	writeFileSync(join(dir, "justfile"), `check:\n\t${script}\n`);
-	return dir;
-}
-
-const checkIn = (dir: string) => landing(dir, account).check(dir);
-
-test("a passing check reports nothing", async () => {
-	const dir = checkable("true");
-	expect(await checkIn(dir)).toBeUndefined();
-	rmSync(dir, { recursive: true, force: true });
-});
-
-test("a failing check with no output names its exit code", async () => {
-	const dir = checkable("@exit 1");
-	writeFileSync(
-		join(dir, "justfile"),
-		"[no-exit-message]\ncheck:\n\t@exit 1\n",
-	);
-	expect(await checkIn(dir)).toBeTruthy();
-	rmSync(dir, { recursive: true, force: true });
-});
-
-test("a failing check keeps the last 2000 characters of its stdout and stderr", async () => {
-	const dir = checkable("@printf 'HEAD%02000d' 0; printf 'TAIL' >&2; exit 1");
-	const tail = (await checkIn(dir)) ?? "";
-	expect(tail).toHaveLength(2000);
-	expect(tail).toContain("TAIL");
-	expect(tail).not.toContain("HEAD");
-	rmSync(dir, { recursive: true, force: true });
-});
