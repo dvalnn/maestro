@@ -8,13 +8,8 @@ for such a branch, computation, fixed bug or edge blocks. Run mutations in the l
 per mutant: for each, back up the file with `cp`, break the line, run only the owning test files, record killed or
 survived, and restore the backup, even when the run fails.
 
-A test the change adds blocks when it duplicates another's coverage, or pins wording, such as an error message or a
-prompt, unless the text is a contract: piped stdout, --json output, or a line something parses. It blocks too when it:
-
-- re-tests a third-party tool or its config rather than this project's code;
-- varies inputs the code under test does not branch on;
-- adds a fake or stub that re-implements a module this project owns rather than returning fixed replies at a system
-  boundary.
+A test the change adds blocks when it breaks CODING_STANDARDS.md "Tests". It blocks too when it pins wording, such as an
+error message or a prompt, unless the text is a contract: piped stdout, --json output, or a line something parses.
 
 A transcript pins how terminal output looks, once (`packages/transcript/README.md`). A test the change adds blocks when
 it asserts a look that a transcript holds or could hold. An assertion left on the look of output the change alters
