@@ -21,8 +21,9 @@ The rule is:
 - **A check's output directory is writable while the check runs and kept as an artifact after.** It is made by the check
   node under its scratch, outside the lane, named in `MAESTRO_CHECK_OUTPUT`, and is not a bind.
 - **Compose refuses a bind that is relative, missing or inside the lanes, and a writable one that also contains or lies
-  inside the lanes or the target repository** (HOST-03, HOST-11). An attachment needs no such rule: the concert owns the
-  artifact.
+  inside the lanes or the target repository** (HOST-03, HOST-11). Config anchors its relative binds to its own directory
+  first. Only an inline check on a `repo.check` node has one refused. An attachment needs no such rule: the concert owns
+  the artifact.
 
 ## Considered options
 
