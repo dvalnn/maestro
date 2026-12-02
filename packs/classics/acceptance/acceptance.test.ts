@@ -169,7 +169,7 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	});
 	const replies: [string, StubStep[]][] = [
 		[
-			"the correctness reviewer",
+			"panel/lenses[correctness]/lens",
 			[
 				replying({
 					outcome: "rejected",
@@ -181,10 +181,13 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 				}),
 			],
 		],
-		["the spec reviewer", [replying({ outcome: "ok", report, findings: [] })]],
-		["the test reviewer", []],
 		[
-			"Independent lenses",
+			"panel/lenses[spec]/lens",
+			[replying({ outcome: "ok", report, findings: [] })],
+		],
+		["panel/lenses[tests]/lens", []],
+		[
+			"panel/consolidator",
 			[replying({ report, verdict: { criteria: [], upholds: [] } })],
 		],
 	];
@@ -199,12 +202,12 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	const prompts: string[] = [];
 	const lensTasks: string[] = [];
 	const reviewer = stubHarness((req) => {
-		if (req.prompt.startsWith("Independent lenses")) prompts.push(req.prompt);
-		if (req.prompt.includes("the correctness reviewer"))
+		if (req.instance === "panel/consolidator") prompts.push(req.prompt);
+		if (req.instance === "panel/lenses[correctness]/lens")
 			lensTasks.push(req.prompt);
 		return req.runtime.model === SKEPTIC
 			? [rulings]
-			: (replies.find(([task]) => req.prompt.includes(task))?.[1] ?? [
+			: (replies.find(([instance]) => req.instance === instance)?.[1] ?? [
 					done(req),
 				]);
 	});

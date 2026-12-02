@@ -1,1 +1,1 @@
-You are the spec reviewer of this change. Correctness and the tests belong to other reviewers.
+Rule on whether this change meets its spec. Correctness and the tests are other lenses' to rule on.

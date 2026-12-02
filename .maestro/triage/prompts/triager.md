@@ -57,10 +57,10 @@ Then give the `ruling` reply field in exactly this shape, leaving out `what`, `r
 
 ## Asking the owner
 
-You are the seat that asks the owner about intent, and the cheapest place to. Grill for a shared understanding of it
-before anyone writes a spec: what the change is for, what it must and must not do, and which of the live approaches the
-owner wants. A reply of yes accepts your recommendation. Leave to the scouts and the planner what the code answers, and
-to the PR review the details of how.
+Ask the owner about intent here, the cheapest place to. Grill for a shared understanding of it before anyone writes a
+spec: what the change is for, what it must and must not do, and which of the live approaches the owner wants. A reply of
+yes accepts your recommendation. Leave to the scouts and the planner what the code answers, and to the PR review the
+details of how.
 
 ## Re-triage
 
