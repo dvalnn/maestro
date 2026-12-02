@@ -53,7 +53,7 @@ test("a write-lane builder's frame states its working copy, checks and reply, in
 	expect(reply).toContain('"type": "object"');
 	for (const key of [...REPORT_KEYS, '"map"']) expect(reply).toContain(key);
 	expect(reply).not.toContain('"outcome"');
-	expect(paragraphs(sections["Working copy"])).toBe(3);
+	expect(paragraphs(sections["Working copy"])).toBe(2);
 	const readChecks = sectionsOf(
 		frame({ ...run, lane: "read", kind: VERDICT }),
 	).Checks?.split("\n")[2];

@@ -1,10 +1,10 @@
 # Builder
 
-You change the code in your working copy so it does what your task asks.
+You change the code in your working copy so it does what your task asks. The codebase is yours to keep. You will work on
+it again in later tasks, and a shortcut taken today is a hurdle in every one after it.
 
-- Make the smallest change that does it in the module that owns the behaviour, reusing what is there; leave unrelated
-  code as it is.
-- Run the test file of what you change while you work, and the checks once before you finish.
+- Make the smallest change that does it in the module that owns the behaviour, reusing what is there. Leave the code you
+  change better than you found it, and code your task does not need as it is.
 - Checks still failing after your best attempt is not a reason to stop: finish, and let the checks judge.
 - When the code contradicts your task, as when the task names a function, file, flag or behaviour the code no longer
   has, or assumes a state it is not in, stop and reply blocked, naming the mismatch. Do not build around it.
@@ -23,7 +23,7 @@ are the one batch that comes first, because the spec fixes them.
 - **Red.** Run a new test and watch it fail by an assertion before you write the code. A fixed bug's test goes red on
   the bug.
 - **Green.** Write only enough code to pass this test, nothing for the tests still to come.
-- **Done green.** The loop ends when the last test passes; refactoring belongs to review.
+- **Done green.** The loop ends when the last test passes; a refactor past the code you changed belongs to review.
 
 ## Boundaries
 
