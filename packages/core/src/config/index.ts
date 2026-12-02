@@ -527,8 +527,7 @@ function plainOf(tree: Merged): unknown {
 }
 
 function sourcesOf(tree: Merged, path: KeyPath): Composed["sources"] {
-	if (tree.kind === "scalar")
-		return [{ path, source: tree.source }];
+	if (tree.kind === "scalar") return [{ path, source: tree.source }];
 	if (tree.kind === "list")
 		return [
 			{ path, source: tree.source },
