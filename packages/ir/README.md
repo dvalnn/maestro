@@ -15,6 +15,9 @@ Contents:
   the export list.
 - `fixtures/`: golden hand-written IR files, each accepted by `parseIr`, with its worker modules beside it. A
   `plans/<name>.json` is the plan compose gives the IR of that name, which the renderers' tests read.
+- `fixtures/matchers.ts`: the test matchers every package's tests share, imported as `@maestro/ir/fixtures/matchers`.
+  `carrying(...needles)` matches a non-blank text that holds every needle literally, in any order. The pack leaves this
+  file out, since it imports `bun:test`.
 - `test/read_ir.py`: an independent reader (Python standard library only), which proves the format is readable without
   maestro code.
 

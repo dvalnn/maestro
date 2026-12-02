@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { unpackBase } from "./base-tree";
 
-type Diagnostic = {
+export type Diagnostic = {
 	category?: string;
 	message?: string;
 	path?: string;
@@ -36,7 +36,8 @@ function diagnosticOf(entry: unknown): Diagnostic[] {
 	];
 }
 
-function diagnosticsOf(json: string): Diagnostic[] {
+/** The diagnostics in Biome's `--reporter=json` output, past any notice printed before the JSON. */
+export function diagnosticsOf(json: string): Diagnostic[] {
 	// Biome prints a notice before the JSON.
 	const start = json.indexOf('{"summary"');
 	const parsed: unknown = JSON.parse(start < 0 ? json : json.slice(start));

@@ -6,10 +6,10 @@ import {
 	MAESTRO_TYPE,
 	settledSchema,
 } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import { layered, parseLayer, valuesLayer } from "../config";
 import type { NodeKind } from "../host";
 import {
-	carrying,
 	code,
 	composeWith,
 	DATA_ROOT,

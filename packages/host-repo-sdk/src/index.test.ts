@@ -19,6 +19,7 @@ import {
 	type IrNode,
 	MAESTRO_TYPE,
 } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import {
 	Bool,
 	BuildError,
@@ -200,17 +201,6 @@ export const carry = ({ session }: { session: string }) => ({
 });
 const carried = (session: Ref<string>) =>
 	code(carry, { in: { session }, out: { session: Session, done: Bool() } });
-
-/** Matches a text that holds every needle, in any order. */
-const carrying = (...needles: string[]) =>
-	expect.stringMatching(
-		new RegExp(
-			// A needle-less carrying still wants a non-blank text.
-			`(?=[\\s\\S]*\\S)${needles
-				.map((n) => `(?=[\\s\\S]*${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`)
-				.join("")}`,
-		),
-	);
 
 const nodeOf = (ir: Ir, id: string): IrNode | undefined =>
 	ir.nodes.find((n) => n.id === id);

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { settledSchema } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import pkg from "../package.json";
-import { buildOf, carrying, diagnose, nodeOf } from "./fixtures/context";
+import { buildOf, diagnose, nodeOf } from "./fixtures/context";
 import { hostNode } from "./host";
 import {
 	allSettled,

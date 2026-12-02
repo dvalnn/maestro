@@ -9,9 +9,9 @@ import {
 import { dirname, join } from "node:path";
 import { compose } from "@maestro/core/compose";
 import { CORE_CONFIG } from "@maestro/core/config";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import { repoSetup } from "./config";
 import {
-	carrying,
 	cleanup,
 	configOf,
 	fresh,

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MAX_TIMEOUT } from "@maestro/ir";
-import { buildOf, carrying, diagnose, nodeOf } from "./fixtures/context";
+import { carrying } from "@maestro/ir/fixtures/matchers";
+import { buildOf, diagnose, nodeOf } from "./fixtures/context";
 import {
 	copyOut,
 	fetchText,

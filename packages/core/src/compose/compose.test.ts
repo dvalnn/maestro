@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { Diagnostic, HostNode, Ir } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import type { Bounds, Host, HostSetup, NodeKind } from "../host";
 import {
-	carrying,
 	composeWith,
 	DATA_ROOT,
 	fakeHost,

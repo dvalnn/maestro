@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { canonicalJson } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import pkg from "../package.json";
 import {
 	buildOf,
 	buildValid,
-	carrying,
 	context,
 	diagnose,
 	nodeOf,

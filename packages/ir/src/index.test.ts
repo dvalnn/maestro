@@ -1,22 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import fanoutFaninLoop from "../fixtures/fanout-fanin-loop.json";
 import guards from "../fixtures/guards-and-escalation.json";
+import { carrying } from "../fixtures/matchers";
 import minimal from "../fixtures/minimal.json";
 import { IR_VERSION, irSchema, MAX_TIMEOUT, parseIr } from "./index";
 
 const fixturesDir = `${import.meta.dir}/../fixtures`;
-
-/** Matches a non-blank text that holds every needle, in any order. */
-const carrying = (...needles: string[]) =>
-	expect.stringMatching(
-		new RegExp(
-			// A needle-less carrying still wants a non-blank text.
-			`(?=[\\s\\S]*\\S)${needles
-				.map((n) => `(?=[\\s\\S]*${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`)
-				.join("")}`,
-		),
-	);
 
 // Ajv's raw keywords for "no allowed shape matched", which a plain-words message never names.
 const AJV_KEYWORD = /\b(?:oneOf|anyOf)\b/;
@@ -1079,3 +1077,36 @@ test.each(["find", "parFind"])(
 		]);
 	},
 );
+
+test("packing ir omits the matcher module and carries no bun:test import", () => {
+	const dir = mkdtempSync(join(tmpdir(), "ir-pack-"));
+	try {
+		const pkgDir = resolve(import.meta.dir, "..");
+		const pack = Bun.spawnSync(
+			["bun", "pm", "pack", "--destination", dir, "--quiet"],
+			{ cwd: pkgDir },
+		);
+		expect(pack.exitCode).toBe(0);
+		const tgz = pack.stdout.toString().trim();
+		const list = Bun.spawnSync(["tar", "-tzf", tgz]);
+		expect(list.exitCode).toBe(0);
+		const entries = list.stdout.toString().trim().split("\n");
+		expect(entries).not.toContain("package/fixtures/matchers.ts");
+
+		const unpacked = join(dir, "unpacked");
+		mkdirSync(unpacked);
+		expect(Bun.spawnSync(["tar", "-xzf", tgz, "-C", unpacked]).exitCode).toBe(
+			0,
+		);
+		const bunTestImports = entries
+			.filter((entry) => entry.endsWith(".ts") || entry.endsWith(".js"))
+			.filter((entry) =>
+				/\b(?:from|import)\s*\(?\s*["']bun:test["']/.test(
+					readFileSync(join(unpacked, entry), "utf8"),
+				),
+			);
+		expect(bunTestImports).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});

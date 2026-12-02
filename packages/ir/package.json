@@ -16,6 +16,7 @@
 		"src",
 		"!**/*.test.ts",
 		"ir.schema.json",
-		"fixtures"
+		"fixtures",
+		"!fixtures/matchers.ts"
 	]
 }

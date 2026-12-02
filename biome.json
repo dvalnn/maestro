@@ -141,9 +141,10 @@
 										"group": [
 											"@maestro/**",
 											"!@maestro/ir",
+											"!@maestro/ir/fixtures/matchers",
 											"!@maestro/transcript"
 										],
-										"message": "core, sdk and render-* tests import ir and transcript alone."
+										"message": "core, sdk and render-* tests import ir, ir's test matchers and transcript alone."
 									},
 									{
 										"group": [
@@ -233,6 +234,45 @@
 			}
 		},
 		{
+			"includes": ["packages/host-repo/**/*.test.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": {
+							"level": "error",
+							"options": {
+								"patterns": [
+									{
+										"group": [
+											"@maestro/**",
+											"!@maestro/ir",
+											"!@maestro/ir/fixtures/matchers",
+											"!@maestro/core",
+											"!@maestro/core/**",
+											"!@maestro/host-repo-sdk/yaml",
+											"!@maestro/host-repo-sdk/call"
+										],
+										"message": "host-repo tests import core, ir, ir's test matchers, host-repo-sdk/yaml and host-repo-sdk/call alone."
+									},
+									{
+										"group": [
+											"../../*/src/**",
+											"../../*/fixtures/**",
+											"../../../*/src/**",
+											"../../../*/fixtures/**",
+											"../../../../*/src/**",
+											"../../../../*/fixtures/**"
+										],
+										"message": "Import another package by its name, never by a relative path."
+									}
+								]
+							}
+						}
+					}
+				}
+			}
+		},
+		{
 			"includes": ["packages/host-repo-sdk/**"],
 			"linter": {
 				"rules": {
@@ -281,6 +321,7 @@
 										"group": [
 											"@maestro/**",
 											"!@maestro/ir",
+											"!@maestro/ir/fixtures/matchers",
 											"!@maestro/sdk",
 											"!@maestro/sdk/**",
 											"!@maestro/core/**",
@@ -288,7 +329,7 @@
 											"!@maestro/host-repo/**",
 											"!@maestro/testkit"
 										],
-										"message": "host-repo-sdk tests import sdk, ir, core, host-repo and testkit."
+										"message": "host-repo-sdk tests import sdk, ir, ir's test matchers, core, host-repo and testkit."
 									},
 									{
 										"group": [

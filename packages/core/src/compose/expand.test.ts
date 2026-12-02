@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { IMPLICIT_OUT, settledSchema } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import type { CodeEntry, KeyFunction } from "../node";
-import {
-	carrying,
-	code,
-	composeWith,
-	HASH,
-	irOf,
-	loader,
-} from "./fixtures/support";
+import { code, composeWith, HASH, irOf, loader } from "./fixtures/support";
 
 const STRING = { type: "string" };
 const BOOLEAN = { type: "boolean" };

@@ -21,12 +21,12 @@ import {
 	parseIr,
 	TS_RUNTIME,
 } from "@maestro/ir";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import { type HarnessRequest, OUTBOX, type StubStep } from "../harness/index";
 import { openSession, openTarget } from "./store";
 import {
 	APPROVED,
 	agentOn,
-	carrying,
 	changed,
 	cleanup,
 	commitTo,

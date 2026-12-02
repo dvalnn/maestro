@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { buildOf, carrying, diagnose, nodeOf } from "./fixtures/context";
+import { carrying } from "@maestro/ir/fixtures/matchers";
+import { buildOf, diagnose, nodeOf } from "./fixtures/context";
 import { partKey } from "./fixtures/workers";
 import { hostNode } from "./host";
 import {
