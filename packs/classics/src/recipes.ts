@@ -36,6 +36,8 @@ import {
 	toMarkdown,
 	Upheld,
 } from "./index";
+import { task } from "./prompt";
+import PLAN from "./prompts/plan.md" with { type: "text" };
 
 type Held = ValueOf<typeof Upheld>;
 
@@ -302,7 +304,11 @@ export const planReview = composition(
 	},
 	() => {
 		const base = sealedBase();
-		const planned = planner({ label: "plan", task: REQUEST, lane: read(base) });
+		const planned = planner({
+			label: "plan",
+			task: task(REQUEST, PLAN),
+			lane: read(base),
+		});
 		return use(
 			panel,
 			{ change: base, spec: planned.out.plan },
