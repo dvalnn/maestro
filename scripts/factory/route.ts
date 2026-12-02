@@ -704,7 +704,11 @@ export const replyHow = (
 ) =>
 	`Reply \`@${login} ${questions.map((_, i) => `Q${i + 1}: …`).join(", ")}\`, then label ${label}.`;
 
-/** What `--request` takes: the number and title, the spec, then the ask. */
+/** The line that frames the ask in a request: intent, which the spec overrides. */
+export const ASK_LEAD =
+	"The owner's original intent, as written before triage. Where the spec above disagrees with it, the spec holds.";
+
+/** What `--request` takes: the number and title, the spec, then the ask under `ASK_LEAD`. */
 export const requestOf = (
 	{ number, title, body }: { number: number; title: string; body: string },
 	spec: Spec,
@@ -714,6 +718,8 @@ export const requestOf = (
 		"",
 		...requestedLines(spec),
 		"## The ask",
+		"",
+		ASK_LEAD,
 		"",
 		askOf(body),
 		"",

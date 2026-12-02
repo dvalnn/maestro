@@ -18,6 +18,7 @@ import { landing } from "./land";
 import { type Concert, maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
 import {
+	ASK_LEAD,
 	commentOf,
 	type Data,
 	dataOf,
@@ -981,7 +982,7 @@ const rejected = (reason: string): Result => ({
 const CACHED = "/cache/maestro-factory/i7";
 /** The `--request` of a build of issue `n`'s spec, before anything an encore is fed. */
 const requestFor = (n: number) =>
-	`# #${n} Greet by name\n\n#### Context\n\nGreet the first argument.\n\nSubject: \`feat: greet by name\`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n#### Touches\n\n- \`greet.sh\`\n\n## The ask\n\n${ASK}\n`;
+	`# #${n} Greet by name\n\n#### Context\n\nGreet the first argument.\n\nSubject: \`feat: greet by name\`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n#### Touches\n\n- \`greet.sh\`\n\n## The ask\n\n${ASK_LEAD}\n\n${ASK}\n`;
 
 /** `stored` with its spec written on main at `base`, and touching `touches` when given. */
 const written = (stored: Stored, base: string, touches?: string[]) => {

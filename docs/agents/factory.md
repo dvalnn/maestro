@@ -322,9 +322,10 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
 ### Build
 
 - **Build.** A ready ticket is built when its triage left a spec and it is no split's epic: `.maestro/slice.ts` with the
-  spec and the ask as `--request`, and its risk (Rules, Policy: Risk) as `--preset`, then the preset `area-<area>` when
-  the ticket has an `area/<area>` label and `.maestro/presets/area-<area>.yaml` exists, then the tick's own `--preset`s.
-  The ticket moves to `in-progress` as the perform starts.
+  spec and the ask as `--request`, the ask led by a line that frames it as the owner's original intent, which the spec
+  overrides, and its risk (Rules, Policy: Risk) as `--preset`, then the preset `area-<area>` when the ticket has an
+  `area/<area>` label and `.maestro/presets/area-<area>.yaml` exists, then the tick's own `--preset`s. The ticket moves
+  to `in-progress` as the perform starts.
 - **Tests first.** At medium and high risk, a `tester` on another model family first writes the tests that pin the
   spec's requirements at its public seam where a user or operator would see one break and no existing test covers it,
   mapping each requirement to its test (one test may serve several), with what that test misses, or marking it deferred
