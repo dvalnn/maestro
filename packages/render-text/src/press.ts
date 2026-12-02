@@ -39,7 +39,7 @@ export type Browsed = {
 };
 
 /** What input can ask for: each a key `press` takes; `quit` and `interrupt`, Ctrl-C, end the view as `ends` says. */
-export const INPUTS = [
+const INPUTS = [
 	"up",
 	"down",
 	"left",

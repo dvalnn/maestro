@@ -911,7 +911,7 @@ const parses = (text: string) => {
 };
 
 /** `text` highlighted as JSON when it is a JSON object or array, else in soft grey. */
-export function valueSegs(text: string): Seg[] {
+function valueSegs(text: string): Seg[] {
 	if (!JSON_START.test(text) || !parses(text)) return [[text, SOFT_GREY]];
 	return [...text.matchAll(JSON_TOKEN)].flatMap(tokenSegs);
 }

@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 import { code, composition, Text } from "@maestro/sdk";
 import { hostNode } from "@maestro/sdk/host";
-import { buildIr, composeIr, FAKE_TASK, shapeOf, stubConcert } from "./index";
+import { stubConcert } from "./concert";
+import { FAKE_TASK } from "./fake-host";
+import { buildIr, composeIr } from "./graph";
 
 const shout = (inputs: { text: string }) => ({
 	text: inputs.text.toUpperCase(),
@@ -12,13 +14,8 @@ const pipeline = composition("pipeline", { examples: [{}] }, () => {
 	return code(shout, { in: { text: drafted.out.text }, out: { text: Text() } });
 });
 
-test("buildIr and shapeOf report what a composition builds into", () => {
+test("buildIr names a code node's worker as an export of test.ts", () => {
 	const ir = buildIr(pipeline, {}, { shout });
-	expect(shapeOf(ir)).toEqual({
-		nodes: 2,
-		kinds: { [FAKE_TASK]: 1, code: 1 },
-		edges: { data: 1 },
-	});
 	expect(ir.nodes.find((n) => n.kind === "code")).toMatchObject({
 		worker: { module: "test.ts", export: "shout" },
 	});

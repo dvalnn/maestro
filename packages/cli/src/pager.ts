@@ -13,7 +13,7 @@ const SHELL_NOT_FOUND = 127;
 const NO_PAGER = "cat";
 
 /** The shell command of the pager `env` names, `PAGER` as git runs it; `undefined` when paging is off: `PAGER` is empty or `cat`. */
-export function pagerCommand(env: Environment): string | undefined {
+function pagerCommand(env: Environment): string | undefined {
 	const command = (env.PAGER ?? DEFAULT_PAGER).trim();
 	return command === "" || command === NO_PAGER ? undefined : command;
 }

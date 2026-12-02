@@ -18,7 +18,7 @@ import {
 	FAKE_TASK,
 	type FakeScript,
 	fakeHost,
-} from "./index";
+} from "./fake-host";
 
 const node: HostNode = {
 	id: "loop/step",

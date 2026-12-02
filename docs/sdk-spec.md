@@ -351,8 +351,7 @@ step. Severity is `error` or `warning`, and any error stops before any concert s
 SDK-08. The `@maestro/testkit` package offers:
 
 - A **fake host** with configurable node kinds and scripted outcomes, including reject-then-accept.
-- **Graph assertions.** `buildIr` builds a composition, `shapeOf` counts an IR's nodes, kinds and edges, and `composeIr`
-  gives the plan's bounds or the diagnostics.
+- **Graph assertions.** `buildIr` builds a composition, and `composeIr` gives the plan's bounds or the diagnostics.
 - **Stub concert.** `stubConcert` performs an IR over the real executor with scripted host nodes and stubbed code, for
   outcome propagation and resume tests. Its `rule` option rules on each approval request through the record, and without
   it each request is rejected with a reason that names the missing rule.

@@ -120,7 +120,7 @@ function requireSlug(milestone: string): void {
 		`${MILESTONE_KEY} or --milestone takes a slug of at most ${TOUR_MAX_LENGTH - masterclassTour("").length} characters, not '${milestone}'\nWrite it as lower-case words joined by hyphens, such as factory-self-build: a tour is <milestone>.i<issue>`,
 	);
 }
-export const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
+const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
 /** How a slice's agent reports it blocked (ADR 0012). */
 const BLOCKED = "blocked:";
 /** The states a slice's settle is routed in; on an issue the owner moved elsewhere it is parked. */

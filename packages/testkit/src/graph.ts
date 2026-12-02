@@ -23,28 +23,6 @@ const TEST_CORE_VALUES = {
 const TEST_MODULE = "test.ts";
 const ZERO_HASH = `sha256:${"0".repeat(64)}`;
 
-/** An IR's size by node kind and by edge kind. */
-export type Shape = {
-	nodes: number;
-	kinds: Readonly<Record<string, number>>;
-	edges: Readonly<Record<string, number>>;
-};
-
-const tally = (names: readonly string[]) => {
-	const counts: Record<string, number> = {};
-	for (const name of names) counts[name] = (counts[name] ?? 0) + 1;
-	return counts;
-};
-
-/** The node count of `ir`, and how many nodes and edges each kind has. */
-export function shapeOf(ir: Ir): Shape {
-	return {
-		nodes: ir.nodes.length,
-		kinds: tally(ir.nodes.map((n) => n.kind)),
-		edges: tally(ir.edges.map((e) => e.kind)),
-	};
-}
-
 /**
  * Builds `root` with `params` into its IR, naming each function of `code` as an export of `test.ts`.
  * @throws `BuildError` for any build diagnostic, `BUILD.unstable` when two builds differ.

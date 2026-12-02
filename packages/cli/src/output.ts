@@ -575,7 +575,7 @@ export const concertDoc = (
 	artifacts: string,
 ) => ({ ...resultDoc(id, result), ...spendOf(store, id), artifacts });
 
-export const isArtifactRef = (value: unknown): value is ArtifactRef =>
+const isArtifactRef = (value: unknown): value is ArtifactRef =>
 	isPlainObject(value) && typeof value.path === "string";
 
 /**

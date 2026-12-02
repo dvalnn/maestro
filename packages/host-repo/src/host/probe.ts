@@ -67,7 +67,7 @@ export function probeRequest(
 }
 
 /** How long a probe waits for the environment report before it stops the harness. */
-export const PROBE_TIMEOUT_MS = 60_000;
+const PROBE_TIMEOUT_MS = 60_000;
 const MS_PER_S = 1000;
 
 /** What a probe saw: the harness's environment report and the model's context window in tokens, each if reported. */

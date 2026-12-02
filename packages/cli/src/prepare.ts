@@ -593,7 +593,7 @@ export async function presetHint(
  * `diagnostics` with the fix of passing a preset where presets set what config left out. When several diagnostics left
  * settings out and some preset sets them all, those go last, each with the hint that names the presets; otherwise each is given the presets that set its own.
  */
-export async function withPresetFixes(
+async function withPresetFixes(
 	session: Session,
 	diagnostics: readonly Diagnostic[],
 ): Promise<Diagnostic[]> {

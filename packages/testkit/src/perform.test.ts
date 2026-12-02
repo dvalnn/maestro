@@ -59,14 +59,9 @@ import { planPanelIr } from "@maestro/sdk/fixtures/examples";
 import * as workers from "@maestro/sdk/fixtures/workers";
 import { hostNode } from "@maestro/sdk/host";
 import * as stdlib from "@maestro/sdk/stdlib";
-import {
-	buildIr,
-	FAKE_TASK,
-	type FakeScript,
-	fakeHost,
-	type StubOptions,
-	stubConcert,
-} from "./index";
+import { type StubOptions, stubConcert } from "./concert";
+import { FAKE_TASK, type FakeScript, fakeHost } from "./fake-host";
+import { buildIr } from "./graph";
 
 const FIXTURES = join(import.meta.dir, "../../ir/fixtures");
 const STRING = { type: "string" };

@@ -57,7 +57,7 @@ const SEGMENT = irSchema.$defs.name.pattern.slice(1, -1);
 /** A bare name, or `<pack id>/<name>`, each segment a pack id. */
 export const PROFILE_NAME = new RegExp(`^${SEGMENT}(?:/${SEGMENT})?$`);
 /** The `profiles` key whose entry applies to every profile its layer does not name, beneath the named entries. */
-export const ANY_PROFILE = "*";
+const ANY_PROFILE = "*";
 /** `<pack>/<composition id>/<seat>`, the key `seats` rebinds a seat by (ADR 0013). */
 const SEAT_KEY = new RegExp(`^${SEGMENT}/${SEGMENT}/${SEGMENT}$`);
 const OWNER_SEPARATOR = "/";

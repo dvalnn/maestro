@@ -89,7 +89,7 @@ export type Located = {
 export type Session = Located & { config: LoadedConfig };
 
 /** Where the data root of `deps`' environment keeps what a command reads and writes. Reads no config. */
-export function locate(deps: Deps): Located {
+function locate(deps: Deps): Located {
 	const root = placesOf(deps.env).dataRoot;
 	return {
 		deps,

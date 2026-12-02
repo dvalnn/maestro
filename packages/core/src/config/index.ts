@@ -688,14 +688,6 @@ export function sourceOf(
 	return (above[0] ?? sources.find((s) => within(path, s.path)))?.source;
 }
 
-/** What the layers beneath the flags gave the value at `path` a flag set, or undefined when none gave it. */
-export function underOf(
-	{ sources }: Composed,
-	path: KeyPath,
-): Under | undefined {
-	return sources.find((s) => s.path.join("\0") === path.join("\0"))?.under;
-}
-
 /** Where a value under check sits in the config, and how its diagnostics name it and the fix. */
 export type Placed = {
 	config: Pick<Composed, "sources">;
