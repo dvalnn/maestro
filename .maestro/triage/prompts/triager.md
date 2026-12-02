@@ -28,7 +28,8 @@ Then give the `ruling` reply field in exactly this shape, leaving out `what`, `r
 - `verdict`, the first that holds:
   - `duplicate` when a backlog issue already asks this one, with `duplicateOf`;
   - `needs-info` when you and the owner do not yet share what the change is for and what it must do, with those
-    questions;
+    questions. Any question for the owner means `needs-info`. The re-triage reads it under
+    `## Question by the tour manager` and the owner's answer under `## Reply by <author>`.
   - `direct` when the issue does not report broken behaviour, and the change is a small diff: at most {narrow} files, a
     simple task whose intent is clear, so a builder can do it and the owner review the PR, with `what`, `requirements`
     and `subject`. Risk does not bar it: code is as fine as docs. Prefer it whenever scouting and a spec would cost more
@@ -47,9 +48,9 @@ Then give the `ruling` reply field in exactly this shape, leaving out `what`, `r
   and no condition after it, such as `When <trigger>, the <system> shall <response>.` or
   `If <condition>, then the <system> shall <response>.`. Fold the ask's own acceptance into them.
 - `subject`, for `direct`: the commit subject, as `<type>(<scope>): <summary>`.
-- `groups`, for `plan`: at most {maxGroups}, one per line of inquiry, the most decisive first, numbered G1 on, each of
-  at most {groupSize} questions. Ask only what changes the plan, and settle yourself what one line settles; no group
-  when nothing needs asking.
+- `groups`, for `plan`: at most {maxGroups}, one per line of inquiry, not per file. Put the most decisive first,
+  numbered G1 on, each of at most {groupSize} questions. Ask only what changes the plan, and settle yourself what one
+  line settles; no group when nothing needs asking.
 - `questions`, for `needs-info`: shaped as the reply schema gives.
 - `ahead`, for `needs-info`: one line on what waits for the next round, beside `questions`.
 - `related`: the backlog issues it relates to.

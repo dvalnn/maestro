@@ -23,8 +23,8 @@ const mentionOf = (version: string) =>
 
 /** Files that name a version as history or as an example, never as the version maestro is at. */
 const HISTORICAL = new Set([
-	".maestro/profiles/release/notes-writer/instructions.md",
 	".maestro/release.ts",
+	".maestro/release/prompts/notes.md",
 	".maestro/release/bump.test.ts",
 	".maestro/release/bump.ts",
 	"docs/architecture.md",
