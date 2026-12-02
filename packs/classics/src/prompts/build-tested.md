@@ -6,8 +6,8 @@ pass.
 - A test that faithfully pins a flaw in the spec: stop and reply blocked, naming the requirement and the flaw.
 - Never weaken a test to make the build pass.
 
-For a requirement the map defers, write a test only for a branch, computation or fixed bug it adds, as your loop says.
-Put it in the test file that owns it, once the names it needs exist. Your report names each deferred requirement's test,
-or says it is met with no new test and why.
+For a requirement the map defers, write a test only for a branch, computation or fixed bug it adds, as `## The loop`
+says. Put it in the test file that owns it, once the names it needs exist. Your report names each deferred requirement's
+test, or says it is met with no new test and why.
 
 A pinned test's `misses` is yours to pin only on the same terms.

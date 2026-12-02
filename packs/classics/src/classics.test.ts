@@ -472,7 +472,7 @@ describe("build_then_repair", () => {
 	});
 });
 
-const TESTING = ["testing.md", "instructions.md"];
+const TESTING = ["instructions.md", "testing.md"];
 
 test.each([
 	["builder", TESTING],

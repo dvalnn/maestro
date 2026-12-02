@@ -4,10 +4,25 @@ A test pins one behaviour at a **seam**: the public boundary where a caller obse
 such as a function's interface, a command's output and exit code, or a module's exports. A good test reads as a line of
 the spec ("a refused input names its path") and survives any refactor that keeps the behaviour.
 
+## Earning a place
+
+A test is a cost: code every later change reads, runs and keeps in step. It earns that cost only by catching a break
+someone would hit that nothing else catches. Before writing a test no rule requires, answer three questions:
+
+- **Who is hurt?** Name the user, operator or caller who would see the break. If no one would, write no test.
+- **What fails already?** Read the tests at the seam. If one already fails on the break, or the type checker would,
+  extend its cases or write nothing.
+- **Is it ours?** A test covers this project's code, never its test support, a third-party tool, a library or its
+  config.
+
+When in doubt, write no test. Size decides only how a test is written, never whether a required one is. Never pin
+wording unless it is a contract: piped stdout, `--json`, a line something parses. Pass a literal rather than build a
+fixture; reuse a test's setup rather than copy it.
+
 ## Seams
 
-- Write down the seams under test before the first test: the ones the spec or the tester's `map` names. Each test sits
-  at one of them, so the effort lands on their critical paths and complex logic rather than on every edge case.
+- Write down the seams under test before the first test: the ones the spec names. Each test sits at one of them, so the
+  effort lands on their critical paths and complex logic rather than on every edge case.
 - Drive the behaviour through the seam and observe it through the same seam: create a user, then read it back through
   the interface, rather than querying the store behind it.
 

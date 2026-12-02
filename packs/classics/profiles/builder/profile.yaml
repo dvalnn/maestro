@@ -1,2 +1,2 @@
-instructions: [../testing.md, instructions.md]
+instructions: [instructions.md, ../testing.md]
 limits: { timeout: 45m, tokens: 30000000 }

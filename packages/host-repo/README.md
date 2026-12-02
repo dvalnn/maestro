@@ -410,7 +410,7 @@ bundle's `profiles/` for a pack's own. So profiles of one level share a file, an
 directory is a valid path. The profiles digest covers the shared files a winning profile names.
 
 A list under `instructions` is joined in order into the system prompt, so profiles of one namespace share a file
-(`[../testing.md, instructions.md]`) without copying it. A listed path outside the namespace directory is refused by
+(`[instructions.md, ../testing.md]`) without copying it. A listed path outside the namespace directory is refused by
 name at resolution, so a shadow made by copying a pack's `profiles/` keeps the files its instructions list.
 
 Config may set or append `instructions` files from anywhere, as an alternative to shadowing a pack's `profiles/`:

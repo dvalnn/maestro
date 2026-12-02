@@ -132,8 +132,8 @@ names, for a composition built on the pack to reuse.
 
 | Seat                | Profile                 | Reply or output  | Instructions                    |
 | ------------------- | ----------------------- | ---------------- | ------------------------------- |
-| `builder`           | `classics/builder`      | the lane         | `testing.md`, `instructions.md` |
-| `tester`            | `classics/tester`       | `map`: `TestMap` | `testing.md`, `instructions.md` |
+| `builder`           | `classics/builder`      | the lane         | `instructions.md`, `testing.md` |
+| `tester`            | `classics/tester`       | `map`: `TestMap` | `instructions.md`, `testing.md` |
 | `lens`              | `classics/lens`         | `findings`       | `instructions.md`[^lens]        |
 | `deepLens`          | `classics/deep-lens`    | `findings`       | the `lens` instructions         |
 | `topLens`           | `classics/top-lens`     | `findings`       | the `lens` instructions         |

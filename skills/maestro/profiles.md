@@ -32,7 +32,7 @@ share a file such as an attachment. Copy a pack's whole `profiles/` to shadow it
 `readOnly` is set only in config, as `profiles.<name>.readOnly`.
 
 `instructions` is a file or a list of files inside the namespace directory, joined in order into the system prompt, so
-seats of one namespace share a file: `instructions: [../testing.md, instructions.md]`. Guidance a seat follows goes
+seats of one namespace share a file: `instructions: [instructions.md, ../testing.md]`. Guidance a seat follows goes
 there, never in an attachment. `skills` is no profile field, and a profile setting it is refused.
 
 Config may also set or append `instructions` files from anywhere, such as

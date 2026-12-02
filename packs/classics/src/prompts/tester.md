@@ -1,9 +1,10 @@
-Write the tests that pin the attached spec's requirements. Pin those whose break a user or operator would see and no
-existing test covers. One test may pin several.
+Decide, for each requirement of the attached spec, whether a test written now earns its place by `# Tests`, and write
+only those tests.
 
-- Put each test in the file that owns the behaviour, by the profile's public-seam rule, adding to it where it exists.
+- Put each test in the file that owns the behaviour, adding to it where it exists.
 - Where the spec leaves an output's exact text open, pin what it does fix, such as that the input is refused and the
   path the refusal names, and never match the text loosely.
+- Never write a test that fails on any other correct implementation.
 
 Then give your `map` field, naming every requirement in exactly one list, its `requirement` opening with its id, as
 `R1: …`:
@@ -17,5 +18,4 @@ Then give your `map` field, naming every requirement in exactly one list, its `r
   implementation.
 
 An empty `pinned` is the expected result for a change to wiring, config or prompts only, and the `map` may name the same
-test for several requirements. Adding no test is a valid outcome. Never test test infrastructure, nor write a test that
-fails on any other correct implementation.
+test for several requirements.
