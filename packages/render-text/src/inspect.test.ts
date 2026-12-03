@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { type ConcertEvent, indexGraph } from "@maestro/ir";
 import { END_S, MID_S, PANEL_IR, panelEvents, START } from "./fixtures/panel";
-import {
-	type Held,
-	inspectorLines,
-	type Kept,
-	navigated,
-	selected,
-} from "./inspect";
-import { eventLine, painted, seen, type View } from "./live";
+import { type Held, type Kept, navigated, selected } from "./inspect";
+import { eventLine, seen, type View } from "./live";
 import { NAV } from "./press";
 
 const MS_PER_S = 1_000;
@@ -54,19 +48,21 @@ function inspected(
 	} = {},
 ) {
 	const events = panelEvents(settled ? undefined : at).filter(only);
-	const view = { ...viewOf(settled, at), columns };
-	const {
-		head,
-		events: lines,
-		count,
-	} = inspectorLines(PANEL_IR, seen(new Map(), events), view, key, {
-		events,
-		instances,
-	});
+	const view = { ...viewOf(settled, at), columns, rows: 200 };
+	const frame = navigated(
+		PANEL_IR,
+		seen(new Map(), events),
+		view,
+		new Map(),
+		{ ...NAV, inspect: { key, scroll: 0, tail: false } },
+		{ events, instances },
+	);
+	const bodyStart = frame.lines.length - frame.body - 2;
+	const rule = frame.lines.at(-2) ?? "";
 	return {
-		head: head.map((segs) => painted(segs, false, view.columns - 1)),
-		lines,
-		count,
+		head: frame.lines.slice(3, bodyStart),
+		lines: frame.lines.slice(bodyStart, -2).filter((line) => line !== ""),
+		count: Number(rule.match(/^── (\d+) events/)?.[1]),
 	};
 }
 
@@ -130,7 +126,7 @@ describe("selected", () => {
 	});
 });
 
-describe("inspectorLines", () => {
+describe("navigated", () => {
 	test.each<
 		[
 			what: string,
@@ -287,9 +283,7 @@ describe("inspectorLines", () => {
 			),
 		);
 	});
-});
 
-describe("navigated", () => {
 	const events = panelEvents(MID_S);
 	const held: Held = { events, instances: [] };
 	const drawn = (rows: number, tail: boolean) =>

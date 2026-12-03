@@ -285,7 +285,7 @@ function drawnOf(
  * `maestro art` that serves its artifacts. Any other row counts the instances under it by state, with tokens and span.
  * `held.events` only grows, so only the events new since the last call are drawn.
  */
-export function inspectorLines(
+function inspectorLines(
 	ir: Ir,
 	seen: Seen,
 	view: View,
