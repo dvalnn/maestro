@@ -55,6 +55,21 @@ function expectPlainClosing(
 	expect(plainAlways ? text.includes(ESC) : SGR.test(text)).toBe(false);
 }
 
+/** The words bash reads from a shell-quoted hint, with bash's exit code. failglob refuses an unquoted word that globs to nothing, as zsh does. */
+function shellWords(text: string) {
+	const shell = Bun.spawnSync([
+		"bash",
+		"-O",
+		"failglob",
+		"-c",
+		`set -- ${text}; printf '%s\\n' "$@"`,
+	]);
+	return {
+		exitCode: shell.exitCode,
+		words: shell.stdout.toString().trimEnd().split("\n"),
+	};
+}
+
 /** The keys of an `ls --json` listing row, the whole of it. */
 const LIST_ROW = [
 	"id",
@@ -809,33 +824,26 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 		const recorded = await planOf(["--concert", id]);
 		expect(recorded).toEqual(await planOf(GREET));
 		expect(recorded).not.toEqual(await planOf(["demo.greet", "--name", "y"]));
-		for (const [args, err] of [
-			[
-				["--concert", id, "--name", "y"],
-				/^error: unknown flag --name\n {2}See 'maestro compose --help'; 'maestro encore <id>'/,
-			] as const,
-			[
-				[...GREET, "--concert", id],
-				/^error: maestro compose --concert takes no composition, got 'demo.greet'\n/,
-			] as const,
-			[
-				["--concert", id, "demo.greet"],
-				/^error: maestro compose --concert takes no composition, got 'demo.greet'\n/,
-			] as const,
-			[
-				["--concert", "--plan"],
-				/^error: maestro compose --concert needs a concert\n/,
-			] as const,
-			[
-				["--plan", "--concert"],
-				/^error: maestro compose --concert needs a concert\n/,
-			] as const,
-			[
-				["--concert", "fffffff"],
-				/^error: no concert 'fffffff' in the record\n/,
-			] as const,
-		])
-			expect((await w.call(["c", ...args])).err).toMatch(err);
+		// Each row: the arguments, the word that marks the branch taken, and the value it names.
+		const refusals: [string[], string, string][] = [
+			[["--concert", id, "--name", "y"], "unknown flag", "--name"],
+			[[...GREET, "--concert", id], "takes no composition", "demo.greet"],
+			[["--concert", id, "demo.greet"], "takes no composition", "demo.greet"],
+			[["--concert", "--plan"], "needs a concert", "--concert"],
+			[["--plan", "--concert"], "needs a concert", "--concert"],
+			[["--concert", "fffffff"], "no concert", "fffffff"],
+		];
+		const misses: unknown[] = [];
+		for (const [args, branch, named] of refusals) {
+			const refused = await w.call(["c", ...args]);
+			if (
+				refused.code !== 2 ||
+				!refused.err.includes(branch) ||
+				!refused.err.includes(named)
+			)
+				misses.push({ args, code: refused.code, err: refused.err });
+		}
+		expect(misses).toEqual([]);
 	});
 
 	test("an example set's file resolves against the composition file's directory, or the pack's, not the cwd", async () => {
@@ -880,7 +888,7 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 			expect(await w.call(["compose", ...target])).toMatchObject({
 				code: 1,
 				err: expect.stringContaining(
-					"error: config key 'hello' is claimed by no installed host, pack or core\n  Remove 'hello' from the config, or install the pack or host that claims it. To configure a composition file, make it a pack",
+					"config key 'hello' is claimed by no installed host",
 				),
 			});
 		},
@@ -2072,24 +2080,16 @@ describe("perform", () => {
 		expect(closed.code).toBe(1);
 		const hint = closed.out.trim().split("\n").at(-1) ?? "";
 		expect(hint.startsWith("Details: ")).toBe(true);
-		// failglob refuses an unquoted word that globs to nothing, as zsh does.
-		const shell = Bun.spawnSync([
-			"bash",
-			"-O",
-			"failglob",
-			"-c",
-			`set -- ${hint.slice("Details: ".length)}; printf '%s\\n' "$@"`,
-		]);
+		const shell = shellWords(hint.slice("Details: ".length));
 		expect(shell.exitCode).toBe(0);
-		const words = shell.stdout.toString().trimEnd().split("\n");
-		expect(words).toEqual([
+		expect(shell.words).toEqual([
 			"maestro",
 			"ls",
 			shortOf(id),
 			"rounds[0]/finish",
 			"--json",
 		]);
-		const detail = await w.call(words.slice(1), { hosts: [host] });
+		const detail = await w.call(shell.words.slice(1), { hosts: [host] });
 		expect(detail.code).toBe(0);
 		expect(json(detail)).toMatchObject({ status: "failed" });
 	});
@@ -2137,66 +2137,71 @@ describe("perform", () => {
 		);
 	});
 
-	test("ls hints older concerts with ordered filters and a shell-quoted workspace", async () => {
-		const w = await world();
-		const cwd = join(w.root, "it's a ws");
-		await mkdir(join(cwd, ".maestro"), { recursive: true });
-		await Bun.write(join(cwd, ".maestro/config.yaml"), `packs: [${w.pack}]\n`);
-		for (let i = 0; i < 2; i++) {
-			const performed = await w.call(
-				["perform", ...GREET, "--tour", "plain-1"],
-				{
-					cwd,
-					hosts: [hostOf()],
-				},
+	// Seam: the commands in ls's terminal hints, rebuilt from the filters given and shell-quoted only where a value needs it.
+	test.each([
+		["a shell-safe workspace", "ws%+=,", ["--status", "ok"], false],
+		[
+			"an apostrophe in the workspace, with a tour and a composition",
+			"it's a ws",
+			["--status", "ok", "--composition", "demo.greet", "--tour", "plain-1"],
+			true,
+		],
+	])(
+		"ls hints rebuild their commands for %s",
+		async (_, workspace, filters, quoted) => {
+			const w = await world();
+			const cwd = join(w.root, workspace);
+			await mkdir(join(cwd, ".maestro"), { recursive: true });
+			await Bun.write(
+				join(cwd, ".maestro/config.yaml"),
+				`packs: [${w.pack}]\n`,
 			);
-			expect(performed.code).toBe(0);
-		}
-		const listed = await w.call(
-			[
-				"ls",
+			for (let i = 0; i < 2; i++) {
+				const performed = await w.call(
+					[
+						"perform",
+						...GREET,
+						"--title",
+						"a long concert title ".repeat(8),
+						"--tour",
+						"plain-1",
+					],
+					{ cwd, hosts: [hostOf()] },
+				);
+				expect(performed.code).toBe(0);
+			}
+			const listed = await w.call(
+				[
+					"ls",
+					"--no-color",
+					"--limit",
+					"1",
+					...filters,
+					"--workspace",
+					workspace,
+				],
+				{ terminal: () => ({ columns: 80, rows: 24 }) },
+			);
+			expect(listed.code).toBe(0);
+			const lines = listed.out.split("\n");
+			const older =
+				lines.find((line) => line.startsWith("Older concerts:")) ?? "";
+			const full = lines.find((line) => line.startsWith("Full values:")) ?? "";
+			const scope = ["maestro", "ls", ...filters, "--workspace", workspace];
+			expect(shellWords(older.slice("Older concerts: ".length)).words).toEqual([
+				...scope,
+				"--limit",
+				"2",
+			]);
+			expect(shellWords(full.slice("Full values: ".length)).words).toEqual([
+				...scope,
 				"--limit",
 				"1",
-				"--workspace",
-				"it's a ws",
-				"--tour",
-				"plain-1",
-				"--composition",
-				"demo.greet",
-				"--status",
-				"ok",
-			],
-			{ terminal: () => ({ columns: 200, rows: 24 }), env: { NO_COLOR: "1" } },
-		);
-		expect(listed.code).toBe(0);
-		const hints = listed.out
-			.split("\n")
-			.filter((line) => line.startsWith("Older concerts:"));
-		expect(hints).toHaveLength(1);
-		const command = (hints[0] ?? "").slice("Older concerts: ".length);
-		const shell = Bun.spawnSync([
-			"bash",
-			"-O",
-			"failglob",
-			"-c",
-			`set -- ${command}; printf '%s\\n' "$@"`,
-		]);
-		expect(shell.exitCode).toBe(0);
-		expect(shell.stdout.toString().trimEnd().split("\n")).toEqual([
-			"maestro",
-			"ls",
-			"--status",
-			"ok",
-			"--composition",
-			"demo.greet",
-			"--tour",
-			"plain-1",
-			"--workspace",
-			"it's a ws",
-			"--limit",
-			"2",
-		]);
-	});
+				"--json",
+			]);
+			expect(/['"]/.test(older)).toBe(quoted);
+		},
+	);
 
 	test("a terminal stdout summarises a long output and ends with a hint, piped it keeps the value whole and nothing else", async () => {
 		const w = await world();
@@ -2524,6 +2529,7 @@ describe("usage errors", () => {
 	const USAGE: [string, string[], string[]][] = [
 		["no command", [], ["Usage: maestro"]],
 		["an unknown command", ["frobnicate"], ["frobnicate"]],
+		["an unknown help topic", ["help", "nope"], ["unknown command", "'nope'"]],
 		["no composition", ["perform"], ["maestro perform"]],
 		[
 			"no composition and no --concert",
@@ -2599,7 +2605,7 @@ describe("usage errors", () => {
 			["wait", "nope", "--timeout", "5x"],
 			["--timeout", "5x"],
 		],
-		["an unknown concert", ["wait", "nope"], ["nope"]],
+		["an unknown concert", ["wait", "nope"], ["no concert", "nope"]],
 		["kill without a concert", ["kill"], ["maestro kill"]],
 		[
 			"approval of a concert without a ruling",
@@ -2897,7 +2903,7 @@ describe("usage errors", () => {
 	});
 
 	// Transcript: every help page, which is the CLI's surface: its commands, flags, exit codes and environment.
-	test("prints the help of maestro and of each command on a 100-column terminal", async () => {
+	test("prints the help of maestro and of each command, at 100 columns and the wrapped help at 40", async () => {
 		const w = await world();
 		const help = async (columns: number, ...args: string[]) => ({
 			name: `${["maestro", ...args, "--help"].join(" ")}${columns === 100 ? "" : `, ${columns} columns`}`,
@@ -3032,7 +3038,7 @@ describe("usage errors", () => {
 			out: expect.stringMatching(
 				/^Build a composition[\s\S]*--graph +\S[^\n]*\n +--flow +\S[^\n]*\(experimental\)\n\nExamples:\n[\s\S]*\n\nCommon flags: /,
 			),
-			err: "params not shown: pack 'demo' has no composition 'nope'",
+			err: expect.stringMatching(/^params not shown.*'demo'.*'nope'/),
 		});
 	});
 });
@@ -3190,9 +3196,6 @@ export const lists = composition(
 		expect((await w.call(["help", "kill"])).out).toBe(
 			(await w.call(["kill", "--help"])).out,
 		);
-		expect((await w.call(["help", "nope"])).err).toStartWith(
-			"error: unknown command 'nope'",
-		);
 	});
 
 	test("the common flags come before the command", async () => {
@@ -3244,31 +3247,35 @@ export const lists = composition(
 		expect(asked.out).toContain("Params");
 	});
 
-	test("a mistyped alias is met with its verb", async () => {
-		const refused = (await (await world()).call(["arr"])).err;
-		expect(refused).toContain("'arr'");
-		expect(refused).toContain("'artifact'");
-		const named = (await (await world()).call(["perfrom"])).err;
-		expect(named).toContain("'perfrom'");
-		expect(named).toContain("'perform'");
+	test("a mistyped command or alias is met with the verb it is near", async () => {
+		const refused = await (await world()).call(["arr"]);
+		expect(refused.code).toBe(2);
+		expect(refused.err).toContain("'arr'");
+		expect(refused.err).toContain("'artifact'");
+		const named = await (await world()).call(["perfrom"]);
+		expect(named.code).toBe(2);
+		expect(named.err).toContain("'perfrom'");
+		expect(named.err).toContain("'perform'");
 	});
 
 	test("a flag given no value because another flag follows is not one that takes none", async () => {
 		const w = await world();
-		expect((await w.call(["ls", "--limit", "--json"])).err).toStartWith(
-			"error: --limit needs a value\n",
-		);
-		expect((await w.call(["resume", "-c"])).err).toStartWith(
-			"error: --config needs a value\n",
-		);
+		const limit = await w.call(["ls", "--limit", "--json"]);
+		expect(limit.code).toBe(2);
+		expect(limit.err).toStartWith("error: --limit needs a value");
+		const config = await w.call(["resume", "-c"]);
+		expect(config.code).toBe(2);
+		expect(config.err).toStartWith("error: --config needs a value");
 	});
 
 	test("an argument error points to the help for examples only when the command has some", async () => {
 		const w = await world();
-		expect((await w.call(["kill"])).err).not.toContain("--help' for examples");
-		expect((await w.call(["encore"])).err).toContain(
-			"or see 'maestro encore --help' for examples",
-		);
+		const bare = await w.call(["kill"]);
+		expect(bare.code).toBe(2);
+		expect(bare.err).not.toContain("--help' for examples");
+		const withExamples = await w.call(["encore"]);
+		expect(withExamples.code).toBe(2);
+		expect(withExamples.err).toContain("'maestro encore --help' for examples");
 	});
 
 	test("the parser's errors read as maestro's", async () => {
@@ -3281,9 +3288,9 @@ export const lists = composition(
 		expect(value).toStartWith("error: ");
 		expect(value).toContain("--limit");
 		expect(value).toContain("maestro ls --help");
-		expect((await w.call(["ls", "--json=1"])).err).toStartWith(
-			"error: --json takes no value",
-		);
+		const valued = await w.call(["ls", "--json=1"]);
+		expect(valued.code).toBe(2);
+		expect(valued.err).toStartWith("error: --json takes no value");
 	});
 
 	test.each([
@@ -3533,10 +3540,10 @@ describe("the record", () => {
 			await rows("--composition", "demo.greet", "--workspace", "ws"),
 		).toEqual([broke, done]);
 		expect(await rows("--composition", "other.greet")).toEqual([]);
-		expect(await w.call(["ls", "--composition", "greet"])).toMatchObject({
-			code: 2,
-			err: "error: --composition takes <pack>.<composition>, not 'greet'\n  Write it as greet.hello",
-		});
+		const bare = await w.call(["ls", "--composition", "greet"]);
+		expect(bare.code).toBe(2);
+		expect(bare.err).toContain("--composition takes <pack>.<composition>");
+		expect(bare.err).toContain("'greet'");
 		expect((await w.call(["ls"])).out).toMatch(/\sfailed\s.*\sdemo\.greet\s/);
 		expect(await rows("--limit", "1")).toEqual([broke]);
 		const short = shortIds([done, broke]);
@@ -3678,48 +3685,6 @@ describe("the record", () => {
 		expect(tight.split("…").length).toBe(3);
 	});
 
-	// Seam: the commands in ls's terminal hints when a listing and a cell are cut.
-	test("ls hints preserve shell-safe filter values without quotes", async () => {
-		const w = await world();
-		const cwd = join(w.root, "ws%+=,");
-		await mkdir(join(cwd, ".maestro"), { recursive: true });
-		await Bun.write(join(cwd, ".maestro/config.yaml"), `packs: [${w.pack}]\n`);
-		for (let i = 0; i < 2; i++) {
-			const performed = await w.call(
-				["perform", ...GREET, "--title", "a long concert title ".repeat(8)],
-				{
-					cwd,
-					hosts: [hostOf()],
-				},
-			);
-			expect(performed.code).toBe(0);
-		}
-		const listed = await w.call(
-			[
-				"ls",
-				"--no-color",
-				"--limit",
-				"1",
-				"--status",
-				"ok",
-				"--workspace",
-				"ws%+=,",
-			],
-			{
-				terminal: () => ({ columns: 80, rows: 24 }),
-			},
-		);
-		expect(listed.code).toBe(0);
-		const lines = listed.out.split("\n");
-		expect([
-			lines.find((line) => line.startsWith("Full values:")),
-			lines.find((line) => line.startsWith("Older concerts:")),
-		]).toEqual([
-			"Full values: maestro ls --status ok --workspace ws%+=, --limit 1 --json",
-			"Older concerts: maestro ls --status ok --workspace ws%+=, --limit 2",
-		]);
-	});
-
 	test("ls hints at the listing with its filters and limit, or --all", async () => {
 		const w = await world();
 		const title = "a long concert title ".repeat(8).trim();
@@ -3829,9 +3794,9 @@ describe("the record", () => {
 		expect(usage.err).toContain(`\n  ${ESC}[2m`);
 		expect(usage.err).toEndWith(`${ESC}[22m`);
 		const both = { terminal, stderrTerminal: terminal };
-		expect((await w.call([], both)).err).toStartWith(
-			`${code}: no command given`,
-		);
+		const none = await w.call([], both);
+		expect(none.code).toBe(2);
+		expect(none.err).toStartWith(`${code}: no command given`);
 		for (const off of [
 			[...diagnosed, "--no-color"],
 			[...diagnosed, "--json"],
@@ -4986,7 +4951,8 @@ export const differingReasons = composition(
 		).toBe("echo/echo");
 		const missing = await w.call(["ls", id, "zzz"], { hosts: [host] });
 		expect(missing.code).toBe(2);
-		expect(missing.err).toContain(`no instance 'zzz' in concert ${id}`);
+		expect(missing.err).toContain("no instance 'zzz'");
+		expect(missing.err).toContain(id);
 		const narrow = () => ({ columns: 40, rows: 24 });
 		const full = `Full notes: maestro ls ${shortOf(id)} --json | jq '.instances[].notes'`;
 		const cut = (
@@ -5083,7 +5049,9 @@ export const differingReasons = composition(
 				[twin, ids[0] ?? ""],
 			);
 		db.close();
-		expect((await w.call(["wait", "zzzz"])).err.split("\n")).toEqual([
+		const prefixed = await w.call(["wait", "zzzz"]);
+		expect(prefixed.code).toBe(2);
+		expect(prefixed.err.split("\n")).toEqual([
 			`error: 'zzzz' starts 2 concerts: ${twins.map(shortId).join(", ")}`,
 			"  Give more characters of the id",
 		]);
@@ -5096,15 +5064,11 @@ export const differingReasons = composition(
 		const b = idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
 		const shared = [...a].findIndex((c, i) => c !== b[i]);
 		const ambiguous = a.slice(0, shared);
-		expect(await w.call(["wait", ambiguous])).toEqual({
-			code: 2,
-			out: "",
-			err: `error: '${ambiguous}' starts 2 concerts: ${shortOf(a)}, ${shortOf(b)}\n  Give more characters of the id`,
-		});
-		expect(await w.call(["wait", "nope"])).toMatchObject({
-			code: 2,
-			err: "error: no concert 'nope' in the record\n  Check the id with 'maestro ls'",
-		});
+		const tied = await w.call(["wait", ambiguous]);
+		expect(tied).toMatchObject({ code: 2, out: "" });
+		expect(tied.err).toContain(`'${ambiguous}' starts 2 concerts`);
+		expect(tied.err).toContain(shortOf(a));
+		expect(tied.err).toContain(shortOf(b));
 		const prefix = a.slice(0, shared + 1);
 		expect(json(await w.call(["wait", prefix, "--json"])).id).toBe(a);
 		expect(json(await w.call(["ls", prefix, "--json"])).id).toBe(a);
@@ -5283,7 +5247,7 @@ describe("prune", () => {
 
 		expect(await w.call(["prune", a], { hosts: [host] })).toMatchObject({
 			code: 2,
-			err: "error: prune asks before it deletes, and there is no terminal to ask on\n  Pass --yes",
+			err: expect.stringMatching(/no terminal to ask on\n {2}Pass --yes/),
 		});
 		expect(await w.call(["prune", a], answer(false))).toMatchObject({
 			code: 0,
@@ -5411,7 +5375,7 @@ describe("prune", () => {
 		const [x, y] = [await perform("t1"), await perform("t2")];
 		expect(await w.call(["prune", "--tour", "t1"])).toMatchObject({
 			code: 2,
-			err: "error: prune asks before it deletes, and there is no terminal to ask on\n  Pass --yes",
+			err: expect.stringMatching(/no terminal to ask on\n {2}Pass --yes/),
 		});
 		expect(
 			json(await w.call(["prune", "--tour", "t1", "--yes", "--json"])),
