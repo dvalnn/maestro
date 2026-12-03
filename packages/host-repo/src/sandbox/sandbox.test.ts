@@ -248,10 +248,15 @@ describe("secrets", () => {
 			argv: [
 				"sh",
 				"-c",
-				`echo "key=$API_KEY"; echo "{\\"k\\":\\"$API_KEY\\"}"; echo "err $API_KEY" >&2; sleep 1`,
+				`echo "key=$API_KEY"; echo "{\\"k\\":\\"$API_KEY\\"}"; echo "err $API_KEY" >&2; echo up; while :; do sleep 1; done`,
 			],
 			secrets: { API_KEY: secret },
 		});
+		const out: string[] = [];
+		for await (const l of p.stdout) {
+			out.push(l);
+			if (l === "up") break;
+		}
 		const pids = runProcesses(p.id);
 		expect(pids.length).toBeGreaterThan(0);
 		expect(
@@ -259,8 +264,7 @@ describe("secrets", () => {
 				readFileSync(`/proc/${pid}/cmdline`, "latin1").includes("sk-live"),
 			),
 		).toEqual([]);
-		const out: string[] = [];
-		for await (const l of p.stdout) out.push(l);
+		await p.kill();
 		const exit = await p.exited;
 		const logs = JSON.stringify([out, exit.stderr]);
 		expect(logs).not.toContain("sk-live");
