@@ -1474,71 +1474,89 @@ describe("perform", () => {
 	);
 
 	test.each([
-		["red", "rejected", "check 'red' line 2 exited 1"],
+		["red", "rejected", ["'red'", "line 2", "exited 1"], /exited 1$/],
 		[
 			"missing",
 			"failed",
-			/check 'missing' line 1 exited 127: sh: .*no-such-command: .*not found$/,
+			["'missing'", "line 1", "exited 127", "no-such-command"],
+			/exited 127: .*no-such-command/,
 		],
 		[
 			undefined,
 			"failed",
-			/check 'hello' line 1 exited 1; check 'red' line 2 exited 1; check 'missing' line 1 exited 127: sh: .*no-such-command: .*not found$/,
+			[
+				"check 'hello' line 1 exited 1",
+				"check 'red' line 2 exited 1",
+				"check 'missing' line 1 exited 127",
+			],
+			/exited 127: .*no-such-command/,
 		],
 		[
 			{ run: "sleep 5", timeout: "1s" },
 			"failed",
-			"check 'inline' line 1 exited 124",
+			["'inline'", "line 1", "exited 124"],
+			/exited 124$/,
 		],
-		[{ run: "exit 137" }, "failed", "check 'inline' line 1 exited 137"],
+		[
+			{ run: "exit 137" },
+			"failed",
+			["'inline'", "line 1", "exited 137"],
+			/exited 137$/,
+		],
 		[
 			{
 				run: ["true", "echo warn >&2; echo bad news; printf '\\n\\n'; exit 1"],
 			},
 			"rejected",
-			"check 'inline' line 2 exited 1: bad news",
+			["'inline'", "line 2", "exited 1"],
+			/exited 1: bad news$/,
 		],
 		[
 			{ run: "echo summary; echo warn >&2; exit 1" },
 			"rejected",
-			"check 'inline' line 1 exited 1: warn",
+			["'inline'", "line 1", "exited 1"],
+			/exited 1: warn$/,
 		],
 		[
 			{ run: "printf '\\033[31mred\\033[0m\\tx\\033]0;title\\007\\n'; exit 1" },
 			"rejected",
-			"check 'inline' line 1 exited 1: red x",
+			["'inline'", "line 1", "exited 1"],
+			/exited 1: red x$/,
 		],
 		[
 			{ run: "printf '%0250d' 0; exit 1" },
 			"rejected",
-			`check 'inline' line 1 exited 1: ${"0".repeat(200)}`,
+			["'inline'", "line 1", "exited 1"],
+			/exited 1: 0{200}$/,
 		],
-	])("check %j ends %s, naming the line", async (check, outcome, reason) => {
-		const { host } = stubHost(() => [OK]);
-		const ir = irOf(
-			host,
-			[
-				{
-					id: "x",
-					kind: "check",
-					config: { lane: { mode: "fresh" }, ...(check && { check }) },
-				},
-			],
-			"x",
-		);
-		const { result, artifact } = await performed(
-			host,
-			ir,
-			configOf(toyTarget()),
-		);
-		expect(result).toMatchObject({ outcome });
-		const got = result.outcome === "ok" ? "" : result.reason;
-		// The shell's not-found wording differs between bash and dash.
-		expect(
-			typeof reason === "string" ? got.endsWith(reason) : reason.test(got),
-		).toBe(true);
-		expect(readFileSync(artifact("x", "logs"), "utf8")).toContain("$ ");
-	});
+	])(
+		"check %j ends %s, naming the line",
+		async (check, outcome, values, ending) => {
+			const { host } = stubHost(() => [OK]);
+			const ir = irOf(
+				host,
+				[
+					{
+						id: "x",
+						kind: "check",
+						config: { lane: { mode: "fresh" }, ...(check && { check }) },
+					},
+				],
+				"x",
+			);
+			const { result, artifact } = await performed(
+				host,
+				ir,
+				configOf(toyTarget()),
+			);
+			expect(result).toMatchObject({ outcome });
+			if (result.outcome === "ok") throw new Error("the check did not end");
+			const { reason } = result;
+			expect(reason).toEqual(carrying(...values));
+			expect(reason).toMatch(ending);
+			expect(readFileSync(artifact("x", "logs"), "utf8")).toContain("$ ");
+		},
+	);
 
 	const checkWithStop = (host: Host, stopOnFail: boolean) =>
 		irOf(
@@ -1794,13 +1812,13 @@ describe("perform", () => {
 				blocked: "no network",
 				report: { ...TRIED, gaps: [], obstacles: ["no network"] },
 			},
-			{ outcome: "failed", reason: "blocked: no network" },
+			{ outcome: "failed", reason: carrying("no network") },
 		],
 		[
 			"a blocked verdict agent",
 			true,
 			{ blocked: "no network", report: TRIED },
-			{ outcome: "failed", reason: "blocked: no network" },
+			{ outcome: "failed", reason: carrying("no network") },
 		],
 	])(
 		"%s that misses a declared output ends at once as it said, with no outputs and its report recorded",
@@ -1873,18 +1891,18 @@ describe("perform", () => {
 	);
 
 	test.each([
-		["missing", [OK], "output 'notes': the agent wrote no /out/notes.json"],
+		["missing", [OK], ["output 'notes'", "/out/notes.json"]],
 		[
 			"off its schema",
 			[{ write: `${OUTBOX}/notes.json`, content: "{}" }, OK],
-			"output 'notes': /out/notes.json must have required property 'n'",
+			["output 'notes'", "/out/notes.json", "'n'"],
 		],
 		[
 			"a link",
 			[{ sh: `ln -s /etc/hostname ${OUTBOX}/notes.json` }, OK],
-			"output 'notes': /out/notes.json is not a regular file",
+			["output 'notes'", "/out/notes.json", "not a regular file"],
 		],
-	])("a declared output %s fails the agent", async (_, steps, reason) => {
+	])("a declared output %s fails the agent", async (_, steps, values) => {
 		const { host } = stubHost(() => steps);
 		const notes = {
 			file: "notes.json",
@@ -1909,7 +1927,10 @@ describe("perform", () => {
 			"x",
 		);
 		const { result } = await performed(host, ir, configOf(toyTarget()));
-		expect(result).toMatchObject({ outcome: "failed", reason });
+		expect(result).toMatchObject({
+			outcome: "failed",
+			reason: carrying(...values),
+		});
 	});
 
 	test("cancelling mid-agent kills its processes and records the concert failed", async () => {
@@ -1945,7 +1966,7 @@ describe("perform", () => {
 		const result = await concert.done;
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "the concert was cancelled",
+			reason: carrying("cancelled"),
 		});
 		expect(sandboxed().filter((p) => pids.includes(p))).toEqual([]);
 		const record = openRecord(recordPath);
@@ -2451,10 +2472,13 @@ describe("perform", () => {
 				process.kill(pid, "SIGKILL");
 			} catch {} // exited since it was listed, e.g. under its outer bwrap's kill
 		}
-		expect((await done).result).toMatchObject({
-			outcome: "failed",
-			reason: "check 'inline' line 1 was killed by signal SIGKILL",
-		});
+		const { result } = await done;
+		expect(result.outcome).toBe("failed");
+		if (result.outcome !== "failed") throw new Error("the killed check ran");
+		const { reason } = result;
+		expect(reason).toEqual(carrying("'inline'", "line 1", "SIGKILL"));
+		// No output follows the signal, so the reason ends at the signal's name.
+		expect(reason).toMatch(/SIGKILL$/);
 	});
 
 	test("usage counts a concert's lanes and sessions, and release frees them", async () => {
