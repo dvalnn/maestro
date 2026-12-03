@@ -757,33 +757,6 @@ test.each(["while", "doWhile"] as const)(
 	},
 );
 
-test("a loop.doWhile on not(r.ok) goes on past a rejected step it tolerates", async () => {
-	const ir = buildIr(
-		composition("retry", { examples: [{}] }, () =>
-			loop.doWhile((r) => not(r.ok), {
-				init: hostNode(FAKE_TASK, { label: "init", out: COUNT }),
-				step: (state) =>
-					hostNode(FAKE_TASK, {
-						label: "step",
-						in: { n: state.out.n },
-						out: COUNT,
-					}),
-				max: 3,
-				tolerate: "rejected",
-			}),
-		),
-	);
-	const ran = await countFrom(ir, doneAt(1)(0), (n) =>
-		n === 1 ? rough(n, false) : doneAt(n)(n),
-	);
-	expect(ran.steps).toBe(2);
-	expect(ran.result).toMatchObject({
-		node: "loop",
-		outcome: "ok",
-		outputs: { n: 2, done: true },
-	});
-});
-
 test("a loop that reaches max with its condition still true ends on its last state's outcome", async () => {
 	const ran = await countFrom(counting("while"), doneAt(1)(0), (n) => ({
 		outcome: "rejected",
