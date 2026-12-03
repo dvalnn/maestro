@@ -145,4 +145,7 @@ Every doc follows these when rewritten:
 - Prose in plain English, by `.maestro/prompts/_plain.md`. `just lint` holds each doc to its sentence and paragraph
   limits (`scripts/plain-english.ts`); a doc's count can only fall below `scripts/plain-english-baseline.json`. Lint
   lowers that baseline itself with `--update`.
+  - For a file over its baseline, lint prints only the findings that HEAD lacks.
+  - It then adds `<n> more already in HEAD` for the rest.
+  - When HEAD lacks none, or git cannot show the file, lint prints every finding and no count.
 - Lines reflowed to 120 characters.

@@ -200,6 +200,23 @@ async function cli(dir: string, ...args: string[]) {
 	return { code, out, err };
 }
 
+function commitCheckout(dir: string) {
+	const result = Bun.spawnSync(
+		[
+			"git",
+			"-c",
+			"user.name=Tester",
+			"-c",
+			"user.email=test@example.com",
+			"commit",
+			"-qm",
+			"initial",
+		],
+		{ cwd: dir },
+	);
+	expect(result.exitCode).toBe(0);
+}
+
 test("a non-object baseline is refused and names the baseline file", async () => {
 	for (const baseline of ["[1]", "null", '"text"', "1", "true"]) {
 		const dir = checkout(baseline, {});
@@ -285,6 +302,71 @@ test("the command prints every finding of a file above its baseline", async () =
 	expect(result.code).toBe(1);
 	expect(result.err).toContain("a.md:1:");
 	expect(result.err).toContain("a.md:5:");
+});
+
+test("a new long sentence is shown instead of findings already in HEAD", async () => {
+	const dir = checkout('{"a.md": 1}\n', { "a.md": `${words(26)}.\n` });
+	commitCheckout(dir);
+	writeFileSync(
+		join(dir, "a.md"),
+		`${words(13)}\n${words(13)}.\n\n${words(27)}.\n`,
+	);
+	const result = await cli(dir);
+	expect(result.code).toBe(1);
+	expect(result.err).not.toContain("a.md:1:");
+	expect(result.err).toContain("a.md:4:");
+	expect(result.err).toContain("1 more already in HEAD");
+});
+
+test("a repeated finding is new when HEAD has fewer copies", async () => {
+	const sentence = `${words(26)}.\n`;
+	const dir = checkout('{"a.md": 1}\n', { "a.md": sentence });
+	commitCheckout(dir);
+	writeFileSync(join(dir, "a.md"), `${sentence}\n${sentence}`);
+	const result = await cli(dir);
+	expect(result.code).toBe(1);
+	expect(
+		["a.md:1:", "a.md:3:"].filter((location) => result.err.includes(location)),
+	).toHaveLength(1);
+	expect(result.err).toContain("1 more already in HEAD");
+});
+
+test("a paragraph pushed past six sentences is shown instead of findings already in HEAD", async () => {
+	const dir = checkout('{"a.md": 1}\n', {
+		"a.md": `${words(26)}.\n\nA. B. C. D. E. F.\n`,
+	});
+	commitCheckout(dir);
+	writeFileSync(join(dir, "a.md"), `${words(26)}.\n\nA. B. C. D. E. F. G.\n`);
+	const result = await cli(dir);
+	expect(result.code).toBe(1);
+	expect(result.err).not.toContain("a.md:1:");
+	expect(result.err).toContain("a.md:3:");
+	expect(result.err).toContain("1 more already in HEAD");
+});
+
+test("all findings are shown when HEAD lacks none", async () => {
+	const dir = checkout("{}\n", {
+		"a.md": `${words(26)}.\n\n${words(27)}.\n`,
+	});
+	commitCheckout(dir);
+	const result = await cli(dir);
+	expect(result.code).toBe(1);
+	expect(result.err).toContain("a.md:1:");
+	expect(result.err).toContain("a.md:3:");
+	expect(result.err).not.toContain("already in HEAD");
+});
+
+test("a new tracked file shows all its findings", async () => {
+	const dir = checkout("{}\n", {});
+	commitCheckout(dir);
+	writeFileSync(join(dir, "new.md"), `${words(26)}.\n\n${words(27)}.\n`);
+	expect(Bun.spawnSync(["git", "add", "new.md"], { cwd: dir }).exitCode).toBe(
+		0,
+	);
+	const result = await cli(dir);
+	expect(result.code).toBe(1);
+	expect(result.err).toContain("new.md:1:");
+	expect(result.err).toContain("new.md:3:");
 });
 
 test("update lowers the baseline file, drops finished entries and formats stably", async () => {

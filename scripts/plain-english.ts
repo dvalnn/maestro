@@ -9,10 +9,12 @@ const BASELINE = "scripts/plain-english-baseline.json";
 /** A long sentence or paragraph, by the line where it starts. */
 export type Finding = {
 	line: number;
-	kind: "sentence" | "paragraph";
-	words?: number;
-	sentences?: number;
-};
+	/** The sentence or paragraph with its whitespace collapsed. */
+	text: string;
+} & (
+	| { kind: "sentence"; words: number }
+	| { kind: "paragraph"; sentences: number }
+);
 
 type Part = { line: number; text: string };
 
@@ -106,7 +108,9 @@ function paragraphs(source: string): Part[][] {
 }
 
 /** Splits a paragraph into sentences, each with the line it starts on. */
-function sentences(paragraph: Part[]): { line: number; words: number }[] {
+function sentences(
+	paragraph: Part[],
+): { line: number; words: number; text: string }[] {
 	let joined = "";
 	const starts: { offset: number; line: number }[] = [];
 	for (const part of paragraph) {
@@ -118,14 +122,18 @@ function sentences(paragraph: Part[]): { line: number; words: number }[] {
 		for (const s of starts) if (s.offset <= offset) line = s.line;
 		return line;
 	};
-	const found: { line: number; words: number }[] = [];
+	const found: { line: number; words: number; text: string }[] = [];
 	let start = 0;
 	const flushSentence = (end: number) => {
 		const piece = joined.slice(start, end);
 		const words = piece.split(/\s+/).filter(Boolean);
 		if (words.length) {
 			const lead = piece.length - piece.trimStart().length;
-			found.push({ line: lineAt(start + lead), words: words.length });
+			found.push({
+				line: lineAt(start + lead),
+				words: words.length,
+				text: words.join(" "),
+			});
 		}
 		start = end;
 	};
@@ -143,11 +151,17 @@ export function findings(source: string): Finding[] {
 		const split = sentences(paragraph);
 		for (const s of split)
 			if (s.words > MAX_WORDS)
-				found.push({ line: s.line, kind: "sentence", words: s.words });
+				found.push({
+					line: s.line,
+					kind: "sentence",
+					text: s.text,
+					words: s.words,
+				});
 		if (split.length > MAX_SENTENCES)
 			found.push({
 				line: split[0]?.line ?? 0,
 				kind: "paragraph",
+				text: split.map((s) => s.text).join(" "),
 				sentences: split.length,
 			});
 	}
@@ -241,10 +255,39 @@ export async function lowered(root: string, baseline: Baseline) {
 	return next;
 }
 
+/** The findings of `file` at HEAD in `root`, or none when git cannot show it. */
+function headFindings(root: string, file: string): Finding[] {
+	const result = Bun.spawnSync(["git", "show", `HEAD:${file}`], { cwd: root });
+	return result.exitCode === 0 ? findings(result.stdout.toString()) : [];
+}
+
+/** The findings HEAD lacks, with the count HEAD already has; every finding when HEAD lacks none. */
+export function newSince(root: string, file: string, list: Finding[]) {
+	const left = new Map<string, number>();
+	const keyOf = (f: Finding) => `${f.kind}:${f.text}`;
+	for (const f of headFindings(root, file))
+		left.set(keyOf(f), (left.get(keyOf(f)) ?? 0) + 1);
+	const fresh = list.filter((f) => {
+		const n = left.get(keyOf(f)) ?? 0;
+		if (n > 0) left.set(keyOf(f), n - 1);
+		return n === 0;
+	});
+	if (!fresh.length) return { shown: list, known: 0 };
+	return { shown: fresh, known: list.length - fresh.length };
+}
+
 const describe = (f: Finding) =>
 	f.kind === "sentence"
 		? `a sentence of ${f.words} words, over ${MAX_WORDS}`
 		: `a paragraph of ${f.sentences} sentences, over ${MAX_SENTENCES}`;
+
+/** The report lines of one file above its baseline. */
+function report(root: string, file: string, list: Finding[]) {
+	const { shown, known } = newSince(root, file, list);
+	const lines = shown.map((x) => `  ${file}:${x.line}: ${describe(x)}`);
+	if (known) lines.push(`  ${file}: ${known} more already in HEAD`);
+	return lines;
+}
 
 if (import.meta.main) {
 	const root = resolve(import.meta.dir, "..");
@@ -271,11 +314,7 @@ if (import.meta.main) {
 		if (files.length) {
 			console.error(
 				`docs prose over the Plain English limits (.maestro/prompts/_plain.md), above the baseline:\n${files
-					.flatMap((f) =>
-						(over[f] as Finding[]).map(
-							(x) => `  ${f}:${x.line}: ${describe(x)}`,
-						),
-					)
+					.flatMap((f) => report(root, f, over[f] as Finding[]))
 					.join("\n")}\nShorten the prose; --update only lowers the baseline`,
 			);
 			process.exit(EXIT_FOUND);
