@@ -3053,10 +3053,16 @@ describe("help and color", () => {
 		expect(usage.match(/--[a-z][a-z-]*/g) ?? []).toContain("--all");
 	});
 
-	// Seam: `prune --help` on a 40-column terminal, narrower than the flag column plus the old 20-cell minimum.
+	// Seam: root and prune help on a 40-column terminal.
 	test("--help on a 40-column terminal keeps every line within the width", async () => {
 		const w = await world();
 		const terminal = () => ({ columns: 40, rows: 24 });
+		const root = stripVTControlCharacters(
+			(await w.call(["--help"], { terminal })).out,
+		);
+		expect(
+			root.split("\n").filter((line) => Bun.stringWidth(line) > 40),
+		).toEqual([]);
 		const help = stripVTControlCharacters(
 			(await w.call(["prune", "--help"], { terminal })).out,
 		);
@@ -3069,6 +3075,26 @@ describe("help and color", () => {
 			);
 		expect(flags.some((l) => l.trim() !== "")).toBe(true);
 		expect(flags.filter((l) => Bun.stringWidth(l) > 40)).toEqual([]);
+
+		const piped = (await w.call(["--help"])).out;
+		const closing = (text: string) =>
+			text.split("\n\n").at(-1)?.replace(/\s+/g, " ").trim();
+		expect(closing(root)).toBe(closing(piped));
+		const root80 = stripVTControlCharacters(
+			(
+				await w.call(["--help"], {
+					terminal: () => ({ columns: 80, rows: 24 }),
+				})
+			).out,
+		);
+		expect(
+			root80.split("\n").filter((line) => Bun.stringWidth(line) > 80),
+		).toEqual([]);
+		expect(closing(root80)).toBe(closing(piped));
+		const lines = piped.split("\n");
+		const heading = lines.indexOf("Common flags:");
+		expect(heading).toBeGreaterThanOrEqual(0);
+		expect(lines[heading + 1]?.trim()).toBeTruthy();
 	});
 
 	// The description read back from the wrapped lines of a row at `lines[at]`, each under `column`.

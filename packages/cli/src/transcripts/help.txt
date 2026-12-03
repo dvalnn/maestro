@@ -25,7 +25,8 @@ Flags:
   --data-root  Print the directory that holds maestro's record and packs
   --help       Show this help
 
-Common flags (each command lists those it takes):
+Common flags:
+Each command lists the flags it takes.
       --preset <name>       Layer the preset .maestro/presets/<name>.yaml, else the user's, on the
                             config; repeatable, later ones winning
   -c, --config <key=value>  Set a config key to a YAML value, over the presets; repeatable
@@ -507,7 +508,8 @@ Flags:
                and packs
   --help       Show this help
 
-Common flags (each command lists those it takes):
+Common flags:
+Each command lists the flags it takes.
       --preset <name>       Layer the
                             preset
                             .maestro/pre
@@ -577,7 +579,9 @@ Environment:
                    (default
                    ~/.local/share)
 
-See 'maestro <command> --help', or 'maestro help <command>', for a command's flags.
+See 'maestro <command> --help', or
+'maestro help <command>', for a
+command's flags.
 
 ## maestro prune --help, 40 columns
 ───────────────────────────────────────┐

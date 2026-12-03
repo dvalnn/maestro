@@ -213,6 +213,10 @@ export const giving = (columns: number, give: Give): Cut | undefined =>
 export const wrapping = (columns: number): Fit | undefined =>
 	columns > 0 ? { columns, wrap: true } : undefined;
 
+/** A line of prose fitted to a terminal `columns` cells wide: wrapped at the width, or whole when `columns` is 0, off a terminal. */
+export const prose = (text: string, columns: number): string =>
+	columns > 0 ? wrapText(text, columns).join("\n") : text;
+
 /**
  * The fewest cells a wrapped last column breaks at, a layout choice: a wide character is two cells. A narrow terminal wraps the text narrower rather than letting a line overrun it.
  */

@@ -26,6 +26,7 @@ import {
 	hinted,
 	jsonOf,
 	paint,
+	prose,
 	renderDiagnostics,
 	table,
 	usageError,
@@ -207,7 +208,8 @@ const rootHelp = (color: boolean, columns = 0) => {
 			wrapping(columns),
 		),
 		"",
-		heading("Common flags (each command lists those it takes):"),
+		heading("Common flags:"),
+		prose("Each command lists the flags it takes.", columns),
 		sharedFlags(color, columns),
 		"",
 		heading("Exit codes:"),
@@ -227,7 +229,10 @@ const rootHelp = (color: boolean, columns = 0) => {
 			wrapping(columns),
 		),
 		"",
-		"See 'maestro <command> --help', or 'maestro help <command>', for a command's flags.",
+		prose(
+			"See 'maestro <command> --help', or 'maestro help <command>', for a command's flags.",
+			columns,
+		),
 	].join("\n");
 };
 
