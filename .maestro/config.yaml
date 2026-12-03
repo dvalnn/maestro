@@ -36,34 +36,40 @@ profiles:
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
+      tests: { path: justfile, hint: "before you run a test: the test recipe" }
   classics/skeptic:
     instructions: !append [CODING_STANDARDS.md]
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
+      tests: { path: justfile, hint: "before you run a test: the test recipe" }
   classics/consolidator:
     instructions: !append [CODING_STANDARDS.md]
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
+      tests: { path: justfile, hint: "before you run a test: the test recipe" }
   classics/deep-lens:
     instructions: !append [CODING_STANDARDS.md]
     runtime: { harness: claude, model: claude-sonnet-5-5, thinking: medium }
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
+      tests: { path: justfile, hint: "before you run a test: the test recipe" }
   classics/top-lens:
     instructions: !append [CODING_STANDARDS.md]
     runtime: { harness: claude, model: claude-opus-5-5, thinking: medium }
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
+      tests: { path: justfile, hint: "before you run a test: the test recipe" }
   classics/cross-lens:
     instructions: !append [CODING_STANDARDS.md]
     runtime: { harness: pi, model: github-copilot/gpt-6.2-sol, thinking: medium }
     attachments:
       diagrams: { path: .claude/skills/forge-diagrams, hint: "before judging any Mermaid diagram: SKILL.md" }
       docs: { path: docs/README.md, hint: "before judging any doc: each topic's home and the doc conventions" }
+      tests: { path: justfile, hint: "before you run a test: the test recipe" }
   writer:
     runtime: { harness: claude, model: claude-sonnet-5-5, thinking: high }
     attachments:
