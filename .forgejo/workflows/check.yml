@@ -1,9 +1,8 @@
 name: check
 
+# Pull requests only: main moves by fast-forward to a PR head this already checked.
 on:
   pull_request:
-  push:
-    branches: [main]
 
 jobs:
   check:
