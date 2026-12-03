@@ -21,7 +21,7 @@ import {
 	commentOf,
 	type Data,
 	dataOf,
-	isQuestion,
+	isAsked,
 	type Proposal,
 	proposalLine,
 	specCommentOf,
@@ -191,7 +191,7 @@ const answeredOnce = (stored: Stored) => {
 };
 const specAt = (issue: Stored) => specCommentOf(issue.comments);
 const questionsAt = (issue: Stored) =>
-	issue.comments.filter(isQuestion).map((c) => c.body);
+	issue.comments.filter((c) => isAsked(c, BOT)).map((c) => c.body);
 /** The tick's question comment after `lead`, offering `options`, its Markdown bullets. */
 const whichWay = (lead: string, options: string) =>
 	`<!-- maestro-tm-question -->\n\n### Maestro asks · 1 question\n\n---\n\n**Q1 · Which way should this ticket go?**\n\n${lead}\n\n${options}\n\n---\n\n<sub>Label the ticket with your choice.</sub>\n`;
@@ -793,7 +793,7 @@ describe("a tick", () => {
 		expect(t.writes.filter((w) => w.startsWith("comment"))).toEqual([
 			"comment #7",
 		]);
-		const asked = t.find(7).comments.find((c) => isQuestion(c));
+		const asked = t.find(7).comments.find((c) => isAsked(c, BOT));
 		expect(asked?.body).toContain("Reply `@forge-bot …`, then label");
 		expect(dataAt(t.find(7)).read).toBe(asked?.id);
 	});

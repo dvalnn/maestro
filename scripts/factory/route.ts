@@ -240,7 +240,7 @@ export const askOf = (body: string) => exactAsk(body).trimEnd();
 const opensWith = (marker: string) => (comment: Comment) =>
 	comment.body.split("\n")[0]?.trimEnd() === marker;
 const isFactory = opensWith(MARKER);
-export const isQuestion = opensWith(QUESTION);
+const isQuestion = opensWith(QUESTION);
 
 /** The spec comment among `comments`: the first whose first line is the marker. */
 export const specCommentOf = (comments: readonly Comment[]) =>
@@ -543,7 +543,7 @@ const turnHow = (moves: readonly Option[], login: string) =>
  * one, answered by mentioning `login`; else one bold line of the tick's move, a queued build waiting on the open
  * dependencies `waiting`.
  */
-export function turnLines(
+function turnLines(
 	state: State,
 	data: Data,
 	login: string,
@@ -1364,7 +1364,7 @@ function pictureLines({ name, picture }: Moved) {
 const seenBlock = (m: Moved) => [...pictureLines(m), ...seenText(m)];
 
 /** The "What the user sees" section for the `moved` transcripts, by name; empty when none moved. */
-export function seenSection(moved: readonly Moved[]) {
+function seenSection(moved: readonly Moved[]) {
 	if (!moved.length) return "";
 	const shown = [...moved].sort((a, b) => (a.name < b.name ? -1 : 1));
 	return [

@@ -20,10 +20,8 @@ import {
 	type Triage as Routed,
 	replyHow,
 	requestOf,
-	seenSection,
 	shorthand,
 	tracked,
-	turnLines,
 	unresolvedOf,
 } from "./route";
 import type { State } from "./transitions";
@@ -344,7 +342,9 @@ test.each([
 ] as [State, Data, string][])(
 	"the turn of %s for %j is %s",
 	(state, data, turn) => {
-		expect(turnLines(state, data, "forge-bot").join("\n")).toBe(turn);
+		expect(commentOf(data, state, "forge-bot")).toContain(
+			`${turn}\n<!-- maestro-tm-data `,
+		);
 	},
 );
 
@@ -462,7 +462,14 @@ test("a spec comment reads in order without an Acceptance section", () => {
 			"",
 			"Reasons: touches a contract · Relates to #4 · Last concert: `c1`",
 			"",
-			turnLines("needs-approval", data, "forge-bot").join("\n"),
+			maintainers(
+				"spec v2 awaits approval",
+				AFTER_REPLY,
+				"- **`ready-for-agent`**: approve it, and the tour manager builds the spec or files the split.",
+				"- **`needs-triage`**: re-triage it, after a reply with an answer or a redirect.",
+				"- **`ready-for-human`**: build it by hand.",
+				"- **`wontfix`**: drop it.",
+			),
 		].join("\n"),
 	);
 	expect(dataOf(shown)).toEqual(data);
@@ -1121,20 +1128,28 @@ test("a question comment sets ahead between blank lines after the last question 
 
 test("the what-the-user-sees section holds a picture and a diff per transcript by name, a diff alone when none was drawn, a pointer for a long diff, and nothing when nothing moved", () => {
 	const long = Array.from({ length: 201 }, (_, i) => `+ ${i}`).join("\n");
-	const section = seenSection([
-		{ name: "b", diff: "- old\n+ ``` new\n" },
-		{ name: "a", picture: "https://x/a.png", diff: long },
-		{ name: "c", picture: "https://x/c.png", diff: "" },
-	]);
-	expect(section).toStartWith("## What the user sees\n");
+	const landed = { issue: 5, spend: [], risk: "low", result: ready } as const;
+	const body = pullBody({
+		...landed,
+		moved: [
+			{ name: "b", diff: "- old\n+ ``` new\n" },
+			{ name: "a", picture: "https://x/a.png", diff: long },
+			{ name: "c", picture: "https://x/c.png", diff: "" },
+		],
+	});
+	expect(body).toStartWith("## What the user sees\n");
 	// By name, a picture before its text, a long diff as a pointer, and a fence longer than the diff's own.
-	expect(section).toMatch(
-		/!\[a\]\(https:\/\/x\/a\.png\)\n\na as text: over 200 lines[^\n]*\n\n<details><summary>b[^\n]*<\/summary>\n\n````diff\n- old\n\+ ``` new\n````\n\n<\/details>\n\n!\[c\]\(https:\/\/x\/c\.png\)$/,
+	expect(body).toMatch(
+		/!\[a\]\(https:\/\/x\/a\.png\)\n\na as text: over 200 lines[^\n]*\n\n<details><summary>b[^\n]*<\/summary>\n\n````diff\n- old\n\+ ``` new\n````\n\n<\/details>\n\n!\[c\]\(https:\/\/x\/c\.png\)\n\n/,
 	);
-	expect(seenSection([])).toBe("");
+	expect(pullBody({ ...landed, moved: [] })).not.toContain(
+		"## What the user sees",
+	);
 	// The limit itself still shows.
 	const atLimit = Array.from({ length: 200 }, (_, i) => `+ ${i}`).join("\n");
-	expect(seenSection([{ name: "a", diff: atLimit }])).toContain("+ 199\n```");
+	expect(
+		pullBody({ ...landed, moved: [{ name: "a", diff: atLimit }] }),
+	).toContain("+ 199\n```");
 });
 
 test("a PR body places the what-the-user-sees section after the draft notice and before the body, written or built", () => {
