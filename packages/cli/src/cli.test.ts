@@ -34,7 +34,6 @@ import {
 import { codeHashOf } from "./loader";
 import { diffColored, renderDiagnostic, renderWarning } from "./output";
 import { startPager } from "./pager";
-import { olderHint } from "./records";
 
 const GOLDEN = join(FIXTURES, "../../../ir/fixtures");
 const HELLO = join(FIXTURES, "hello.ts");
@@ -2138,39 +2137,65 @@ describe("perform", () => {
 		);
 	});
 
-	test("the older-concerts hint carries the composition among the other filters", () => {
-		expect(
-			olderHint(
-				{ tour: "t", composition: "greet.hello", status: "failed" },
-				5,
-				false,
-			),
-		).toBe(
-			"Older concerts: maestro ls --status failed --composition greet.hello --tour t --limit 10",
-		);
-	});
-
-	test("ls on a terminal without --limit hints twice the default of 20", async () => {
+	test("ls hints older concerts with ordered filters and a shell-quoted workspace", async () => {
 		const w = await world();
-		for (let i = 0; i < 21; i++) await w.call(["p", ...GREET]);
-		const out = await w.call(["ls"], {
-			terminal: () => ({ columns: 200, rows: 24 }),
-			env: { NO_COLOR: "1" },
-		});
-		expect(out.out).toEndWith("\nOlder concerts: maestro ls --limit 40");
-		expect(out.out.split("\n")).toHaveLength(22);
-	});
-
-	test("the older-concerts hint quotes a filter value for the shell", () => {
-		expect(
-			olderHint(
-				{ workspace: "it's a ws", status: "failed", tour: "plain-1" },
-				5,
-				false,
-			),
-		).toBe(
-			"Older concerts: maestro ls --status failed --tour plain-1 --workspace 'it'\\''s a ws' --limit 10",
+		const cwd = join(w.root, "it's a ws");
+		await mkdir(join(cwd, ".maestro"), { recursive: true });
+		await Bun.write(join(cwd, ".maestro/config.yaml"), `packs: [${w.pack}]\n`);
+		for (let i = 0; i < 2; i++) {
+			const performed = await w.call(
+				["perform", ...GREET, "--tour", "plain-1"],
+				{
+					cwd,
+					hosts: [hostOf()],
+				},
+			);
+			expect(performed.code).toBe(0);
+		}
+		const listed = await w.call(
+			[
+				"ls",
+				"--limit",
+				"1",
+				"--workspace",
+				"it's a ws",
+				"--tour",
+				"plain-1",
+				"--composition",
+				"demo.greet",
+				"--status",
+				"ok",
+			],
+			{ terminal: () => ({ columns: 200, rows: 24 }), env: { NO_COLOR: "1" } },
 		);
+		expect(listed.code).toBe(0);
+		const hints = listed.out
+			.split("\n")
+			.filter((line) => line.startsWith("Older concerts:"));
+		expect(hints).toHaveLength(1);
+		const command = (hints[0] ?? "").slice("Older concerts: ".length);
+		const shell = Bun.spawnSync([
+			"bash",
+			"-O",
+			"failglob",
+			"-c",
+			`set -- ${command}; printf '%s\\n' "$@"`,
+		]);
+		expect(shell.exitCode).toBe(0);
+		expect(shell.stdout.toString().trimEnd().split("\n")).toEqual([
+			"maestro",
+			"ls",
+			"--status",
+			"ok",
+			"--composition",
+			"demo.greet",
+			"--tour",
+			"plain-1",
+			"--workspace",
+			"it's a ws",
+			"--limit",
+			"2",
+		]);
 	});
 
 	test("a terminal stdout summarises a long output and ends with a hint, piped it keeps the value whole and nothing else", async () => {

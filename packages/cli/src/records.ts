@@ -446,7 +446,7 @@ const filterWords = (values: Values) =>
 		.join("");
 
 /** The hint after a list the limit cut: `ls` with the filters given and twice the limit. */
-export function olderHint(values: Values, limit: number, color: boolean) {
+function olderHint(values: Values, limit: number, color: boolean) {
 	return hintLine(
 		`Older concerts: maestro ls${filterWords(values)} --limit ${limit * 2}`,
 		color,
