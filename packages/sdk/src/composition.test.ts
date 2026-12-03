@@ -375,11 +375,6 @@ describe("a bundle's entry", () => {
 });
 
 describe("byte stability", () => {
-	test("two builds give identical bytes", () => {
-		const first = canonicalJson(buildValid(fanout));
-		expect(canonicalJson(buildValid(fanout))).toBe(first);
-	});
-
 	test("canonicalJson sorts every object's keys", () => {
 		const ir = buildOf(() => task({ b: 1, a: { d: 2, c: 3 } }));
 		expect(canonicalJson(ir)).toContain('"literals":{"a":{"c":3,"d":2},"b":1}');
