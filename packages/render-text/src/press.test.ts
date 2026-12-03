@@ -222,6 +222,29 @@ describe("press", () => {
 			{ at: "gate-loop/repair@0", folded: ["gate-loop@", true] },
 		],
 		[
+			"following a settled concert whose only failure is top-level goes to ruling@ and clears the path",
+			{ ...NAV, path: ["test-loop@"] },
+			[],
+			{
+				at: "ruling@",
+				path: [],
+				given: {
+					settled: true,
+					events: [
+						{
+							seq: 1,
+							at: START,
+							node: "ruling",
+							expansion: "",
+							type: "settled",
+							outcome: "failed",
+							reason: "boom",
+						},
+					],
+				},
+			},
+		],
+		[
 			"a cursor whose row is not drawn goes to the nearest drawn row on its path",
 			on("panel/lenses/lens#[spec]", {
 				path: ["panel@", "panel/lenses@", "panel/lenses/lens@*"],

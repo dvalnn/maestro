@@ -7,8 +7,7 @@ import {
 } from "@maestro/ir";
 import { END_S, MID_S, PANEL_IR, panelEvents, START } from "./fixtures/panel";
 import { shapeOf } from "./layout";
-import { browse, seen } from "./live";
-import { NAV } from "./press";
+import { seen } from "./live";
 import { contextOf, GLYPH, lastFailureOf, rowsOf } from "./tree";
 
 const golden = async (name: string): Promise<Ir> =>
@@ -223,26 +222,5 @@ describe("rowsOf", () => {
 		]);
 		const topLevel = eventsOf([["ruling", "", 0, settled("failed", "boom")]]);
 		expect(pinned(topLevel, true)).toEqual(["ruling@"]);
-		const view = {
-			concert: {
-				id: "01a154df-b99f-72ca-8f73-b1fc195571b6",
-				label: "panel",
-				status: "failed" as const,
-				unique: 3,
-				startedAt: START,
-				settledAt: START,
-			},
-			tokens: 0,
-			now: START,
-			color: false,
-			columns: 120,
-			rows: 40,
-		};
-		const f = browse(PANEL_IR, seen(new Map(), topLevel), view, new Map(), {
-			...NAV,
-			path: ["test-loop@"],
-		});
-		expect(f.nav.cursor).toBe("ruling@");
-		expect(f.nav.path).toEqual([]);
 	});
 });
