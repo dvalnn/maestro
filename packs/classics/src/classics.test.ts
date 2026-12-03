@@ -51,7 +51,13 @@ import { panel } from "./review";
 import { builder, lens } from "./seats";
 import { buildChange } from "./test-first";
 import { SECTIONS, tieredReview } from "./tiered-review";
-import { SEATS as ALL_SEATS, Brief, SEAT_TIERS, Upheld } from "./types";
+import {
+	SEATS as ALL_SEATS,
+	Brief,
+	SEAT_TIERS,
+	Upheld,
+	Verdict,
+} from "./types";
 
 const MAESTRO = join(import.meta.dir, "../../../packages/cli/src/maestro.ts");
 const RUNTIME = { harness: "pi", model: "none" };
@@ -334,9 +340,13 @@ describe("panel", () => {
 		expect(lensed).toMatchObject({ config: { verdict: true } });
 		expect(node).not.toMatchObject({ config: { verdict: true } });
 		expect(Object.keys((node as { out: object }).out)).not.toContain("review");
-		expect(ir.nodes.find((n) => n.id === "panel/upheld")?.out).toHaveProperty(
-			"review",
-		);
+		const outputs = ir.nodes.find((n) => n.id === "panel/upheld")?.out;
+		expect(outputs).toHaveProperty("review");
+		expect(outputs).toHaveProperty("verdict", Verdict.schema);
+		const bare = panelIr({ consolidate: false }, (session) => ({ session }));
+		expect(
+			bare.nodes.find((n) => n.id === "panel/upheld")?.out,
+		).not.toHaveProperty("verdict");
 	});
 
 	test("the tally carries the session given, else the consolidator's", () => {
@@ -1244,6 +1254,13 @@ describe("tallyOf", () => {
 		expect(
 			tallyOf({ ...carried, held: heldAll, verdict: verdict() }, ctx()),
 		).toMatchObject({ ...carried, upheld: [] });
+		const ruling = {
+			criteria: [{ id: "C1", met: true, evidence: "tests pass", shownBy: [] }],
+			upholds: [],
+		};
+		expect(
+			tallyOf({ ...carried, held: heldAll, verdict: ruling }, ctx()),
+		).toMatchObject({ ...carried, upheld: [], verdict: ruling });
 	});
 
 	test("upholds each criterion a consolidator rules not met, and renders the review from the verdict", () => {
@@ -1269,15 +1286,18 @@ describe("tallyOf", () => {
 			},
 		];
 		const held = [{ ...F2, lens: "correctness", why: "reproduced" }];
+		const ruling = { criteria, upholds: ["correctness/F2"] };
 		const out = tallyOf(
 			{
 				...carried,
 				held,
-				verdict: { criteria, upholds: ["correctness/F2"] },
+				verdict: ruling,
 			},
 			ctx(),
-		) as { outputs: { review: string } };
+		) as { outcome: string; outputs: { review: string } };
+		expect(out.outcome).toBe("rejected");
 		expect(out.outputs).toMatchObject({
+			verdict: ruling,
 			upheld: [
 				held[0],
 				{
@@ -1321,9 +1341,9 @@ describe("tallyOf", () => {
 	});
 
 	test("renders no review without a verdict, and leaves an empty section out", () => {
-		expect(tallyOf({ ...carried, held: [] }, ctx())).not.toHaveProperty(
-			"review",
-		);
+		const bare = tallyOf({ ...carried, held: [] }, ctx());
+		expect(bare).not.toHaveProperty("review");
+		expect((bare as { verdict?: unknown }).verdict).toBeUndefined();
 		const out = tallyOf(
 			{
 				...carried,
@@ -1345,6 +1365,7 @@ describe("tallyOf", () => {
 				...carried,
 				upheld: [],
 				review: expect.any(String),
+				verdict: verdict(),
 				delivered: 0,
 			}),
 		);

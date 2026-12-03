@@ -26,7 +26,7 @@ import SKEPTIC_GROUNDS from "./prompts/skeptic-grounds.md" with {
 	type: "text",
 };
 import { builder, consolidator, skeptic } from "./seats";
-import { Brief, type Findings, Tally, Upheld, type Verdict } from "./types";
+import { Brief, type Findings, Tally, Upheld, Verdict } from "./types";
 
 /** The request as a Markdown file. */
 export const requestOf = (request: string) =>
@@ -211,7 +211,7 @@ export function tally(
 			},
 			out: {
 				...Tally,
-				...(verdict && { review: Markdown() }),
+				...(verdict && { review: Markdown(), verdict: Verdict }),
 				...(brief && { brief: Brief }),
 			},
 			label,

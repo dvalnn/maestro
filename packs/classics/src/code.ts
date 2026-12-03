@@ -189,6 +189,7 @@ type Result = { changeset: ArtifactRef; upheld: Held[] };
 
 type Tally = CodeOutputs<typeof Ports> & {
 	review?: string;
+	verdict?: ValueOf<typeof Verdict>;
 	brief?: ValueOf<typeof Brief>;
 };
 type Args = {
@@ -277,7 +278,7 @@ function reviewOf(
  * The review round's tally: the lane and session it carries, and the findings upheld.
  * - Without a `verdict`, every held finding.
  * - With one, those held findings whose `<lens>/<id>` its `upholds` names, then each criterion it rules not met that no
- *   upheld finding it names in `shownBy` shows, and a `review` rendered from it.
+ *   upheld finding it names in `shownBy` shows,, a `review` rendered from it and the `verdict` itself.
  *
  * The `brief` given rides beside them. Rejects, with the tally as its outputs, while a finding is
  * upheld, and, whatever the verdict, when `delivered` is 0.
@@ -295,7 +296,10 @@ export function tallyOf(
 		lane,
 		session,
 		upheld,
-		...(verdict && { review: reviewOf(upheld, verdict, kept, ctx) }),
+		...(verdict && {
+			review: reviewOf(upheld, verdict, kept, ctx),
+			verdict,
+		}),
 		...(brief && { brief }),
 		delivered,
 	};
