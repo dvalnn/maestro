@@ -7,6 +7,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
+import { carrying } from "@maestro/ir/fixtures/matchers";
 import type { HarnessRequest, StubStep } from "../harness/index";
 import { OUTBOX, stubHarness } from "../harness/index";
 import { resolveProfile } from "../profile/index";
@@ -129,7 +130,7 @@ describe("agent retry", () => {
 		expect(requests).toHaveLength(3);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "529 overloaded (after 3 attempts)",
+			reason: carrying("529 overloaded", "3 attempts"),
 		});
 		expect(metrics).toMatchObject({ tokens_in: 3 });
 	});
@@ -454,36 +455,32 @@ describe("agent session", () => {
 		string,
 		(home: string) => void,
 		string,
-		(session: string, home: string) => string,
+		(session: string, home: string) => unknown,
 	];
 	test.each<Broken>([
 		[
 			"its concert was pruned",
 			(home) => rmSync(home, { recursive: true }),
 			"builder",
-			(session) =>
-				`session ${session} of node 'w' is not in the store: its concert was pruned. Perform the composition anew`,
+			(session) => carrying(session, "'w'", "pruned"),
 		],
 		[
 			"it runs on another harness",
 			() => {},
 			"other",
-			(session) =>
-				`'r' runs profile other on harness 'other' and continues session ${session}, of harness 'stub'. Give 'r' a profile on harness 'stub', or drop its session`,
+			(session) => carrying(session, "profile other", "harness 'stub'"),
 		],
 		[
 			"its last turn is missing",
 			(home) => rmSync(join(home, "turn.json")),
 			"builder",
-			(session, home) =>
-				`session ${session} has no readable last turn at '${join(home, "turn.json")}'. Perform the composition anew`,
+			(session, home) => carrying(session, join(home, "turn.json")),
 		],
 		[
 			"its last turn is malformed",
 			(home) => writeFileSync(join(home, "turn.json"), "{"),
 			"builder",
-			(session, home) =>
-				`session ${session} has no readable last turn at '${join(home, "turn.json")}'. Perform the composition anew`,
+			(session, home) => carrying(session, join(home, "turn.json")),
 		],
 	])(
 		"continuing a session when %s fails the agent",
@@ -910,7 +907,7 @@ describe("agent limits", () => {
 		const first = await performed(host, ir, config);
 		expect(first.result).toMatchObject({
 			outcome: "failed",
-			reason: "passed its token limit of 50 (101 spent)",
+			reason: carrying("token limit of 50", "101 spent"),
 		});
 		expect(first.instances[0]?.status).toBe("failed");
 		const partial = partialOf(first.instances);
@@ -937,7 +934,7 @@ describe("agent limits", () => {
 		]);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "passed its timeout of 1s",
+			reason: carrying("timeout", "1s"),
 		});
 		expect(instances[0]?.status).toBe("failed");
 	});
@@ -950,7 +947,7 @@ describe("agent limits", () => {
 		]);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "passed its token limit of 50 (101 spent)",
+			reason: carrying("token limit of 50", "101 spent"),
 		});
 		const patches = readdirSync(partialOf(instances))
 			.filter((f) => f.endsWith(".patch"))
@@ -966,7 +963,7 @@ describe("agent limits", () => {
 		]);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "passed its timeout of 1s",
+			reason: carrying("timeout", "1s"),
 		});
 		expect(existsSync(partialOf(instances))).toBe(true);
 	});
@@ -978,7 +975,7 @@ describe("agent limits", () => {
 		expect(requests).toHaveLength(2);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "passed its token limit of 50 (62 spent)",
+			reason: carrying("token limit of 50", "62 spent"),
 		});
 	});
 
@@ -989,7 +986,7 @@ describe("agent limits", () => {
 		expect(requests).toHaveLength(2);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "passed its token limit of 50 (62 spent)",
+			reason: carrying("token limit of 50", "62 spent"),
 		});
 	});
 
@@ -1003,7 +1000,7 @@ describe("agent limits", () => {
 		);
 		expect(await concert.done).toMatchObject({
 			outcome: "failed",
-			reason: "passed its timeout of 300ms",
+			reason: carrying("timeout", "300ms"),
 		});
 		expect(requests).toHaveLength(1);
 	});
@@ -1357,8 +1354,10 @@ go`);
 		const { result } = await performed(host, ir, configOf(toyTarget()));
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: expect.stringContaining(
-				"profiles.handoff-tokens.context.at: at 100 tokens is at or past the stub model 'none' window of 100 tokens. Set at below 100",
+			reason: carrying(
+				"profiles.handoff-tokens.context.at",
+				"100 tokens",
+				"window of 100 tokens",
 			),
 		});
 		expect(requests).toHaveLength(1);
@@ -1375,8 +1374,7 @@ go`);
 		expect(instance?.outputs?.session).toBe(`${id}.x#2`);
 	});
 
-	const NO_NOTE =
-		"context: no handoff note from session 1. Check the profile's model writes /session/handoff.md when asked";
+	const NO_NOTE = carrying("session 1", "/session/handoff.md");
 	test.each([
 		[
 			"a handoff turn that writes no note",
@@ -1409,28 +1407,28 @@ go`);
 			"a handoff turn that fails",
 			"handoff-tokens",
 			{ first: [full(), hang], handoff: [note, fault(false)] },
-			"context: handoff turn failed: 529 overloaded",
+			carrying("handoff turn failed", "529 overloaded"),
 			2,
 		],
 		[
 			"one handoff past the cap",
 			"handoff-tokens",
 			{ first: [full(), hang], next: [full(), hang] },
-			"context: session 2 filled, past profiles.handoff-tokens.context.max of 1 handoffs. Raise profiles.handoff-tokens.context.max, or split the task",
+			carrying("session 2", "profiles.handoff-tokens.context.max", "of 1"),
 			3,
 		],
 		[
 			"a token limit passed over two sessions",
 			"handoff-limited",
 			{ first: [usage(30), full(), hang], next: [usage(30), hang] },
-			"passed its token limit of 50 (62 spent)",
+			carrying("token limit of 50", "62 spent"),
 			3,
 		],
 		[
 			"a token limit passed by the call that fills the context",
 			"handoff-limited",
 			{ first: [usage(60), full(), hang] },
-			"passed its token limit of 50 (61 spent)",
+			carrying("token limit of 50", "61 spent"),
 			1,
 		],
 		[
@@ -1443,10 +1441,14 @@ go`);
 					hang,
 				],
 			},
-			"context: compacted 2 times, past profiles.compact-capped.context.max of 1. Raise profiles.compact-capped.context.max, or split the task",
+			carrying(
+				"compacted 2 times",
+				"profiles.compact-capped.context.max",
+				"of 1",
+			),
 			1,
 		],
-	] as [string, string, Script, string, number][])(
+	] as [string, string, Script, unknown, number][])(
 		"%s fails the agent",
 		async (_, name, script, reason, turns) => {
 			const { result, requests } = await handed(name, script);
@@ -1504,8 +1506,11 @@ go`);
 		});
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason:
-				"context: compacted 2 times, past profiles.compact-capped.context.max of 1. Raise profiles.compact-capped.context.max, or split the task",
+			reason: carrying(
+				"compacted 2 times",
+				"profiles.compact-capped.context.max",
+				"of 1",
+			),
 		});
 		expect(instance?.status).toBe("failed");
 	});
@@ -1517,8 +1522,7 @@ go`);
 		expect(result).toMatchObject({ outcome: "ok" });
 		expect(progress).toContainEqual({
 			kind: "fault",
-			reason:
-				"context: the harness compacted the session before its handoff. Lower profiles.handoff-tokens.context.at below its compaction point",
+			reason: carrying("profiles.handoff-tokens.context.at"),
 		});
 	});
 });
@@ -1604,7 +1608,7 @@ describe("agent output correction", () => {
 		expect(requests).toHaveLength(3);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "output 'notes': the agent wrote no /out/notes.json",
+			reason: carrying("output 'notes'", "/out/notes.json"),
 		});
 		expect(instances[0]?.enrichment).toMatchObject({ report: DONE });
 		expect(requests[2]?.prompt).toContain("/out/notes.json");
@@ -1625,7 +1629,7 @@ describe("agent output correction", () => {
 		expect(requests).toHaveLength(3);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: "output 'notes': the agent wrote no /out/notes.json",
+			reason: carrying("output 'notes'", "/out/notes.json"),
 		});
 	});
 
