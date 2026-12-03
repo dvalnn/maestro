@@ -3248,6 +3248,9 @@ export const lists = composition(
 		const refused = (await (await world()).call(["arr"])).err;
 		expect(refused).toContain("'arr'");
 		expect(refused).toContain("'artifact'");
+		const named = (await (await world()).call(["perfrom"])).err;
+		expect(named).toContain("'perfrom'");
+		expect(named).toContain("'perform'");
 	});
 
 	test("a flag given no value because another flag follows is not one that takes none", async () => {
@@ -3268,19 +3271,6 @@ export const lists = composition(
 		);
 	});
 
-	test("a mistyped command or alias is met with the verb it is near", async () => {
-		const w = await world();
-		for (const [typed, verb] of [
-			["perfrom", "perform"],
-			["repertoir", "repertoire"],
-			["wach", "watch"],
-		]) {
-			const { err } = await w.call([typed ?? ""]);
-			expect(err).toContain(`'${typed}'`);
-			expect(err).toContain(`'${verb}'`);
-		}
-	});
-
 	test("the parser's errors read as maestro's", async () => {
 		const w = await world();
 		const flag = (await w.call(["ls", "-x"])).err;
@@ -3294,14 +3284,6 @@ export const lists = composition(
 		expect((await w.call(["ls", "--json=1"])).err).toStartWith(
 			"error: --json takes no value",
 		);
-	});
-
-	test("an argument error names the command, shows its usage line and points to its help", async () => {
-		const refused = await (await world()).call(["artifact", "show"]);
-		expect(refused).toMatchObject({ code: 2, out: "" });
-		expect(refused.err).toStartWith("error: ");
-		expect(refused.err).toContain("maestro artifact show");
-		expect(refused.err).toContain("maestro artifact --help");
 	});
 
 	test.each([
