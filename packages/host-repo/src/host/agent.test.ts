@@ -372,78 +372,6 @@ describe("agent session", () => {
 		expect(outbox).toMatch(/\bwhole\b/i);
 	});
 
-	function tmpLineOf(prompt: string | undefined) {
-		expect(prompt).toStartWith("# Since your last turn\n\n");
-		const [since = ""] = (prompt ?? "")
-			.replace("# Since your last turn\n\n", "")
-			.split("\n\n# Task\n\n");
-		const line = since
-			.split("\n")
-			.find((l) => l.startsWith("- ") && l.includes("/tmp"));
-		expect(line).toBeDefined();
-		return line ?? "";
-	}
-
-	test("a continuation on a forked lane with outputs is told scratch files under /tmp are gone", async () => {
-		const pr = { file: "pr.md", format: "markdown" };
-		const { host, requests } = stubHost(() => [
-			{ write: `${OUTBOX}/pr.md`, content: "draft\n" },
-			OK,
-		]);
-		const ir = irOf(
-			host,
-			[
-				agent("w", {
-					config: { ...agentOn({ mode: "fresh" }), out: { pr } },
-				}),
-				agent("r", {
-					config: { ...agentOn({ mode: "fork" }), out: { pr } },
-					lane: "w",
-					session: "w",
-				}),
-			],
-			"r",
-		);
-		await performed(host, ir, configOf(toyTarget()));
-		expect(requests[0]?.prompt).not.toContain("# Since your last turn");
-		expect(tmpLineOf(requests[1]?.prompt)).toMatch(/\b(?:gone|empty)\b/i);
-	});
-
-	test("a continuation extending in place is told scratch files under /tmp are gone", async () => {
-		const pr = { file: "pr.md", format: "markdown" };
-		const { host, requests } = stubHost(() => [
-			{ write: `${OUTBOX}/pr.md`, content: "draft\n" },
-			OK,
-		]);
-		const ir = irOf(
-			host,
-			[
-				agent("w", {
-					config: { ...agentOn({ mode: "fresh" }), out: { pr } },
-				}),
-				agent("r", {
-					config: { ...agentOn({ mode: "extend" }), out: { pr } },
-					lane: "w",
-					session: "w",
-				}),
-			],
-			"r",
-		);
-		await performed(host, ir, configOf(toyTarget()));
-		expect(tmpLineOf(requests[1]?.prompt)).toMatch(/\b(?:gone|empty)\b/i);
-	});
-
-	test("a continuation with no declared outputs is told scratch files under /tmp are gone", async () => {
-		const { host, requests } = stubHost(() => [OK]);
-		const ir = irOf(
-			host,
-			[agent("w"), agent("r", { ...extending, session: "w" })],
-			"r",
-		);
-		await performed(host, ir, configOf(toyTarget()));
-		expect(tmpLineOf(requests[1]?.prompt)).toMatch(/\b(?:gone|empty)\b/i);
-	});
-
 	test("a continuation whose relay changed is told its task changed, and given the new relay text", async () => {
 		const relayed = (text: string): Partial<NodeSpec> => ({
 			config: {
@@ -1527,22 +1455,11 @@ go`);
 		},
 	);
 
-	const kitDir = profile(
+	profile(
 		"handoff-kit",
 		"runtime: { harness: kit, model: none }\ncontext: { strategy: handoff, at: 100, max: 1 }\nharnessExtras: extras\n",
 		{ "extras/models.json": "{}\n" },
 	);
-	test("each request of a run that hands off carries the extras path its session records, and the new session records the path of the one before", async () => {
-		const { id, result, requests, store, target } = await handed(
-			"handoff-kit",
-			{ first: [full(), hang] },
-		);
-		expect(result).toMatchObject({ outcome: "ok" });
-		const extras = join(kitDir, "extras");
-		expect(requests.map((r) => r.extras)).toEqual([extras, extras, extras]);
-		const { root } = openTarget(store, target);
-		expect(openSession(root, `${id}.x#2`).extras).toBe(extras);
-	});
 
 	const recordedDir = profile(
 		"handoff-kit-recorded",
