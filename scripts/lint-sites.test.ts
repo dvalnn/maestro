@@ -49,13 +49,10 @@ test("parseSites gives line 1 to a diagnostic with a path and no start line", ()
 	expect(parseSites(out, ["Avoid A"])).toEqual(["a.ts:1"]);
 });
 
-test("parseSites reads bare JSON and skips entries that are no diagnostic", () => {
+test("parseSites skips bare JSON entries that are no diagnostic and reads one that is", () => {
 	expect(parseSites('{"diagnostics":[null,3,"x"]}', ["Avoid A"])).toEqual([]);
 	expect(parseSites("[]", ["Avoid A"])).toEqual([]);
 	expect(parseSites('{"diagnostics":{}}', ["Avoid A"])).toEqual([]);
-});
-
-test("parseSites reads diagnostics from bare JSON with no notice before it", () => {
 	const bare = JSON.stringify({
 		diagnostics: [plugin("Avoid A", "a.ts", 3)],
 	});
