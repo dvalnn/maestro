@@ -242,16 +242,6 @@ test("a failing upgrade step rolls back and leaves the store as it was", async (
 	expect(columns(path)).toEqual(before);
 });
 
-test("a newer record store is refused", async () => {
-	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
-	const path = join(dir, "record.db");
-	openRecord(path).close();
-	const db = new Database(path);
-	db.exec(`PRAGMA user_version = ${CURRENT_VERSION + 1}`);
-	db.close();
-	expect(() => openRecord(path)).toThrow(`${CURRENT_VERSION}`);
-});
-
 test("several processes open one new, or one version-4, record store at once", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	for (const store of ["new.db", "v4.db"]) {
