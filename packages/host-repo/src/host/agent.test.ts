@@ -1016,7 +1016,7 @@ describe("agent limits", () => {
 		expect(within.instances[0]?.metrics).toEqual(metrics);
 	});
 
-	test("a concert cancel under limits names no limit", async () => {
+	test("a concert cancel under limits settles with the cancel reason", async () => {
 		const { host, requests } = stubHost(() => [hang]);
 		const { concert, recordPath } = await start(
 			host,
@@ -1030,7 +1030,7 @@ describe("agent limits", () => {
 		const record = openRecord(recordPath);
 		const [settled] = record.instances(concert.id);
 		expect(settled?.status).toBe("failed");
-		expect(settled?.reason).not.toContain("passed its");
+		expect(settled?.reason).toBe("the concert was cancelled");
 		record.close();
 	});
 });
