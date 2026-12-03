@@ -109,7 +109,7 @@ const convergedOf = (c: Concert, report: Report) =>
 const SOURCE = /\.(?:[cm]?[jt]sx?|sh)$/;
 
 /** The lines added to test files and to source files among `added`, null for both when there is no changeset. */
-function linesOf(added?: Record<string, number>) {
+function testAndSourceLinesOf(added?: Record<string, number>) {
 	if (!added) return { testLines: null, sourceLines: null };
 	let testLines = 0;
 	let sourceLines = 0;
@@ -135,7 +135,7 @@ export const rowOf = (
 	pinned: report?.tests?.pinned ?? null,
 	deferred: report?.tests?.deferred ?? null,
 	untestable: report?.tests?.untestable ?? null,
-	...linesOf(report?.added),
+	...testAndSourceLinesOf(report?.added),
 	input: spend.input,
 	output: spend.output,
 	cacheRead: spend.cacheRead,
