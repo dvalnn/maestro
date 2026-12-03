@@ -823,8 +823,8 @@ const MINUTES_PER_HOUR = 60;
 const round = (n: number) => `${Number(n.toPrecision(SIGNIFICANT))}`;
 
 /**
- * `n` tokens to three significant digits, as `999`, `1k`, `957k` or `1.37M`: not `compact` of `@maestro/ir`, which
- * rounds otherwise, since the factory imports no workspace packages.
+ * `n` tokens to three significant digits, as `999`, `1k`, `957k` or `1.37M`. `compact` of `@maestro/ir` rounds
+ * otherwise.
  */
 export function shorthand(n: number) {
 	if (n < THOUSAND) return `${n}`;
