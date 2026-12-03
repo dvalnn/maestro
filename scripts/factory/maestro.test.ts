@@ -94,7 +94,7 @@ esac
 case "$1 $2" in
 	"ls --status") echo '[{"id":"r1","status":"running","pack":"slice","composition":"slice","tour":"v1.i1"},{"id":"r2","status":"running","pack":"triage","composition":"triage","tour":"v2.i3"}]' ;;
 	"ls --tour") [ "$6" = "--composition" ] && by="-$7"; echo '[{"id":"l'"$5$by"'","status":"ok","pack":"slice","composition":"slice","tour":"'"$3"'.i1","startedAt":10,"settledAt":25}]' ;;
-	"wait c2") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"draft":true,"delivered":2,"touched":["a.ts"],"notice":{"path":"notice.md"},"pr":{"path":"pr.md"},"seen":{"path":"seen"}}}' ;;
+	"wait c2") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"draft":true,"delivered":2,"touched":["a.ts"],"notice":{"path":"notice.md"},"pr":{"path":"pr.md"},"seen":{"path":"seen"},"changeset":{"path":"c-added"}}}' ;;
 	"wait c4") echo '{"status":"rejected","artifacts":"${dir}","outputs":{"review":{"path":"review.md"},"upheld":[{"id":"F1","lens":"spec","where":"a.ts:3","issue":"A seam breaks","cites":"R1"}]}}' ;;
 	"wait c6") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"}}}' ;;
 	"wait c3"|"wait c5") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"missing.md"},"pr":{"path":"empty.md"},"seen":{"path":"gone"}}}' ;;
@@ -129,6 +129,11 @@ writeFileSync(join(dir, "k-long.log"), `HEAD${"0".repeat(2000)}`);
 writeFileSync(join(dir, "k-empty.log"), "");
 mkdirSync(join(dir, "k-patched"));
 writeFileSync(join(dir, "k-patched", "0001.patch"), "x\n");
+mkdirSync(join(dir, "c-added"));
+writeFileSync(
+	join(dir, "c-added", "0001.patch"),
+	`From ${"a".repeat(40)} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n---\ndiff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,3 @@\n x\n+y\n+z\n-- \n2.43.0\n\n`,
+);
 mkdirSync(join(dir, "k-bare"));
 writeFileSync(join(dir, "k-bare", "base"), "x\n");
 const fake = maestro(bin);
@@ -154,6 +159,7 @@ test("reads a concert's report: each agent's obstacles, lessons and well-formed 
 		seen: join(dir, "seen"),
 		tests: { pinned: 3, deferred: 1, untestable: 0 },
 		touched: ["a.ts"],
+		added: { "a.ts": 2 },
 		reviewers: [
 			{
 				name: "lens/lens",
