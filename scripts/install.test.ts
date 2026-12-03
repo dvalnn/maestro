@@ -87,14 +87,15 @@ test("no stable release points at MAESTRO_CHANNEL=rc", () => {
 	expect(run.stderr).toContain("MAESTRO_CHANNEL=rc");
 });
 
-test("an unknown channel fails before calling curl", () => {
-	const run = install({ MAESTRO_CHANNEL: "beta" });
+test("an unknown channel fails before calling curl or checking for tools", () => {
+	const run = install({ MAESTRO_CHANNEL: "beta", PATH: "/nonexistent" });
 	expect(run.exitCode).toBe(1);
 	expect(run.stderr).toContain(
 		"MAESTRO_CHANNEL is 'beta', which is not a channel",
 	);
 	expect(run.stderr).toContain("Set MAESTRO_CHANNEL to stable or rc");
 	expect(run.curls).toEqual([]);
+	expect(run.stderr).not.toContain("is not installed");
 });
 
 test("no release on the rc channel points at MAESTRO_VERSION", () => {
@@ -102,13 +103,4 @@ test("no release on the rc channel points at MAESTRO_VERSION", () => {
 	expect(run.exitCode).toBe(1);
 	expect(run.stderr).toContain("cannot find the newest maestro release");
 	expect(run.stderr).toContain("pin one with MAESTRO_VERSION=<tag>");
-});
-
-test("an unknown channel fails before checking for tools", () => {
-	const run = install({ MAESTRO_CHANNEL: "beta", PATH: "/nonexistent" });
-	expect(run.exitCode).toBe(1);
-	expect(run.stderr).toContain(
-		"MAESTRO_CHANNEL is 'beta', which is not a channel",
-	);
-	expect(run.stderr).not.toContain("is not installed");
 });
