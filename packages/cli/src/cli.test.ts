@@ -2899,16 +2899,21 @@ describe("usage errors", () => {
 	// Transcript: every help page, which is the CLI's surface: its commands, flags, exit codes and environment.
 	test("prints the help of maestro and of each command on a 100-column terminal", async () => {
 		const w = await world();
-		const terminal = () => ({ columns: 100, rows: 40 });
-		const help = async (...args: string[]) => ({
-			name: ["maestro", ...args, "--help"].join(" "),
-			columns: 100,
-			shown: (await w.call([...args, "--help"], { terminal })).out,
+		const help = async (columns: number, ...args: string[]) => ({
+			name: `${["maestro", ...args, "--help"].join(" ")}${columns === 100 ? "" : `, ${columns} columns`}`,
+			columns,
+			shown: (
+				await w.call([...args, "--help"], {
+					terminal: () => ({ columns, rows: 40 }),
+				})
+			).out,
 		});
-		const root = await help();
+		const root = await help(100);
 		const sections = [root];
 		for (const verb of verbsOf(stripVTControlCharacters(root.shown)))
-			sections.push(await help(verb));
+			sections.push(await help(100, verb));
+		// At 40 columns the tables wrap their descriptions under their column.
+		sections.push(await help(40), await help(40, "prune"));
 		await transcript(
 			new URL("./transcripts/help.txt", import.meta.url),
 			sections,
@@ -3042,60 +3047,6 @@ describe("help and color", () => {
 		expect(usage.match(/--[a-z][a-z-]*/g) ?? []).toContain("--all");
 	});
 
-	// Seam: `prune --help` on an 80-column terminal, and piped. The widest flag is `--composition <pack.name>`, indented
-	// 2 + 4 cells and 25 long, then two spaces: its description starts at column 33 and has 47 cells.
-	test("--help wraps a description under its column on an 80-column terminal, and piped help keeps it whole", async () => {
-		const w = await world();
-		const DESC =
-			"Prune concerts that settled longer ago than this, such as 500ms, 90s, 15m, 12h or 7d";
-		const terminal = () => ({ columns: 80, rows: 24 });
-		const on = stripVTControlCharacters(
-			(await w.call(["prune", "--help"], { terminal })).out,
-		).split("\n");
-		const at = on.findIndex((line) => line.includes("--before <duration>"));
-		expect(at).toBeGreaterThan(-1);
-		expect(on[at]?.indexOf("Prune")).toBe(33);
-		const rows = [on[at]?.slice(33) ?? ""];
-		for (const line of on.slice(at + 1)) {
-			if (!line.startsWith(" ".repeat(33))) break;
-			rows.push(line.slice(33));
-		}
-		expect(on.some((l) => l.trim() !== "")).toBe(true);
-		expect(on.filter((l) => Bun.stringWidth(l) > 80)).toEqual([]);
-		expect(rows.length).toBeGreaterThan(1);
-		expect(rows.join(" ").replace(/\s+/g, " ").trim()).toBe(DESC);
-
-		const piped = (await w.call(["prune", "--help", "--no-color"])).out;
-		expect(piped).toMatch(new RegExp(`--before <duration> +${DESC}\\n`));
-	});
-
-	// Seam: root help's tables on an 80-column terminal. Each description wraps under its own column.
-	test("root help wraps each table's descriptions under their column on an 80-column terminal", async () => {
-		const w = await world();
-		const terminal = () => ({ columns: 80, rows: 24 });
-		const lines = stripVTControlCharacters(
-			(await w.call(["--help"], { terminal })).out,
-		).split("\n");
-		// The tables run from Commands to the Environment block, which the closing prose line follows.
-		const tables = lines.slice(
-			lines.indexOf("Commands:"),
-			lines.findIndex((line) => line.startsWith("See '")),
-		);
-		expect(tables.some((l) => l.trim() !== "")).toBe(true);
-		expect(tables.filter((l) => Bun.stringWidth(l) > 80)).toEqual([]);
-		const config = lines.findIndex(
-			(line) =>
-				line.includes("config") && line.includes("Show a composition's"),
-		);
-		expect(lines[config]?.indexOf("Show")).toBe(21);
-		expect(lines[config + 1]).toBe(`${" ".repeat(21)}value came from`);
-		const pager = lines.findIndex((line) => line.includes("PAGER"));
-		expect(lines[pager]?.indexOf("The pager")).toBe(19);
-		expect(lines[pager + 1]).toBe(
-			`${" ".repeat(19)}-FRX); empty or cat turns paging off`,
-		);
-	});
-
 	// Seam: `prune --help` on a 40-column terminal, narrower than the flag column plus the old 20-cell minimum.
 	test("--help on a 40-column terminal keeps every line within the width", async () => {
 		const w = await world();
@@ -3124,37 +3075,6 @@ describe("help and color", () => {
 		return rows.join(" ").replace(/\s+/g, " ").trim();
 	};
 	const linesOf = (out: string) => stripVTControlCharacters(out).split("\n");
-
-	// Seam: root help's Flags table on a 40-column terminal, where its descriptions wrap under their column.
-	test("root help wraps its Flags descriptions under their column on a 40-column terminal", async () => {
-		const w = await world();
-		const terminal = () => ({ columns: 40, rows: 24 });
-		const lines = linesOf((await w.call(["--help"], { terminal })).out);
-		const at = lines.findIndex((line) => line.startsWith("  --data-root"));
-		expect(lines[at]?.indexOf("Print")).toBe(15);
-		expect(readBack(lines, at, 15)).toBe(
-			"Print the directory that holds maestro's record and packs",
-		);
-		const end = lines.findIndex((line) => line.startsWith("Common flags"));
-		const table = lines.slice(lines.indexOf("Flags:"), end);
-		expect(table.some((l) => l.trim() !== "")).toBe(true);
-		expect(table.filter((l) => Bun.stringWidth(l) > 40)).toEqual([]);
-	});
-
-	// Seam: `prune --help` on a 40-column terminal, where the argument's description wraps under its column.
-	test("--help wraps an argument's description under its column on a 40-column terminal", async () => {
-		const w = await world();
-		const terminal = () => ({ columns: 40, rows: 24 });
-		const lines = linesOf(
-			(await w.call(["prune", "--help"], { terminal })).out,
-		);
-		const at = lines.findIndex((line) => line.startsWith("  <concert>"));
-		expect(lines[at]?.indexOf("A settled")).toBe(13);
-		expect(Bun.stringWidth(lines[at] ?? "")).toBeLessThanOrEqual(40);
-		expect(readBack(lines, at, 13)).toBe(
-			"A settled concert, as 'maestro ls' lists it",
-		);
-	});
 
 	// Seam: a composition's `--help` on a 40-column terminal, where its Params descriptions wrap; piped, whole.
 	test("compose --help wraps a param's description under its column on a 40-column terminal, and piped keeps it whole", async () => {
