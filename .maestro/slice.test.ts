@@ -230,10 +230,10 @@ test.each(["--risk", "--tier", "--max-fixes", "--max-repairs"])(
 );
 
 test.each([
-	[[], ["guards", "patches", "proof", "review", "seen", "spec"]],
+	[[], ["guards", "patches", "review", "seen", "spec"]],
 	[
 		["--revises", "HEAD^!"],
-		["guards", "patches", "proof", "review", "revised", "seen", "spec"],
+		["guards", "patches", "review", "revised", "seen", "spec"],
 	],
 ])(
 	"under --revises, the writer and the result node take the prior patches: flags %j attach %j, and the result is told how many lenses delivered and leaves the count as an output; both read the checks' outputs",
@@ -291,8 +291,10 @@ test.each([
 		expect(from(edges, "checks", "guarded")).toEqual([
 			{ node: "guarded_settled", port: "value" },
 		]);
-		for (const port of ["seen", "guards", "proof"]) {
+		for (const port of ["seen", "guards"]) {
 			expect(from(edges, "writer", port)).toEqual([{ node: "checks", port }]);
+		}
+		for (const port of ["seen", "guards", "proof"]) {
 			expect(from(edges, "result", port)).toEqual([{ node: "checks", port }]);
 		}
 	},
@@ -335,6 +337,12 @@ test.each([
 		expect(agents.some((a) => a.profile === "prover")).toBe(proved);
 		expect(nodes.find((n) => n.id === "result")?.out).toHaveProperty("proof");
 		expect(from(edges, "checks", "proved").length).toBe(proved ? 1 : 0);
+		// The writer reads the proof only when a prover ran: an empty one then means a failed run.
+		const writer = nodes.find((n) => n.id === "writer");
+		expect("proof" in (writer?.config.attachments ?? {})).toBe(proved);
+		expect(from(edges, "writer", "proof")).toEqual(
+			proved ? [{ node: "checks", port: "proof" }] : [],
+		);
 		if (!proved) return;
 		expect(from(edges, "proved", "lane")).toEqual([
 			{ node: "prover", port: "lane" },

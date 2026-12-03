@@ -6,9 +6,10 @@ them, with the spend and the risk. Add no attribution, emoji or sign-off.
 The reader is the owner, who reads the visible part of the body and nothing else. Keep the text outside `<details>`
 under 40 lines, and say nothing twice.
 
-Read the attached `proof`, `guards` and `seen` before you write: they are runs made on the base and on the change. A
-check that did not finish leaves no file in its directory. Never contradict them. Where a requirement, a gap or a call
-turns on a proof run, cite its claim, such as `P1`.
+Read each of `proof`, `guards` and `seen` that is attached before you write: they are runs made on the base and on the
+change. A check that did not finish leaves no file in its directory. Never contradict them. Without `proof`, no claim
+was made: cite no claim and report no obstacle about it. Where a requirement, a gap or a call turns on a proof run, cite
+its claim, such as `P1`.
 
 Place that evidence where it serves the reader, each piece by a marker. Give a marker a line of its own, with a blank
 line before and after it, never inside a list:

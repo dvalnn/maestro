@@ -333,10 +333,12 @@ export const slice = composition(
 						hint: "for the PR the patches revise, which the body covers with them as one change",
 					},
 				}),
-				proof: {
-					artifact: checks.proof,
-					hint: "before you say a claim, a count or a requirement holds, for what the proof runs measured",
-				},
+				...(proved && {
+					proof: {
+						artifact: checks.proof,
+						hint: "before you say a claim, a count or a requirement holds, for what the proof runs measured",
+					},
+				}),
 				guards: {
 					artifact: checks.guards,
 					hint: "before you say what a test pins, for which of the change's tests fail on the base",
