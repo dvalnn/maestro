@@ -45,7 +45,6 @@ test("a write-lane builder's frame states its working copy, checks and reply, in
 	const sections = sectionsOf(text);
 	expect(sections.Checks).toContain("`check all`");
 	expect(sections.Checks).toContain("format, lint, types and every test");
-	expect(sections["Working copy"]).not.toContain("git show HEAD:");
 	// The agent's reply parser reads these keys and the files in /out.
 	const reply = sections.Reply ?? "";
 	expect(reply).toContain("`/out/notes.md`");
@@ -54,6 +53,7 @@ test("a write-lane builder's frame states its working copy, checks and reply, in
 	for (const key of [...REPORT_KEYS, '"map"']) expect(reply).toContain(key);
 	expect(reply).not.toContain('"outcome"');
 	expect(paragraphs(sections["Working copy"])).toBe(2);
+	expect(sections["Working copy"]).toContain("copy the file under `/tmp`");
 	const readChecks = sectionsOf(
 		frame({ ...run, lane: "read", kind: VERDICT }),
 	).Checks?.split("\n")[2];

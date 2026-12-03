@@ -217,7 +217,7 @@ export type Run = {
 
 const LANE_TEXT = {
 	write:
-		"Your working copy is the current directory. Leave your changes uncommitted: the run records the working copy as a version when you finish.",
+		"Your working copy is the current directory. Leave your changes uncommitted: the run records the working copy as a version when you finish. To try a change by hand, copy the file under `/tmp` first and copy it back after. `git show HEAD:<path> > <path>` restores only a file you have not changed.",
 	read: "Your working copy is the current directory, and it is discarded when you finish: change files freely to try something, and restore one with `git show HEAD:<path> > <path>`. Keep a draft you will revise in the working copy.",
 };
 const GIT =
