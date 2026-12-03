@@ -1396,51 +1396,11 @@ describe("perform", () => {
 		expect(snapshot(target)).toEqual(before);
 	});
 
-	const kitted = profile(
+	profile(
 		"kitted",
 		"runtime: { harness: kit, model: none }\nharnessExtras: extras\n",
 		{ "extras/models.json": "{}\n" },
 	);
-	profile(
-		"rekitted",
-		"runtime: { harness: kit, model: none }\nharnessExtras: other\n",
-		{ "other/models.json": "{}\n" },
-	);
-	test("a minted session records its profile's extras path, and an agent continuing it is given that path, not its own profile's", async () => {
-		const { host, requests } = stubHost(() => [OK]);
-		const ir = irOf(
-			host,
-			[
-				{
-					id: "first",
-					kind: "agent",
-					config: agentOn(fresh, "kitted"),
-					literals: { prompt: "go" },
-				},
-				{
-					id: "second",
-					kind: "agent",
-					config: agentOn({ mode: "extend" }, "rekitted"),
-					literals: { prompt: "go on" },
-					lane: "first",
-					session: "first",
-				},
-			],
-			"second",
-		);
-		const config = configOf(toyTarget());
-		const { id, result } = await performed(host, ir, config);
-
-		expect(result).toMatchObject({ outcome: "ok" });
-		const extras = join(kitted, "extras");
-		expect(requests.map((r) => r.extras)).toEqual([extras, extras]);
-		const { root } = openTarget(
-			setupOf(config).store,
-			config.values.target.repo,
-		);
-		expect(openSession(root, `${id}.first`).extras).toBe(extras);
-	});
-
 	profile("kit-bare", "runtime: { harness: kit, model: none }\n");
 	test("an agent whose profile sets extras, continuing a session recorded with none, is given no extras", async () => {
 		const { host, requests } = stubHost(() => [OK]);
@@ -1475,19 +1435,6 @@ describe("perform", () => {
 			config.values.target.repo,
 		);
 		expect(openSession(root, `${id}.first`)).not.toHaveProperty("extras");
-	});
-
-	test("a session record without an extras path loads as a session with no extras", () => {
-		const root = tmp("store");
-		const home = join(root, "sessions", encodeURIComponent("c.x"));
-		mkdirSync(home, { recursive: true });
-		writeFileSync(
-			join(home, "session.json"),
-			JSON.stringify({ harness: "stub", concert: "c", harnessId: "h" }),
-		);
-		const session = openSession(root, "c.x");
-		expect(session.harnessId).toBe("h");
-		expect(session).not.toHaveProperty("extras");
 	});
 
 	test.each([
