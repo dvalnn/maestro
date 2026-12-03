@@ -23,6 +23,7 @@ import { carrying } from "@maestro/ir/fixtures/matchers";
 import {
 	Bool,
 	BuildError,
+	type CodeContext,
 	code,
 	composition,
 	Dir,
@@ -50,6 +51,7 @@ import {
 	REPORT,
 	type Replies,
 	read,
+	repoEnv,
 	Session,
 	seat,
 } from "./index";
@@ -377,6 +379,74 @@ test("every option of a seat call, check and apply composes against the repo hos
 		config: { check: { run: "true" } },
 	});
 	expect(await repo().composeIt(ir)).toMatchObject({ ok: true });
+});
+
+const codeContext = (env: CodeContext["env"]): CodeContext => ({
+	concert: "concert",
+	clock: 0,
+	path: (ref) => joinPath("/artifacts", ref.path),
+	scratch: "/scratch",
+	env,
+	signal: new AbortController().signal,
+	log: () => {},
+});
+
+test("repoEnv returns the repo host's target and environment fields", () => {
+	const profiles =
+		"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+	const repos = [
+		{
+			target: "/work/project",
+			base: "main",
+			sparse: ["src", "docs"],
+			revision: "0123456789abcdef0123456789abcdef01234567",
+			profiles,
+		},
+		{
+			target: "/work/project",
+			base: null,
+			sparse: { patterns: ["/*", "!/docs/"] },
+			revision: null,
+			profiles,
+		},
+		{
+			target: "/work/project",
+			base: null,
+			sparse: null,
+			revision: null,
+			profiles,
+		},
+	];
+	expect(
+		repos.map((repo) => repoEnv(codeContext({ repo: structuredClone(repo) }))),
+	).toEqual(repos);
+});
+
+test("repoEnv refuses a missing target and names target.repo", () => {
+	expect(() => repoEnv(codeContext({}))).toThrow("target.repo");
+	expect(() => repoEnv(codeContext({ repo: {} }))).toThrow("target.repo");
+});
+
+test("repoEnv refuses a field of the wrong type and names it", () => {
+	const good = {
+		target: "/work/project",
+		base: null,
+		sparse: null,
+		revision: null,
+		profiles: "sha256:0",
+	};
+	const bad = { base: 7, sparse: [1], revision: 7, profiles: 7 };
+	const refused = Object.entries(bad).map(([field, value]) => {
+		try {
+			repoEnv(codeContext({ repo: { ...good, [field]: value } }));
+			return `${field}: accepted`;
+		} catch (error) {
+			return String(error).includes(`env.repo.${field}`)
+				? field
+				: `${field}: unnamed`;
+		}
+	});
+	expect(refused).toEqual(Object.keys(bad));
 });
 
 test("the SDK's report schema is the host's", () => {

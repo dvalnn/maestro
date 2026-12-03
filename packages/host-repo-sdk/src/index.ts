@@ -1,6 +1,7 @@
 import { type ArtifactRef, type JsonSchema, MAESTRO_TYPE } from "@maestro/ir";
 import {
 	BuildError,
+	type CodeContext,
 	type Common,
 	Dir,
 	File,
@@ -438,4 +439,59 @@ export function apply(
 		out: { lane: Lane },
 		config: defined({ lane: ports.config, strategy }),
 	});
+}
+
+/** What the repo host gives a code node as `env.repo` when it has a target. */
+export type RepoEnv = {
+	/** The target repository's path. */
+	target: string;
+	base: string | null;
+	/** Directories to check out, or sparse-checkout patterns; `null` when unset. */
+	sparse: string[] | { patterns: string[] } | null;
+	/** The commit `base` names; `null` when unresolved. */
+	revision: string | null;
+	/** A digest over the files of every profile the roots hold. */
+	profiles: string;
+};
+
+const isStrings = (v: unknown): v is string[] =>
+	Array.isArray(v) && v.every((x) => typeof x === "string");
+
+const isSparse = (v: unknown): v is NonNullable<RepoEnv["sparse"]> =>
+	isStrings(v) ||
+	(typeof v === "object" &&
+		v !== null &&
+		isStrings((v as { patterns?: unknown }).patterns));
+
+const isTextOrNull = (v: unknown): v is string | null =>
+	v === null || typeof v === "string";
+
+/** The names of the fields of `repo` whose values are not of their documented type. */
+function malformed(repo: Readonly<Record<string, unknown>>): string[] {
+	const ok = {
+		target: typeof repo.target === "string",
+		base: isTextOrNull(repo.base),
+		sparse: repo.sparse === null || isSparse(repo.sparse),
+		revision: isTextOrNull(repo.revision),
+		profiles: typeof repo.profiles === "string",
+	};
+	return Object.entries(ok)
+		.filter(([, valid]) => !valid)
+		.map(([name]) => name);
+}
+
+/**
+ * The repo host's environment for a code node.
+ * @throws Error when the host gave no target, or a field is not of its documented type.
+ */
+export function repoEnv(ctx: CodeContext): RepoEnv {
+	const repo = ctx.env.repo;
+	if (typeof repo?.target !== "string")
+		throw new Error("the repo host gave no target\nSet target.repo");
+	const bad = malformed(repo);
+	if (bad.length)
+		throw new Error(
+			`the repo host gave a malformed ${bad.map((n) => `env.repo.${n}`).join(", ")}\nCheck the repo host's version`,
+		);
+	return repo as RepoEnv;
 }
