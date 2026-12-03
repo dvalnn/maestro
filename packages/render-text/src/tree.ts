@@ -305,7 +305,7 @@ export function contextOf(
 }
 
 /** How the rows reach instance `s`: under a parallel group its item row, the aggregated row above it on the path. */
-export function focusOf(graph: GraphIndex, s: NodeInstance): Focus {
+function focusOf(graph: GraphIndex, s: NodeInstance): Focus {
 	const keys = keysOf(s.expansion);
 	const ctxAt = (id: string) =>
 		graph

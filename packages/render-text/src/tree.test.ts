@@ -7,8 +7,9 @@ import {
 } from "@maestro/ir";
 import { END_S, MID_S, PANEL_IR, panelEvents, START } from "./fixtures/panel";
 import { shapeOf } from "./layout";
-import { markerOf, seen } from "./live";
-import { contextOf, focusOf, GLYPH, lastFailureOf, rowsOf } from "./tree";
+import { browse, seen } from "./live";
+import { NAV } from "./press";
+import { contextOf, GLYPH, lastFailureOf, rowsOf } from "./tree";
 
 const golden = async (name: string): Promise<Ir> =>
 	structuredClone((await import(`@maestro/ir/plans/${name}`)).default.ir);
@@ -44,7 +45,7 @@ const drawn = (
 		settled: done,
 		now: START + END_S * 1_000,
 	}).map((r) =>
-		`${"  ".repeat(r.depth)}${markerOf(r)}${GLYPH[r.shown]} ${r.name}  ${r.shown}  ${r.note}`.trimEnd(),
+		`${"  ".repeat(r.depth)}${r.open === undefined ? "  " : r.open ? "▾ " : "▸ "}${GLYPH[r.shown]} ${r.name}  ${r.shown}  ${r.note}`.trimEnd(),
 	);
 };
 
@@ -198,32 +199,6 @@ describe("rowsOf", () => {
 			"▾ ✗ panel  rejected",
 		);
 	});
-});
-
-describe("focusOf", () => {
-	test("gives the row showing an instance, the container rows above it, and the round each loop on the way must show", () => {
-		const graph = indexGraph(PANEL_IR);
-		expect(
-			focusOf(graph, { node: "test-loop/repair", expansion: "[1]" }),
-		).toEqual({
-			key: "test-loop/repair@1",
-			path: ["test-loop@"],
-			pins: [["test-loop@", "1"]],
-		});
-		expect(
-			focusOf(graph, { node: "panel/lenses/lens", expansion: "[spec]" }),
-		).toEqual({
-			key: "panel/lenses/lens#[spec]",
-			path: ["panel@", "panel/lenses@", "panel/lenses/lens@*"],
-			pins: [],
-		});
-		expect(focusOf(graph, { node: "ruling", expansion: "" })).toEqual({
-			key: "ruling@",
-			path: [],
-			pins: [],
-		});
-	});
-
 	test("marks the rows showing running instances and the last failure, and every row above them, as pinned", () => {
 		const graph = indexGraph(PANEL_IR);
 		const pinned = (events: readonly ConcertEvent[], done: boolean) =>
@@ -246,5 +221,28 @@ describe("focusOf", () => {
 			"panel/lenses/lens@*",
 			"panel/lenses/lens#[spec]",
 		]);
+		const topLevel = eventsOf([["ruling", "", 0, settled("failed", "boom")]]);
+		expect(pinned(topLevel, true)).toEqual(["ruling@"]);
+		const view = {
+			concert: {
+				id: "01a154df-b99f-72ca-8f73-b1fc195571b6",
+				label: "panel",
+				status: "failed" as const,
+				unique: 3,
+				startedAt: START,
+				settledAt: START,
+			},
+			tokens: 0,
+			now: START,
+			color: false,
+			columns: 120,
+			rows: 40,
+		};
+		const f = browse(PANEL_IR, seen(new Map(), topLevel), view, new Map(), {
+			...NAV,
+			path: ["test-loop@"],
+		});
+		expect(f.nav.cursor).toBe("ruling@");
+		expect(f.nav.path).toEqual([]);
 	});
 });

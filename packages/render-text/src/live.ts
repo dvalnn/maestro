@@ -300,7 +300,7 @@ const MARKER = { open: "▾ ", closed: "▸ ", none: "  " } as const;
 const LEAD_CELLS = MARKER.none.length + 2;
 const ELLIPSIS = "…";
 
-export const markerOf = ({ open }: Row) => {
+const markerOf = ({ open }: Row) => {
 	if (open === undefined) return MARKER.none;
 	return open ? MARKER.open : MARKER.closed;
 };
