@@ -455,19 +455,14 @@ function treeFixture() {
 		bin,
 		`#!${process.execPath}
 const fs = require('node:fs');
-const rows = JSON.parse(fs.readFileSync(${JSON.stringify(records)}, 'utf8'));
+const text = fs.readFileSync(${JSON.stringify(records)}, 'utf8');
+const rows = JSON.parse(text);
 const args = process.argv.slice(2);
-const value = flag => args[args.indexOf(flag) + 1];
 if (args[0] === 'ls') {
-  if (rows === null) {
-    if (args.includes('--tour')) { console.log('[]'); process.exit(0); }
-    console.log(JSON.stringify({ok:false,error:'listing unavailable'})); process.exit(1);
-  }
-  let found = rows.filter(r => !args.includes('--tour') || r.tour === value('--tour') || r.tour?.startsWith(value('--tour') + '.'));
-  if (args.includes('--status')) found = found.filter(r => r.status === value('--status'));
-  if (args.includes('--composition')) found = found.filter(r => r.pack + '.' + r.composition === value('--composition'));
-  if (!args.includes('--all')) found = found.slice(0, args.includes('--limit') ? Number(value('--limit')) : 20);
-  console.log(JSON.stringify(found));
+  // The running listing is the only \`ls\` the start makes; any other fails, so a new call shows up in the tests.
+  if (JSON.stringify(args) !== '["ls","--status","running","--all","--json"]') { console.error('unexpected ls ' + args.slice(1).join(' ')); process.exit(1); }
+  if (rows === null) { console.log(JSON.stringify({ok:false,error:'listing unavailable'})); process.exit(1); }
+  process.stdout.write(text);
 } else if (args[0] === 'config') {
   const row = rows?.find(r => r.id === args[1]);
   console.log(JSON.stringify(row?.error ? {ok:false,error:row.error} : {values:[],moduleDir:row?.dir}));
@@ -518,10 +513,8 @@ test("a start keeps every milestone's running factory trees and removes settled 
 	try {
 		await existingTrees(f, 5);
 		const dirs = f.commits.map((c) => join(f.root, c, ".maestro"));
+		// The settled tree, of commit 4, is one no listed row keeps.
 		const rows = [
-			...Array.from({ length: 21 }, (_, i) =>
-				row(`slice${i}`, "slice", dirs[1] ?? ""),
-			),
 			row("last-slice", "slice", dirs[0] ?? ""),
 			row("triage", "triage", dirs[1] ?? ""),
 			row("review", "review", dirs[2] ?? ""),
@@ -529,7 +522,6 @@ test("a start keeps every milestone's running factory trees and removes settled 
 				...row("masterclass", "masterclass", dirs[3] ?? ""),
 				tour: "v0.2.0.masterclass",
 			},
-			row("settled", "slice", dirs[4] ?? "", "ok"),
 			{ ...row("unrelated", "other", ""), error: "unrelated record is broken" },
 		];
 		writeFileSync(f.records, JSON.stringify(rows));
