@@ -1,28 +1,37 @@
 import { expect, test } from "bun:test";
-import type { CodeContext } from "@maestro/ir";
 import { validator } from "@maestro/ir";
 import { portCheck } from "./execute";
-import { invokeCode } from "./ts-worker";
+import { tsWorker } from "./ts-worker";
 
-const context: CodeContext = {
-	concert: "c1",
-	clock: 0,
-	path: (ref) => `/area/${ref.path}`,
-	scratch: "/scratch/c1",
-	env: {},
-	log: () => {},
-	signal: new AbortController().signal,
-};
-
-test("invokeCode settles failed on inputs off the in schemas, without calling the function", async () => {
+test("tsWorker settles failed on inputs off the in schemas, without calling the function", async () => {
 	let called = false;
-	const result = await invokeCode(
-		() => {
+	const worker = tsWorker(
+		async () => () => {
 			called = true;
 			return {};
 		},
-		{ in: { n: { type: "integer" } }, inputs: { n: "one" }, context },
 		portCheck(validator()),
+	);
+	const result = await worker.invoke(
+		{
+			instance: { node: "n", expansion: "" },
+			worker: {
+				runtime: "ts",
+				module: "worker.ts",
+				export: "execute",
+				codeHash: "hash",
+			},
+			in: { n: { type: "integer" } },
+			inputs: { n: "one" },
+			context: {
+				concert: "c1",
+				clock: 0,
+				artifacts: "/area",
+				scratch: "/scratch/c1",
+				env: {},
+			},
+		},
+		() => {},
 	);
 	expect(result).toEqual({
 		outcome: "failed",

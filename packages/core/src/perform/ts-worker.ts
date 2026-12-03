@@ -170,7 +170,7 @@ function frozen<T>(value: T): T {
  * `context.env` frozen, and its return is parsed. A throw settles `failed` with its message, and its stack goes to
  * `context.log`.
  */
-export async function invokeCode(
+async function invokeCode(
 	fn: Loaded,
 	call: { in?: Ports; inputs: Inputs; context: CodeContext },
 	check: PortCheck,
