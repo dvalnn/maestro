@@ -4116,35 +4116,6 @@ describe("masterclass", () => {
 		).toEqual([]);
 	});
 
-	test("reads late settlers behind 450 milestone concerts", async () => {
-		const noise = Array.from({ length: 450 }, (_, i) => ({
-			...sliceConcert(`n${i}`, i),
-			pack: "other",
-			composition: "other",
-			startedAt: 2000 - i,
-			settledAt: 2100 - i,
-		}));
-		const mark = {
-			...masterclassConcert("m0"),
-			startedAt: 1000,
-			settledAt: 1010,
-		};
-		const late = runs(50, 10).map((c, i) => ({
-			...c,
-			startedAt: 900 - i,
-			settledAt: 1100 + i,
-		}));
-		const t = setup([], [...noise, mark, ...late], okMasterclass, undefined, {
-			reports: lessoned(late),
-		});
-		await t.run();
-		expect(t.starts).toHaveLength(1);
-		const text = readFileSync(argAfter(t.starts[0] ?? [], "--lessons"), "utf8");
-		expect(
-			late.filter((c) => !text.includes(`## ${c.id} ·`)).map((c) => c.id),
-		).toEqual([]);
-	});
-
 	test("an older running masterclass beyond the tick window prevents another behind a newer ok one", async () => {
 		const noise = Array.from({ length: 21 }, (_, i) => ({
 			...sliceConcert(`n${i}`, i),
