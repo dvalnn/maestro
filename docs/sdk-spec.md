@@ -49,7 +49,9 @@ with ports runs only through `use` and declares no examples.
   them. To configure them, make it a pack. The installed packs' compositions it uses are still reached by their own
   keys.
 - A file imports `@maestro/sdk`, `@maestro/host-repo-sdk`, `node:` builtins and relative files. The binary resolves the
-  two SDK imports to its own copies, so there is no install step.
+  two SDK imports to its own copies, so a file that imports only the SDK has no install step. A first import of
+  `@maestro/classics` needs Bun, the release tarballs as dependencies and a `bun install`, by
+  [INSTALL: Authoring packs](../INSTALL.md#7-authoring-packs-needs-bun).
 - A prompt longer than a line is a Markdown file beside the composition, by
   [Prompts](../packages/host-repo/README.md#prompts).
 - A composition with several prompt texts keeps one `TASKS` table near its top: each call's task file, then the
