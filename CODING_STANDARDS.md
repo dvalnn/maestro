@@ -135,8 +135,9 @@ The rule of what a test must earn, for all code:
   must keep. Check what the suite already pins first. A requirement is met by the code, not by a test of its own. One
   test may pin several, and a requirement the suite pins or the code shows plainly needs none.
 - A test must fail when the behaviour it guards is removed. Drop or merge a test that duplicates another's coverage.
-  Drop one that restates the implementation rather than pinning an outcome. Prefer extending an existing test's cases
-  over adding a near-copy.
+  Each clause of a compound condition is its own branch, which line coverage does not show. A test that reaches one
+  clause holds none of the others. Drop one that restates the implementation rather than pinning an outcome. Prefer
+  extending an existing test's cases over adding a near-copy.
 - A test covers this project's code. It never re-tests a third-party tool or its config. It never varies inputs the code
   under test does not branch on. A fake returns fixed replies at a system boundary; it never re-implements a module this
   project owns.
