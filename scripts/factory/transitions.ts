@@ -53,6 +53,12 @@ export const TRANSITIONS: readonly Transition[] = [
 	},
 	{
 		from: "new",
+		to: "ready-for-agent",
+		actor: "tick",
+		event: "split approved",
+	},
+	{
+		from: "new",
 		to: "needs-approval",
 		actor: "masterclass",
 		event: "lesson",

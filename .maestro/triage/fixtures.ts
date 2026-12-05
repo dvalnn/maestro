@@ -1,6 +1,13 @@
 import type { Answers } from "@maestro/classics";
 import type { ValueOf } from "@maestro/sdk";
-import type { Group, Proposal, Question, Ruling, Triage } from "./schemas";
+import type {
+	Child,
+	Group,
+	Proposal,
+	Question,
+	Ruling,
+	Triage,
+} from "./schemas";
 
 type Answer = ValueOf<typeof Answers>[number];
 
@@ -27,6 +34,15 @@ export const spec: NonNullable<Proposal["spec"]> = {
 	],
 	excluded: [{ lead: "Flags", points: [] }],
 	subject: "feat(cli): greet by name",
+};
+/** A child that keeps every check, to which a test adds the fault it pins. */
+export const child: Child = {
+	title: "Parse the name",
+	what: "greet.sh reads no name yet.",
+	subject: "feat(cli): parse the name",
+	requirements: ["When greet.sh is given a name, greet.sh shall read it."],
+	touches: ["packages/cli/src/a.ts"],
+	dependsOn: [],
 };
 export const unspecified: Pick<Proposal, "touches" | "contract"> = {
 	touches: ["packages/cli/src/a.ts"],

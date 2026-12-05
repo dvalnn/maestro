@@ -22,7 +22,16 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
     "excluded": [{ "lead": "a title", "points": ["one fact"] }],
     "subject": "feat(scope): imperative summary"
   },
-  "children": [{ "title": "a child issue's title", "body": "its ask", "dependsOn": [0] }],
+  "children": [
+    {
+      "title": "a child issue's title",
+      "what": "the child's context",
+      "subject": "feat(scope): imperative summary",
+      "requirements": ["When <trigger>, the <system> shall <response>."],
+      "touches": ["path/to/file.ts"],
+      "dependsOn": [0]
+    }
+  ],
   "related": [7]
 }
 ```
@@ -72,9 +81,16 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
   belongs in a point, one fact each, and a reference is a plain last point "In `<module>`". A decision is a choice of
   behaviour, architecture or style the owner rules on, where another option was live, that no figure's note already
   states. `excluded` holds only what is out of scope. Either list may be empty.
-- `children`, for `split`: the parts in order, each with the 0-based indexes of the earlier parts it depends on. Split
-  only when each part lands and is reviewable on its own; an issue one change can build stays whole, however long. Their
-  order is drawn from `dependsOn` for you.
+- `children`, for `split`: the parts in order, each built from its fields alone. Each has its own `what`, `subject`,
+  `requirements` and `touches`, written by the rules of the spec's fields of those names. `dependsOn` holds the 0-based
+  indexes of the earlier parts it depends on. `check ears` reads each child's `requirements` too. Their order is drawn
+  from `dependsOn` for you.
+- When to split: only when the parts are worth reviewing apart.
+  - One change would be too large to review as one, or a part must land first, as a refactor the change leans on does
+    (below).
+  - A part too small for a PR of its own folds into the part it serves: a doc line, a rename, one line of wiring.
+  - A refactor the change leans on stays its own part, however small.
+  - When in doubt, stay whole.
 - `related`: the backlog issues it relates to.
 - `kept`: `true` only when the issue holds a spec the owner approved and it still holds against current main as written.
   The tour manager then builds the approved spec itself, and yours is not read. Leave it out whenever the spec needs any

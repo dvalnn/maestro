@@ -38,6 +38,7 @@ flowchart LR
     CL(["closed"])
 
     S -->|"[owner, tick] filed"| NT
+    S -->|"[tick] split approved"| RA
     S -->|"[masterclass] lesson"| NA
     NT -->|"[triage] low, medium"| RA
     NT -->|"[triage] high, split"| NA
@@ -277,7 +278,9 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
 - **Spec check.** On findings, the planner revises its spec once in the same session; the revised spec is not checked
   again. A requirement off the EARS shape is a finding too, found by code beside the checker's; the planner can run the
   same rule as `check ears` before it finishes. A finding only the owner can rule on becomes a question, as does a check
-  or revision that failed to run. The builder never sees the findings. A split is not checked.
+  or revision that failed to run. The builder never sees the findings. The checker reads a split whole and checks each
+  child as a spec. It finds a split one change could build, or a child too small to review alone. Code checks each
+  child's fields too (Splits), and a fault is a finding.
 - **Answers.** Any verdict that asks the owner a question goes to `needs-info`, whatever its risk, never to
   `needs-approval`. The owner answers by replying in a comment that mentions `@<login>`, such as
   `@maestro-tm Q1: no, ok results only`, then moving the ticket to `needs-triage` (to `ready-for-agent` to continue a
@@ -296,9 +299,12 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   A re-triage with nothing new to feed starts nothing: the tick asks for a reply mentioning `@<login>`, moves the ticket
   to `needs-info` and moves `read` past its ask.
 
-- **Splits.** Triage records its verdict in the spec comment: a spec, or a split with its child list. On the owner's
-  approval of a split the tick files the children as `needs-triage`, in the epic's milestone with `Part of #N`, and
-  moves the epic to `in-progress`. The epic closes when its last child does.
+- **Splits.** Triage records its verdict in the spec comment: a spec, or a split with its child list. Once the owner
+  approves a split, the tick files the children as `ready-for-agent` in the epic's milestone. Each holds `Part of #N`
+  and its spec as a Spec ticket's body (Build); the epic moves to `in-progress`. A child skips triage. The planner
+  returns each child as fields: title, context, Subject, EARS requirements, touches and `dependsOn`. Before the owner
+  sees the split, code checks each requirement as the spec's, each touch as a path inside the repo, and the Subject's
+  shape.
 - **Duplicates and related issues.** A duplicate is closed at once as `state/duplicate` with a back-reference, when its
   original is open or closed as completed; an original that does not exist, or is closed as `state/wontfix` or
   `state/duplicate`, tracks nothing, so the ticket goes to `needs-info` with a question. A related issue gets
@@ -712,8 +718,9 @@ Reasons: <reason>; <reason> · Relates to #<n> · Last concert: `<concert id>`
 <!-- maestro-tm-data <data> -->
 ````
 
-- A split shows `#### Children`, a numbered list with a `mermaid` flowchart of their order when one depends on another,
-  in place of the sections from Context to Touches; a duplicate shows `Duplicate of #<n>` there.
+- A split shows `#### Children`, a numbered list, each child's spec folded under its line in a `Spec` fold. A `mermaid`
+  flowchart of their order follows when one depends on another. They stand in place of the sections from Context to
+  Touches; a duplicate shows `Duplicate of #<n>` there.
 - `<turn>` is whose turn it is. While the tick owns the next transition, one bold line, with `<what>` the build, triage
   or stack review running or queued:
 

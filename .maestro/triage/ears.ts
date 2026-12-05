@@ -39,50 +39,57 @@ export const earsFindings = (requirements: string[]) =>
 			: [];
 	});
 
+/** `finding` as a finding of child `n` of a split, 1-based. */
+export const ofChild = (title: string, n: number, finding: string) =>
+	`Child ${n} ("${title}"): ${finding}`;
+
 /** The exit code of a check that ran and found requirements off the EARS shape. */
 const FINDINGS_EXIT = 1;
 /** The exit code for input that is not a plan JSON with a requirements list; the host reads it as `failed`. */
 const USAGE_EXIT = 3;
 
+const isTexts = (v: unknown): v is string[] =>
+	Array.isArray(v) && v.every((r) => typeof r === "string");
+
 /**
- * The requirements of the plan JSON `text`:
- *
- * - `"split"` for a plan whose verdict is `split`, which holds no spec;
- * - `undefined` when it holds no list of strings at `spec.requirements`.
+ * The EARS findings of the plan JSON `text`: those of `spec.requirements`, or of each child's `requirements` for a
+ * plan whose verdict is `split`; `undefined` when it holds no such lists of strings.
  */
-function requirementsOf(text: string): string[] | "split" | undefined {
+function findingsOf(text: string): string[] | undefined {
 	const plan = JSON.parse(text) as {
 		verdict?: unknown;
 		spec?: { requirements?: unknown };
+		children?: { title?: unknown; requirements?: unknown }[];
 	} | null;
-	if (plan?.verdict === "split") return "split";
+	if (plan?.verdict === "split") {
+		const { children } = plan;
+		if (!Array.isArray(children)) return undefined;
+		if (!children.every((c) => isTexts(c?.requirements))) return undefined;
+		return children.flatMap((c, i) =>
+			earsFindings(c.requirements as string[]).map((f) =>
+				ofChild(String(c.title), i + 1, f),
+			),
+		);
+	}
 	const requirements = plan?.spec?.requirements;
-	return Array.isArray(requirements) &&
-		requirements.every((r) => typeof r === "string")
-		? requirements
-		: undefined;
+	return isTexts(requirements) ? earsFindings(requirements) : undefined;
 }
 
 /** Prints each requirement of the plan JSON on standard input that breaks the EARS shape, and exits 1 if any. */
 async function main(): Promise<number> {
-	let requirements: ReturnType<typeof requirementsOf>;
+	let findings: ReturnType<typeof findingsOf>;
 	try {
-		requirements = requirementsOf(await Bun.stdin.text());
+		findings = findingsOf(await Bun.stdin.text());
 	} catch (error) {
 		console.error(`standard input: ${(error as Error).message}`);
 		return USAGE_EXIT;
 	}
-	if (requirements === "split") {
-		console.log("split: no requirements to check");
-		return 0;
-	}
-	if (!requirements) {
+	if (!findings) {
 		console.error(
-			"standard input: no spec.requirements list. Pipe the whole plan JSON in",
+			"standard input: no spec.requirements or children[].requirements list. Pipe the whole plan JSON in",
 		);
 		return USAGE_EXIT;
 	}
-	const findings = earsFindings(requirements);
 	for (const finding of findings) console.log(finding);
 	return findings.length ? FINDINGS_EXIT : 0;
 }

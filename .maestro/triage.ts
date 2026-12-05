@@ -37,7 +37,6 @@ import {
 	GROUP_SIZE,
 	Group,
 	MAX_BRIEF_REQUIREMENTS,
-	type PROPOSED,
 	Proposal,
 	Ruling,
 	Triage,
@@ -156,12 +155,6 @@ export function revisable(
 	return { findings, revise: found.length > 0 };
 }
 
-/** The proposals whose spec the checker checks. */
-const CHECKS: Record<(typeof PROPOSED)[number], boolean> = {
-	"ready-for-agent": true,
-	split: false,
-};
-
 const triager = seat("triager");
 /** The classics planner, fresh in an encore: a re-triage hands it the last spec rather than its grown session. */
 const planner = seat("planner", {
@@ -183,7 +176,7 @@ export const triage = composition(
 		doc: [
 			"Triage an issue against the backlog into a verdict. Read-only: it leaves no changeset.",
 			"A triager rules early: it sends a small ask straight to the build, asks the owner, or asks scouts.",
-			"A planner proposes a verdict from the scouts' answers, a checker checks a ready spec against the code,",
+			"A planner proposes a verdict from the scouts' answers, a checker checks its spec or split against the code,",
 			"and the planner revises it once by the findings. settle then gates the verdict.",
 		].join("\n"),
 		params: {
@@ -320,7 +313,7 @@ export const triage = composition(
 				},
 			},
 			relay: { plan },
-			when: lookup(CHECKS, plan.get("verdict")),
+			when: plans,
 		});
 		const check = allSettled([checked.out.check], {
 			label: "check",

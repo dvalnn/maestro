@@ -159,7 +159,10 @@ export type Spec = ValueOf<typeof Spec>;
 export type HandRun = ValueOf<typeof HandRun>;
 const Child = Struct({
 	title: Text(),
-	body: Text(),
+	what: Text(),
+	subject: Text(),
+	requirements: List(Text()),
+	touches: List(Text()),
 	dependsOn: List(Json<number>({ type: "integer", minimum: 0 })),
 });
 export type Child = ValueOf<typeof Child>;

@@ -11,6 +11,7 @@ import type {
 	Triage,
 	Verdict,
 } from "./schemas";
+import { childFindings } from "./spec-body";
 
 const NO_TOUCHES = "Which paths does the change create or edit?";
 const outsideRepo = (paths: string[]) =>
@@ -34,7 +35,7 @@ const orderGaps = ({ title, dependsOn }: Child, index: number) =>
 		.filter((d) => d >= index)
 		.map(
 			(d) =>
-				`Child ${index} ("${title}") depends on ${d}, which is not an earlier child: which child does it need?`,
+				`Child ${index + 1} ("${title}") depends on ${d + 1}, which is not an earlier child: which child does it need?`,
 		);
 
 /** The question for a ready proposal's scope that is missing, or holds a path outside the repo. */
@@ -150,7 +151,8 @@ function recommendable({ recommend, ...question }: Question): Question {
 /**
  * The findings the planner revises its plan by:
  * - the spec check's, when it ran;
- * - one per requirement of the plan that breaks the EARS shape.
+ * - one per requirement of the plan that breaks the EARS shape;
+ * - one per fault of a split's child, which its ticket is built from.
  */
 export function findingsOf({
 	proposal: [planned],
@@ -162,7 +164,12 @@ export function findingsOf({
 	return [
 		...(checked?.outcome === "ok" ? checked.value.findings : []),
 		...(planned?.outcome === "ok"
-			? earsFindings(planned.value.spec?.requirements ?? [])
+			? [
+					...earsFindings(planned.value.spec?.requirements ?? []),
+					...(planned.value.children ?? []).flatMap((c, i) =>
+						childFindings(c, i + 1),
+					),
+				]
 			: []),
 	];
 }

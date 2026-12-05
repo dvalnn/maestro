@@ -12,6 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Comment, Pull, Review } from "../../.maestro/forge";
+import { child as CHILD } from "../../.maestro/triage/fixtures";
+import { childBody } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
 import { HALT, lock, milestoneOf, type Options, tick } from "./index";
 import { type Concert, maestro, type Report, type Result } from "./maestro";
@@ -218,8 +220,8 @@ const spec = {
 };
 const base = { reasons: ["one script --> two"], questions: [] };
 const children = [
-	{ title: "Parse the name", body: "a", dependsOn: [] },
-	{ title: "Greet it", body: "b", dependsOn: [0] },
+	{ ...CHILD, title: "Parse the name" },
+	{ ...CHILD, title: "Greet it", dependsOn: [0] },
 ];
 
 /**
@@ -362,7 +364,7 @@ describe("a tick", () => {
 			{ ...base, verdict: "split", risk: "medium", children, related: [4] },
 			["state/needs-approval", "risk/medium"],
 			true,
-			"#### Children\n\n1. Parse the name\n2. Greet it (after 1)",
+			"#### Children\n\n1. Parse the name\n\n   <details><summary>Spec</summary>",
 			"",
 		],
 		[
@@ -532,10 +534,10 @@ describe("a tick", () => {
 			children,
 		};
 		const unlabelled = issue(50, "needs-triage", undefined, "Parse the name");
-		unlabelled.body = "Part of #7\n\na";
+		unlabelled.body = `Part of #7\n\n${childBody(children[0] as typeof CHILD)}`;
 		unlabelled.labels = [];
 		const elsewhere = issue(51, "needs-triage", undefined, "Greet it");
-		elsewhere.body = "Part of #70\n\nb";
+		elsewhere.body = "Part of #70\n\nother";
 		const t = setup(
 			[
 				issue(7, "ready-for-agent", { concert: "c1", triage: "c1", result }),
@@ -552,17 +554,19 @@ describe("a tick", () => {
 		expect(
 			t.writes.filter(
 				(w) =>
-					w.startsWith("labels") ||
+					(w.startsWith("labels") && !w.includes("risk/")) ||
 					w.startsWith("file") ||
 					w.startsWith("depend"),
 			),
 		).toEqual([
-			"labels #50 state/needs-triage kind/enhancement",
-			"file #100 Greet it: state/needs-triage kind/enhancement",
+			"labels #50 state/ready-for-agent kind/enhancement",
+			"file #100 Greet it: state/ready-for-agent kind/enhancement",
 			"depend #100 on #50",
 			"labels #7 state/in-progress kind/epic",
 		]);
-		expect(t.find(100).body).toBe("Part of #7\n\nb");
+		expect(t.find(100).body).toStartWith(
+			`Part of #7\n\n${childBody(children[1] as typeof CHILD)}`,
+		);
 		expect(t.find(100).milestone).toBe(MILESTONE_ID);
 		expect(dataAt(t.find(7))).toMatchObject({
 			filed: [50, 100],

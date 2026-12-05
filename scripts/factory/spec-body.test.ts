@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { child } from "../../.maestro/triage/fixtures";
+import { childBody } from "../../.maestro/triage/spec-body";
 import { specOfBody } from "./spec-body";
 
 const REQUIREMENT = "When greet.sh is given a name, greet.sh shall greet it.";
@@ -26,6 +28,20 @@ const faultsOf = (text: string) => {
 };
 
 describe("a spec body", () => {
+	test("accepts a split child's rendered body, whose fields it reads back", () => {
+		const found = specOfBody(`Part of #9\n\n${childBody(child)}`);
+		expect(found).toMatchObject({
+			result: {
+				spec: {
+					what: child.what,
+					subject: child.subject,
+					requirements: child.requirements,
+					touches: child.touches,
+				},
+			},
+		});
+	});
+
 	test("parses every section into the spec, at any heading level, and rates its risk from Touches", () => {
 		const extra = [
 			"#### Proof\n\n- **P1** greet.sh greets Ada.",

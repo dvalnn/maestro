@@ -16,18 +16,28 @@ function run(plan: string) {
 const planOf = (requirements: unknown) =>
 	JSON.stringify({ spec: { requirements } });
 
+const splitOf = (requirements: unknown) =>
+	JSON.stringify({
+		verdict: "split",
+		children: [{ title: "a", requirements, dependsOn: [] }],
+	});
+
 test.each([
 	["a plain spec", planOf(["The CLI shall exit 0."]), 0, ""],
 	["a requirement off the shape", planOf(["Exit 0."]), 1, "R1 breaks"],
 	[
-		"a split plan",
-		JSON.stringify({
-			verdict: "split",
-			children: [{ title: "a", body: "b", dependsOn: [] }],
-		}),
+		"a split whose children keep the shape",
+		splitOf(["The CLI shall exit 0."]),
 		0,
-		"split: no requirements to check",
+		"",
 	],
+	[
+		"a split whose child breaks it",
+		splitOf(["Exit 0."]),
+		1,
+		'Child 1 ("a"): R1 breaks',
+	],
+	["a split with no children list", '{"verdict":"split"}', 3, ""],
 	["no requirements list", "{}", 3, ""],
 	["requirements that are not text", planOf([1]), 3, ""],
 	["input that is not JSON", "plan", 3, ""],

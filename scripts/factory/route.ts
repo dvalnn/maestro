@@ -13,6 +13,7 @@ import {
 	Triage,
 	type Verdict,
 } from "../../.maestro/triage/schemas";
+import { childBody } from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
 import type { Reviewer, Spend } from "./maestro";
 import {
@@ -427,12 +428,32 @@ export const lastSpecLines = (spec: Spec, approved = false) => [
 	...requestedLines(spec),
 ];
 
+const childLine = (c: Child, i: number, filed: readonly number[]) => {
+	const after = c.dependsOn.length
+		? ` (after ${c.dependsOn.map((d) => filed[d] ?? d + 1).join(", ")})`
+		: "";
+	return `${i + 1}. ${filed[i] ? `#${filed[i]} ` : ""}${c.title}${after}`;
+};
+
 const childLines = (children: readonly Child[], filed: readonly number[]) =>
-	children.map((c, i) => {
-		const after = c.dependsOn.length
-			? ` (after ${c.dependsOn.map((d) => filed[d] ?? d + 1).join(", ")})`
-			: "";
-		return `${i + 1}. ${filed[i] ? `#${filed[i]} ` : ""}${c.title}${after}`;
+	children.map((c, i) => childLine(c, i, filed));
+
+/** Each of `children` as its numbered line, then its spec in a fold indented under it by the line's number prefix. */
+const childSpecs = (children: readonly Child[], filed: readonly number[]) =>
+	children.flatMap((c, i) => {
+		const indent = " ".repeat(`${i + 1}. `.length);
+		const fold = [
+			"<details><summary>Spec</summary>",
+			"",
+			...childBody(c).split("\n"),
+			"",
+			"</details>",
+		];
+		return [
+			childLine(c, i, filed),
+			"",
+			...fold.map((l) => (l ? `${indent}${l}` : l)),
+		];
 	});
 
 /** `text` as a quoted Mermaid label, its quotes as entities so no text breaks the parse. */
@@ -456,7 +477,7 @@ function splitGraph(children: readonly Child[]) {
 function proposalLines(result: Triage, filed: readonly number[]) {
 	if (result.children)
 		return section("Children", [
-			...childLines(result.children, filed),
+			...childSpecs(result.children, filed),
 			...splitGraph(result.children),
 		]);
 	if (result.duplicateOf) return [`Duplicate of #${result.duplicateOf}`, ""];

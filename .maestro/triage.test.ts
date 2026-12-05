@@ -26,6 +26,7 @@ import {
 	askAlone,
 	bugIssue,
 	CONTRACT,
+	child,
 	claiming,
 	diagnosing,
 	failed,
@@ -161,8 +162,8 @@ test("answersOf merges each group's answers in order, marking an unsure answer a
 });
 
 const children = [
-	{ title: "a", body: "first", dependsOn: [] },
-	{ title: "b", body: "second", dependsOn: [0] },
+	{ ...child, title: "a" },
+	{ ...child, title: "b", dependsOn: [0] },
 ];
 
 const backlog = join(scratch, "backlog.md");
@@ -347,15 +348,14 @@ const verdicts: [string, Ruling, Proposal | undefined, Triage][] = [
 ];
 
 test.each(verdicts)(
-	"a stub perform settles ok as %s, with a triage output of that shape, a planner and a scout per group only when the triager plans, and the checker only on a ready proposal",
+	"a stub perform settles ok as %s, with a triage output of that shape, a planner and a scout per group only when the triager plans, and the checker on every proposal",
 	async (_, ruling, proposal, expected) => {
 		const { concert, statuses, artifact } = await performed(ruling, proposal);
 		expect(concert.status).toBe("ok");
 		expect(concert.outputs.triage).toEqual(expected);
 		const ran = proposal ? "ok" : "skipped";
 		expect([statuses("scouts"), statuses("planner")]).toEqual([[ran], [ran]]);
-		const checked = proposal?.verdict === "ready-for-agent" ? "ok" : "skipped";
-		expect(statuses("checker")).toEqual([checked]);
+		expect(statuses("checker")).toEqual([ran]);
 		expect(statuses("revise")).toEqual(["skipped"]);
 		if (!proposal) return;
 		expect(statuses("scouts/scout")).toEqual(["ok", "ok"]);
@@ -878,7 +878,7 @@ const outputs: [string, Type<unknown>, object, boolean][] = [
 		{
 			...unspecified,
 			verdict: "split",
-			children: [{ title: "a", body: "b", dependsOn: [] }],
+			children: [child],
 			spec,
 		},
 		false,
@@ -886,7 +886,17 @@ const outputs: [string, Type<unknown>, object, boolean][] = [
 	[
 		"a ready proposal with children",
 		Proposal,
-		{ ...ready, children: [{ title: "a", body: "b", dependsOn: [] }] },
+		{ ...ready, children: [child] },
+		false,
+	],
+	[
+		"a split proposal whose child has a free-text body, not fields",
+		Proposal,
+		{
+			...unspecified,
+			verdict: "split",
+			children: [{ title: "a", body: "b", dependsOn: [] }],
+		},
 		false,
 	],
 	["a planning ruling", Ruling(4), planning, true],

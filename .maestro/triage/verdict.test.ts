@@ -3,6 +3,7 @@ import type { Settled } from "@maestro/sdk";
 import {
 	askAlone,
 	CONTRACT,
+	child,
 	claiming,
 	failed,
 	medium,
@@ -231,8 +232,8 @@ const overrides: [string, Proposal, Triage][] = [
 			verdict: "split",
 			...unspecified,
 			children: [
-				{ title: "a", body: "first", dependsOn: [1] },
-				{ title: "b", body: "second", dependsOn: [1] },
+				{ ...child, title: "a", dependsOn: [1] },
+				{ ...child, title: "b", dependsOn: [1] },
 			],
 		},
 		{
@@ -240,10 +241,10 @@ const overrides: [string, Proposal, Triage][] = [
 			...medium,
 			questions: [
 				askAlone(
-					'Child 0 ("a") depends on 1, which is not an earlier child: which child does it need?',
+					'Child 1 ("a") depends on 2, which is not an earlier child: which child does it need?',
 				),
 				askAlone(
-					'Child 1 ("b") depends on 1, which is not an earlier child: which child does it need?',
+					'Child 2 ("b") depends on 2, which is not an earlier child: which child does it need?',
 				),
 			],
 		},
@@ -408,6 +409,62 @@ test.each([
 		).toEqual(expected);
 	},
 );
+
+test.each([
+	[
+		"a requirement off the EARS shape",
+		{ requirements: ["Greet the name."] },
+		"R1 breaks the EARS shape",
+	],
+	["no requirement", { requirements: [] }, "There is no Requirements list."],
+	["no touch", { touches: [] }, "There is no Touches list."],
+	[
+		"a path outside the repo",
+		{ touches: ["../x.ts"] },
+		"`../x.ts`, which is outside the repo.",
+	],
+	["a touch with a space", { touches: ["a b.ts"] }, "is not one path"],
+	[
+		"a subject off its shape",
+		{ subject: "greet by name" },
+		"is not `type(scope): summary`",
+	],
+	[
+		"the planner's placeholder requirement",
+		{ requirements: ["When <trigger>, the <system> shall <response>."] },
+		"still holds the template's placeholder",
+	],
+	[
+		"a heading in its context",
+		{ what: "Why.\n\n## Why\n\nBecause." },
+		"There is no Subject line",
+	],
+	[
+		"a line break in a requirement",
+		{
+			requirements: [
+				"When greet.sh is given a name, greet.sh shall read it.\nIt also logs.",
+			],
+		},
+		"Its requirements is cut",
+	],
+	["no fault", {}, undefined],
+])("findingsOf a split's child with %s", (_, fault, expected) => {
+	const proposal: Settled<Proposal>[] = [
+		{
+			outcome: "ok",
+			value: {
+				...unspecified,
+				verdict: "split",
+				children: [child, { ...child, title: "b", ...fault }],
+			},
+		},
+	];
+	const found = findingsOf({ proposal, check: clean });
+	expect(found.filter((f) => !f.startsWith('Child 2 ("b"): '))).toEqual([]);
+	expect(found.length > 0).toBe(expected !== undefined);
+	expect(found.join("\n")).toContain(expected ?? "");
+});
 
 test("settle fails when the triager handed the issue on and the planner gave nothing", () => {
 	expect(() =>

@@ -16,6 +16,7 @@ import {
 	type Review,
 	signingKeyOf,
 } from "../../.maestro/forge";
+import { childBody } from "../../.maestro/triage/spec-body";
 import {
 	busySlots,
 	isSlice,
@@ -656,7 +657,7 @@ async function fileChild(
 	const kinds = epic.labels.filter(
 		(l) => l.startsWith("kind/") && l !== "kind/epic",
 	);
-	const labels = ["state/needs-triage", ...kinds];
+	const labels = ["state/ready-for-agent", ...kinds];
 	const open = entries.find(
 		({ issue }) =>
 			issue.title === child.title && firstLine(issue.body) === head,
@@ -664,7 +665,7 @@ async function fileChild(
 	if (!open)
 		return forge.file({
 			title: child.title,
-			body: `${head}\n\n${child.body}`,
+			body: `${head}\n\n${childBody(child)}`,
 			milestone: epic.milestone,
 			labels,
 		});

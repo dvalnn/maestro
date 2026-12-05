@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { FIGURES as PLANNED } from "../../.maestro/triage/schemas";
+import { childBody } from "../../.maestro/triage/spec-body";
 import type { Guards } from "../guards";
 import {
 	askOf,
@@ -545,10 +547,21 @@ test("a spec stored without decisions or exclusions reads them as empty, renders
 	expect(dataOf(shown)).toEqual(data);
 });
 
+/** The fold under a child's numbered line: its spec, indented into the list item. */
+const fold = (c: typeof CHILD) => [
+	"   <details><summary>Spec</summary>",
+	"",
+	...childBody(c)
+		.split("\n")
+		.map((l) => (l ? `   ${l}` : l)),
+	"",
+	"   </details>",
+];
+
 test("a split's spec comment draws its children's order, quotes in a title as entities", () => {
 	const children = [
-		{ title: 'Say "hi"', body: "b", dependsOn: [] },
-		{ title: "Two", body: "b", dependsOn: [0] },
+		{ ...CHILD, title: 'Say "hi"' },
+		{ ...CHILD, title: "Two", dependsOn: [0] },
 	];
 	const data: Data = { result: result("split", { children }) };
 	expect(commentOf(data, "needs-approval", "forge-bot")).toContain(
@@ -556,7 +569,11 @@ test("a split's spec comment draws its children's order, quotes in a title as en
 			"#### Children",
 			"",
 			'1. Say "hi"',
+			"",
+			...fold(CHILD),
 			"2. Two (after 1)",
+			"",
+			...fold(CHILD),
 			"",
 			"```mermaid",
 			"flowchart LR",
@@ -1091,7 +1108,10 @@ test("a proposal's fingerprint changes with its title and ignores case and folde
 });
 
 test("a child that depends on itself or a later child makes a triage malformed", () => {
-	const child = (dependsOn: number[]) => ({ title: "t", body: "b", dependsOn });
+	const child = (dependsOn: number[]) => ({
+		...CHILD,
+		dependsOn,
+	});
 	const split = (children: ReturnType<typeof child>[]) => ({
 		verdict: "split",
 		risk: "low",
