@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { openRecord } from "@maestro/core/perform";
 import { pack } from "../../scripts/pack";
 
 export const scratch = mkdtempSync(join(tmpdir(), "maestro-"));
@@ -57,17 +58,21 @@ export async function maestro(
 	return out;
 }
 
-/** Each instance of concert `id` in the data root `data`, as `ls <concert> <instance> --json` details it, in graph order. */
+/**
+ * Each instance of concert `id` in the data root `data`, read from its record in the order the instances started, each
+ * artifact ref as its path in the concert's artifact area, as `ls <concert> <instance> --json` shows it.
+ */
 export async function detailed<T>(id: string, data: string): Promise<T[]> {
-	const listed: { instances: { name: string }[] } = JSON.parse(
-		await maestro(["ls", id, "--json"], data),
-	);
-	return Promise.all(
-		listed.instances.map(
-			async ({ name }) =>
-				JSON.parse(await maestro(["ls", id, name, "--json"], data)) as T,
-		),
-	);
+	const record = openRecord(join(data, "maestro/record.db"));
+	try {
+		return JSON.parse(JSON.stringify(record.instances(id)), (_, value) =>
+			typeof value?.path === "string" && typeof value.contentHash === "string"
+				? value.path
+				: value,
+		);
+	} finally {
+		record.close();
+	}
 }
 
 /** A new git repo on branch `main` holding one commit, as a stub perform's target. */

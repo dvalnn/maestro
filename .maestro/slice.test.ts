@@ -128,8 +128,19 @@ type Edge = {
 	tolerate?: string;
 };
 
+/** Each distinct `compute` call once: no test mutates what it returns. */
+function once<A extends unknown[], R>(compute: (...args: A) => Promise<R>) {
+	const seen = new Map<string, Promise<R>>();
+	return (...args: A) => {
+		const key = JSON.stringify(args);
+		const result = seen.get(key) ?? compute(...args);
+		seen.set(key, result);
+		return result;
+	};
+}
+
 /** The plan and agents of `.maestro/slice.ts` composed under the `presets`, with `flags` after its request. */
-async function composed(presets: string[], ...flags: string[]) {
+const composed = once(async (presets: string[], ...flags: string[]) => {
 	const out = await maestro([
 		...(await slice("compose", ...presets)),
 		...flags,
@@ -146,7 +157,7 @@ async function composed(presets: string[], ...flags: string[]) {
 			thinking: string;
 		}[],
 	};
-}
+});
 
 const from = (edges: Edge[], node: string, port: string) =>
 	edges
@@ -378,20 +389,22 @@ test("prove.ts composes with claims and revs: a prover, then its check on the la
 });
 
 // Seam: the slice's composed seats and the effective profile attachments exposed by agent show.
-async function profileAttachments(profile: string, ...presets: string[]) {
-	const shown = JSON.parse(
-		await maestro([
-			"agent",
-			"show",
-			profile,
-			...presets.flatMap((p) => ["--preset", p]),
-			"--json",
-			"-c",
-			`packs=[${await classics}]`,
-		]),
-	) as { attachments: Record<string, { path: string; hint: string }> };
-	return shown.attachments;
-}
+const profileAttachments = once(
+	async (profile: string, ...presets: string[]) => {
+		const shown = JSON.parse(
+			await maestro([
+				"agent",
+				"show",
+				profile,
+				...presets.flatMap((p) => ["--preset", p]),
+				"--json",
+				"-c",
+				`packs=[${await classics}]`,
+			]),
+		) as { attachments: Record<string, { path: string; hint: string }> };
+		return shown.attachments;
+	},
+);
 
 /** Asserts every composed judge profile has the lens's attachment keys, with the lens's paths; returns the lens's attachments. */
 async function expectJudgeParity(presets: string[], expectedKeys?: string[]) {

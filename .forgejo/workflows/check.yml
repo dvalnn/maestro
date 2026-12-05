@@ -11,7 +11,7 @@ jobs:
     env:
       MISE_DATA_DIR: /ci-cache/maestro/mise
       BUN_INSTALL_CACHE_DIR: /ci-cache/maestro/bun
-      TEST_SERIAL: 1
+      TEST_WORKERS: 2
       # The tour manager's PRs passed these checks already, in the slice's gate or the landing's check on main. Their
       # job runs no step, so the required check reports green.
       CHECKED: ${{ github.event.pull_request.user.login == 'maestro-tm' }}

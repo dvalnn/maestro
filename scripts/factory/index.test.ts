@@ -3938,49 +3938,25 @@ describe("masterclass", () => {
 		return { t, factory, hand };
 	};
 
-	test("a hand-named milestone gives each factory run one lessons heading", async () => {
+	test("a hand-named milestone gives each factory run one heading in its lessons and its reports", async () => {
 		for (const milestone of ["release", "trial"]) {
 			const { t, factory, hand } = handNamedMilestone(milestone);
 			await t.run();
 			expect(t.starts.map(started)).toEqual(["perform masterclass.ts"]);
-			const text = readFileSync(
-				argAfter(t.starts[0] ?? [], "--lessons"),
-				"utf8",
-			);
-			const headings = text
-				.split("\n")
-				.filter((line) => line.startsWith("## "));
-			expect(
-				headings.filter((line) => line === `## r4 · ${milestone}.i5`),
-			).toHaveLength(1);
-			expect(headings).toHaveLength(12);
-			for (const c of [...factory, ...hand])
+			for (const file of ["--lessons", "--reports"]) {
+				const text = readFileSync(argAfter(t.starts[0] ?? [], file), "utf8");
+				const headings = text
+					.split("\n")
+					.filter((line) => line.startsWith("## "));
 				expect(
-					headings.filter((line) => line === `## ${c.id} · ${c.tour}`),
+					headings.filter((line) => line === `## r4 · ${milestone}.i5`),
 				).toHaveLength(1);
-		}
-	});
-
-	test("a hand-named milestone gives each factory run one reports heading", async () => {
-		for (const milestone of ["release", "trial"]) {
-			const { t, factory, hand } = handNamedMilestone(milestone);
-			await t.run();
-			expect(t.starts.map(started)).toEqual(["perform masterclass.ts"]);
-			const text = readFileSync(
-				argAfter(t.starts[0] ?? [], "--reports"),
-				"utf8",
-			);
-			const headings = text
-				.split("\n")
-				.filter((line) => line.startsWith("## "));
-			expect(
-				headings.filter((line) => line === `## r4 · ${milestone}.i5`),
-			).toHaveLength(1);
-			expect(headings).toHaveLength(12);
-			for (const c of [...factory, ...hand])
-				expect(
-					headings.filter((line) => line === `## ${c.id} · ${c.tour}`),
-				).toHaveLength(1);
+				expect(headings).toHaveLength(12);
+				for (const c of [...factory, ...hand])
+					expect(
+						headings.filter((line) => line === `## ${c.id} · ${c.tour}`),
+					).toHaveLength(1);
+			}
 		}
 	});
 

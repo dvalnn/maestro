@@ -12,7 +12,7 @@ jobs:
   check:
     runs-on: ubuntu-26.04
     env:
-      TEST_SERIAL: 1
+      TEST_WORKERS: 2
     steps:
       # Ubuntu confines unprivileged user namespaces with AppArmor, and bubblewrap needs them.
       - name: Let bubblewrap sandbox here

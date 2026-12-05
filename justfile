@@ -1,5 +1,5 @@
-# the tests run in parallel, unless TEST_SERIAL is set: CI's smaller runner times out subprocess tests under load
-parallel := if env("TEST_SERIAL", "") == "" { "--parallel" } else { "" }
+# the tests run in parallel, on TEST_WORKERS workers when set: CI's smaller runners time out subprocess tests under more
+parallel := if env("TEST_WORKERS", "") == "" { "--parallel" } else { "--parallel=" + env("TEST_WORKERS") }
 
 # format, fix lints, typecheck, test, in that order
 check: fmt lint types test
