@@ -79,5 +79,3 @@ profiles:
     runtime: { harness: pi, model: github-copilot/gpt-6.1-terra, thinking: medium }
   classics/planner:
     instructions: !append [CODING_STANDARDS.md]
-  designer:
-    instructions: !append [CODING_STANDARDS.md]

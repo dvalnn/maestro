@@ -81,8 +81,7 @@ and contracts. `@maestro/classics/code` exports its code-node functions alone.
   `resultOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
-- Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`,
-  `scoutDeep`, `planner`.
+- Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`.
 
 Take the layer you need: perform an entry, `use` a pattern in a composition, or call a move or seat among your own
 nodes. `src/recipes.ts` in the pack holds five compositions of these blocks as test fixtures to copy from.
