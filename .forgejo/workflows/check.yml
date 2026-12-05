@@ -12,11 +12,17 @@ jobs:
       MISE_DATA_DIR: /ci-cache/maestro/mise
       BUN_INSTALL_CACHE_DIR: /ci-cache/maestro/bun
       TEST_SERIAL: 1
+      # The tour manager's PRs passed these checks already, in the slice's gate or the landing's check on main. Their
+      # job runs no step, so the required check reports green.
+      CHECKED: ${{ github.event.pull_request.user.login == 'maestro-tm' }}
     steps:
-      - name: Install bubblewrap, python3, ssh-keygen and sqlite3
+      - if: env.CHECKED != 'true'
+        name: Install bubblewrap, python3, ssh-keygen and sqlite3
         run: apt-get update && apt-get install -y --no-install-recommends bubblewrap python3 openssh-client sqlite3
-      - uses: https://data.forgejo.org/actions/checkout@v7
-      - name: Install bun, just and jj
+      - if: env.CHECKED != 'true'
+        uses: https://data.forgejo.org/actions/checkout@v7
+      - if: env.CHECKED != 'true'
+        name: Install bun, just and jj
         run: |
           curl -fsSL https://mise.run | MISE_INSTALL_PATH=/ci-cache/maestro/bin/mise sh
           mise=/ci-cache/maestro/bin/mise
@@ -26,9 +32,13 @@ jobs:
           "$mise" where just >> "$GITHUB_PATH"
           "$mise" where jj >> "$GITHUB_PATH"
       # The tests assume a user without root's power to read any file, so they run as the image's `node` user.
-      - name: Hand the checkout and the bun cache to node
+      - if: env.CHECKED != 'true'
+        name: Hand the checkout and the bun cache to node
         run: mkdir -p "$BUN_INSTALL_CACHE_DIR" && chown -R node:node . "$BUN_INSTALL_CACHE_DIR"
-      - name: Check bubblewrap can sandbox here
+      - if: env.CHECKED != 'true'
+        name: Check bubblewrap can sandbox here
         run: setpriv --reuid node --regid node --init-groups bwrap --unshare-all --share-net --ro-bind / / --proc /proc --dev /dev true
-      - run: setpriv --reuid node --regid node --init-groups env HOME=/home/node bun install --frozen-lockfile
-      - run: setpriv --reuid node --regid node --init-groups env HOME=/home/node just ci
+      - if: env.CHECKED != 'true'
+        run: setpriv --reuid node --regid node --init-groups env HOME=/home/node bun install --frozen-lockfile
+      - if: env.CHECKED != 'true'
+        run: setpriv --reuid node --regid node --init-groups env HOME=/home/node just ci

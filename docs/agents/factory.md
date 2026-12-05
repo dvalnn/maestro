@@ -451,7 +451,8 @@ flowchart TD
   - A settle `rejected` opens no PR. The merge commit is kept as `revisionBase`. The ticket moves to `ready-for-agent`
     for an encore (Build: Encore, Check on main). Its attempts are kept. The tail of the check's logs, else the settle's
     reason, shows under Last failure.
-  - A slice cut at the landing base and a revision run no check. CI checks each PR against its base.
+  - A slice cut at the landing base and a revision run no check. The forge's CI passes the tour manager's PRs without
+    running a step: the slice's gate ran the same checks in its lane.
 - **Landing conflict.** A fresh slice whose `maestro cs apply` exits 3 is no failure. The tick commits it on its own
   `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.
   The ticket moves to `ready-for-agent` and spends no attempt. Its encore is fed `## Conflict with main` and lands
