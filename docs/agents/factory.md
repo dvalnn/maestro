@@ -73,6 +73,7 @@ flowchart LR
 
     NA ==>|"[owner] answer"| NT
     RA -->|"[tick] stale"| NT
+    RA -.->|"[tick] no spec in body"| NI
     IP -.->|"[slice, tick] blocked"| NI
     IP -->|"[slice] red, infra"| RA
     IP -->|"[tick] landing conflict, check"| RA
@@ -317,6 +318,21 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   overrides, and its risk (Rules, Policy: Risk) as `--preset`, then the preset `area-<area>` when the ticket has an
   `area/<area>` label and `.maestro/presets/area-<area>.yaml` exists, then the tick's own `--preset`s. The ticket moves
   to `in-progress` as the perform starts.
+- **Spec ticket.** A `ready-for-agent` ticket with no spec comment is built from its body, when the body holds a spec in
+  the spec comment's shape. The `.forgejo/ISSUE_TEMPLATE/spec.md` template is its skeleton. The tick checks the body by
+  code before it picks a build, with no concert.
+  - The text before the first heading is the context. A leading `Part of #<n>` line is not part of it.
+  - Required: ``Subject: `<subject>` ``, a Requirements list with each item in EARS form as `check ears` reads it, and a
+    Touches list of repo paths.
+  - Optional: Proof, By hand, Decisions and Left out, in the spec comment's formats. A section is found by its heading
+    name at any level, outside code fences, and may appear once.
+  - Risk and area come from Touches as triage's do, so a high-risk spec ticket builds with no approval.
+  - The tick records the spec comment from the body, at version 1 with its `main` as `specBase`. It then builds as for
+    any ready ticket.
+  - A body that fails the check moves to `needs-info`. A question comment names each fault and the ways on: fix the body
+    and label `ready-for-agent`, or label `needs-triage`. The tick checks it again only once the owner moves it.
+  - A ticket with a spec comment, and a `needs-triage` one, take their usual path.
+  - The tick builds the body as written, so label `ready-for-agent` only on a body you wrote or reviewed.
 - **Tests first.** At medium and high risk, a `tester` on another model family first writes the tests that pin the
   spec's requirements at its public seam where a user or operator would see one break and no existing test covers it,
   mapping each requirement to its test (one test may serve several), with what that test misses, or marking it deferred
@@ -803,5 +819,5 @@ triage's comment that carries one.
 - triage's questions: ``Reply `@<login> Q1: …`, then label `needs-triage`.``;
 - a blocked slice's: the same, then label your choice;
 - a re-triage with nothing to feed: ``Reply `@<login> …`, then label `needs-triage`.``;
-- a moved ticket's: `Label the ticket with your choice.`;
+- a moved ticket's, and a spec ticket's whose body is no spec: `Label the ticket with your choice.`;
 - a stale spec's: `No reply needed: the next tick triages it again.`

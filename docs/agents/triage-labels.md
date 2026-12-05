@@ -10,7 +10,7 @@ forge keeps it to one.
 | `enhancement`     | `kind/enhancement`      | New feature or improvement                           |
 | `needs-triage`    | `state/needs-triage`    | Filed or sent back; waits for triage                 |
 | `needs-info`      | `state/needs-info`      | Waiting on the owner's answer to a question          |
-| `ready-for-agent` | `state/ready-for-agent` | Triaged and specified; the tick builds it            |
+| `ready-for-agent` | `state/ready-for-agent` | Triaged and specified, or filed with a spec; built   |
 | `ready-for-human` | `state/ready-for-human` | The owner builds it; the tour manager never takes it |
 | `wontfix`         | `state/wontfix`         | Will not be actioned; close it too                   |
 | `needs-approval`  | `state/needs-approval`  | Spec or split waits for the owner's go               |

@@ -1304,6 +1304,88 @@ describe("sightings at triage", () => {
 	});
 });
 
+describe("a spec ticket", () => {
+	const REQ = "When greet.sh is given a name, greet.sh shall greet it.";
+	/** A ready ticket with no spec comment whose body holds a spec touching `path`. */
+	const filed = (n: number, path = "greet.sh", reqs = REQ): Stored => {
+		const ticket = issue(n, "ready-for-agent");
+		ticket.body = `Greet.\n\nSubject: \`feat: greet\`\n\n## Requirements\n\n- ${reqs}\n\n## Touches\n\n- \`${path}\``;
+		return ticket;
+	};
+
+	test("records the spec comment from the body, with the computed risk, and builds it", async () => {
+		const t = setup([filed(7)]);
+		await t.run();
+		const data = dataAt(t.find(7));
+		expect(data.result).toMatchObject({
+			verdict: "ready-for-agent",
+			risk: "medium",
+			questions: [],
+			spec: {
+				touches: ["greet.sh"],
+				subject: "feat: greet",
+				requirements: [REQ],
+			},
+		});
+		expect(data).toMatchObject({ version: 1, specBase: "sha-main" });
+		expect(t.find(7).labels).toContain("state/in-progress");
+		expect(slicesOf(t)).toHaveLength(1);
+		expect(argAfter(slicesOf(t)[0] ?? [], "--preset")).toBe("medium");
+		expect(t.find(7).labels).toEqual(expect.arrayContaining(["risk/medium"]));
+	});
+
+	test("builds a high-risk body without approval", async () => {
+		const t = setup([filed(7, "packages/sdk/src/index.ts")]);
+		await t.run();
+		expect(dataAt(t.find(7)).result?.risk).toBe("high");
+		expect(t.find(7).labels).toContain("state/in-progress");
+		expect(argAfter(slicesOf(t)[0] ?? [], "--preset")).toBe("high");
+		expect(t.find(7).labels).toEqual(
+			expect.arrayContaining(["risk/high", "area/core"]),
+		);
+	});
+
+	test("moves a body with faults to needs-info with a question naming them, and asks nothing more on the next tick", async () => {
+		const t = setup([filed(7, "greet.sh", "Greeting is nice.")]);
+		await t.run();
+		expect(slicesOf(t)).toEqual([]);
+		expect(t.find(7).labels).toContain("state/needs-info");
+		expect(specAt(t.find(7))).toBeUndefined();
+		const lead =
+			'The body of this ticket holds no spec the tour manager can build from:\n\n- R1 breaks the EARS shape: it opens with "Greeting", not The, When, While, If, Where; it has 0 "shall", not one. Rewrite it as one behaviour per requirement.';
+		const options =
+			"- **`ready-for-agent`**: fix the spec in the issue body, then build it from the body\n- **`needs-triage`**: triage it again";
+		expect(questionsAt(t.find(7))).toEqual([whichWay(lead, options)]);
+		await t.run();
+		expect(questionsAt(t.find(7))).toHaveLength(1);
+		expect(t.find(7).labels).toContain("state/needs-info");
+	});
+
+	test("records nothing for a ticket whose own concert is running", async () => {
+		const t = setup(
+			[filed(7)],
+			[{ ...triageConcert("c1", 7), status: "running" }],
+		);
+		await t.run();
+		expect(specAt(t.find(7))).toBeUndefined();
+		expect(t.find(7).labels).toContain("state/ready-for-agent");
+	});
+
+	test("leaves a ticket with a spec comment, and a needs-triage one, on their usual path", async () => {
+		const t = setup([specced(7, "ready-for-agent"), filed(8)]);
+		t.find(8).labels = ["state/needs-triage"];
+		const body = t.find(7).body;
+		await t.run();
+		expect(dataAt(t.find(7)).result).toEqual({ ...ready, related: [4] });
+		expect(t.find(7).body).toBe(body);
+		expect(t.find(7).labels).toContain("state/in-progress");
+		expect(slicesOf(t)).toHaveLength(1);
+		expect(questionsAt(t.find(7))).toEqual([]);
+		expect(specAt(t.find(8))).toBeUndefined();
+		expect(t.find(8).labels).toEqual(["state/needs-triage"]);
+	});
+});
+
 describe("a stale spec", () => {
 	/** A tick over `issues` whose main changed `changed` since any spec's base. */
 	const landed = (issues: Stored[], changed: string[]) => {

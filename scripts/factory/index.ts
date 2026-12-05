@@ -55,6 +55,7 @@ import {
 import { land, rebase } from "./publish";
 import {
 	ATTEMPTS,
+	askOf,
 	type Change,
 	type Child,
 	commentOf,
@@ -82,6 +83,7 @@ import {
 	unresolvedOf,
 	VERDICT_STATE,
 } from "./route";
+import { specOfBody } from "./spec-body";
 import {
 	ask,
 	BASE,
@@ -1085,13 +1087,62 @@ async function retriage(tick: Tick, { issue, data }: Entry, spec: Spec) {
 	return true;
 }
 
+const FIX_BODY: Option = {
+	label: "`ready-for-agent`",
+	text: "fix the spec in the issue body, then build it from the body",
+};
+
+/**
+ * Records the spec in the body of idle ready `entry`, which has no spec comment and no result, as its spec comment and
+ * returns the entry as recorded. A body that is no spec moves to `needs-info` with a question naming each fault, and
+ * returns undefined (factory.md, Rules, Build: Spec ticket).
+ */
+async function recordBody(tick: Tick, entry: Entry) {
+	const { issue } = entry;
+	const spec = specOfBody(askOf(issue.body));
+	if ("faults" in spec) {
+		await ask(
+			tick,
+			issue.number,
+			whichWay(
+				`The body of this ticket holds no spec the tour manager can build from:\n\n${spec.faults.map((f) => `- ${f}`).join("\n")}`,
+				[FIX_BODY, RETRIAGE],
+			),
+		);
+		await move(tick, issue.number, "needs-info");
+		tick.say(`#${issue.number}: its body is no spec, moved to needs-info`);
+		return undefined;
+	}
+	const data: Data = { result: spec.result, version: 1, specBase: tick.main };
+	const { labels } = await tick.forge.issue(issue.number);
+	await tick.forge.setLabels(issue.number, triaged(labels, spec.result));
+	await writeSpec(tick, issue.number, "ready-for-agent", data);
+	tick.say(`#${issue.number}: spec recorded from its body`);
+	return { ...entry, data };
+}
+
+/** `entries` with each idle ready one that holds a spec in its body, and no spec comment or result, recorded from it. */
+async function fromBodies(tick: Tick, entries: Entry[]) {
+	const out: Entry[] = [];
+	for (const entry of entries) {
+		const isSpecTicket =
+			stateOf(entry.issue) === "ready-for-agent" &&
+			!specCommentOf(entry.comments) &&
+			idle(tick, entry.issue);
+		const next = isSpecTicket ? await recordBody(tick, entry) : entry;
+		if (next) out.push(next);
+	}
+	return out;
+}
+
 /**
  * Finishes work first: continues a ticket with changes requested, else builds the first buildable issue, pinned ones
  * first, that its blockers let build and whose spec is not stale; true when it started none.
  */
 async function build(tick: Tick, entries: Entry[]) {
 	if (!(await revise(tick, entries))) return false;
-	for (const entry of buildable(entries, await tick.forge.pinned()).filter(
+	const specced = await fromBodies(tick, entries);
+	for (const entry of buildable(specced, await tick.forge.pinned()).filter(
 		(e) => idle(tick, e.issue),
 	)) {
 		const spec = entry.data.result?.spec;

@@ -117,6 +117,12 @@ export const TRANSITIONS: readonly Transition[] = [
 		event: "stale",
 	},
 	{
+		from: "ready-for-agent",
+		to: "needs-info",
+		actor: "tick",
+		event: "no spec in body",
+	},
+	{
 		from: "in-progress",
 		to: "in-review",
 		actor: "tick",
