@@ -77,6 +77,7 @@ flowchart LR
     IP -->|"[slice] red, infra"| RA
     IP -->|"[tick] landing conflict, check"| RA
     IR ==>|"[owner] changes"| IP
+    IR -->|"[tick] check"| RA
     NI ==>|"[owner] answer"| RA
     NI ==>|"[owner] answer triage"| NT
     NI ==>|"[owner] apply"| IP
@@ -110,16 +111,18 @@ flowchart TD
    Tick base).
 3. A merged PR closes its issue through its `Closes #N`; closed dependencies free tickets; an approved split files its
    children (Rules, Triage: Splits) and its last closed child closes the epic.
-4. Zoomed below. It starts at most one concert, in a free slot (Rules, Policy: Pick order and One concert per slot).
-   `--route-only` routes and syncs but starts nothing.
+4. Zoomed below. It rebases at most one PR that fell behind `main` (Rules, Build: Behind main). Then it starts at most
+   one concert, in a free slot (Rules, Policy: Pick order and One concert per slot). `--route-only` routes and syncs but
+   does neither.
 5. Set the labels, edit the spec comment, post any question comment, and rewrite the closing line on a new version
    (Forge surfaces).
 
-The pick step. The first step that starts a concert ends the pick; one that starts none passes on, along `none`:
+The pick step. The rebase fills no slot and runs first, whichever slots are busy. Then the first step that starts a
+concert ends the pick; one that starts none passes on, along `none`:
 
 ```mermaid
 flowchart TD
-    P(["pick"]) --> C{"code slot free and main not red?"}
+    P(["pick"]) --> RB["rebase one behind PR"] --> C{"code slot free?"}
     C -->|yes| SR{"stack review?"}
     C -->|no| Q
     SR -->|none| E{"encore?"}
@@ -223,20 +226,17 @@ flowchart TD
   merges as medium does. The owner merges by fast-forward, as `main` takes signed commits only. An epic's last child
   arms only once its stack review clears it (Rules, Build: Stack review).
 - **One concert per slot.** The code slot holds a slice, its encore or a stack review; the second slot holds a triage,
-  its encore or a masterclass. The tick routes and syncs on every run unless a status read fails (Red `main`), then
-  starts a concert only in a free slot. A running concert holds its slot however many newer concerts of other kinds
-  there are. A busy code slot skips the whole build step, Stale spec bounces and dependency queueing included; a busy
-  second slot skips triage and masterclass. An issue whose own concert runs is neither triaged nor built, and that
-  concert is routed once it settles. A masterclass is routed and retried as Masterclass says.
-- **Red `main`.** `main` is red when the `check / check (push)` status of its commit is `failure` or `error`; a
-  `pending` or absent one is not. A red `main` skips the whole build step, Stale spec bounces and stack reviews
-  included, and the tick says `main <sha> fails check: no build starts until it is green`. A status read the forge fails
-  stops the tick, and `--route-only` reads none.
-- **Pick order.** Finish work first: a stack review, then an encore of a PR with changes requested, then a build, then
-  an overdue masterclass, then triage, then a due masterclass (Rules, Masterclass). A tick that routes a settle still
-  starts one concert in a free slot; the next run fills the other slot. Within builds and within triage, an issue the
-  owner pinned on the forge comes first, in pinned order, then the rest oldest first. A build or a triage skips a ticket
-  with an open dependency, a pinned one included (Rules, Build: Dependencies).
+  its encore or a masterclass. The tick routes and syncs on every run, then starts a concert only in a free slot. A
+  running concert holds its slot however many newer concerts of other kinds there are. A busy code slot skips the whole
+  build step, Stale spec bounces and dependency queueing included; a busy second slot skips triage and masterclass. An
+  issue whose own concert runs is neither triaged nor built, and that concert is routed once it settles. A masterclass
+  is routed and retried as Masterclass says.
+- **Pick order.** Rebase a PR that fell behind `main` first, as it needs no slot (Build: Behind main). Then finish work:
+  a stack review, then an encore of a PR with changes requested, then a build, then an overdue masterclass, then triage,
+  then a due masterclass (Rules, Masterclass). A tick that routes a settle still starts one concert in a free slot. The
+  next run fills the other slot. Within builds and within triage, an issue the owner pinned on the forge comes first, in
+  pinned order, then the rest oldest first. A build or a triage skips a ticket with an open dependency, a pinned one
+  included (Rules, Build: Dependencies).
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage that fails, does not start or gives a malformed output: the ticket keeps its state and is triaged again;
   - a build, a stack review or a masterclass that does not start;
@@ -384,7 +384,21 @@ flowchart TD
     which hold the changed version and no marker. `just lint` fails while a marker of such a merge is left, so the gate
     holds the build until each is resolved; a deleted path is the builder's call. The landed PR is one commit on `main`.
     A conflict no build can be told, a binary file both sides changed or a file both renamed apart, starts nothing: each
-    tick says so, and the PR waits for a rebase by hand. A PR whose base moved without a conflict is left as it is.
+    tick says so, and the PR waits for a rebase by hand. A PR whose base moved without a conflict is rebased (Behind
+    main).
+
+  - **Behind main.** A tick rebases the PR to `main` of the oldest `in-review` ticket whose head `main` is no ancestor
+    of. The merge onto `main` must have no conflict. An encore must have nothing to start for it: no changes requested,
+    and no stack review or unresolved findings to feed. It rebases at most one PR per tick, whichever slots are busy.
+    The step runs after route and sync, and never under `--route-only`.
+
+    The PR must hold one commit past `main`'s history. One that holds more is skipped, and the tick says it waits for a
+    rebase by hand.
+
+    The PR's one commit is re-created on the tick's `main` in a landing workspace, signed as the tour manager's account.
+    A landing check then runs on it (Landing and PRs: Check). The commit is force-pushed to the PR's branch. A low PR is
+    armed again, unless it is a draft or awaits its stack review. A check that settles rejected sends the ticket to
+    `ready-for-agent`, as under Check on main, with the rebased commit as `revisionBase`.
 
   - **Check on main.** A merge onto a moved `main` that failed `just check` sends its slice back to `ready-for-agent`.
     Its `encore` is its concert and its `revisionBase` the merged commit. `checked` is the output tail. The encore is
@@ -454,8 +468,9 @@ flowchart TD
   - A settle `rejected` opens no PR. The merge commit is kept as `revisionBase`. The ticket moves to `ready-for-agent`
     for an encore (Build: Encore, Check on main). Its attempts are kept. The tail of the check's logs, else the settle's
     reason, shows under Last failure.
-  - A slice cut at the landing base and a revision run no check. The forge's CI passes the tour manager's PRs without
-    running a step: the slice's gate ran the same checks in its lane.
+  - A slice cut at the landing base and a revision run no check: the slice's gate ran the same checks in its lane. The
+    forge's CI passes the tour manager's PRs without running a step. Only the landing check and the rebase of a PR that
+    fell behind `main` (Build: Behind main) check a PR against the `main` it lands on.
 - **Landing conflict.** A fresh slice whose `maestro cs apply` exits 3 is no failure. The tick commits it on its own
   `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.
   The ticket moves to `ready-for-agent` and spends no attempt. Its encore is fed `## Conflict with main` and lands

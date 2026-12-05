@@ -129,6 +129,12 @@ export const TRANSITIONS: readonly Transition[] = [
 		event: "landing conflict, check",
 	},
 	{
+		from: "in-review",
+		to: "ready-for-agent",
+		actor: "tick",
+		event: "check",
+	},
+	{
 		from: "in-progress",
 		to: "closed",
 		actor: "tick",

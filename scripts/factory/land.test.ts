@@ -144,6 +144,50 @@ test("a fetch brings the commits origin gained into the repository", async () =>
 	expect(jj(dir, "log", "-r", tip, "--no-graph", "-T", "commit_id")).toBe(tip);
 });
 
+test("behind tells a head main is no ancestor of, and rebase re-creates one commit on main, as the signing account, leaving the workspace on a new change", async () => {
+	const { dir, top } = repository();
+	const base = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
+	const feat = jj(dir, "log", "-r", `${top}-`, "--no-graph", "-T", "commit_id");
+	const lands = landing(dir, account, keyFile());
+	expect(await lands.behind(top, base)).toBe(false);
+	jj(dir, "new", base);
+	writeFileSync(join(dir, "m"), "m\n");
+	jj(dir, "commit", "-m", "moved");
+	jj(dir, "bookmark", "set", "main", "-r", "@-");
+	const moved = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
+	expect(await lands.behind(top, moved)).toBe(true);
+	// A revset names the parents of a commit: `top`'s is `feat`, which `moved` lacks, and `feat`'s is `base`, which it has.
+	expect(await lands.behind(moved, `${top}-`)).toBe(true);
+	expect(await lands.behind(moved, `${feat}-`)).toBe(false);
+	const work = join(mkdtempSync(join(tmpdir(), "factory-rebase-")), "ws");
+	await lands.open(work, "ws", moved);
+	const rebased = await lands.rebase(work, feat, moved);
+	expect(
+		jj(work, "log", "-r", `${rebased}-`, "--no-graph", "-T", "commit_id"),
+	).toBe(moved);
+	expect(jj(work, "file", "list", "-r", rebased)).toBe("a\nb\nm");
+	expect(
+		jj(
+			work,
+			"log",
+			"-r",
+			rebased,
+			"--no-graph",
+			"-T",
+			"description.first_line()",
+		),
+	).toBe("feat");
+	expect(who(work, rebased)).toBe(`${WHO}|signed`);
+	expect(jj(work, "log", "-r", "@-", "--no-graph", "-T", "commit_id")).toBe(
+		rebased,
+	);
+	expect(
+		Bun.spawnSync(["git", "status", "--porcelain"], { cwd: work })
+			.stdout.toString()
+			.trim(),
+	).toBe("");
+});
+
 test("changed names the given paths that differ between two commits, a path added since included", async () => {
 	const { dir, top } = repository();
 	const main = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");

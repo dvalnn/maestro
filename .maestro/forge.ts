@@ -144,8 +144,6 @@ export type Forge = {
 	requestReview(pull: number, reviewers: string[]): Promise<void>;
 	/** The commit `branch` points at. */
 	head(branch: string): Promise<string>;
-	/** The state of the `check` push context on `commit`, or none when CI has posted none. */
-	status(commit: string): Promise<string | undefined>;
 	/** The release tagged `tag`, if there is one. */
 	release(tag: string): Promise<Release | undefined>;
 	createRelease(release: NewRelease): Promise<Release>;
@@ -159,9 +157,6 @@ export type Forge = {
 	/** Closes milestone `id`, unless it already is. */
 	closeMilestone(id: number): Promise<void>;
 };
-
-/** The context Forgejo Actions gives the push run of the `check` workflow. */
-const CHECK_PUSH = "check / check (push)";
 
 /** Sends one HTTP request; the forge's seam for tests. */
 /**
@@ -341,15 +336,6 @@ function num(o: Json, key: string): number {
 const text = (o: Json, key: string) =>
 	typeof o[key] === "string" ? o[key] : "";
 
-/** The state a commit status holds.
- * @throws Error when it holds none.
- */
-function state(o: Json): string {
-	const v = o.status;
-	if (typeof v !== "string") throw new Error("forge: status is not a string");
-	return v;
-}
-
 /** The time `o[key]` holds, in ms since the epoch, when it holds one. */
 function time(o: Json, key: string): number | undefined {
 	const v = o[key];
@@ -459,21 +445,20 @@ const query = (params: Record<string, string | number | undefined>) =>
 		),
 	).toString();
 
-/** Reads every page of `path` until one is empty, or until `enough` holds for the items read so far; `pick` takes a page's items from its body. */
+/** Reads every page of `path` until one is empty. */
 async function all(
 	api: Api,
 	path: string,
 	params: Record<string, string | undefined>,
-	pick: (body: unknown) => Json[] = (body) => objects(body, path),
-	enough: (items: Json[]) => boolean = () => false,
 ) {
 	const items: Json[] = [];
 	for (let page = 1; ; page++) {
-		const got = pick(
+		const got = objects(
 			await api("GET", `${path}?${query({ ...params, limit: PAGE, page })}`),
+			path,
 		);
 		items.push(...got);
-		if (got.length === 0 || enough(items)) return items;
+		if (got.length === 0) return items;
 	}
 }
 
@@ -656,18 +641,6 @@ export function forge(
 		head: async (branch) => {
 			const found = object(await api("GET", `/branches/${branch}`), "branch");
 			return text(object(found.commit, "commit"), "id");
-		},
-		status: async (commit) => {
-			const isPush = (s: Json) => s.context === CHECK_PUSH;
-			const statuses = await all(
-				api,
-				`/commits/${commit}/status`,
-				{},
-				(body) => objects(object(body, "status").statuses ?? [], "statuses"),
-				(items) => items.some(isPush),
-			);
-			const push = statuses.find(isPush);
-			return push && state(push);
 		},
 		release: async (tag) => {
 			try {

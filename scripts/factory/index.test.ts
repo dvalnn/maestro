@@ -242,7 +242,7 @@ function setup(
 		milestone?: string;
 		landing?: Pick<
 			ReturnType<typeof fakeLanding>,
-			"landing" | "steps" | "events" | "conflicting"
+			"landing" | "steps" | "events" | "conflicting" | "behind"
 		>;
 	} = {},
 ) {
@@ -274,6 +274,7 @@ function setup(
 		steps: landing.steps,
 		events: landing.events,
 		conflicting: landing.conflicting,
+		behind: landing.behind,
 		said,
 		files,
 		options,
@@ -2577,6 +2578,148 @@ describe("a PR that conflicts with main", () => {
 	});
 });
 
+describe("a PR behind main", () => {
+	/** A tick with in-review tickets `numbers`, each on a PR behind `main`, #7's PR 31 and the others' PR 30 + n. */
+	function behind(
+		numbers: number[],
+		medium = false,
+		reports: Record<string, Report> = {},
+	) {
+		const tickets = numbers.map((n) =>
+			specced(n, "in-review", { slice: `s${n}`, concert: `s${n}` }),
+		);
+		const t = setup(
+			medium ? tickets.map(atMedium) : tickets,
+			numbers.map((n) => sliceConcert(`s${n}`, n)),
+			{},
+			undefined,
+			{ reports },
+		);
+		t.pulls.length = 0;
+		for (const n of numbers) {
+			t.pulls.push(pullOf(30 + n, n));
+			t.behind.add(`sha${n}`);
+		}
+		const pushes: boolean[] = [];
+		const push = t.forge.push;
+		t.forge.push = async (dir, commit, branch, force, signal) => {
+			pushes.push(force === true);
+			return push(dir, commit, branch, force, signal);
+		};
+		return { ...t, pushes };
+	}
+
+	test("is rebased on main, checked, force-pushed and armed when low", async () => {
+		const t = behind([7]);
+		await t.run();
+		expect(t.steps).toContain(`rebase sha7 onto sha-main in ${CACHED}`);
+		expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
+		expect(
+			configsOf(t.starts[0]).find((c) => c.startsWith("target.base=")),
+		).toBe("target.base=rebased-sha7");
+		expect(t.writes).toContain(
+			`push rebased-sha7 as maestro-tm/i7 from ${CACHED}`,
+		);
+		expect(t.pushes).toEqual([true]);
+		expect(t.writes).toContain("arm #37");
+		expect(t.steps.at(-1)).toBe(`close factory-i7 at ${CACHED}`);
+		expect(stateOf(t.find(7))).toBe("in-review");
+	});
+
+	test("is pushed but not armed when medium", async () => {
+		const t = behind([7], true);
+		await t.run();
+		expect(t.writes).toContain(
+			`push rebased-sha7 as maestro-tm/i7 from ${CACHED}`,
+		);
+		expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
+	});
+
+	test("is pushed but not armed when its slice's PR is a draft", async () => {
+		const t = behind([7], false, { s7: { ...NO_REPORT, draft: true } });
+		await t.run();
+		expect(t.writes).toContain(
+			`push rebased-sha7 as maestro-tm/i7 from ${CACHED}`,
+		);
+		expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
+	});
+
+	test("is pushed but not armed when it is a last child awaiting its stack review", async () => {
+		const t = epicWith("in-review");
+		t.behind.add("sha7");
+		await t.run();
+		expect(t.writes).toContain(
+			`push rebased-sha7 as maestro-tm/i7 from ${CACHED}`,
+		);
+		expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
+	});
+
+	test("waits for a rebase by hand when its head is more than one commit past main", async () => {
+		const t = behind([7]);
+		t.behind.add("sha-main");
+		await t.run();
+		expect(t.steps.some((s) => s.startsWith("rebase"))).toBe(false);
+		expect(t.said.filter((l) => l.includes("rebase by hand"))).toHaveLength(1);
+	});
+
+	test("goes back to ready-for-agent when its check rejects, pushing nothing, and is encored from the rebased commit", async () => {
+		const t = behind([7]);
+		t.settleCheck({ status: "rejected", tail: "CHECK_FAILED_TAIL" });
+		await t.run();
+		expect(t.writes.some((w) => w.startsWith("push"))).toBe(false);
+		expect(t.writes).toContain(
+			"labels #7 kind/enhancement risk/low state/ready-for-agent",
+		);
+		const started = t.starts[1] ?? [];
+		expect(started.slice(0, 2)).toEqual(["encore", "s7"]);
+		expect(argAfter(started, "--revises")).toBe("rebased-sha7^!");
+		expect(argAfter(started, "--request")).toContain(
+			"## Check on main\n\nCHECK_FAILED_TAIL",
+		);
+	});
+
+	test("is left alone when up to date", async () => {
+		const t = behind([7]);
+		t.behind.clear();
+		await t.run();
+		expect([t.starts, t.writes, t.steps]).toEqual([[], [], []]);
+	});
+
+	test.each([
+		[
+			"conflicts with main",
+			(t: ReturnType<typeof behind>) => {
+				t.conflicting.sha7 = {
+					paths: ["greet.sh"],
+					deletedOnto: [],
+					deletedInHead: [],
+				};
+			},
+		],
+		[
+			"has changes requested",
+			(t: ReturnType<typeof behind>) => {
+				t.reviews[37] = [review(5)];
+			},
+		],
+	])("is encored, not rebased, when it %s", async (_, change) => {
+		const t = behind([7]);
+		change(t);
+		await t.run();
+		expect(t.steps.some((s) => s.startsWith("rebase"))).toBe(false);
+		expect(t.starts.map((a) => a[0])).toEqual(["encore"]);
+	});
+
+	test("rebases only the oldest ticket's PR in a tick", async () => {
+		const t = behind([8, 7]);
+		await t.run();
+		expect(t.steps.filter((s) => s.startsWith("rebase"))).toEqual([
+			`rebase sha7 onto sha-main in ${CACHED}`,
+		]);
+		expect(t.pushes).toEqual([true]);
+	});
+});
+
 // Seams: tick driven on fakeForge, fakeMaestro and fakeLanding, through `setup`.
 describe("a fresh slice that conflicts on landing", () => {
 	const BASE_SHA = "sha-base";
@@ -3250,116 +3393,6 @@ const reviewsOf = (t: { starts: string[][] }) =>
 
 // Seams: a tick's forge-visible routing and sync, its messages, errors, and the concerts it starts through maestro.
 describe("two slots in a tick", () => {
-	test("a red main holds slices and leaves triage to the second slot", async () => {
-		for (const state of ["failure", "error"]) {
-			const t = setup([
-				specced(7, "ready-for-agent"),
-				issue(8, "needs-triage"),
-			]);
-			Object.assign(t.forge, {
-				status: async (sha: string) => (sha === "sha-main" ? state : "success"),
-			});
-			await t.run();
-			expect(t.starts.map(started)).toEqual(["perform triage.ts"]);
-			expect(t.starts[0]).toContain(`${MILESTONE}.i8`);
-			expect(t.find(7).labels).toContain("state/ready-for-agent");
-			expect(t.said).toContain(
-				"main sha-main fails check: no build starts until it is green",
-			);
-		}
-	});
-
-	test("a red main holds slice encores and stack reviews", async () => {
-		for (const state of ["failure", "error"]) {
-			const encore = setup(
-				[specced(7, "in-review", { slice: "s1", concert: "s1", review: 3 })],
-				[sliceConcert("s1", 7)],
-			);
-			encore.pulls.push(pullOf(31, 7));
-			encore.reviews[31] = [review(5)];
-			Object.assign(encore.forge, { status: async () => state });
-			await encore.run();
-			expect(encore.starts).toEqual([]);
-
-			const stack = epicWith("in-review");
-			Object.assign(stack.forge, { status: async () => state });
-			await stack.run();
-			expect(stack.starts).toEqual([]);
-		}
-	});
-
-	test("a red main is reported even when the code slot is busy", async () => {
-		const t = setup([], [sliceConcert("s1", 9, "running")]);
-		Object.assign(t.forge, { status: async () => "failure" });
-		await t.run();
-		expect(t.said).toContain(
-			"main sha-main fails check: no build starts until it is green",
-		);
-	});
-
-	test("a red main still routes and syncs before triage", async () => {
-		const split: Triage = {
-			...base,
-			verdict: "split",
-			risk: "medium",
-			children,
-		};
-		const t = setup(
-			[
-				issue(7, "needs-triage"),
-				issue(9, "ready-for-agent", { concert: "old", result: split }),
-				issue(10, "needs-triage"),
-			],
-			[triageConcert("c1", 7)],
-			settled(ready),
-		);
-		Object.assign(t.forge, { status: async () => "failure" });
-		await t.run();
-		expect(t.find(7).labels).toContain("state/ready-for-agent");
-		expect(dataAt(t.find(9)).filed).toEqual([100, 101]);
-		expect(t.starts.map(started)).toEqual(["perform triage.ts"]);
-		expect(t.starts[0]).toContain(`${MILESTONE}.i10`);
-	});
-
-	test("a non-red main permits slices and stack reviews", async () => {
-		for (const state of ["success", "pending", "warning", undefined]) {
-			const build = setup([specced(7, "ready-for-agent")]);
-			Object.assign(build.forge, { status: async () => state });
-			await build.run();
-			expect(build.starts.map(started)).toEqual(["perform slice.ts"]);
-			expect(build.said.some((l) => l.includes("fails check"))).toBe(false);
-
-			const stack = epicWith("in-review");
-			Object.assign(stack.forge, { status: async () => state });
-			await stack.run();
-			expect(stack.starts.map(started)).toEqual(["perform review.ts"]);
-		}
-	});
-
-	test("a failed main status read stops the tick before any concert starts", async () => {
-		const t = setup([specced(7, "ready-for-agent"), issue(8, "needs-triage")]);
-		const failure = new Error("status read failed");
-		Object.assign(t.forge, {
-			status: async () => {
-				throw failure;
-			},
-		});
-		await expect(t.run()).rejects.toBe(failure);
-		expect(t.starts).toEqual([]);
-	});
-
-	test("route-only reads no status, so a failing read does not stop it", async () => {
-		const t = setup([specced(7, "ready-for-agent")]);
-		Object.assign(t.forge, {
-			status: async () => {
-				throw new Error("status read");
-			},
-		});
-		t.options.routeOnly = true;
-		await t.run();
-		expect(t.said.some((line) => line.includes("fails check"))).toBe(false);
-		expect(t.starts).toEqual([]);
-	});
 	test("routes and syncs while both slots are occupied, without starting another concert", async () => {
 		const split: Triage = {
 			...base,
@@ -3774,13 +3807,6 @@ describe("masterclass", () => {
 				"",
 			]).flat(),
 		].join("\n");
-
-	test("a red main leaves an overdue masterclass to the second slot", async () => {
-		const t = setup([specced(7, "ready-for-agent")], runs(50, 20));
-		Object.assign(t.forge, { status: async () => "failure" });
-		await t.run();
-		expect(t.starts.map(started)).toEqual(["perform masterclass.ts"]);
-	});
 
 	test("a running triage prevents an overdue masterclass while another settle is routed", async () => {
 		const t = setup(

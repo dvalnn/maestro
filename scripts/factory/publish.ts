@@ -6,6 +6,7 @@ import {
 	GHOST,
 	type Issue,
 	type NewPull,
+	type Pull,
 	REQUEST_CHANGES,
 } from "../../.maestro/forge";
 import { isJson } from "../../.maestro/json";
@@ -569,7 +570,7 @@ async function routeConflict(
  * Sends `entry`'s slice `id`, whose merge onto `main` failed `just check`, back to `ready-for-agent` for an encore cut
  * at the merge, with its attempts kept (factory.md, Rules, Landing and PRs).
  */
-async function reencore(
+export async function reencore(
 	tick: Tick,
 	{ issue, data }: Entry,
 	id: string,
@@ -614,5 +615,52 @@ export async function land(
 		return routeConflict(tick, entry, id, data.result?.spec?.subject ?? "");
 	if ("failed" in landed) await reencore(tick, entry, id, landed.failed);
 	else await record(tick, entry, id, landed.pull, report.upheld);
+	return true;
+}
+
+/**
+ * Re-creates the one commit of `entry`'s PR `pull`, which fell behind `main` without a conflict, on the tick's `main` in
+ * a landing workspace, as `subject` of slice concert `id`, checks it as a landing does and force-pushes it to the PR's
+ * branch. A low PR is armed again, unless its slice's PR is a draft or it awaits its stack review. A check that settles
+ * rejected sends the ticket to `ready-for-agent`, as a failed landing check does. False when it halted, keeping the
+ * workspace.
+ */
+export async function rebase(
+	tick: Tick,
+	entry: Entry,
+	pull: Pull,
+	subject: string,
+	id: string,
+) {
+	const { issue, data } = entry;
+	const done = await inWorkspace(
+		tick,
+		issue.number,
+		tick.main,
+		id,
+		async (dir) => {
+			const commit = await tick.landing.rebase(dir, pull.sha, tick.main);
+			const checked = await checkMerge(
+				tick,
+				issue,
+				commit,
+				dir,
+				`${subject}\n\nRefs: #${issue.number}\n`,
+			);
+			if ("failed" in checked) return checked;
+			await tick.forge.push(dir, checked.commit, pull.head, true);
+			if (
+				isLow(issue, data) &&
+				!(await tick.maestro.report(id)).draft &&
+				!(await awaitsStackReview(tick, entry))
+			)
+				await tick.forge.arm(pull.number);
+			return checked;
+		},
+	);
+	if (!done) return false;
+	if ("failed" in done) await reencore(tick, entry, id, done.failed);
+	else
+		tick.say(`#${issue.number}: PR #${pull.number} fell behind main, rebased`);
 	return true;
 }

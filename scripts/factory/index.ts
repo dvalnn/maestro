@@ -52,7 +52,7 @@ import {
 	snapshot,
 	stateOf,
 } from "./pick";
-import { land } from "./publish";
+import { land, rebase } from "./publish";
 import {
 	ATTEMPTS,
 	type Change,
@@ -1220,20 +1220,51 @@ async function triage(tick: Tick, entries: Entry[]) {
 	return false;
 }
 
-/** Whether the `check` push status of `commit` is `failure` or `error`; says so when it is. */
-async function failsCheck(deps: Deps, commit: string): Promise<boolean> {
-	const state = await deps.forge.status(commit);
-	const red = state === "failure" || state === "error";
-	if (red)
-		deps.say(`main ${commit} fails check: no build starts until it is green`);
-	return red;
+/**
+ * Rebases the PR of the oldest in-review ticket whose PR to `main` fell behind it without a conflict, where an encore
+ * would start nothing for it (factory.md, Rules, Build: Behind main); true unless it halted.
+ */
+async function rebaseBehind(tick: Tick, entries: Entry[]) {
+	const reviewed = entries
+		.filter((e) => stateOf(e.issue) === "in-review" && idle(tick, e.issue))
+		.sort((a, b) => a.issue.number - b.issue.number);
+	if (!reviewed.length) return true;
+	const pulls = await tick.forge.pulls();
+	for (const entry of reviewed) {
+		const pull = pulls.find((p) => p.head === branchOf(entry.issue.number));
+		const subject = entry.data.result?.spec?.subject;
+		const { concert } = entry.data;
+		if (
+			!pull ||
+			pull.base !== BASE ||
+			!subject ||
+			!concert ||
+			!(await tick.landing.behind(pull.sha, tick.main))
+		)
+			continue;
+		// `<head>-` names the head's parents, which must all be on main's history for the head to be one commit on it.
+		if (await tick.landing.behind(tick.main, `${pull.sha}-`)) {
+			tick.say(
+				`PR #${pull.number} holds more than one commit past main, so it waits for a rebase by hand`,
+			);
+			continue;
+		}
+		if (
+			(await tick.landing.conflicts(pull.sha, tick.main)) ||
+			(await revision(tick, entry, pulls))
+		)
+			continue;
+		return rebase(tick, entry, pull, subject, concert);
+	}
+	return true;
 }
 
-/** The tick's steps: route and sync, then each start step whose slot is free, in pick order. */
-const stepsFor = (busy: Slots, red: boolean) => [
+/** The tick's steps: route and sync, then the rebase, then each start step whose slot is free, in pick order. */
+const stepsFor = (busy: Slots) => [
 	route,
 	sync,
-	...(busy.code || red ? [] : [stackReview, build]),
+	rebaseBehind,
+	...(busy.code ? [] : [stackReview, build]),
 	...(busy.second ? [] : [overdueMasterclass, triage, masterclass]),
 ];
 
@@ -1257,7 +1288,6 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 	const busy = busySlots(concerts);
 	const login = await deps.forge.login();
 	const main = await deps.forge.head(BASE);
-	const red = !options.routeOnly && (await failsCheck(deps, main));
 	await deps.landing.fetch();
 	let closed: Promise<Issue[]> | undefined;
 	const tick: Tick = {
@@ -1269,7 +1299,7 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 		main,
 		closed: () => (closed ??= deps.forge.closed(CLOSED)),
 	};
-	const steps = options.routeOnly ? [route, sync] : stepsFor(busy, red);
+	const steps = options.routeOnly ? [route, sync] : stepsFor(busy);
 	for (const step of steps) {
 		const entries = await load(tick);
 		if (!entries || !(await step(tick, entries))) return;
