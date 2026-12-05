@@ -26,11 +26,12 @@ It needs maestro `0.4.0-rc.2` or later on `PATH`, and the tick checks that befor
 It reads `$XDG_CONFIG_HOME/maestro/.env` (`~/.config` by default) when that exists, as maestro does, and a variable
 already set wins over the file:
 
-| Key                      | Does                                                                                                                     |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `MAESTRO_TM_TOKEN`       | The `maestro-tm` account's API token; required, else it exits 1 naming it[^t]                                            |
-| `MAESTRO_TM_SIGNING_KEY` | Path of an SSH key that signs its commits; unset leaves them unsigned, a missing file exits 1                            |
-| `MAESTRO_TM_MILESTONE`   | The milestone whose issues it triages and builds; required unless `--milestone` is passed, else it exits 1 naming it[^m] |
+| Key                      | Does                                                                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAESTRO_TM_TOKEN`       | The `maestro-tm` account's API token; required, else it exits 1 naming it[^t]                                                                   |
+| `MAESTRO_TM_SIGNING_KEY` | Path of an SSH key that signs its commits; unset leaves them unsigned, a missing file exits 1                                                   |
+| `MAESTRO_TM_MILESTONE`   | The milestone whose issues it triages and builds; required unless `--milestone` is passed, else it exits 1 naming it[^m]                        |
+| `MAESTRO_TM_NOTIFY_URL`  | URL that gets a plain-text POST when three ticks fail in a row and the forge cannot take the halt issue, such as an ntfy topic; unset only logs |
 
 [^m]: Moving to the next release is editing this value.
 
@@ -93,7 +94,8 @@ journalctl --user -u maestro-factory    # what each tick did
 ```
 
 To stop it, `systemctl --user disable --now maestro-factory.timer`. A failure the tick cannot route halts it with an
-open `maestro-tm:halt` issue; close it to resume (`docs/agents/factory.md`, Policy: Halt).
+open `maestro-tm:halt` issue; close it to resume. So does the third failed tick in a row, counted by the unit's
+`failing.ts` (`docs/agents/factory.md`, Policy: Halt).
 
 A new environment starts with manual shakedown runs, each watched by hand: first with the stub harness
 (`--preset stub`), then with a cheap model. The tick does not enforce them.

@@ -6,5 +6,7 @@ Type=oneshot
 WorkingDirectory=%h/.local/share/maestro-factory/repo
 Environment=PATH=%h/.local/bin:%h/.local/share/mise/shims:/usr/local/bin:/usr/bin
 ExecStart=/usr/bin/env mise exec -- sh -c 'jj git fetch --remote origin && jj new main@origin && bun install --frozen-lockfile && exec bun scripts/factory/index.ts "$@"' factory --preset xscout
+# Counts the tick's outcome, the shell prelude's failures included: the third failure in a row raises an alert.
+ExecStopPost=/usr/bin/env mise exec -- bun scripts/factory/failing.ts
 # The triage concert a tick starts is detached and must outlive the tick.
 KillMode=process

@@ -67,7 +67,7 @@ export const partOf = (epic: number) => `Part of #${epic}`;
 
 /** Files the halt issue: `lead`, then `detail` verbatim in a code block, then what to do next. */
 export async function halt(
-	{ forge, say }: Deps,
+	{ forge, say }: Pick<Deps, "forge" | "say">,
 	title: string,
 	lead: string,
 	detail: string,
