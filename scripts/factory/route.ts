@@ -79,9 +79,9 @@ export type LandingConflict = {
  * commit a revision is cut at and lands on, until it lands: a PR's head, or its merge onto `main` when it conflicted, or
  * a fresh slice's on landing, and `conflicted` the paths that merge conflicted in. `conflict` is what the encore of a
  * fresh slice that conflicted on landing is told, until it lands. `checked` is the tail of the `just check` that failed
- * on a fresh slice's merge onto `main`, which that encore is told. Once fed it is empty, which still marks a ticket with no PR, until it lands. On an epic, `base` is `main`'s head when its
- * children were filed and `stackReview` the stack review it started; on its child, `findings` is the stack review whose
- * findings an encore has yet to be fed. `unresolved` marks a landed slice whose review left findings upheld, which an
+ * on a fresh slice's merge onto `main`, which that encore is told. Once fed it is empty, which still marks a ticket with no PR, until it lands. On an epic, `stackReview` is the stack review it
+ * started; on its child, `findings` is the stack review whose
+ * findings an encore has yet to be fed, and on its epic a rejected review not yet answered. `unresolved` marks a landed slice whose review left findings upheld, which an
  * encore has yet to be fed.
  */
 export type Data = {
@@ -104,7 +104,6 @@ export type Data = {
 	conflicted?: string[];
 	conflict?: LandingConflict;
 	checked?: string;
-	base?: string;
 	stackReview?: string;
 	findings?: string;
 	unresolved?: true;
@@ -312,7 +311,6 @@ export function dataOf(comment: string): Data {
 			"a landing conflict",
 		),
 		checked: optional(data, "checked", isString, "a string"),
-		base: optional(data, "base", isString, "a commit"),
 		stackReview: optional(data, "stackReview", isString, "a concert id"),
 		findings: optional(data, "findings", isString, "a concert id"),
 		unresolved: data.unresolved === true || undefined,

@@ -34,10 +34,17 @@ export type Landing = {
 	/** Folds the change of the workspace at `dir` into its parent, described as `message`, and returns its commit id. */
 	squash(dir: string, message: string): Promise<string>;
 	/**
-	 * Re-creates `commit` on commit `onto` in the workspace at `dir`, described as it is, authored and signed as the
-	 * account, and returns its commit id. The workspace moves to a new empty change on it, as `describe` leaves it.
+	 * Re-creates each commit of `onto..head`, oldest first, on commit `onto` in the workspace at `dir`, described as it
+	 * is, authored and signed as the account, and returns the new tip's commit id; `"conflicted"` when any copy conflicts.
+	 * The workspace moves to a new empty change on the tip, as `describe` leaves it.
 	 */
-	rebase(dir: string, commit: string, onto: string): Promise<string>;
+	rebase(
+		dir: string,
+		head: string,
+		onto: string,
+	): Promise<{ commit: string } | "conflicted">;
+	/** The commit where commit `head` forked from commit `onto`: their newest common ancestor. */
+	mergeBase(head: string, onto: string): Promise<string>;
 	/** Whether the revset `onto` holds a commit that is no ancestor of commit `head`, so `head` cannot fast-forward it. */
 	behind(head: string, onto: string): Promise<boolean>;
 	/** Forgets workspace `name` and removes `dir`. */
@@ -109,7 +116,7 @@ async function capture(cwd: string, command: string[]) {
 		new Response(child.stderr).text(),
 		child.exited,
 	]);
-	return { out, tail: `${out}${err}`.trim().slice(-OUTPUT_TAIL), code };
+	return { out, err, tail: `${out}${err}`.trim().slice(-OUTPUT_TAIL), code };
 }
 
 /**
@@ -194,7 +201,7 @@ export function landing(
 	const as = identity(account, signingKey);
 	const forget = (name: string) =>
 		run(repo, ["jj", "workspace", "forget", name]);
-	/** Makes the account author of `revision` in the workspace at `dir`, and returns its commit id. */
+	/** Makes the account author of `revision` in the workspace at `dir`, and returns the commit id of its head. */
 	const claim = async (dir: string, revision: string) => {
 		await run(dir, [
 			"jj",
@@ -209,12 +216,33 @@ export function landing(
 				"jj",
 				"log",
 				"-r",
-				revision,
+				`heads(${revision})`,
 				"--no-graph",
 				"-T",
 				"commit_id",
 			])
 		).trim();
+	};
+	/** The `template` of `revision` in the workspace at `dir`. */
+	const show = async (dir: string, revision: string, template: string) =>
+		(
+			await run(dir, [
+				"jj",
+				"log",
+				"-r",
+				revision,
+				"--no-graph",
+				"-T",
+				template,
+			])
+		).trim();
+	/** The revset of the copies in `made`, each `[, original, copy]`, whose original the account authored; a commit someone else pushed keeps its author. */
+	const authored = async (dir: string, made: RegExpExecArray[]) => {
+		const own: string[] = [];
+		for (const [, old = "", copy = ""] of made)
+			if ((await show(dir, old, "author.email()")) === account.email)
+				own.push(copy);
+		return own.join(" | ");
 	};
 	const open = async (dir: string, name: string, base: string) => {
 		await forget(name);
@@ -277,22 +305,31 @@ export function landing(
 			]);
 			return claim(dir, "@-");
 		},
-		rebase: async (dir, commit, onto) => {
-			// jj reports the copy on stderr: `Duplicated <commit> as <change> <commit> <subject>`.
+		rebase: async (dir, head, onto) => {
+			// jj reports each copy on stderr, oldest first: `Duplicated <commit> as <change> <commit> <subject>`.
 			const copy = await capture(dir, [
 				"jj",
 				...as,
 				"duplicate",
 				"-r",
-				commit,
+				`${onto}..${head}`,
 				"--onto",
 				onto,
 			]);
-			const change = /Duplicated \w+ as (\w+)/.exec(copy.tail)?.[1];
-			if (copy.code !== 0 || !change)
+			const made = [...copy.err.matchAll(/Duplicated (\w+) as (\w+)/g)];
+			if (copy.code !== 0 || !made.length)
 				throw new Error(`jj duplicate exited ${copy.code}:\n${copy.tail}`);
-			await run(dir, ["jj", ...as, "new", change]);
-			return claim(dir, "@-");
+			const copies = made.map((m) => m[2]).join(" | ");
+			if (await show(dir, `conflicts() & (${copies})`, "commit_id"))
+				return "conflicted";
+			const own = await authored(dir, made);
+			if (own)
+				await run(dir, ["jj", ...as, "metaedit", "--update-author", "-r", own]);
+			// `signing.behavior="own"` leaves a copy that keeps another author unsigned, which signed `main` refuses.
+			if (signingKey) await run(dir, ["jj", ...as, "sign", "-r", copies]);
+			const commit = await show(dir, `heads(${copies})`, "commit_id");
+			await run(dir, ["jj", ...as, "new", commit]);
+			return { commit };
 		},
 		behind: async (head, onto) =>
 			(
@@ -306,6 +343,7 @@ export function landing(
 					"commit_id",
 				])
 			).trim() !== "",
+		mergeBase: (head, onto) => commitOf(repo, `fork_point(${head} | ${onto})`),
 		close,
 		commit: (revision) => commitOf(repo, revision),
 		tree: async (revision, root, keep) => {

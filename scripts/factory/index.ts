@@ -53,7 +53,7 @@ import {
 	snapshot,
 	stateOf,
 } from "./pick";
-import { land, rebase, retitleBatch } from "./publish";
+import { awaitsLanding, land, rebase, retitleBatch } from "./publish";
 import {
 	ATTEMPTS,
 	askOf,
@@ -89,14 +89,12 @@ import { specOfBody } from "./spec-body";
 import {
 	ask,
 	BASE,
-	branchOf,
 	CLOSED,
 	type Deps,
 	type Entry,
 	firstLine,
 	HALT,
 	halt,
-	isLow,
 	message,
 	move,
 	type Options,
@@ -108,7 +106,9 @@ import {
 	splitOf,
 	startOf,
 	type Tick,
+	tipOf,
 	UNCONTINUED,
+	waitsForHand,
 	whichWay,
 	writeSpec,
 } from "./tick";
@@ -505,56 +505,39 @@ async function unpark(tick: Tick, entry: Entry, parked: string) {
 	return true;
 }
 
-/** The one child of epic `data` still open among `entries`, once every other is closed. */
-function lastChild(data: Data, entries: readonly Entry[]) {
-	const open = entries.filter((e) => data.filed?.includes(e.issue.number));
-	return open.length === 1 ? open[0] : undefined;
-}
-
-// A split's PR is never armed or stack reviewed yet, so these look only for a PR on the child's own branch.
-/** The PR of issue `number` to `main` among `pulls`. */
-const pullToMain = (pulls: readonly Pull[], number: number) =>
-	pulls.find((p) => p.head === branchOf(number) && p.base === BASE);
+/** The split epic `entry` files, none while it has filed no children. */
+const splitOfEpic = ({ issue, data }: Entry): Split | undefined =>
+	data.filed && { epic: issue.number, filed: data.filed };
 
 /** A stack review's findings as Markdown: its review, else the findings its verdict blocks on. */
 const findingsText = ({ review, blocking = [] }: Report) =>
 	review ?? blocking.map((b) => `- ${b}`).join("\n");
 
-/** Arms the PR to `main` of `child`, the last child of a cleared stack review, unless its own PR is a draft. */
-async function armLast(tick: Tick, { issue, data }: Entry) {
-	const report = data.concert
-		? await tick.maestro.report(data.concert)
-		: undefined;
-	if (report?.draft) return;
-	const pull = pullToMain(await tick.forge.pulls(), issue.number);
-	if (pull) await tick.forge.arm(pull.number);
-}
-
 /**
- * Records the findings of stack review `id` on `epic`, then feeds them to the encore of its `last` child, or files each
- * as a report when no one child is open.
+ * Records the findings of stack review `id` on `epic`, then feeds them to the encore of its batch PR's `tip`, or files
+ * each as a report when it is not open.
  */
 async function routeFindings(
 	tick: Tick,
 	epic: Issue,
 	id: string,
-	last: Entry | undefined,
+	tip: Entry | undefined,
 ) {
 	const report = await tick.maestro.report(id);
 	const review = findingsText(report);
-	if (!last) {
+	if (!tip) {
 		await ask(
 			tick,
 			epic.number,
 			reviewComment(
 				id,
 				review,
-				"No one child is open to take them, so each finding is filed as an issue.",
+				"The tip of its PR is not open to take them, so each finding is filed as an issue.",
 			),
 		);
 		return fileReports(tick, epic, report.blocking ?? []);
 	}
-	const { issue, data } = last;
+	const { issue, data } = tip;
 	await ask(
 		tick,
 		epic.number,
@@ -579,16 +562,17 @@ function reviewHalt(result: Result) {
 }
 
 /**
- * Routes stack review `id` of epic `entry` (factory.md, Routing a settle): an ok one arms the last child when low, a
- * rejected one some lens delivered routes its findings, any other halts and runs again once the halt closes. Returns
- * false when it halted.
+ * Routes stack review `id` of epic `entry` (factory.md, Routing a settle): an ok one is recorded, and the sync frees
+ * and arms its batch PR, a rejected one some lens delivered routes its findings, any other halts and runs again once the
+ * halt closes. Returns false when it halted.
  */
 async function settleReview(
 	tick: Tick,
-	{ issue, data }: Entry,
+	entry: Entry,
 	id: string,
 	entries: Entry[],
 ) {
+	const { issue, data } = entry;
 	const state = stateOf(issue) ?? "in-progress";
 	const result = await tick.maestro.result(id);
 	const halted = reviewHalt(result);
@@ -607,21 +591,26 @@ async function settleReview(
 		);
 		return false;
 	}
-	const last = lastChild(data, entries);
-	if (result.status === "rejected") await routeFindings(tick, issue, id, last);
-	else if (
-		last &&
-		stateOf(last.issue) === "in-review" &&
-		isLow(last.issue, last.data)
-	)
-		await armLast(tick, last);
+	const rejected = result.status === "rejected";
+	if (rejected)
+		await routeFindings(tick, issue, id, await tipEntry(tick, entry, entries));
 	await writeSpec(tick, issue.number, state, {
 		...data,
 		concert: id,
 		stackReview: id,
+		findings: rejected ? id : undefined,
 	});
 	tick.say(`routed #${issue.number}'s stack review ${id}: ${result.status}`);
 	return true;
+}
+
+/** The entry among `entries` of the tip of epic `entry`'s batch PR, if it is open. */
+async function tipEntry(tick: Tick, entry: Entry, entries: readonly Entry[]) {
+	const split = splitOfEpic(entry);
+	const pull =
+		split && pullOf(await tick.forge.pulls(), entry.issue.number, split);
+	const tip = pull && tipOf(split, childSectionsOf(pull.body));
+	return entries.find((e) => e.issue.number === tip);
 }
 
 /** Routes one issue's newest concert the tick has not routed yet, or its parked one; false when it halted. */
@@ -695,7 +684,6 @@ async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
 		filed,
-		base: data.base ?? tick.main,
 	});
 	const { labels } = await tick.forge.issue(issue.number);
 	await tick.forge.setLabels(
@@ -942,12 +930,6 @@ async function recorded(
 	];
 }
 
-/** The last child of `split` whose section PR `pull` holds, the one whose commit is its head. */
-const tipOf = (split: Split, pull: Pull) => {
-	const landed = childSectionsOf(pull.body);
-	return split.filed.findLast((n) => landed.has(n));
-};
-
 /**
  * What PR `pull` asks of its `entry`'s encore: the reviews above `review` and its conflict with `main`. A split's PR
  * belongs to its tip, the last child it holds, whose commit is its head, while that child is in review. Undefined when
@@ -960,13 +942,12 @@ async function askedOf(
 	pull: Pull,
 	split: Split | undefined,
 ) {
-	if (split && tipOf(split, pull) !== issue.number) return undefined;
+	if (split && tipOf(split, childSectionsOf(pull.body)) !== issue.number)
+		return undefined;
 	const conflicts = await conflictsOf(tick, pull);
 	if (conflicts && "untold" in conflicts) return undefined;
 	if (conflicts && split) {
-		tick.say(
-			`PR #${pull.number} of the split conflicts with main, so it waits for a rebase by hand`,
-		);
+		waitsForHand(tick, pull);
 		return undefined;
 	}
 	const reviews = requested(
@@ -1039,31 +1020,33 @@ async function revise(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/** The PR of in-progress epic `entry`'s last child, once that child is in review on it and no stack review ran yet. */
-async function reviewDue(
-	{ issue, data }: Entry,
-	entries: readonly Entry[],
-	pulls: () => Promise<Pull[]>,
-) {
-	if (stateOf(issue) !== "in-progress" || !data.base || data.stackReview)
+/**
+ * The batch PR of in-progress epic `entry`, which holds one landed child at least, once every other filed child has
+ * landed on it or closed and no stack review ran yet.
+ */
+async function reviewDue(tick: Tick, entry: Entry) {
+	const { issue, data } = entry;
+	const split = splitOfEpic(entry);
+	if (stateOf(issue) !== "in-progress" || !split || data.stackReview)
 		return undefined;
-	const last = lastChild(data, entries);
-	if (!last || stateOf(last.issue) !== "in-review") return undefined;
-	return pullToMain(await pulls(), last.issue.number);
+	const pull = pullOf(await tick.forge.pulls(), issue.number, split);
+	if (!pull) return undefined;
+	return (await awaitsLanding(tick, split, childSectionsOf(pull.body)))
+		? undefined
+		: pull;
 }
 
 /**
- * Starts the stack review of the first epic whose last child is in review (factory.md, Rules, Build: Stack review),
- * over `main`'s commits from its `base` to that child's PR head; halts on a refusal. True when it started none.
+ * Starts the stack review of the first epic whose batch PR holds every child that is not closed (factory.md, Rules,
+ * Build: Stack review), over the PR's commits from its base on `main` to its head; halts on a refusal. True when it
+ * started none.
  */
 async function stackReview(tick: Tick, entries: Entry[]) {
-	let found: Promise<Pull[]> | undefined;
-	const pulls = () => (found ??= tick.forge.pulls());
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
-		const pull = await reviewDue(entry, entries, pulls);
-		const { base } = entry.data;
-		if (!pull || !base) continue;
+		const pull = await reviewDue(tick, entry);
+		if (!pull) continue;
+		const base = await tick.landing.mergeBase(pull.sha, tick.main);
 		await reviewEpic(tick, entry, base, pull.sha);
 		return false;
 	}
@@ -1071,8 +1054,7 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 }
 
 /**
- * Performs the stack review of epic `entry` over `main`'s commits from `base` to `head`, and records it; halts on a
- * refusal.
+ * Performs the stack review of epic `entry` over the commits from `base` to `head`, and records it; halts on a refusal.
  */
 async function reviewEpic(
 	tick: Tick,
@@ -1235,7 +1217,8 @@ async function held(
 async function buried(tick: Tick, number: number, split: Split | undefined) {
 	const pull = split && pullOf(await tick.forge.pulls(), number, split);
 	if (!pull || !childSectionsOf(pull.body).has(number)) return false;
-	if (split && tipOf(split, pull) === number) return false;
+	if (split && tipOf(split, childSectionsOf(pull.body)) === number)
+		return false;
 	tick.say(
 		`#${number} is not the tip of PR #${pull.number}, so building it again would drop the later children's commits`,
 	);
@@ -1384,6 +1367,32 @@ async function triage(tick: Tick, entries: Entry[]) {
 }
 
 /**
+ * The PR to `main` of in-review `entry` among `pulls` that `main` is no ancestor of: the batch of its `split` for its
+ * tip alone, else its own, which must hold one commit past `main`'s history or the tick says it waits for a rebase by
+ * hand.
+ */
+async function behindPull(
+	tick: Tick,
+	{ issue }: Entry,
+	pulls: readonly Pull[],
+	split: Split | undefined,
+) {
+	const pull = pullOf(pulls, issue.number, split);
+	if (!pull || pull.base !== BASE) return undefined;
+	if (split && tipOf(split, childSectionsOf(pull.body)) !== issue.number)
+		return undefined;
+	if (!(await tick.landing.behind(pull.sha, tick.main))) return undefined;
+	// `<head>-` names the head's parents, which must all be on main's history for the head to be one commit on it.
+	if (!split && (await tick.landing.behind(tick.main, `${pull.sha}-`))) {
+		tick.say(
+			`PR #${pull.number} holds more than one commit past main, so it waits for a rebase by hand`,
+		);
+		return undefined;
+	}
+	return pull;
+}
+
+/**
  * Rebases the PR of the oldest in-review ticket whose PR to `main` fell behind it without a conflict, where an encore
  * would start nothing for it (factory.md, Rules, Build: Behind main); true unless it halted.
  */
@@ -1394,30 +1403,18 @@ async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	if (!reviewed.length) return true;
 	const pulls = await tick.forge.pulls();
 	for (const entry of reviewed) {
-		const pull = pulls.find((p) => p.head === branchOf(entry.issue.number));
+		const split = await splitOf(tick, entry.issue);
+		const pull = await behindPull(tick, entry, pulls, split);
 		const subject = entry.data.result?.spec?.subject;
 		const { concert } = entry.data;
-		if (
-			!pull ||
-			pull.base !== BASE ||
-			!subject ||
-			!concert ||
-			!(await tick.landing.behind(pull.sha, tick.main))
-		)
-			continue;
-		// `<head>-` names the head's parents, which must all be on main's history for the head to be one commit on it.
-		if (await tick.landing.behind(tick.main, `${pull.sha}-`)) {
-			tick.say(
-				`PR #${pull.number} holds more than one commit past main, so it waits for a rebase by hand`,
-			);
-			continue;
-		}
+		if (!pull || !subject || !concert) continue;
 		if (
 			(await tick.landing.conflicts(pull.sha, tick.main)) ||
-			(await revision(tick, entry, pulls, undefined))
+			(await revision(tick, entry, pulls, split))
 		)
 			continue;
-		return rebase(tick, entry, pull, subject, concert);
+		const rebased = await rebase(tick, entry, pull, subject, concert, split);
+		if (rebased !== "conflicted") return rebased;
 	}
 	return true;
 }

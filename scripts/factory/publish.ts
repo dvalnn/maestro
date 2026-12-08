@@ -13,7 +13,7 @@ import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
 import { isSlice, startLandingCheck, tourOf } from "./concerts";
 import type { Concert, Report, Spend } from "./maestro";
-import { riskOf } from "./pick";
+import { riskOf, stateOf } from "./pick";
 import {
 	batchBody,
 	type ChildSection,
@@ -33,7 +33,6 @@ import {
 	BASE,
 	branchOf,
 	type Entry,
-	epicOf,
 	halt,
 	isLow,
 	message,
@@ -42,7 +41,9 @@ import {
 	splitOf,
 	startOf,
 	type Tick,
+	tipOf,
 	UNCONTINUED,
+	waitsForHand,
 	writeSpec,
 } from "./tick";
 
@@ -107,16 +108,21 @@ type PullText = Pick<NewPull, "title" | "body"> & {
 	seen?: { dir: string; bodyWith(moved: readonly Moved[]): string };
 };
 
-/** How a PR shows a landing: its `title`, whether it is a `draft`, and its `body` around the writer's. */
-type Shown = { title: string; draft: boolean; body(written: string): string };
-
 /**
- * Whether the batch PR of `filed`, holding `sections`, is a draft apart from child `own`'s own landing: a child other
- * than `own` that is open has yet to land, or another landing was a draft.
+ * How a PR shows a landing: its `title`, whether it is a `draft`, its `body` around the writer's, and the `landed`
+ * issues it holds.
  */
-async function holdsDraft(
+type Shown = {
+	title: string;
+	draft: boolean;
+	body(written: string): string;
+	landed: number[];
+};
+
+/** Whether a child of `split` other than `own`, the one landing now, is open and holds no section in `sections`. */
+export async function awaitsLanding(
 	tick: Tick,
-	filed: readonly number[],
+	{ filed }: Split,
 	sections: ReadonlyMap<number, ChildSection>,
 	own?: number,
 ) {
@@ -124,32 +130,97 @@ async function holdsDraft(
 	const open = await Promise.all(
 		unlanded.map(async (n) => (await tick.forge.issue(n)).closed === undefined),
 	);
-	const drafted = [...sections].some(([n, s]) => n !== own && s.draft);
-	return drafted || open.includes(true);
+	return open.includes(true);
+}
+
+/** The child landing now on a batch PR, and the stack review `findings` its data still carries. */
+type OwnLanding = { number: number; findings?: string };
+
+/**
+ * Whether the stack review of `split` holds its batch PR a draft: it is due or running, or it rejected and the tip's
+ * encore has yet to answer it, which a landing of `own` does once its data holds no findings (factory.md, Rules,
+ * Build: Stack review).
+ */
+async function awaitsReview(
+	tick: Tick,
+	split: Split,
+	sections: ReadonlyMap<number, ChildSection>,
+	own?: OwnLanding,
+) {
+	const epic = dataOf(
+		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
+	);
+	if (epic.stackReview === undefined || epic.stackReview !== epic.concert)
+		return true;
+	if (epic.findings === undefined) return false;
+	if (own) return own.findings !== undefined;
+	const tip = tipOf(split, sections);
+	if (tip === undefined) return false;
+	const [issue, comments] = await Promise.all([
+		tick.forge.issue(tip),
+		tick.forge.comments(tip),
+	]);
+	return (
+		stateOf(issue) !== "in-review" ||
+		issue.closed !== undefined ||
+		dataOf(specCommentOf(comments)?.body ?? "").findings !== undefined
+	);
+}
+
+/**
+ * Whether the batch PR of `split`, holding `sections`, is a draft apart from the landing of child `own`: a child other
+ * than `own` that is open has yet to land, another landing was a draft, or its stack review holds it.
+ */
+async function holdsDraft(
+	tick: Tick,
+	split: Split,
+	sections: ReadonlyMap<number, ChildSection>,
+	own?: OwnLanding,
+) {
+	const drafted = [...sections].some(([n, s]) => n !== own?.number && s.draft);
+	return (
+		drafted ||
+		(await awaitsLanding(tick, split, sections, own?.number)) ||
+		(await awaitsReview(tick, split, sections, own))
+	);
 }
 
 /** `title` as a PR carries it, with the draft prefix when `draft`. */
 const titled = (title: string, draft: boolean) =>
 	draft ? `${DRAFT_PREFIX}${title}` : title;
 
+/** Arms PR `number`, which holds the issues `landed`, when every one is low risk (factory.md, Rules, Policy: Risk). */
+async function armIfLow(tick: Tick, number: number, landed: readonly number[]) {
+	const low = await Promise.all(
+		landed.map(async (n) =>
+			isLow(
+				await tick.forge.issue(n),
+				dataOf(specCommentOf(await tick.forge.comments(n))?.body ?? ""),
+			),
+		),
+	);
+	if (low.every(Boolean)) await tick.forge.arm(number);
+}
+
 /**
  * How the PR of split `split`, `open` or not yet, shows the landing of child `number` titled `subject`, `draft` or
- * not: the epic's title, one section per landed child that keeps the others', and a draft while a child has yet to land
- * or any landing was a draft (factory.md, Rules, Landing and PRs: PRs).
+ * not: the epic's title, one section per landed child that keeps the others', and a draft while its children and stack
+ * review hold it (factory.md, Rules, Landing and PRs: PRs).
  */
 async function batched(
 	tick: Tick,
 	split: Split,
-	number: number,
+	own: OwnLanding,
 	subject: string,
 	draft: boolean,
 	open: Pull | undefined,
 ): Promise<Shown> {
+	const { number } = own;
 	const { epic, filed } = split;
 	const sections = childSectionsOf(open?.body ?? "");
 	return {
 		title: (await tick.forge.issue(epic)).title,
-		draft: draft || (await holdsDraft(tick, filed, sections, number)),
+		draft: draft || (await holdsDraft(tick, split, sections, own)),
 		body: (written) =>
 			batchBody(
 				new Map(sections).set(number, {
@@ -158,21 +229,26 @@ async function batched(
 				}),
 				filed,
 			),
+		landed: [...new Set([...sections.keys(), number])],
 	};
 }
 
 /**
- * Re-titles the open batch PR of `split` when its draft prefix no longer matches its children: a child that closed
- * without landing no longer holds it a draft.
+ * Re-titles the open batch PR of `split` when its draft prefix no longer matches what holds it, and arms it when that
+ * frees it and every child on it is low risk: its stack review cleared, or a child that closed unlanded no longer
+ * holds it.
  */
 export async function retitleBatch(tick: Tick, split: Split) {
 	const head = branchOf(split.epic);
 	const pull = (await tick.forge.pulls()).find((p) => p.head === head);
 	if (!pull) return;
-	const draft = await holdsDraft(tick, split.filed, childSectionsOf(pull.body));
+	const sections = childSectionsOf(pull.body);
+	const draft = await holdsDraft(tick, split, sections);
 	const title = titled((await tick.forge.issue(split.epic)).title, draft);
-	if (title !== pull.title)
-		await tick.forge.editPull(pull.number, title, pull.body);
+	if (title === pull.title) return;
+	// Armed first, so a tick cut before the title edit arms again; the forge will not merge a PR still titled as a draft.
+	if (!draft) await armIfLow(tick, pull.number, [...sections.keys()]);
+	await tick.forge.editPull(pull.number, title, pull.body);
 }
 
 /** What each slice concert of `tour` spent, oldest first, the one still running left out. */
@@ -318,26 +394,6 @@ function pullText(
 	};
 }
 
-/**
- * Whether `entry` is the last open child of an epic whose stack review has yet to clear it: none ran, or its findings
- * await an encore (factory.md, Rules, Build: Stack review).
- */
-async function awaitsStackReview(tick: Tick, { issue, data }: Entry) {
-	const epic = epicOf(issue);
-	if (epic === undefined) return false;
-	const epicData = dataOf(
-		specCommentOf(await tick.forge.comments(epic))?.body ?? "",
-	);
-	if (!epicData.base) return false;
-	const siblings = (epicData.filed ?? []).filter((n) => n !== issue.number);
-	for (const n of siblings)
-		if ((await tick.forge.issue(n)).closed === undefined) return false;
-	const routed =
-		epicData.stackReview !== undefined &&
-		epicData.stackReview === epicData.concert;
-	return !routed || data.findings !== undefined;
-}
-
 /** Every review's id, so reading reviews fetches no inline comments. */
 const NO_COMMENTS = Number.MAX_SAFE_INTEGER;
 
@@ -373,8 +429,8 @@ async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 /**
  * Pushes `commit` of slice `id` from `dir` as `entry`'s branch and opens or rewrites its PR, a draft when `draft`,
  * shows the transcripts it moved in its body, answers its reviewers when it revised the PR, then arms a low one unless
- * it is a draft. A child of `split` lands as its section of the split's PR, which is never armed: the owner merges it.
- * Returns its number.
+ * it is a draft. A child of `split` lands as its section of the split's PR, which is armed when every child on it is low
+ * and nothing holds it a draft. Returns its number.
  */
 async function publish(
 	tick: Tick,
@@ -388,8 +444,20 @@ async function publish(
 	await tick.forge.push(dir, commit, pull.head);
 	const open = (await tick.forge.pulls()).find((p) => p.head === pull.head);
 	const shown = split
-		? await batched(tick, split, entry.issue.number, pull.title, draft, open)
-		: { title: pull.title, draft, body: (written: string) => written };
+		? await batched(
+				tick,
+				split,
+				{ number: entry.issue.number, findings: entry.data.findings },
+				pull.title,
+				draft,
+				open,
+			)
+		: {
+				title: pull.title,
+				draft,
+				body: (written: string) => written,
+				landed: [entry.issue.number],
+			};
 	const title = titled(shown.title, shown.draft);
 	const { number, opened } = await openPull(
 		tick.forge,
@@ -406,13 +474,7 @@ async function publish(
 	const answers =
 		!opened && !entry.data.conflict && entry.data.checked === undefined;
 	if (entry.data.revisionBase && answers) await answer(tick, entry, id, number);
-	if (
-		!split &&
-		!draft &&
-		isLow(entry.issue, entry.data) &&
-		!(await awaitsStackReview(tick, entry))
-	)
-		await tick.forge.arm(number);
+	if (!shown.draft) await armIfLow(tick, number, shown.landed);
 	return number;
 }
 
@@ -708,11 +770,11 @@ export async function land(
 }
 
 /**
- * Re-creates the one commit of `entry`'s PR `pull`, which fell behind `main` without a conflict, on the tick's `main` in
- * a landing workspace, as `subject` of slice concert `id`, checks it as a landing does and force-pushes it to the PR's
- * branch. A low PR is armed again, unless its slice's PR is a draft or it awaits its stack review. A check that settles
- * rejected sends the ticket to `ready-for-agent`, as a failed landing check does. False when it halted, keeping the
- * workspace.
+ * Re-creates the commits of `entry`'s PR `pull`, one for a lone PR and each child's for its `split`'s batch, which fell
+ * behind `main` without a conflict, on the tick's `main` in a landing workspace as `subject` of slice concert `id`,
+ * checks the new tip as a landing does and force-pushes it to the PR's branch. A low PR that is no draft is armed again.
+ * A check that settles rejected sends the ticket to `ready-for-agent`, as a failed landing check does. A batch whose
+ * commits conflict in the rebase starts nothing and gives `"conflicted"`. False when it halted, keeping the workspace.
  */
 export async function rebase(
 	tick: Tick,
@@ -720,34 +782,40 @@ export async function rebase(
 	pull: Pull,
 	subject: string,
 	id: string,
+	split: Split | undefined,
 ) {
-	const { issue, data } = entry;
+	const { issue } = entry;
 	const done = await inWorkspace(
 		tick,
 		issue.number,
 		tick.main,
 		id,
 		async (dir) => {
-			const commit = await tick.landing.rebase(dir, pull.sha, tick.main);
+			const rebased = await tick.landing.rebase(dir, pull.sha, tick.main);
+			if (rebased === "conflicted") return rebased;
 			const checked = await checkMerge(
 				tick,
 				issue,
-				commit,
+				rebased.commit,
 				dir,
 				`${subject}\n\nRefs: #${issue.number}\n`,
 			);
 			if ("failed" in checked) return checked;
 			await tick.forge.push(dir, checked.commit, pull.head, true);
-			if (
-				isLow(issue, data) &&
-				!(await tick.maestro.report(id)).draft &&
-				!(await awaitsStackReview(tick, entry))
-			)
-				await tick.forge.arm(pull.number);
+			if (!pull.title.startsWith(DRAFT_PREFIX))
+				await armIfLow(
+					tick,
+					pull.number,
+					split ? [...childSectionsOf(pull.body).keys()] : [issue.number],
+				);
 			return checked;
 		},
 	);
 	if (!done) return false;
+	if (done === "conflicted") {
+		waitsForHand(tick, pull);
+		return done;
+	}
 	if ("failed" in done) await reencore(tick, entry, id, done.failed);
 	else
 		tick.say(`#${issue.number}: PR #${pull.number} fell behind main, rebased`);

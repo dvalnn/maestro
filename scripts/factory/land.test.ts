@@ -144,48 +144,83 @@ test("a fetch brings the commits origin gained into the repository", async () =>
 	expect(jj(dir, "log", "-r", tip, "--no-graph", "-T", "commit_id")).toBe(tip);
 });
 
-test("behind tells a head main is no ancestor of, and rebase re-creates one commit on main, as the signing account, leaving the workspace on a new change", async () => {
-	const { dir, top } = repository();
-	const base = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
+test("behind tells a head main is no ancestor of, mergeBase where they forked, and rebase re-creates each commit past main on it, as the signing account, leaving the workspace on a new change, and says when one conflicts", async () => {
+	const made = repository();
+	const base = jj(
+		made.dir,
+		"log",
+		"-r",
+		"main",
+		"--no-graph",
+		"-T",
+		"commit_id",
+	);
+	// The account made the first commit of the range, an owner pushed the second by hand.
+	const feat0 = jj(
+		made.dir,
+		"log",
+		"-r",
+		`${made.top}-`,
+		"--no-graph",
+		"-T",
+		"commit_id",
+	);
+	Bun.spawnSync(["jj", "metaedit", "--update-author", "-r", feat0], {
+		cwd: made.dir,
+		env: {
+			...process.env,
+			JJ_USER: account.name,
+			JJ_EMAIL: account.email,
+			JJ_CONFIG: "",
+		},
+	});
+	const { dir } = made;
+	const top = jj(dir, "log", "-r", "@-", "--no-graph", "-T", "commit_id");
 	const feat = jj(dir, "log", "-r", `${top}-`, "--no-graph", "-T", "commit_id");
 	const lands = landing(dir, account, keyFile());
 	expect(await lands.behind(top, base)).toBe(false);
+	expect(await lands.mergeBase(top, base)).toBe(base);
 	jj(dir, "new", base);
 	writeFileSync(join(dir, "m"), "m\n");
 	jj(dir, "commit", "-m", "moved");
 	jj(dir, "bookmark", "set", "main", "-r", "@-");
 	const moved = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
 	expect(await lands.behind(top, moved)).toBe(true);
+	expect(await lands.mergeBase(top, moved)).toBe(base);
 	// A revset names the parents of a commit: `top`'s is `feat`, which `moved` lacks, and `feat`'s is `base`, which it has.
 	expect(await lands.behind(moved, `${top}-`)).toBe(true);
 	expect(await lands.behind(moved, `${feat}-`)).toBe(false);
 	const work = join(mkdtempSync(join(tmpdir(), "factory-rebase-")), "ws");
 	await lands.open(work, "ws", moved);
-	const rebased = await lands.rebase(work, feat, moved);
-	expect(
-		jj(work, "log", "-r", `${rebased}-`, "--no-graph", "-T", "commit_id"),
-	).toBe(moved);
-	expect(jj(work, "file", "list", "-r", rebased)).toBe("a\nb\nm");
-	expect(
-		jj(
-			work,
-			"log",
-			"-r",
-			rebased,
-			"--no-graph",
-			"-T",
-			"description.first_line()",
-		),
-	).toBe("feat");
-	expect(who(work, rebased)).toBe(`${WHO}|signed`);
+	const rebased = await lands.rebase(work, top, moved);
+	if (rebased === "conflicted") throw new Error("the range conflicted");
+	const { commit } = rebased;
+	const log = (revision: string, template: string) =>
+		jj(work, "log", "-r", revision, "--no-graph", "-T", template);
+	expect(log(`${commit}--`, "commit_id")).toBe(moved);
+	expect(jj(work, "file", "list", "-r", commit)).toBe("a\nb\nc\nm");
+	expect(log(`${commit}-|${commit}`, 'description.first_line() ++ " "')).toBe(
+		"fix feat",
+	);
+	expect(who(work, `${commit}-`)).toBe(`${WHO}|signed`);
+	expect(who(work, commit)).toStartWith("Owner|owner@example.com|");
+	expect(who(work, commit)).toEndWith("|signed");
 	expect(jj(work, "log", "-r", "@-", "--no-graph", "-T", "commit_id")).toBe(
-		rebased,
+		commit,
 	);
 	expect(
 		Bun.spawnSync(["git", "status", "--porcelain"], { cwd: work })
 			.stdout.toString()
 			.trim(),
 	).toBe("");
+	// Main gains a `c` the range's second commit clashes with.
+	jj(dir, "new", moved);
+	writeFileSync(join(dir, "c"), "other\n");
+	jj(dir, "commit", "-m", "clash");
+	jj(dir, "bookmark", "set", "main", "-r", "@-");
+	const clash = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
+	await lands.open(work, "ws", clash);
+	expect(await lands.rebase(work, top, clash)).toBe("conflicted");
 });
 
 test("changed names the given paths that differ between two commits, a path added since included", async () => {

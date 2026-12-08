@@ -306,7 +306,7 @@ export function fakeMaestro(
  * A landing that logs each step, and fails at the step named `failAt` with `output` until it is healed. `changed` holds
  * the paths main changed since any spec's base, and `compared` each `from..to` asked. `conflicting` maps a PR head to
  * its conflicts with `main`, whose merge is `merged-<head>`. `behind` holds the PR heads that `main` is no ancestor of,
- * which `rebase` re-creates as `rebased-<head>`.
+ * which `rebase` re-creates as `rebased-<head>`, but for those in `rebasing`, whose commits conflict there.
  */
 export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
@@ -319,6 +319,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		Omit<Conflicts, "commit"> | { untold: string[] }
 	> = {};
 	const behind = new Set<string>();
+	const rebasing = new Set<string>();
 	/** The revisions the repository does not have. */
 	const unknown = new Set<string>();
 	/** The shared trace of each forge head read, the fetch and each start, in order. */
@@ -345,9 +346,12 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		},
 		rebase: async (dir, commit, onto) => {
 			step("rebase", `rebase ${commit} onto ${onto} in ${dir}`);
-			return `rebased-${commit}`;
+			return rebasing.has(commit)
+				? "conflicted"
+				: { commit: `rebased-${commit}` };
 		},
 		behind: async (head) => behind.has(head),
+		mergeBase: async (head) => `fork-${head}`,
 		close: async (dir, name) => step("close", `close ${name} at ${dir}`),
 		commit: async (revision) => {
 			if (unknown.has(revision)) throw new Error(`${revision} names 0 commits`);
@@ -378,6 +382,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		kept,
 		unknown,
 		behind,
+		rebasing,
 		changed,
 		compared,
 		conflicting,
