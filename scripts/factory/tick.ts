@@ -1,12 +1,14 @@
 // What every step of a tick shares: its view of the forge and maestro, and the writes a step routes an issue with.
 import { resolve } from "node:path";
-import type { Comment, Forge, Issue } from "../../.maestro/forge";
+import type { Comment, Forge, Issue, Pull } from "../../.maestro/forge";
 import type { Landing } from "./land";
 import type { Concert, Maestro } from "./maestro";
 import { riskOf } from "./pick";
 import {
+	childSectionsOf,
 	commentOf,
 	type Data,
+	dataOf,
 	fenced,
 	type Option,
 	questionOf,
@@ -64,6 +66,59 @@ export const branchOf = (issue: number) => `maestro-tm/i${issue}`;
 export const firstLine = (body: string) => body.split("\n")[0]?.trimEnd();
 /** The first line of a child of epic `epic`. */
 export const partOf = (epic: number) => `Part of #${epic}`;
+
+/** The epic issue `issue` is a child of, by its `Part of #N` first line. */
+export function epicOf(issue: Issue) {
+	const found = /^#(\d+)$/.exec(
+		firstLine(issue.body)?.replace(partOf(0).slice(0, -2), "") ?? "",
+	);
+	return found ? Number(found[1]) : undefined;
+}
+
+/** An approved split: its `epic` and its `filed` children in order. */
+export type Split = { epic: number; filed: number[] };
+
+/**
+ * The approved split `issue` is a child of; its children build into one PR on the epic's branch (factory.md, Rules,
+ * Landing and PRs: PRs).
+ */
+export async function splitOf(
+	{ forge }: Deps,
+	issue: Issue,
+): Promise<Split | undefined> {
+	const epic = epicOf(issue);
+	if (epic === undefined) return undefined;
+	const { filed } = dataOf(
+		specCommentOf(await forge.comments(epic))?.body ?? "",
+	);
+	return filed?.includes(issue.number) ? { epic, filed } : undefined;
+}
+
+/** The PR of a change among `pulls`: its `split`'s, else issue `number`'s own. */
+export const pullOf = (
+	pulls: readonly Pull[],
+	number: number,
+	split: Split | undefined,
+) => {
+	const head = branchOf(split ? split.epic : number);
+	return pulls.find((p) => p.head === head);
+};
+
+/**
+ * Where a build of issue `number` starts: the head of its `split`'s open PR, else the tick's `main`. It `revises` that
+ * head when the PR holds the child's section, so the build is folded into it.
+ */
+export async function startOf(
+	tick: Tick,
+	number: number,
+	split: Split | undefined,
+) {
+	const pull = split && pullOf(await tick.forge.pulls(), number, split);
+	return {
+		base: pull?.sha ?? tick.main,
+		revises: pull !== undefined && childSectionsOf(pull.body).has(number),
+	};
+}
 
 /** Files the halt issue: `lead`, then `detail` verbatim in a code block, then what to do next. */
 export async function halt(

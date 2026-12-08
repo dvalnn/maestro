@@ -53,12 +53,13 @@ import {
 	snapshot,
 	stateOf,
 } from "./pick";
-import { land, rebase } from "./publish";
+import { land, rebase, retitleBatch } from "./publish";
 import {
 	ATTEMPTS,
 	askOf,
 	type Change,
 	type Child,
+	childSectionsOf,
 	commentOf,
 	type Data,
 	dataOf,
@@ -100,8 +101,12 @@ import {
 	move,
 	type Options,
 	partOf,
+	pullOf,
 	REPO,
 	RETRIAGE,
+	type Split,
+	splitOf,
+	startOf,
 	type Tick,
 	UNCONTINUED,
 	whichWay,
@@ -506,6 +511,7 @@ function lastChild(data: Data, entries: readonly Entry[]) {
 	return open.length === 1 ? open[0] : undefined;
 }
 
+// A split's PR is never armed or stack reviewed yet, so these look only for a PR on the child's own branch.
 /** The PR of issue `number` to `main` among `pulls`. */
 const pullToMain = (pulls: readonly Pull[], number: number) =>
 	pulls.find((p) => p.head === branchOf(number) && p.base === BASE);
@@ -724,8 +730,10 @@ async function syncOne(tick: Tick, entry: Entry, entries: Entry[]) {
 		await apply(tick, issue.number, data, data.result);
 	else if (state === "ready-for-agent" && data.result?.children)
 		await fileSplit(tick, entry, entries);
-	else if (state === "in-progress" && data.filed)
+	else if (state === "in-progress" && data.filed) {
 		await closeEpic(tick, issue, data.filed, entries);
+		await retitleBatch(tick, { epic: issue.number, filed: data.filed });
+	}
 }
 
 /** Syncs each issue (factory.md, One tick: sync). */
@@ -737,16 +745,21 @@ async function sync(tick: Tick, entries: Entry[]) {
 type Perform = { request: string; encore?: string; data: Data };
 
 /**
- * Performs `perform` for `entry`, cut at its PR's head and revising that commit when it revises, else on `main`, and
- * moves it to `in-progress`; halts on a refusal.
+ * Performs `perform` for `entry`, cut at its PR's head and revising that commit when it revises or its `split`'s PR
+ * holds it, else on the head of that PR, else on `main`, and moves it to `in-progress`; halts on a refusal.
  */
 async function startBuild(
 	tick: Tick,
 	{ issue, data }: Entry,
 	perform: Perform,
+	split: Split | undefined,
 ) {
 	const result = data.result;
 	if (!result) return;
+	const start = await startOf(tick, issue.number, split);
+	// The head of a PR that holds the child is its last good landing, so a retry folds into it as a revision does.
+	const revisionBase =
+		perform.data.revisionBase ?? (start.revises ? start.base : undefined);
 	const id = await startSlice(tick, issue, {
 		request: perform.request,
 		risk: result.risk,
@@ -755,12 +768,14 @@ async function startBuild(
 			.join("\n"),
 		contract: result.contract,
 		encore: perform.encore,
-		revisionBase: perform.data.revisionBase,
+		revisionBase,
+		base: start.base,
 	});
 	if (id === undefined) return;
 	await move(tick, issue.number, "in-progress");
 	await writeSpec(tick, issue.number, "in-progress", {
 		...perform.data,
+		revisionBase,
 		slice: id,
 	});
 	tick.say(`building #${issue.number}: concert ${id}`);
@@ -793,10 +808,13 @@ async function performOf(
 	// A landing conflict is told whatever the owner replied: its encore is cut at the merge that holds the markers.
 	if (data.conflict)
 		changes.push(
-			conflictChange("slice", data.conflict.head, data.conflict.main, {
-				...data.conflict,
-				paths: data.conflicted ?? [],
-			}),
+			conflictChange(
+				"slice",
+				data.conflict.head,
+				data.conflict.main,
+				{ ...data.conflict, paths: data.conflicted ?? [] },
+				data.conflict.batch === true,
+			),
 		);
 	if (!changes.length) return fresh;
 	return {
@@ -842,7 +860,8 @@ const pathList = (paths: readonly string[]) =>
 	paths.map((p) => `- \`${p}\``).join("\n");
 
 /**
- * What an encore is fed when `side`, a PR or a fresh slice, whose commit is `head`, conflicts with `main`: it is cut at
+ * What an encore is fed when `side`, a PR or a fresh slice, whose commit is `head`, conflicts with `main`, or with a split's
+ * PR head when `batch`: it is cut at
  * their merge, whose markers it resolves, and is told which paths one side deleted (factory.md, Rules, Build: Encore).
  */
 function conflictChange(
@@ -850,29 +869,33 @@ function conflictChange(
 	head: string,
 	main: string,
 	{ paths, deletedOnto, deletedInHead }: Omit<Conflicts, "commit">,
+	batch = false,
 ): Change {
+	const into = batch ? "the batch PR's head" : "`main`";
+	const intos = batch ? "the batch PR head's" : "`main`'s";
+	const lead = `${into.charAt(0).toUpperCase()}${into.slice(1)}`;
 	const marked = paths.filter(
 		(p) => !deletedOnto.includes(p) && !deletedInHead.includes(p),
 	);
 	return {
-		heading: "Conflict with main",
+		heading: `Conflict with ${batch ? "the batch PR's head" : "main"}`,
 		body: [
-			`The ${side} conflicts with \`main\`, so this build starts from the ${side} merged onto \`main\`'s \`${main}\`.`,
+			`The ${side} conflicts with ${into}, so this build starts from the ${side} merged onto ${intos} \`${main}\`.`,
 			...(marked.length
 				? [
-						`Resolve every conflict marker git left, keeping what \`main\` changed and what the ${side} does: \`<<<<<<< ${main}\` opens \`main\`'s side and \`>>>>>>> ${head}\` closes the ${side}'s, each label followed by \`:<path>\` where a rename is involved. In:`,
+						`Resolve every conflict marker git left, keeping what ${into} changed and what the ${side} does: \`<<<<<<< ${main}\` opens ${intos} side and \`>>>>>>> ${head}\` closes the ${side}'s, each label followed by \`:<path>\` where a rename is involved. In:`,
 						pathList(marked),
 					]
 				: []),
 			...(deletedOnto.length
 				? [
-						`\`main\` deleted these and the ${side} changed them, and the build holds the ${side}'s version: delete each, or keep it if the ${side} still needs it:`,
+						`${lead} deleted these and the ${side} changed them, and the build holds the ${side}'s version: delete each, or keep it if the ${side} still needs it:`,
 						pathList(deletedOnto),
 					]
 				: []),
 			...(deletedInHead.length
 				? [
-						`The ${side} deleted these and \`main\` changed them, and the build holds \`main\`'s version: delete each as the ${side} does, or keep \`main\`'s change if the ${side} still needs it:`,
+						`The ${side} deleted these and ${into} changed them, and the build holds ${intos} version: delete each as the ${side} does, or keep ${intos} change if the ${side} still needs it:`,
 						pathList(deletedInHead),
 					]
 				: []),
@@ -919,28 +942,61 @@ async function recorded(
 	];
 }
 
+/** The last child of `split` whose section PR `pull` holds, the one whose commit is its head. */
+const tipOf = (split: Split, pull: Pull) => {
+	const landed = childSectionsOf(pull.body);
+	return split.filed.findLast((n) => landed.has(n));
+};
+
+/**
+ * What PR `pull` asks of its `entry`'s encore: the reviews above `review` and its conflict with `main`. A split's PR
+ * belongs to its tip, the last child it holds, whose commit is its head, while that child is in review. Undefined when
+ * `entry` is another child, when no build can be told the conflict, or when a split's PR conflicts, for a rebase by
+ * hand.
+ */
+async function askedOf(
+	tick: Tick,
+	{ issue, data }: Entry,
+	pull: Pull,
+	split: Split | undefined,
+) {
+	if (split && tipOf(split, pull) !== issue.number) return undefined;
+	const conflicts = await conflictsOf(tick, pull);
+	if (conflicts && "untold" in conflicts) return undefined;
+	if (conflicts && split) {
+		tick.say(
+			`PR #${pull.number} of the split conflicts with main, so it waits for a rebase by hand`,
+		);
+		return undefined;
+	}
+	const reviews = requested(
+		await tick.forge.reviews(pull.number, data.review ?? 0),
+		data,
+	);
+	return { reviews, conflicts };
+}
+
 /**
  * The encore of in-review `entry`'s landed concert its PR among `pulls` asks for with changes requested, a conflict
  * with `main`, its stack review's `findings` or its own `unresolved` ones, if any, and none while it conflicts in a way
  * no build can be told. It is fed each review above `review`, the conflict and the findings, moves `review` to the
  * newest, clears `findings` and `unresolved`, and records as `revisionBase` the commit the build is cut
  * at and lands folded into, so the PR keeps one commit per ticket: the PR's head, or its merge onto `main` when they
- * conflict, with the conflicted paths as `conflicted`.
+ * conflict, with the conflicted paths as `conflicted`. A child of a `split` is revised through the split's PR.
  */
 async function revision(
 	tick: Tick,
-	{ issue, data }: Entry,
+	entry: Entry,
 	pulls: readonly Pull[],
+	split: Split | undefined,
 ): Promise<Perform | undefined> {
-	const pull = pulls.find((p) => p.head === branchOf(issue.number));
+	const { issue, data } = entry;
+	const pull = pullOf(pulls, issue.number, split);
 	const spec = data.result?.spec;
 	if (!pull || !spec || !data.concert) return undefined;
-	const conflicts = await conflictsOf(tick, pull);
-	if (conflicts && "untold" in conflicts) return undefined;
-	const reviews = requested(
-		await tick.forge.reviews(pull.number, data.review ?? 0),
-		data,
-	);
+	const asked = await askedOf(tick, entry, pull, split);
+	if (!asked) return undefined;
+	const { reviews, conflicts } = asked;
 	const changes = reviews.map(reviewChange);
 	if (conflicts)
 		changes.push(conflictChange("PR", pull.sha, tick.main, conflicts));
@@ -974,9 +1030,10 @@ async function revise(tick: Tick, entries: Entry[]) {
 	if (!reviewed.length) return true;
 	const pulls = await tick.forge.pulls();
 	for (const entry of reviewed) {
-		const perform = await revision(tick, entry, pulls);
+		const split = await splitOf(tick, entry.issue);
+		const perform = await revision(tick, entry, pulls, split);
 		if (!perform) continue;
-		await startBuild(tick, entry, perform);
+		await startBuild(tick, entry, perform, split);
 		return false;
 	}
 	return true;
@@ -1148,19 +1205,73 @@ async function build(tick: Tick, entries: Entry[]) {
 	)) {
 		const spec = entry.data.result?.spec;
 		if (!spec) continue;
-		const waiting = (await tick.forge.blockers(entry.issue.number)).sort(
-			(a, b) => a - b,
-		);
-		if (waiting.length) {
-			await queue(tick, entry, waiting);
-			continue;
-		}
+		const split = await splitOf(tick, entry.issue);
+		if (await held(tick, entry, entries, split)) continue;
 		const perform = await performOf(tick, entry, spec);
 		if (!perform.encore && (await retriage(tick, entry, spec))) continue;
-		await startBuild(tick, entry, perform);
+		await startBuild(tick, entry, perform, split);
 		return false;
 	}
 	return true;
+}
+
+/** Whether ready `entry` cannot build now: it is buried on its `split`'s PR, or it waits and is queued. */
+async function held(
+	tick: Tick,
+	entry: Entry,
+	entries: readonly Entry[],
+	split: Split | undefined,
+) {
+	if (await buried(tick, entry.issue.number, split)) return true;
+	const waiting = await waitingOn(tick, entry, entries, split);
+	if (waiting.length) await queue(tick, entry, waiting);
+	return waiting.length > 0;
+}
+
+/**
+ * Whether issue `number`'s commit lies under a later child's on its `split`'s PR, so building it again would drop theirs;
+ * the tick says so.
+ */
+async function buried(tick: Tick, number: number, split: Split | undefined) {
+	const pull = split && pullOf(await tick.forge.pulls(), number, split);
+	if (!pull || !childSectionsOf(pull.body).has(number)) return false;
+	if (split && tipOf(split, pull) === number) return false;
+	tick.say(
+		`#${number} is not the tip of PR #${pull.number}, so building it again would drop the later children's commits`,
+	);
+	return true;
+}
+
+/**
+ * The open issues ready `entry` waits on, in order: its forge blockers, and for a `split`'s child each earlier sibling
+ * that is open and has not landed on the split's PR or is `unresolved` (factory.md, Rules, Build: Dependencies). A
+ * blocker that is an earlier sibling is freed by that rule alone.
+ */
+async function waitingOn(
+	tick: Tick,
+	{ issue }: Entry,
+	entries: readonly Entry[],
+	split: Split | undefined,
+) {
+	const blockers = await tick.forge.blockers(issue.number);
+	if (!split) return blockers.sort((a, b) => a - b);
+	const landed = ({ issue: i, data }: Entry) =>
+		stateOf(i) === "in-review" && !data.unresolved;
+	const earlier = split.filed.slice(0, split.filed.indexOf(issue.number));
+	const holding = await Promise.all(
+		earlier.map(async (n) => {
+			const sibling = entries.find((e) => e.issue.number === n);
+			return sibling
+				? !landed(sibling)
+				: (await tick.forge.issue(n)).closed === undefined;
+		}),
+	);
+	return [
+		...new Set([
+			...blockers.filter((b) => !earlier.includes(b)),
+			...earlier.filter((_, i) => holding[i]),
+		]),
+	].sort((a, b) => a - b);
 }
 
 /** Asks for the reply a re-triage of `entry` needs, then moves it to `needs-info` with `read` past that question. */
@@ -1303,7 +1414,7 @@ async function rebaseBehind(tick: Tick, entries: Entry[]) {
 		}
 		if (
 			(await tick.landing.conflicts(pull.sha, tick.main)) ||
-			(await revision(tick, entry, pulls))
+			(await revision(tick, entry, pulls, undefined))
 		)
 			continue;
 		return rebase(tick, entry, pull, subject, concert);

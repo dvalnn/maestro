@@ -55,12 +55,14 @@ export type { Child, Spec, Triage };
 export type Option = Question["options"][number];
 
 /**
- * How a fresh slice conflicted on landing: `head` is the commit of the slice cut at its own base, merged onto `main`'s
- * `main`, and `deletedOnto` and `deletedInHead` the paths that merge holds with one side's deletion.
+ * How a fresh slice conflicted on landing: `head` is the commit of the slice cut at its own base, merged onto `main`,
+ * the commit it was merged onto, and `deletedOnto` and `deletedInHead` the paths that merge holds with one side's
+ * deletion. `batch` marks a merge onto a split's PR head, not onto `main`.
  */
 export type LandingConflict = {
 	main: string;
 	head: string;
+	batch?: true;
 	deletedOnto: string[];
 	deletedInHead: string[];
 };
@@ -143,6 +145,7 @@ const isLandingConflict = (v: unknown): v is LandingConflict =>
 	isJson(v) &&
 	typeof v.main === "string" &&
 	typeof v.head === "string" &&
+	(v.batch === undefined || v.batch === true) &&
 	isStrings(v.deletedOnto) &&
 	isStrings(v.deletedInHead);
 
@@ -1339,6 +1342,40 @@ export function pullBody(landed: Landed) {
 		.filter(Boolean)
 		.join("\n\n");
 }
+
+/** A landed child's part of its split's PR body: its `text`, and whether its own landing was a `draft`. */
+export type ChildSection = { text: string; draft: boolean };
+
+/** The marker line that opens a child's section of a split's PR body. */
+const SECTION = /^<!-- batch #(\d+)( draft)? -->\n/m;
+
+/** The sections of a split's PR `body`, by child. */
+export function childSectionsOf(body: string) {
+	const parts = body.split(new RegExp(SECTION.source, "gm"));
+	const sections = new Map<number, ChildSection>();
+	for (let i = 1; i < parts.length; i += 3)
+		sections.set(Number(parts[i]), {
+			draft: parts[i + 1] !== undefined,
+			text: (parts[i + 2] ?? "").trim(),
+		});
+	return sections;
+}
+
+/** A split's PR body: each landed child of `filed` in that order, its section under its marker. */
+export const batchBody = (
+	sections: ReadonlyMap<number, ChildSection>,
+	filed: readonly number[],
+) =>
+	filed
+		.flatMap((n) => {
+			const section = sections.get(n);
+			return section
+				? [
+						`<!-- batch #${n}${section.draft ? " draft" : ""} -->\n${section.text}`,
+					]
+				: [];
+		})
+		.join("\n\n");
 
 /**
  * A transcript the change moved: its text `diff` and its `picture`, each when the sandbox drew it. The picture is the

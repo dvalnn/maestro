@@ -300,7 +300,7 @@ export const startTriage = (
 /**
  * Starts the build of `issue` for `request`, continuing `encore` when given, under its risk's preset (`risk` is the
  * triaged one) and its area's when the repo has one. A revision cuts at, and revises, `revisionBase`, else the slice
- * cuts at `main`. Returns its id.
+ * cuts at `base`. Returns its id.
  */
 export function startSlice(
 	tick: Tick,
@@ -314,6 +314,8 @@ export function startSlice(
 		contract?: string;
 		encore?: string;
 		revisionBase?: string;
+		/** The commit a fresh slice is cut at, `main` when absent. */
+		base?: string;
 	},
 ) {
 	const { revisionBase } = input;
@@ -323,7 +325,7 @@ export function startSlice(
 	return startConcert(tick, {
 		kind: SLICE,
 		what: `build of #${issue.number}`,
-		cut: revisionBase ?? tick.main,
+		cut: revisionBase ?? input.base ?? tick.main,
 		encore: input.encore,
 		params: [
 			"--request",

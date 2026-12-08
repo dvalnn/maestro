@@ -2454,6 +2454,7 @@ const pullOf = (number: number, n: number, base = "main"): Pull => ({
 	head: `maestro-tm/i${n}`,
 	sha: `sha${n}`,
 	base,
+	title: `PR ${n}`,
 	body: `Closes #${n}`,
 	additions: 0,
 	deletions: 0,
@@ -3648,6 +3649,300 @@ console.log(JSON.stringify(rows.filter((c) => (c.tour === tour || c.tour?.starts
 	});
 });
 
+describe("a split's children", () => {
+	/** Epic 9 filed `numbers` in order; each child opens with `Part of #9`. */
+	const epicOf = (numbers: number[]) => {
+		const epic = issue(
+			9,
+			"in-progress",
+			{
+				result: { ...base, verdict: "split", risk: "medium", children },
+				filed: numbers,
+				base: "base0",
+			},
+			"Greet in steps",
+		);
+		epic.labels = ["kind/epic", "state/in-progress"];
+		return epic;
+	};
+	const child = (n: number, state: string, data: Data = {}) => {
+		const stored =
+			state === "closed"
+				? { ...specced(n, "in-review", data), open: false, closed: 1 }
+				: specced(n, state, data);
+		stored.body = `Part of #9\n\n${stored.body}`;
+		return stored;
+	};
+
+	type Sibling = [string, Data?];
+	/** What #7 does: `cut`, the base it builds at, or `waits`, the dependencies its spec comment names. */
+	const gating: [string, Sibling, Sibling, { cut?: string; waits?: string }][] =
+		[
+			[
+				"builds on the PR once the earlier children landed or closed",
+				["closed"],
+				["in-review"],
+				{ cut: "target.base=sha9" },
+			],
+			[
+				"builds on main once every earlier child closed",
+				["closed"],
+				["closed"],
+				{ cut: "target.base=sha-main" },
+			],
+			[
+				"waits for an earlier child whose landing awaits its encore",
+				["in-review"],
+				["in-review", { unresolved: true }],
+				{ waits: "#6" },
+			],
+			[
+				"waits for an earlier child that waits on the owner",
+				["in-review"],
+				["needs-info"],
+				{ waits: "#6" },
+			],
+			[
+				"waits for a blocker outside the split though its sibling blocker landed",
+				["closed"],
+				["in-review"],
+				{ waits: "#12" },
+			],
+		];
+	test.each(gating)("#7 %s", async (_, first, second, want) => {
+		const siblings = [child(5, ...first), child(6, ...second)];
+		const t = setup([
+			epicOf([5, 6, 7]),
+			...siblings,
+			child(7, "ready-for-agent"),
+			issue(12, "in-progress"),
+		]);
+		if (siblings.some((s) => s.open)) t.pulls.push(pullOf(31, 9));
+		if (want.waits === "#12") t.blocking[7] = [6, 12];
+		await t.run();
+		const waiting = /queued, waiting on (.*)\*\*/.exec(
+			specAt(t.find(7))?.body ?? "",
+		)?.[1];
+		expect({ cut: configsOf(t.starts[0]).at(-1), waits: waiting }).toEqual({
+			cut: undefined,
+			waits: undefined,
+			...want,
+		});
+	});
+
+	test.each([false, true])(
+		"land on one PR, a section and a Closes for each, a draft until the last lands or after a draft landing (%p), never armed",
+		async (draft) => {
+			const concerts = [sliceConcert("s1", 5)];
+			const results: Record<string, Result> = {
+				s1: { status: "ok", outputs: {} },
+			};
+			const t = setup(
+				[
+					epicOf([5, 7]),
+					child(5, "in-progress", { slice: "s1" }),
+					child(7, "ready-for-agent"),
+				],
+				concerts,
+				results,
+				undefined,
+				{ reports: { s1: { ...NO_REPORT, draft } } },
+			);
+			await t.run();
+			const batch = () => t.pulls.find((p) => p.head === "maestro-tm/i9");
+			expect(t.writes).toContain(
+				"pull maestro-tm/i9 to main: WIP: Greet in steps",
+			);
+			expect(batch()?.body).toStartWith(
+				`<!-- batch #5${draft ? " draft" : ""} -->\n# #5 feat: greet by name\n\n`,
+			);
+			// #7 builds on the landed commit, and lands on it.
+			expect(configsOf(t.starts[0]).at(-1)).toBe("target.base=abc123");
+			concerts.push(sliceConcert("s2", 7));
+			results.s2 = { status: "ok", outputs: {} };
+			await t.run();
+			expect(t.steps).toContain(
+				"open factory-i7 at /cache/maestro-factory/i7 on abc123",
+			);
+			const body = batch()?.body ?? "";
+			expect(body.indexOf("<!-- batch #5")).toBeLessThan(
+				body.indexOf("<!-- batch #7 -->"),
+			);
+			expect(body.indexOf("Closes #5")).toBeLessThan(body.indexOf("Closes #7"));
+			expect(t.writes).toContain(
+				`rewrite #${FIRST_PULL}: ${draft ? "WIP: " : ""}Greet in steps`,
+			);
+			expect(t.writes.filter((w) => w.startsWith("arm"))).toEqual([]);
+		},
+	);
+	/** The batch PR #31, its head `sha9`, holding `body` and `title`. */
+	const batchPull = (
+		body = "<!-- batch #5 -->\n# #5 x\n\nCloses #5",
+		title = "WIP: Greet in steps",
+	) => ({ ...pullOf(31, 9), body, title });
+	const landed = (n: number, data: Data = {}) =>
+		child(n, "in-review", { slice: `s${n}`, concert: `s${n}`, ...data });
+	const tour = [sliceConcert("s5", 5), sliceConcert("s7", 7)];
+	/** The batch PR once #5 and #7 both landed: #7 is its tip. */
+	const both = `${batchPull().body}\n\n<!-- batch #7 -->\n# #7 y\n\nCloses #7`;
+
+	test("an owner's review of the batch PR encores its tip alone, cut at the head", async () => {
+		const t = setup([epicOf([5, 7]), landed(5), landed(7)], tour);
+		t.pulls.push(batchPull(both));
+		t.reviews[31] = [review(3)];
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["encore s7"]);
+		expect(configsOf(t.starts[0])).toEqual([ENCORE_CONFIG, "target.base=sha9"]);
+	});
+
+	test("a batch PR that conflicts with main starts no encore and waits for a rebase by hand", async () => {
+		const t = setup([epicOf([5, 7]), landed(5), landed(7)], tour);
+		t.pulls.push(batchPull(both));
+		t.reviews[31] = [review(3)];
+		t.conflicting.sha9 = {
+			paths: ["greet.sh"],
+			deletedOnto: [],
+			deletedInHead: [],
+		};
+		await t.run();
+		expect(t.starts).toEqual([]);
+		expect(t.said).toContain(
+			"PR #31 of the split conflicts with main, so it waits for a rebase by hand",
+		);
+	});
+
+	test("a tip whose encore was rejected leaves the review to no earlier child, and its retry revises the PR head, whatever commit that is", async () => {
+		const t = setup(
+			[
+				epicOf([5, 7]),
+				landed(5),
+				child(7, "ready-for-agent", {
+					concert: "s7",
+					encore: "s7",
+					attempts: 1,
+				}),
+			],
+			tour,
+		);
+		// The owner rebased the batch by hand: its head is a commit the tick never made.
+		t.pulls.push({ ...batchPull(both), sha: "rebased" });
+		t.reviews[31] = [review(3)];
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(configsOf(t.starts[0]).at(-1)).toBe("target.base=rebased");
+		expect(argAfter(t.starts[0] ?? [], "--revises")).toBe("rebased^!");
+		expect(dataAt(t.find(7)).revisionBase).toBe("rebased");
+	});
+
+	test("a landed child that is not the tip is not built again, and the tick says so", async () => {
+		const t = setup(
+			[
+				epicOf([5, 7]),
+				child(5, "ready-for-agent", { concert: "s5" }),
+				landed(7),
+			],
+			tour,
+		);
+		t.pulls.push(batchPull(both));
+		await t.run();
+		expect(t.starts).toEqual([]);
+		expect(t.said).toContain(
+			"#5 is not the tip of PR #31, so building it again would drop the later children's commits",
+		);
+	});
+
+	test("a landing conflict merges the slice onto the batch head, not main", async () => {
+		const t = setup(
+			[epicOf([5, 7]), landed(5), child(7, "in-progress", { slice: "s7" })],
+			[tour[0] as Concert, { ...sliceConcert("s7", 7), base: "old" }],
+			{ s7: { status: "ok", outputs: {} } },
+		);
+		t.pulls.push(batchPull());
+		t.replyApply("conflicted", "applied");
+		t.conflicting.abc123 = {
+			paths: ["greet.sh"],
+			deletedOnto: [],
+			deletedInHead: [],
+		};
+		t.options.routeOnly = true;
+		await t.run();
+		expect(dataAt(t.find(7)).conflict?.main).toBe("sha9");
+		t.options.routeOnly = false;
+		await t.run();
+		expect(argAfter(t.starts[0] ?? [], "--request")).toContain(
+			"## Conflict with the batch PR's head\n",
+		);
+		expect(argAfter(t.starts[0] ?? [], "--request")).toContain(
+			"The slice conflicts with the batch PR's head, so this build starts from the slice merged onto the batch PR head's `sha9`.",
+		);
+	});
+
+	test.each([
+		["closed", ["rewrite #31: Greet in steps"]],
+		["in-progress", []],
+	])(
+		"a batch PR's draft prefix follows its children when #7 is %s",
+		async (state, rewrites) => {
+			const t = setup(
+				[epicOf([5, 7]), landed(5), child(7, state)],
+				[sliceConcert("s5", 5)],
+			);
+			t.pulls.push(batchPull());
+			await t.run();
+			expect(t.writes.filter((w) => w.startsWith("rewrite"))).toEqual(rewrites);
+		},
+	);
+
+	test.each([
+		["the batch head", "sha9", 0],
+		["another commit", "old", 1],
+	])(
+		"lands on the batch head, checking the merge only when cut at %s",
+		async (_, cut, checks) => {
+			const t = setup(
+				[epicOf([5, 7]), landed(5), child(7, "in-progress", { slice: "s7" })],
+				[tour[0] as Concert, { ...sliceConcert("s7", 7), base: cut }],
+				{ s7: { status: "ok", outputs: {} } },
+			);
+			t.pulls.push(batchPull());
+			await t.run();
+			expect(t.steps).toContain(
+				"open factory-i7 at /cache/maestro-factory/i7 on sha9",
+			);
+			expect(t.checks).toHaveLength(checks);
+		},
+	);
+
+	test("a revision rewrites its own section and keeps the others, a closed sibling holding no draft", async () => {
+		const t = setup(
+			[
+				epicOf([5, 6, 7]),
+				landed(5),
+				child(6, "closed"),
+				child(7, "in-progress", {
+					concert: "s7",
+					encore: "s7",
+					revisionBase: "sha9",
+				}),
+			],
+			[sliceConcert("s8", 7), ...tour],
+			{ s8: { status: "ok", outputs: {} } },
+		);
+		t.pulls.push(
+			batchPull(
+				"<!-- batch #5 -->\n# #5 x\n\nOLD5 Closes #5\n\n<!-- batch #7 draft -->\n# #7 y\n\nOLD7",
+			),
+		);
+		await t.run();
+		const body = t.pulls.find((p) => p.number === 31)?.body ?? "";
+		expect(body).toStartWith(
+			"<!-- batch #5 -->\n# #5 x\n\nOLD5 Closes #5\n\n<!-- batch #7 -->\n# #7 feat: greet by name\n\n",
+		);
+		expect(body).not.toContain("OLD7");
+		expect(t.writes).toContain(`rewrite #31: Greet in steps`);
+	});
+});
+
 describe("a stack review", () => {
 	test("starts once the epic's last child is in review, over main from the epic's base to its PR head", async () => {
 		const t = epicWith("in-review");
@@ -3690,24 +3985,6 @@ describe("a stack review", () => {
 		expect(reviewsOf(t)).toEqual([]);
 	});
 
-	test("holds a low last child's PR unarmed until its stack review settles clean", async () => {
-		const t = epicWith("in-progress");
-		t.pulls.length = 1;
-		t.concerts.push(sliceConcert("s2", 7));
-		t.results.s2 = { status: "ok", outputs: {} };
-		await t.run();
-		expect(merging(t.writes)).toEqual([
-			"pull maestro-tm/i7 to main: feat: greet by name",
-		]);
-		expect(reviewsOf(t)[0]).toContain(`base0..abc123`);
-		t.concerts.unshift(reviewConcert("started"));
-		t.results.started = { status: "ok", outputs: {} };
-		await t.run();
-		expect(merging(t.writes).at(-1)).toBe(`arm #${FIRST_PULL}`);
-		expect(dataAt(t.find(9)).concert).toBe("started");
-		expect(reviewsOf(t)).toHaveLength(1);
-	});
-
 	test("leaves a low last child's PR unarmed when its slice left findings upheld, though its stack review clears", async () => {
 		const t = epicWith("in-review");
 		t.reports.s1 = { ...NO_REPORT, draft: true };
@@ -3731,58 +4008,15 @@ describe("a stack review", () => {
 		expect(merging(t.writes)).toEqual(["arm #31"]);
 	});
 
-	const landings: [string, Data, string[]][] = [
-		[
-			"arms a last child's landing its routed stack review cleared",
-			{},
-			["arm #31"],
-		],
-		[
-			"holds a last child's landing whose stack review findings await an encore",
-			{ findings: "r1" },
-			[],
-		],
-	];
-	test.each(landings)("%s", async (_, child, armed) => {
-		const t = epicWith(
-			"in-progress",
-			{ stackReview: "r1", concert: "r1" },
-			child,
-		);
+	test("never arms the split's PR a last child lands on, though its stack review cleared", async () => {
+		const t = epicWith("in-progress", { stackReview: "r1", concert: "r1" });
+		t.pulls.length = 1;
 		t.concerts.push(sliceConcert("s2", 7));
 		t.results.s2 = { status: "ok", outputs: {} };
 		await t.run();
-		expect(merging(t.writes)).toEqual(armed);
-	});
-
-	test("records rejected findings on the epic, feeds them to the last child's encore ahead of its own upheld ones, then arms its PR once that lands", async () => {
-		const t = epicWith(
-			"in-review",
-			{ stackReview: "r1" },
-			{ review: 3, unresolved: true },
-		);
-		t.concerts.push(reviewConcert("r1", "rejected"));
-		t.results.r1 = rejected("the consolidator blocked");
-		t.reports.r1 = FINDINGS;
-		t.reports.s1 = { ...NO_REPORT, upheld: "- F1, a.ts:3: too wide" };
-		await t.run();
-		expect(t.find(9).comments.at(-1)?.body).toBe(
-			"### Stack review · `r1`\n\n# Review\n\nA seam breaks.\n\nIts findings go to the next encore of #7.\n",
-		);
-		expect(t.starts.map(started)).toEqual(["encore s1"]);
-		expect(argAfter(t.starts[0] ?? [], "--request")).toBe(
-			`${requestFor(7).replace(`${ASK}\n`, `Part of #9\n\n${ASK}\n`)}\n## Stack review\n\n# Review\n\nA seam breaks.\n\n## Unresolved review\n\n- F1, a.ts:3: too wide\n`,
-		);
-		expect(configsOf(t.starts[0])).toEqual([ENCORE_CONFIG, "target.base=sha7"]);
-		expect(dataAt(t.find(7)).findings).toBeUndefined();
-		expect(dataAt(t.find(7)).unresolved).toBeUndefined();
-		expect(dataAt(t.find(7)).review).toBe(3);
-		expect(merging(t.writes)).toEqual([]);
-		t.concerts.unshift(sliceConcert("s3", 7));
-		t.results.s3 = { status: "ok", outputs: {} };
-		await t.run();
-		expect(merging(t.writes)).toEqual(["arm #31"]);
-		expect(reviewsOf(t)).toEqual([]);
+		expect(merging(t.writes)).toEqual([
+			"pull maestro-tm/i9 to main: Greet in two steps",
+		]);
 	});
 
 	test("files each blocking finding no open issue carries, in the epic's milestone and found by it, when no child is open, listing them without a review", async () => {

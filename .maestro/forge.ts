@@ -36,6 +36,7 @@ export type Pull = {
 	sha: string;
 	/** The branch it merges into. */
 	base: string;
+	title: string;
 	body: string;
 	additions: number;
 	deletions: number;
@@ -375,6 +376,7 @@ const pullOf = (o: Json): Pull => ({
 	head: text(object(o.head, "head"), "ref"),
 	sha: text(object(o.head, "head"), "sha"),
 	base: text(object(o.base, "base"), "ref"),
+	title: text(o, "title"),
 	body: text(o, "body"),
 	additions: num(o, "additions"),
 	deletions: num(o, "deletions"),

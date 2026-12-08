@@ -54,6 +54,7 @@ export function fakeForge(
 			head: "maestro-tm/i6",
 			sha: "sha20",
 			base: "main",
+			title: "Greet",
 			body: "Closes #6",
 			additions: 3,
 			deletions: 1,

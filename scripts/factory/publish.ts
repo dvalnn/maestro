@@ -15,6 +15,9 @@ import { isSlice, startLandingCheck, tourOf } from "./concerts";
 import type { Concert, Report, Spend } from "./maestro";
 import { riskOf } from "./pick";
 import {
+	batchBody,
+	type ChildSection,
+	childSectionsOf,
 	type Data,
 	dataOf,
 	isInterim,
@@ -30,20 +33,21 @@ import {
 	BASE,
 	branchOf,
 	type Entry,
-	firstLine,
+	epicOf,
 	halt,
 	isLow,
 	message,
 	move,
-	partOf,
+	type Split,
+	splitOf,
+	startOf,
 	type Tick,
 	UNCONTINUED,
 	writeSpec,
 } from "./tick";
 
-/** The open PR of `pull.head` with `pull`'s title and body, else a new one; `opened` when it is new. */
-async function openPull(forge: Forge, pull: NewPull) {
-	const open = (await forge.pulls()).find((p) => p.head === pull.head);
+/** The PR `open` of `pull.head` with `pull`'s title and body, else a new one; `opened` when it is new. */
+async function openPull(forge: Forge, pull: NewPull, open?: Pull) {
 	if (!open) return { number: await forge.openPull(pull), opened: true };
 	await forge.editPull(open.number, pull.title, pull.body);
 	return { number: open.number, opened: false };
@@ -102,6 +106,74 @@ type PullText = Pick<NewPull, "title" | "body"> & {
 	draft: boolean;
 	seen?: { dir: string; bodyWith(moved: readonly Moved[]): string };
 };
+
+/** How a PR shows a landing: its `title`, whether it is a `draft`, and its `body` around the writer's. */
+type Shown = { title: string; draft: boolean; body(written: string): string };
+
+/**
+ * Whether the batch PR of `filed`, holding `sections`, is a draft apart from child `own`'s own landing: a child other
+ * than `own` that is open has yet to land, or another landing was a draft.
+ */
+async function holdsDraft(
+	tick: Tick,
+	filed: readonly number[],
+	sections: ReadonlyMap<number, ChildSection>,
+	own?: number,
+) {
+	const unlanded = filed.filter((n) => n !== own && !sections.has(n));
+	const open = await Promise.all(
+		unlanded.map(async (n) => (await tick.forge.issue(n)).closed === undefined),
+	);
+	const drafted = [...sections].some(([n, s]) => n !== own && s.draft);
+	return drafted || open.includes(true);
+}
+
+/** `title` as a PR carries it, with the draft prefix when `draft`. */
+const titled = (title: string, draft: boolean) =>
+	draft ? `${DRAFT_PREFIX}${title}` : title;
+
+/**
+ * How the PR of split `split`, `open` or not yet, shows the landing of child `number` titled `subject`, `draft` or
+ * not: the epic's title, one section per landed child that keeps the others', and a draft while a child has yet to land
+ * or any landing was a draft (factory.md, Rules, Landing and PRs: PRs).
+ */
+async function batched(
+	tick: Tick,
+	split: Split,
+	number: number,
+	subject: string,
+	draft: boolean,
+	open: Pull | undefined,
+): Promise<Shown> {
+	const { epic, filed } = split;
+	const sections = childSectionsOf(open?.body ?? "");
+	return {
+		title: (await tick.forge.issue(epic)).title,
+		draft: draft || (await holdsDraft(tick, filed, sections, number)),
+		body: (written) =>
+			batchBody(
+				new Map(sections).set(number, {
+					draft,
+					text: `# #${number} ${subject}\n\n${written}`,
+				}),
+				filed,
+			),
+	};
+}
+
+/**
+ * Re-titles the open batch PR of `split` when its draft prefix no longer matches its children: a child that closed
+ * without landing no longer holds it a draft.
+ */
+export async function retitleBatch(tick: Tick, split: Split) {
+	const head = branchOf(split.epic);
+	const pull = (await tick.forge.pulls()).find((p) => p.head === head);
+	if (!pull) return;
+	const draft = await holdsDraft(tick, split.filed, childSectionsOf(pull.body));
+	const title = titled((await tick.forge.issue(split.epic)).title, draft);
+	if (title !== pull.title)
+		await tick.forge.editPull(pull.number, title, pull.body);
+}
 
 /** What each slice concert of `tour` spent, oldest first, the one still running left out. */
 async function spendOf(tick: Tick, tour: readonly Concert[]) {
@@ -246,14 +318,6 @@ function pullText(
 	};
 }
 
-/** The epic issue `issue` is a child of, by its `Part of #N` first line. */
-function epicOf(issue: Issue) {
-	const found = /^#(\d+)$/.exec(
-		firstLine(issue.body)?.replace(partOf(0).slice(0, -2), "") ?? "",
-	);
-	return found ? Number(found[1]) : undefined;
-}
-
 /**
  * Whether `entry` is the last open child of an epic whose stack review has yet to clear it: none ran, or its findings
  * await an encore (factory.md, Rules, Build: Stack review).
@@ -292,7 +356,7 @@ async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 	await tick.forge.comment(
 		pull,
 		[
-			`Revised by concert \`${id}\`; the description covers the whole PR again.`,
+			`Revised by concert \`${id}\`; the description covers this ticket's change again.`,
 			...(conflicted.length
 				? [
 						`It is rebased onto \`main\`, with the conflicts in ${conflicted.map((p) => `\`${p}\``).join(", ")} resolved.`,
@@ -309,7 +373,8 @@ async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 /**
  * Pushes `commit` of slice `id` from `dir` as `entry`'s branch and opens or rewrites its PR, a draft when `draft`,
  * shows the transcripts it moved in its body, answers its reviewers when it revised the PR, then arms a low one unless
- * it is a draft. Returns its number.
+ * it is a draft. A child of `split` lands as its section of the split's PR, which is never armed: the owner merges it.
+ * Returns its number.
  */
 async function publish(
 	tick: Tick,
@@ -318,14 +383,23 @@ async function publish(
 	dir: string,
 	commit: string,
 	{ draft, seen, ...pull }: NewPull & Omit<PullText, "title" | "body">,
+	split: Split | undefined,
 ) {
 	await tick.forge.push(dir, commit, pull.head);
-	const title = draft ? `${DRAFT_PREFIX}${pull.title}` : pull.title;
-	const { number, opened } = await openPull(tick.forge, { ...pull, title });
+	const open = (await tick.forge.pulls()).find((p) => p.head === pull.head);
+	const shown = split
+		? await batched(tick, split, entry.issue.number, pull.title, draft, open)
+		: { title: pull.title, draft, body: (written: string) => written };
+	const title = titled(shown.title, shown.draft);
+	const { number, opened } = await openPull(
+		tick.forge,
+		{ ...pull, title, body: shown.body(pull.body) },
+		open,
+	);
 	// The pictures are attached to the PR, so its body shows them once it exists.
 	const moved = seen ? await attachMoved(tick.forge, seen.dir, number) : [];
 	if (seen && moved.length)
-		await tick.forge.editPull(number, title, seen.bodyWith(moved));
+		await tick.forge.editPull(number, title, shown.body(seen.bodyWith(moved)));
 	// Answering before arming keeps a PR merged at once open for it, and before recording lets a tick cut while
 	// answering land and answer again. A PR this landing opened had no one to answer, nor has the retry of an encore
 	// of a landing conflict or of a failed landing check, which never had one.
@@ -333,6 +407,7 @@ async function publish(
 		!opened && !entry.data.conflict && entry.data.checked === undefined;
 	if (entry.data.revisionBase && answers) await answer(tick, entry, id, number);
 	if (
+		!split &&
 		!draft &&
 		isLow(entry.issue, entry.data) &&
 		!(await awaitsStackReview(tick, entry))
@@ -409,7 +484,7 @@ type Landed = { pull: number } | { failed: CheckFailure } | "conflicted";
 type CheckFailure = { commit: string; output: string };
 
 /**
- * Whether the slice `id` was cut at a commit other than `base`, `main` having moved since; true when its cut commit
+ * Whether the slice `id` was cut at a commit other than the landing `base`, which moved since; true when its cut commit
  * cannot be read.
  */
 function moved(tour: readonly Concert[], id: string, base: string) {
@@ -443,7 +518,7 @@ async function checkMerge(
 
 /**
  * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, and
- * publishes it to `main`, force-pushing the branch onto the open PR. When `main` moved since the slice was cut, it
+ * publishes it on `base`, force-pushing the branch onto the open PR. When `base` moved since the slice was cut, it
  * checks the merge in a sandboxed concert first and returns the failure instead of publishing.
  * @throws Error when a revision does not apply.
  */
@@ -453,6 +528,8 @@ async function landIn(
 	id: string,
 	report: Report,
 	dir: string,
+	base: string,
+	split: Split | undefined,
 ): Promise<Landed> {
 	const { issue, data } = entry;
 	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
@@ -470,30 +547,35 @@ async function landIn(
 		? await tick.landing.squash(dir, message)
 		: await tick.landing.describe(dir, message);
 	let commit = merge;
-	if (!data.revisionBase && moved(tour, id, tick.main)) {
+	if (!data.revisionBase && moved(tour, id, base)) {
 		const checked = await checkMerge(tick, issue, merge, dir, message);
 		if ("failed" in checked) return checked;
 		commit = checked.commit;
 	}
-	const pull = await publish(tick, entry, id, dir, commit, {
-		...text,
-		head: branchOf(issue.number),
-		base: BASE,
-	});
+	const pull = await publish(
+		tick,
+		entry,
+		id,
+		dir,
+		commit,
+		{ ...text, head: branchOf(split?.epic ?? issue.number), base: BASE },
+		split,
+	);
 	return { pull };
 }
 
 /**
- * Commits slice `id` of `entry` in the workspace at `dir`, on the base it was cut from, and merges it onto the tick's
- * `main`; what the merge holds for an encore to resolve.
+ * Commits slice `id` of `entry` in the workspace at `dir`, on the base it was cut from, and merges it onto the landing
+ * base `onto`; what the merge holds for an encore to resolve.
  * @throws Error when the slice does not apply there, or conflicts with `main` where no build can be told how, or not at all.
  */
-async function mergeOnMain(
+async function mergeOnto(
 	tick: Tick,
 	{ issue }: Entry,
 	id: string,
 	text: string,
 	dir: string,
+	onto: string,
 ) {
 	if ((await tick.maestro.apply(id, dir)) === "conflicted")
 		throw new Error(`the slice ${id} conflicts on its own base in ${dir}`);
@@ -501,10 +583,10 @@ async function mergeOnMain(
 		dir,
 		`${text}\n\nRefs: #${issue.number}\n`,
 	);
-	const merged = await tick.landing.conflicts(head, tick.main);
+	const merged = await tick.landing.conflicts(head, onto);
 	if (!merged)
 		throw new Error(
-			`the slice ${id} conflicted on landing but merges cleanly onto ${tick.main}`,
+			`the slice ${id} conflicted on landing but merges cleanly onto ${onto}`,
 		);
 	if ("untold" in merged)
 		throw new Error(
@@ -514,15 +596,16 @@ async function mergeOnMain(
 }
 
 /**
- * Routes the landing conflict of fresh slice `id` of `entry`: merges the slice, cut at its own base, onto the tick's
- * `main` and records the merge as the ticket's `revisionBase`, then moves it to `ready-for-agent` for an encore to
- * resolve. It spends no attempt. False when it halted.
+ * Routes the landing conflict of fresh slice `id` of `entry`: merges the slice, cut at its own base, onto the landing
+ * base `onto`, the tick's `main` or its split's PR head, and records the merge as the ticket's `revisionBase`, then
+ * moves it to `ready-for-agent` for an encore to resolve. It spends no attempt. False when it halted.
  */
 async function routeConflict(
 	tick: Tick,
 	entry: Entry,
 	id: string,
 	title: string,
+	onto: string,
 ) {
 	const { issue, data } = entry;
 	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
@@ -541,7 +624,7 @@ async function routeConflict(
 		return false;
 	}
 	const merged = await inWorkspace(tick, issue.number, base, id, (dir) =>
-		mergeOnMain(tick, entry, id, title, dir),
+		mergeOnto(tick, entry, id, title, dir, onto),
 	);
 	if (!merged) return false;
 	const { head, merged: found } = merged;
@@ -554,7 +637,8 @@ async function routeConflict(
 		revisionBase: found.commit,
 		conflicted: found.paths,
 		conflict: {
-			main: tick.main,
+			main: onto,
+			batch: onto === tick.main ? undefined : true,
 			head,
 			deletedOnto: found.deletedOnto,
 			deletedInHead: found.deletedInHead,
@@ -592,9 +676,9 @@ export async function reencore(
 }
 
 /**
- * Lands ok slice `id` of `entry` in a fresh workspace on its base, then records its PR; a fresh slice that conflicts
- * with it goes back to `ready-for-agent` for an encore, as does one whose merge onto `main` failed `just check`. False
- * when it halted, keeping the workspace.
+ * Lands ok slice `id` of `entry` in a fresh workspace on its base (`main`, or its split's PR head), then records its
+ * PR; a fresh slice that conflicts with it goes back to `ready-for-agent` for an encore, as does one whose merge onto
+ * `main` failed `just check`. False when it halted, keeping the workspace.
  */
 export async function land(
 	tick: Tick,
@@ -603,16 +687,21 @@ export async function land(
 	report: Report,
 ) {
 	const { issue, data } = entry;
-	const landed = await inWorkspace(
-		tick,
-		issue.number,
-		data.revisionBase ?? tick.main,
-		id,
-		(dir) => landIn(tick, entry, id, report, dir),
+	const split = await splitOf(tick, issue);
+	const base =
+		data.revisionBase ?? (await startOf(tick, issue.number, split)).base;
+	const landed = await inWorkspace(tick, issue.number, base, id, (dir) =>
+		landIn(tick, entry, id, report, dir, base, split),
 	);
 	if (landed === undefined) return false;
 	if (landed === "conflicted")
-		return routeConflict(tick, entry, id, data.result?.spec?.subject ?? "");
+		return routeConflict(
+			tick,
+			entry,
+			id,
+			data.result?.spec?.subject ?? "",
+			base,
+		);
 	if ("failed" in landed) await reencore(tick, entry, id, landed.failed);
 	else await record(tick, entry, id, landed.pull, report.upheld);
 	return true;
