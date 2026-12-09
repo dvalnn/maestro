@@ -9,7 +9,7 @@ export * from "@maestro/classics/code";
 export const review = composition(
 	"review",
 	{
-		doc: "Review a range of target commits as one change, such as an epic's stack, by tiered review with every ground at the consolidator, then consolidate what the lenses found. Leaves the review and the findings it upheld, and rejects while any remain.",
+		doc: "Review a range of target commits as one change, such as an epic's stack, by tiered review with every ground at the consolidator above tiny, then consolidate what the lenses found. Leaves the review and the findings it upheld, and rejects while any remain.",
 		params: {
 			request: Text({ description: "What the commits must do together" }),
 			revs: Text({

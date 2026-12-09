@@ -226,13 +226,15 @@ flowchart TD
 ### Policy
 
 - **Risk.** The risk names the slice's preset, `.maestro/presets/{low,medium,high}.yaml`, which sets whether tests come
-  first, the review's floor and the runtimes; the review's depth otherwise follows the change's size. Risk gates the
-  owner's approval too. Low builds, opens a PR and merges itself: once its PR to `main` is open, the tick arms the
-  forge's auto-merge on it, fast-forward only, which waits on the required `check` status, unless the PR is a draft
-  (Landing and PRs: PRs). Medium builds and waits for the owner to merge its PR. High waits in `needs-approval` for the
-  owner to approve the spec, unless a stale spec's re-triage keeps the approved spec (Rules, Build: Stale spec), then
-  merges as medium does. The owner merges by fast-forward, as `main` takes signed commits only. A split's batch PR arms
-  only once its stack review clears it (Rules, Build: Stack review).
+  first, the review's floor and the runtimes; the review's depth otherwise follows the change's size. At low and medium
+  risk a change of at most `tiny` lines gets one lens and no consolidator
+  ([classics README](../../packs/classics/README.md)). Risk gates the owner's approval too. Low builds, opens a PR and
+  merges itself: once its PR to `main` is open, the tick arms the forge's auto-merge on it, fast-forward only, which
+  waits on the required `check` status, unless the PR is a draft (Landing and PRs: PRs). Medium builds and waits for the
+  owner to merge its PR. High waits in `needs-approval` for the owner to approve the spec, unless a stale spec's
+  re-triage keeps the approved spec (Rules, Build: Stale spec), then merges as medium does. The owner merges by
+  fast-forward, as `main` takes signed commits only. A split's batch PR arms only once its stack review clears it
+  (Rules, Build: Stack review).
 - **One concert per slot.** The code slot holds a slice, its encore, a stack review or a restack; the second, a triage,
   its encore or a masterclass. The tick routes and syncs on every run, then starts a concert only in a free slot. A
   running concert holds its slot however many newer concerts of other kinds there are. A busy code slot skips the whole

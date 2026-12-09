@@ -815,7 +815,7 @@ test("a PR body folds that round's review agents above the spend, and a body wit
 	const record = [
 		"<details><summary>Review: findings upheld</summary>",
 		"",
-		"The agents of the last review round. A lens that raises findings settles `rejected`; the consolidator rules on them.",
+		"The agents of the last review round. A lens that raises findings settles `rejected`; the consolidator, when one sat, rules on them.",
 		"",
 		"| Agent | Runtime | Settled |",
 		"| --- | --- | --- |",

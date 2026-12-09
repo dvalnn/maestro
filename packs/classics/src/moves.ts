@@ -8,7 +8,9 @@ import {
 import {
 	type ArtifactRef,
 	code,
+	Enum,
 	Int,
+	iter,
 	List,
 	Markdown,
 	not,
@@ -18,7 +20,7 @@ import {
 	Text,
 	type ValueOf,
 } from "@maestro/sdk";
-import { heldOf, type Member, tallyOf, toMarkdown } from "./code";
+import { heldOf, type Member, type Ruled, tallyOf, toMarkdown } from "./code";
 import { task } from "./prompt";
 import FIX from "./prompts/fix.md" with { type: "text" };
 import SKEPTIC from "./prompts/skeptic.md" with { type: "text" };
@@ -26,7 +28,15 @@ import SKEPTIC_GROUNDS from "./prompts/skeptic-grounds.md" with {
 	type: "text",
 };
 import { builder, consolidator, skeptic } from "./seats";
-import { Brief, type Findings, Tally, Upheld, Verdict } from "./types";
+import {
+	Brief,
+	type Findings,
+	Tally,
+	TIERS,
+	type Tier,
+	Upheld,
+	Verdict,
+} from "./types";
 
 /** The request as a Markdown file. */
 export const requestOf = (request: string) =>
@@ -144,7 +154,12 @@ export type Group = {
 
 /** How a review settles: through a consolidator's `task`, or on a `session` it carries, or both. */
 type Settles =
-	| { consolidator: string; session?: Ref<string> }
+	| {
+			consolidator: string;
+			/** The items that seat the consolidator: none, none rules. */
+			consolidators?: Ref<string[]>;
+			session?: Ref<string>;
+	  }
 	| { consolidator?: undefined; session: Ref<string> };
 
 /**
@@ -154,6 +169,10 @@ type Settles =
  * - With a `consolidator`, a consolidator ruling on the held findings, which reads the `checklist` when given, and a
  *   `review` rendered from its verdict, then a tally of those it upholds; without, every held finding stands.
  * - The session carried is `session`, else the consolidator's.
+ * - With `consolidators`, the consolidator rules once per item of that list and not at all when it is empty, then every
+ *   held finding stands, with a `review` of the held findings and a `verdict` of no criteria. The session is, in turn,
+ *   `session`, the consolidator's, the first of `lensed`, the lenses' results.
+ * - A `tier` given is passed on.
  *
  * The `brief` read rides beside the tally.
  */
@@ -164,6 +183,8 @@ export function tally(
 		label?: string;
 		/** The checklists the lenses ruled on, relayed to the consolidator only. */
 		checklist?: Ref<string>;
+		lensed?: Ref<Settled<{ session: string }>[]>;
+		tier?: Ref<Tier>;
 	},
 ) {
 	const { change, earlier, brief, attached, common } = reads;
@@ -197,8 +218,9 @@ export function tally(
 	});
 	// Settle: tally the held findings, or the ones a verdict upholds, into the review's outcome.
 	const settle = (
-		session: Ref<string>,
+		session?: Ref<string>,
 		verdict?: Ref<ValueOf<typeof Verdict>>,
+		ruled?: Ref<Settled<Ruled>[]>,
 	) =>
 		code(tallyOf, {
 			in: {
@@ -206,13 +228,17 @@ export function tally(
 				session,
 				held: held.out.held,
 				verdict,
+				ruled,
+				lensed: settles.lensed,
+				tier: settles.tier,
 				brief,
 				delivered: held.out.delivered,
 			},
 			out: {
 				...Tally,
-				...(verdict && { review: Markdown(), verdict: Verdict }),
+				...((verdict || ruled) && { review: Markdown(), verdict: Verdict }),
 				...(brief && { brief: Brief }),
+				...(settles.tier && { tier: Enum(TIERS) }),
 			},
 			label,
 			tolerate: "rejected",
@@ -220,18 +246,31 @@ export function tally(
 	// Without a consolidator, every held finding stands.
 	if (settles.consolidator === undefined) return settle(settles.session);
 	// Consolidate: one seat rules on the held findings and the lenses that never delivered.
-	const consolidated = consolidator({
-		label: "consolidator",
-		task: settles.consolidator,
-		lane: read(change),
-		relay: {
-			findings: held.out.held,
-			unreviewed: held.out.unreviewed,
-			...common,
-			checklist: settles.checklist,
-		},
-		attachments: attached,
-	});
+	const ruling = settles.consolidator;
+	const rule = () =>
+		consolidator({
+			label: "consolidator",
+			task: ruling,
+			lane: read(change),
+			relay: {
+				findings: held.out.held,
+				unreviewed: held.out.unreviewed,
+				...common,
+				checklist: settles.checklist,
+			},
+			attachments: attached,
+		});
+	if (settles.consolidators)
+		return settle(
+			settles.session,
+			undefined,
+			iter.parMap(settles.consolidators, rule, {
+				max: 1,
+				onError: "stop",
+				label: "consolidate",
+			}).out.results,
+		);
+	const consolidated = rule();
 	return settle(
 		settles.session ?? consolidated.out.session,
 		consolidated.out.verdict,

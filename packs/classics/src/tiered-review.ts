@@ -92,15 +92,19 @@ const SEAT_LISTS = Object.fromEntries(
  * changed lines, picks the seats of that tier and assembles each half of the checklist from the paths touched.
  * - Each tier seats a behaviour lens and, on the same profile, a standards lens, each ruling on its half of
  *   `SECTIONS`. A standards lens sits only when its half picked a section.
- * - A consolidator rules on what they held, and the tally rejects while a finding is upheld, or when no behaviour lens
+ * - Above tiny, a consolidator rules on what they held, and the tally rejects while a finding is upheld, or when no behaviour lens
  *   delivered a review: a standards lens's findings count, its delivering does not.
- * @throws BuildError `CFG.param` unless `small` < `medium` < `large`.
+ * - A tiny change seats `lens` alone, on both halves, and no consolidator: every held finding stands, with a
+ *   `review` of the held findings and a `verdict` of no criteria.
+ * - The session carried is `session`, else the consolidator's, else, in a tiny change, the lens's.
+ * - `tier` is the tier the change measured.
+ * @throws BuildError `CFG.param` unless `tiny` < `small` < `medium` < `large`.
  */
 export const tieredReview = composition(
 	"tiered_review",
 	{
 		pack: PACK,
-		doc: "Review a lane version through the behaviour and standards lenses its size picks, each ruling on its half of a checklist assembled from the paths it touches, then a consolidator and a Tally.",
+		doc: "Review a lane version through the behaviour and standards lenses its size picks, each ruling on its half of a checklist assembled from the paths it touches, then, above tiny, a consolidator, and a Tally.",
 		ports: {
 			change: Lane,
 			spec: Markdown(),
@@ -109,6 +113,7 @@ export const tieredReview = composition(
 			brief: Optional(Brief),
 		},
 		params: {
+			tiny: atLeastOne(20, "The most changed lines of a tiny change"),
 			small: atLeastOne(200, "The most changed lines of a small change"),
 			medium: Int({
 				default: 800,
@@ -131,7 +136,8 @@ export const tieredReview = composition(
 			),
 			grounds: Text({
 				default: "",
-				description: "The rules a finding must cite, held by the consolidator",
+				description:
+					"The rules a finding must cite, held by the consolidator; no seat reads them at tiny",
 			}),
 			checks: List(Text(), {
 				default: [],
@@ -141,14 +147,14 @@ export const tieredReview = composition(
 		},
 	},
 	(
-		{ small, medium, large, ignore, floor, grounds, checks, gated },
+		{ tiny, small, medium, large, ignore, floor, grounds, checks, gated },
 		{ change, spec, session, earlier, brief },
 	) => {
-		if (!(small < medium && medium < large))
+		if (!(tiny < small && small < medium && medium < large))
 			throw new BuildError({
 				code: "CFG.param",
-				message: `classics.tiered_review.small, medium and large must rise, got ${small}, ${medium} and ${large}`,
-				hint: "Set classics.tiered_review.small below medium and medium below large",
+				message: `classics.tiered_review.tiny, small, medium and large must rise, got ${tiny}, ${small}, ${medium} and ${large}`,
+				hint: "Set classics.tiered_review.tiny below small, small below medium and medium below large",
 			});
 		// What every lens reads: the change, its patches and spec, and what it relays.
 		const reads = reviewReads({ change, spec, earlier, brief });
@@ -159,6 +165,7 @@ export const tieredReview = composition(
 			in: {
 				changeset: attached.patches.artifact,
 				ignore,
+				tiny,
 				small,
 				medium,
 				large,
@@ -169,7 +176,8 @@ export const tieredReview = composition(
 			},
 			out: {
 				lines: Int(),
-				tier: Text(),
+				tier: Enum(TIERS),
+				consolidators: List(Text()),
 				sections: List(Text()),
 				behaviour: Text(),
 				standards: Text(),
@@ -201,11 +209,12 @@ export const tieredReview = composition(
 				counts: half === "behaviour",
 			};
 		};
-		// The tally holds what the lenses found, has the consolidator rule on it, and settles the review.
+		// The tally holds what the lenses found, has the consolidator rule on it unless the tier is tiny, and settles the review.
+		const first = seat("lens", lens);
 		return tally(
 			reads,
 			{
-				lens: seat("lens", lens),
+				lens: first,
 				lensStandards: seat("lensStandards", lensStandards),
 				deepLens: seat("deepLens", deepLens),
 				deepLensStandards: seat("deepLensStandards", deepLensStandards),
@@ -217,6 +226,9 @@ export const tieredReview = composition(
 				consolidator: TASKS.consolidator(false, grounds || undefined),
 				session,
 				checklist: selected.out.checklist,
+				consolidators: selected.out.consolidators,
+				lensed: first.results,
+				tier: selected.out.tier,
 			},
 		);
 	},
@@ -226,7 +238,7 @@ export const reviewChange = composition(
 	"review_change",
 	{
 		pack: PACK,
-		doc: "Review a lane version or target commits through the behaviour and standards lenses the change's size picks, a checklist from the paths it touches, then a consolidator and a tally that rejects while a finding is upheld, or when no behaviour lens delivered a review.",
+		doc: "Review a lane version or target commits through the behaviour and standards lenses the change's size picks, a checklist from the paths it touches, then, above tiny, a consolidator and a tally that rejects while a finding is upheld, or when no behaviour lens delivered a review.",
 		params: {
 			request: Text({ description: "What the change must do" }),
 			...SUBJECT,

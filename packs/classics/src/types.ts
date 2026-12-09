@@ -130,7 +130,7 @@ export const Answers = List(
 );
 
 /** The review tiers, smallest first. */
-export const TIERS = ["small", "medium", "large", "xlarge"] as const;
+export const TIERS = ["tiny", "small", "medium", "large", "xlarge"] as const;
 export type Tier = (typeof TIERS)[number];
 
 /** The half of a tiered review's checklist a section belongs to, and so the lens that rules on it. */
@@ -138,10 +138,10 @@ export type Half = "behaviour" | "standards";
 
 /**
  * Each seat a tiered review can rule through, by the key of its selector port: its seat name, the tiers it rules in and
- * the half of the checklist it rules on. A tier seats a behaviour lens and, on the same profile, its standards twin.
+ * the half of the checklist it rules on. A tier seats a behaviour lens and, on the same profile, its standards twin, except `tiny`, whose lens rules on both halves.
  */
 export const SEAT_TIERS = {
-	lens: { name: "lens", tiers: ["small"], half: "behaviour" },
+	lens: { name: "lens", tiers: ["tiny", "small"], half: "behaviour" },
 	lensStandards: {
 		name: "lens-standards",
 		tiers: ["small"],

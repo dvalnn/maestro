@@ -86,9 +86,11 @@ A decision sets direction; a ruling settles a question the requirements left ope
 - **D-35** Starting a concert from an earlier concert's results is deferred: [ADR 0015](adr/0015-concert-fork.md).
 - **D-36** A review's depth comes from the size of the change and risk only sets a floor; each tier's behaviour and
   standards lenses rule on their halves of a checklist whose sections the changed paths pick, and a consolidator rules
-  at every tier with no skeptic stage. Why: size is measured while risk is a judgement, so risk may raise a review's
-  depth and never lower it. Two lenses on half a checklist each caught defects the one lens passed on the bench. Only
-  behaviour lenses count toward delivered, since a review with no correctness ruling proves nothing
+  at every tier above `tiny` with no skeptic stage. A tiny change gets one lens on the whole checklist and its findings
+  stand as held. Why: size is measured while risk is a judgement, so risk may raise a review's depth and never lower it.
+  Two lenses on half a checklist each caught defects the one lens passed on the bench. Only behaviour lenses count
+  toward delivered, since a review with no correctness ruling proves nothing. A few changed lines paid two lenses and a
+  consolidator in #983; one lens against two there is unmeasured, and #1108 compares them
   ([classics README](../packs/classics/README.md)).
 
 ## Rulings

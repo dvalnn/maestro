@@ -994,7 +994,7 @@ function reviewRecord(landed: Landed) {
 	return [
 		`<details><summary>${reviewLine(landed)}</summary>`,
 		"",
-		"The agents of the last review round. A lens that raises findings settles `rejected`; the consolidator rules on them.",
+		"The agents of the last review round. A lens that raises findings settles `rejected`; the consolidator, when one sat, rules on them.",
 		"",
 		"| Agent | Runtime | Settled |",
 		"| --- | --- | --- |",

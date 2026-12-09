@@ -142,8 +142,8 @@ export function checksOf(
 /**
  * The changeset, the last round's upheld findings as `upheld.md`, whether the PR is a draft with its notice, the
  * writer's PR body, unchanged, the `delivered` count, the last `review` and the checks' `seen`, `guards` and `proof`,
- * when the changeset holds a patch; the body is empty when the writer delivered none, as `review` is when no
- * consolidator ruled. `touched` holds each path the patches touch, those of the PR `revised` included, sorted.
+ * when the changeset holds a patch; the body is empty when the writer delivered none, as `review` is when none
+ * was given; at tiny it holds the held findings, with no criteria. `touched` holds each path the patches touch, those of the PR `revised` included, sorted.
  * A rejection when the changeset holds no patch, so the slice settles `rejected`.
  * - `draft` is true when the last review's `delivered` is 0, findings remain upheld, or the patches, or those
  *   of the PR `revised`, touch `docs/rulings.md` or `docs/adr/`.

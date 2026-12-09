@@ -70,20 +70,27 @@ lens rules on none. The consolidator reads each lens's checklist under its name.
 reads the sections picked.
 
 `tiered_review` runs one `changeset` of the change through a selector, `tieredOf`, which counts the lines changed
-outside the `ignore` globs, a renamed file's new path counting none, and picks the tier: `small` up to `small` lines,
-`medium` up to `medium`, `large` up to `large`, `xlarge` above; `floor` raises it. The tier seats its lenses, each a
-`parMap` of at most one: `lens` at small, `deep-lens` at medium, `top-lens` at large, `top-lens` and `cross-lens` at
-xlarge. Beside each of `lens`, `deep-lens` and `top-lens` sits its standards lens on the same profile: `lens-standards`,
-`deep-lens-standards` and `top-lens-standards`. The selector splits the checklist in two halves. The behaviour lenses,
-`cross-lens` among them, rule on `correctness` and `spec` always, then `tests`. The standards lenses rule on `design`,
-`smells`, `docs` and `agent-doc`, and on any coding standards the shared profile carries.
+outside the `ignore` globs, a renamed file's new path counting none, and picks the tier: `tiny` up to `tiny` lines,
+`small` up to `small`, `medium` up to `medium`, `large` up to `large`, `xlarge` above; `floor` raises it. The tier seats
+its lenses, each a `parMap` of at most one: `lens` at tiny and small, `deep-lens` at medium, `top-lens` at large,
+`top-lens` and `cross-lens` at xlarge. Beside each of `lens`, `deep-lens` and `top-lens` sits its standards lens on the
+same profile: `lens-standards`, `deep-lens-standards` and `top-lens-standards`. The selector splits the checklist in two
+halves. The behaviour lenses, `cross-lens` among them, rule on `correctness` and `spec` always, then `tests`. The
+standards lenses rule on `design`, `smells`, `docs` and `agent-doc`, and on any coding standards the shared profile
+carries.
+
+A `tiny` review seats `lens` alone on the whole checklist, both halves in one, and no standards lens and no
+consolidator: the findings held stand. The selector lists the consolidator only above `tiny`, so a review without one
+has `review` holding the findings that stand and a `verdict` of no criteria. The `Tally` carries the `session` given,
+else the consolidator's, else the lens's. A `tier` output names the tier the change measured; `fix_until_clean` gives
+the last review's.
 
 A section joins the checklist for the paths of its diffs that hold a hunk or a rename (a copy, a mode-only change and a
 binary diff select nothing), each item numbered so a finding cites `<section> <n>`. A change that picks no standards
-section seats no standards lens. Both lenses read the shared profile's instructions, so their findings may overlap. One
-consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no behaviour lens
-delivered a review: a standards lens alone never counts. `earlier` is the previous round's `Upheld`, which each lens
-reads. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
+section seats no standards lens. Both lenses read the shared profile's instructions, so their findings may overlap.
+Above `tiny`, one consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no
+behaviour lens delivered a review: a standards lens alone never counts. `earlier` is the previous round's `Upheld`,
+which each lens reads. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
 
 `build` takes the request as `spec`, so only a composition `use`s it. It returns the `lane`, the builder's `session`, a
 `spec` of the request, then the tester's map and the builder's overrules when `testFirst`, and the `brief`: the four
@@ -103,9 +110,9 @@ encore that turns `testFirst` off continues that builder's session.
 - `reviewReads`: what a review's lenses read. It takes the `change`, the `spec`, the previous round's `earlier` and the
   builder's `brief` when given, and returns the change's patches and the spec as attachments, and the relays.
 - `tally`: the `Tally` of a review. It takes the reads its lenses read, each group of lenses, and a consolidator's task
-  or a `session` to carry. It owns the held node, the consolidator and the `delivered` count, so the held node waits on
-  what the lenses read, and a review no counted lens delivered rejects. It also takes the `checklist` the consolidator
-  reads.
+  or a `session` to carry. Given `consolidators`, a list of names, the consolidator rules once per name, so none when it
+  is empty. It owns the held node, the consolidator and the `delivered` count, so the held node waits on what the lenses
+  read, and a review no counted lens delivered rejects. It also takes the `checklist` the consolidator reads.
 
 ## Contracts
 
@@ -169,43 +176,44 @@ In a tiered review, set each tier's seat to a stronger model than the last, and 
 
 ## Params
 
-| Composition          | Param            | Type                                   | Default   | What it is                                                                                                          |
-| -------------------- | ---------------- | -------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
-| `build_then_repair`  | `request`        | text                                   | required  | What to build                                                                                                       |
-|                      | `maxRepairs`     | integer, at least 1                    | 2         | The most repairs before the checks count as red                                                                     |
-| `build_then_review`  | `request`        | text                                   | required  | What to build                                                                                                       |
-|                      | `maxFixes`       | integer, at least 1                    | 2         | The most fix rounds after a review upholds findings                                                                 |
-| `repair_until_green` | `maxRepairs`     | integer, at least 1                    | 2         | As above; a composition that uses it sets its own                                                                   |
-|                      | `checks`         | list of `target.checks` names          | none      | The checks the repair agent may run on its repair                                                                   |
-|                      | `fix`            | name in `target.checks`                | none      | Runs before each check and recheck, to fix what a script can; judged by the check that follows, which runs it again |
-| `panel_review`       | `request`        | text                                   | required  | What the change must do                                                                                             |
-|                      | `change`         | lane ref, `<concert id>.<instance id>` | optional³ | The lane version under review                                                                                       |
-|                      | `revs`           | git revisions: `A..B`, `C^!` or `B`    | optional³ | The target commits under review                                                                                     |
-|                      | `lenses`         | list of `correctness`, `spec`, `tests` | all three | The lenses to rule through, each once                                                                               |
-| `panel`              | `lenses`         | map of lens name to task text          | the three | The lenses to rule through, as `panel_review`'s but named by task text, not by lens name                            |
-|                      | `skeptics`       | boolean                                | true      | A skeptic rules on each lens's findings; false leaves the consolidator to rule on all of them unverified            |
-|                      | `consolidate`    | boolean                                | true      | A consolidator rules on the held findings; false needs a `session`                                                  |
-|                      | `grounds`        | text                                   | empty     | The rules a finding must cite, held by the skeptics and the consolidator                                            |
-|                      | `checks`         | list of `target.checks` names          | none      | The checks the lenses may run                                                                                       |
-|                      | `gated`          | boolean                                | false     | The target's checks already passed on the change: the lenses run none and are told so                               |
-| `tiered_review`      | `small`          | integer, at least 1                    | 200       | The most changed lines of a small change                                                                            |
-|                      | `medium`         | integer                                | 800       | The most changed lines of a medium change; `small`, `medium` and `large` must rise                                  |
-|                      | `large`          | integer                                | 2000      | The most changed lines of a large change; a bigger one is xlarge                                                    |
-|                      | `ignore`         | list of globs                          | listed⁴   | Paths whose changed lines do not count                                                                              |
-|                      | `floor`          | `small`, `medium`, `large`, `xlarge`   | none      | The tier a review is at least, however small the change                                                             |
-|                      | `grounds`        | text                                   | empty     | The rules a finding must cite, held by the consolidator                                                             |
-|                      | `checks`         | list of `target.checks` names          | none      | The checks the lenses may run                                                                                       |
-|                      | `gated`          | boolean                                | false     | The target's checks already passed on the change: the lenses run none and are told so                               |
-| `review_change`      | `request`        | text                                   | required  | What the change must do                                                                                             |
-|                      | `change`, `revs` | as `panel_review`                      | optional³ | The lane version or target commits under review                                                                     |
-| `fix_until_clean`    | `maxFixes`       | integer, at least 1                    | 2         | The most fix rounds after a review upholds findings                                                                 |
-|                      | `checks`         | as `repair_until_green`                | none      | Forwarded to `repair_until_green`, and the checks of the `fix` move                                                 |
-|                      | `grounds`        | as `tiered_review`                     | unset     | Forwarded to `tiered_review` when set                                                                               |
-| `test_first`         | `request`        | text                                   | required  | What to build                                                                                                       |
-|                      | `checks`         | list of `target.checks` names          | none      | The checks the tester and the builder may run                                                                       |
-| `build`              | `request`        | text                                   | required  | What to build                                                                                                       |
-|                      | `testFirst`      | boolean                                | false     | A tester pins the spec in tests before the builder builds                                                           |
-|                      | `checks`         | list of `target.checks` names          | none      | The checks the builder, and the tester when `testFirst`, may run                                                    |
+| Composition          | Param            | Type                                         | Default   | What it is                                                                                                          |
+| -------------------- | ---------------- | -------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `build_then_repair`  | `request`        | text                                         | required  | What to build                                                                                                       |
+|                      | `maxRepairs`     | integer, at least 1                          | 2         | The most repairs before the checks count as red                                                                     |
+| `build_then_review`  | `request`        | text                                         | required  | What to build                                                                                                       |
+|                      | `maxFixes`       | integer, at least 1                          | 2         | The most fix rounds after a review upholds findings                                                                 |
+| `repair_until_green` | `maxRepairs`     | integer, at least 1                          | 2         | As above; a composition that uses it sets its own                                                                   |
+|                      | `checks`         | list of `target.checks` names                | none      | The checks the repair agent may run on its repair                                                                   |
+|                      | `fix`            | name in `target.checks`                      | none      | Runs before each check and recheck, to fix what a script can; judged by the check that follows, which runs it again |
+| `panel_review`       | `request`        | text                                         | required  | What the change must do                                                                                             |
+|                      | `change`         | lane ref, `<concert id>.<instance id>`       | optional³ | The lane version under review                                                                                       |
+|                      | `revs`           | git revisions: `A..B`, `C^!` or `B`          | optional³ | The target commits under review                                                                                     |
+|                      | `lenses`         | list of `correctness`, `spec`, `tests`       | all three | The lenses to rule through, each once                                                                               |
+| `panel`              | `lenses`         | map of lens name to task text                | the three | The lenses to rule through, as `panel_review`'s but named by task text, not by lens name                            |
+|                      | `skeptics`       | boolean                                      | true      | A skeptic rules on each lens's findings; false leaves the consolidator to rule on all of them unverified            |
+|                      | `consolidate`    | boolean                                      | true      | A consolidator rules on the held findings; false needs a `session`                                                  |
+|                      | `grounds`        | text                                         | empty     | The rules a finding must cite, held by the skeptics and the consolidator                                            |
+|                      | `checks`         | list of `target.checks` names                | none      | The checks the lenses may run                                                                                       |
+|                      | `gated`          | boolean                                      | false     | The target's checks already passed on the change: the lenses run none and are told so                               |
+| `tiered_review`      | `tiny`           | integer, at least 1                          | 20        | The most changed lines of a tiny change                                                                             |
+|                      | `small`          | integer, at least 1                          | 200       | The most changed lines of a small change                                                                            |
+|                      | `medium`         | integer                                      | 800       | The most changed lines of a medium change; `tiny`, `small`, `medium` and `large` must rise                          |
+|                      | `large`          | integer                                      | 2000      | The most changed lines of a large change; a bigger one is xlarge                                                    |
+|                      | `ignore`         | list of globs                                | listed⁴   | Paths whose changed lines do not count                                                                              |
+|                      | `floor`          | `tiny`, `small`, `medium`, `large`, `xlarge` | none      | The tier a review is at least, however small the change                                                             |
+|                      | `grounds`        | text                                         | empty     | The rules a finding must cite, held by the consolidator; no seat reads them at tiny                                 |
+|                      | `checks`         | list of `target.checks` names                | none      | The checks the lenses may run                                                                                       |
+|                      | `gated`          | boolean                                      | false     | The target's checks already passed on the change: the lenses run none and are told so                               |
+| `review_change`      | `request`        | text                                         | required  | What the change must do                                                                                             |
+|                      | `change`, `revs` | as `panel_review`                            | optional³ | The lane version or target commits under review                                                                     |
+| `fix_until_clean`    | `maxFixes`       | integer, at least 1                          | 2         | The most fix rounds after a review upholds findings                                                                 |
+|                      | `checks`         | as `repair_until_green`                      | none      | Forwarded to `repair_until_green`, and the checks of the `fix` move                                                 |
+|                      | `grounds`        | as `tiered_review`                           | unset     | Forwarded to `tiered_review` when set                                                                               |
+| `test_first`         | `request`        | text                                         | required  | What to build                                                                                                       |
+|                      | `checks`         | list of `target.checks` names                | none      | The checks the tester and the builder may run                                                                       |
+| `build`              | `request`        | text                                         | required  | What to build                                                                                                       |
+|                      | `testFirst`      | boolean                                      | false     | A tester pins the spec in tests before the builder builds                                                           |
+|                      | `checks`         | list of `target.checks` names                | none      | The checks the builder, and the tester when `testFirst`, may run                                                    |
 
 ³ Exactly one of `change` and `revs`. `revs` is resolved against the target once, as the concert starts: `B` alone runs
 from `target.base`, and the commits must be one linear series, with no merge.

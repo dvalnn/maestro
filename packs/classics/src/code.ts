@@ -191,12 +191,20 @@ type Tally = CodeOutputs<typeof Ports> & {
 	review?: string;
 	verdict?: ValueOf<typeof Verdict>;
 	brief?: ValueOf<typeof Brief>;
+	tier?: Tier;
 };
+/** What a settled consolidator delivers. */
+export type Ruled = { verdict: ValueOf<typeof Verdict>; session: string };
 type Args = {
 	lane: string;
-	session: string;
+	session?: string;
 	held: Held[];
 	verdict?: ValueOf<typeof Verdict>;
+	/** The consolidator's settled result, none when it did not rule. */
+	ruled?: Settled<Ruled>[];
+	/** The lenses' settled results, for their session when no other is carried. */
+	lensed?: Settled<{ session: string }>[];
+	tier?: Tier;
 	brief?: ValueOf<typeof Brief>;
 	delivered: number;
 };
@@ -274,33 +282,55 @@ function reviewOf(
 	return file;
 }
 
+/** The verdict of a review that rules on no criterion. */
+const NO_CRITERIA: ValueOf<typeof Verdict> = { criteria: [], upholds: [] };
+
+/** The verdict and session of a tally: those given, else the consolidator's in `ruled`, else, for the session, the lens's in `lensed`, else empty. */
+function carriedOf(
+	given: Pick<Args, "verdict" | "session">,
+	ruled: Args["ruled"],
+	lensed: Args["lensed"] = [],
+) {
+	const ruling = ruled?.[0]?.value;
+	return {
+		verdict: given.verdict ?? ruling?.verdict,
+		session:
+			given.session ?? ruling?.session ?? lensed[0]?.value?.session ?? "",
+	};
+}
+
 /**
  * The review round's tally: the lane and session it carries, and the findings upheld.
- * - Without a `verdict`, every held finding.
+ * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
  * - With one, those held findings whose `<lens>/<id>` its `upholds` names, then each criterion it rules not met that no
  *   upheld finding it names in `shownBy` shows,, a `review` rendered from it and the `verdict` itself.
+ * - Given `ruled` with no ruling in it, every held finding stands and the `verdict` has no criteria.
  *
- * The `brief` given rides beside them. Rejects, with the tally as its outputs, while a finding is
+ * The session carried is `session`, else the consolidator's, else the lens's, else empty. The `brief` and `tier` given ride
+ * beside them. Rejects, with the tally as its outputs, while a finding is
  * upheld, and, whatever the verdict, when `delivered` is 0.
  */
 export function tallyOf(
-	{ lane, session, held, verdict, brief, delivered }: Args,
+	{ lane, held, ruled, lensed, tier, brief, delivered, ...given }: Args,
 	ctx: CodeContext,
 ): Tally | Required<Rejection<Tally>> {
+	const { verdict, session } = carriedOf(given, ruled, lensed);
 	const stands = verdict
 		? held.filter((f) => verdict.upholds.includes(keyOf(f)))
 		: held;
 	const kept = new Set(stands.map(keyOf));
 	const upheld = verdict ? [...stands, ...unmetOf(verdict, kept)] : held;
+	const shown = verdict ?? (ruled && NO_CRITERIA);
 	const tally = {
 		lane,
 		session,
 		upheld,
-		...(verdict && {
-			review: reviewOf(upheld, verdict, kept, ctx),
-			verdict,
+		...(shown && {
+			review: reviewOf(upheld, shown, kept, ctx),
+			verdict: shown,
 		}),
 		...(brief && { brief }),
+		...(tier && { tier }),
 		delivered,
 	};
 	if (delivered === 0) return rejection(upheld, tally, NO_REVIEW);
@@ -343,13 +373,16 @@ export type Section = {
  * A tiered review's tier, the checklist of each half and its seats, from its changeset.
  * - `lines` is the added plus removed lines inside the hunks of the `*.patch` files, over paths matching no `ignore` glob.
  *   A renamed file's new path counts no line and is still a touched path.
- * - `tier` is the first of small, medium and large whose threshold `lines` does not pass, else xlarge, raised to
+ * - `tier` is the first of tiny, small, medium and large whose threshold `lines` does not pass, else xlarge, raised to
  *   `floor`.
  * - `sections` are the names of each section, half by half in the order given, that has no `globs` or whose globs match
  *   a touched path outside `ignore`.
  * - Each half's checklist is its lead from `leads`, each picked section's text under `### <name>`, then `close`; it is
  *   empty when the half picked none.
+ * - In tier `tiny` the behaviour checklist holds both halves' picked sections under the standards lead, so its one lens
+ *   rules on all of them and no standards seat sits; it is empty when no section is picked.
  * - `checklist` is each picked section's text under `### <name>`, both halves in order, without leads or `close`.
+ * - `consolidators` is empty in tier `tiny`, which has no consolidator, else the one name `consolidator`.
  * - Each seat's output is a one-item list of its seat name when it rules in `tier` and its half's checklist is not
  *   empty, else empty.
  */
@@ -357,6 +390,7 @@ export function tieredOf(
 	{
 		changeset,
 		ignore,
+		tiny,
 		small,
 		medium,
 		large,
@@ -367,6 +401,7 @@ export function tieredOf(
 	}: {
 		changeset: ArtifactRef;
 		ignore: string[];
+		tiny: number;
 		small: number;
 		medium: number;
 		large: number;
@@ -381,7 +416,13 @@ export function tieredOf(
 		.map(([path, { added, removed }]) => [path, added + removed] as const)
 		.filter(([path]) => !matchesAny(ignore, path));
 	const lines = counted.reduce((sum, [, n]) => sum + n, 0);
-	const limits = { small, medium, large, xlarge: Number.POSITIVE_INFINITY };
+	const limits = {
+		tiny,
+		small,
+		medium,
+		large,
+		xlarge: Number.POSITIVE_INFINITY,
+	};
 	const tier =
 		TIERS.slice(floor ? TIERS.indexOf(floor) : 0).find(
 			(t) => lines <= limits[t],
@@ -409,6 +450,10 @@ export function tieredOf(
 		standards: halfOf("standards"),
 	};
 	const names = [...halves.behaviour.names, ...halves.standards.names];
+	const every = [...halves.behaviour.sections, ...halves.standards.sections];
+	// A tiny change's one lens rules on every picked section, under the lead that adds the standards.
+	if (tier === "tiny" && every.length)
+		halves.behaviour.checklist = task(leads.standards, ...every, close);
 	const seats = Object.fromEntries(
 		SEATS.map((seat) => {
 			const { name, tiers, half } = SEAT_TIERS[seat];
@@ -425,10 +470,8 @@ export function tieredOf(
 		sections: names,
 		behaviour: halves.behaviour.checklist,
 		standards: halves.standards.checklist,
-		checklist: [
-			...halves.behaviour.sections,
-			...halves.standards.sections,
-		].join("\n\n"),
+		checklist: every.join("\n\n"),
+		consolidators: tier === "tiny" ? [] : ["consolidator"],
 		...seats,
 	};
 }

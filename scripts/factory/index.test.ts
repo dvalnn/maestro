@@ -1689,7 +1689,7 @@ describe("a build", () => {
 				"",
 				"<details><summary>Review: findings upheld</summary>",
 				"",
-				"The agents of the last review round. A lens that raises findings settles `rejected`; the consolidator rules on them.",
+				"The agents of the last review round. A lens that raises findings settles `rejected`; the consolidator, when one sat, rules on them.",
 				"",
 				"| Agent | Runtime | Settled |",
 				"| --- | --- | --- |",

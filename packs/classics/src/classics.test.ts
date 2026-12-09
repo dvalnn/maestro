@@ -687,6 +687,8 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 			tolerate: "rejected",
 			test: { port: { node: "fix_until_clean/fixes/fixes_not" } },
 		});
+		// The last review's tier comes through the loop's result.
+		expect(Object.keys(node("fix_until_clean/fixes").out)).toContain("tier");
 	});
 
 	test("the step's lenses relay the state's upheld, and the init's relay none of it", async () => {
@@ -745,7 +747,6 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		const lens = {
 			"lens/lens/findings.json": [{ ...F1 }],
 			"lens/lens/verdict": "rejected F1",
-			"consolidator/verdict.json": { criteria: [], upholds: ["lens/F1"] },
 		};
 		const rounds = ["", "fixes/"].flatMap((p) =>
 			Object.entries(lens).map(([f, v]) => [
@@ -803,10 +804,6 @@ describe("build_then_review", () => {
 			const review = `fix_until_clean/${round}tiered_review`;
 			script(`${review}/lens/lens/findings.json`, [F1]);
 			script(`${review}/lens/lens/verdict`, "rejected F1");
-			script(`${review}/consolidator/verdict.json`, {
-				criteria: [],
-				upholds: ["lens/F1"],
-			});
 		}
 		const { err, code } = await maestro(
 			[
@@ -1242,6 +1239,50 @@ describe("tallyOf", () => {
 		).toMatchObject({ ...carried, upheld: [], verdict: ruling });
 	});
 
+	test("a tally settled over the consolidator's results: its ruling when it ruled, else every held finding with no criteria; the session carried, else the consolidator's, else a lens's; the tier rides", () => {
+		const { session: _, ...lane } = carried;
+		const ruled = [
+			{
+				outcome: "ok" as const,
+				value: { verdict: verdict("correctness/F1"), session: "c.rule" },
+			},
+		];
+		const lensed = [{ outcome: "ok" as const, value: { session: "c.lens" } }];
+		const ruling = tallyOf(
+			{ ...lane, held: heldAll, ruled, lensed, tier: "large" },
+			ctx(),
+		);
+		expect(ruling).toMatchObject({
+			outputs: {
+				session: "c.rule",
+				upheld: [heldAll[0]],
+				tier: "large",
+				verdict: verdict("correctness/F1"),
+			},
+		});
+		expect(
+			tallyOf(
+				{ ...lane, session: "c.fed", held: heldAll, ruled, lensed },
+				ctx(),
+			),
+		).toMatchObject({ outputs: { session: "c.fed" } });
+		const none = tallyOf(
+			{ ...lane, held: heldAll, ruled: [], lensed, tier: "tiny" },
+			ctx(),
+		);
+		expect(none).toMatchObject({
+			outputs: {
+				session: "c.lens",
+				upheld: heldAll,
+				tier: "tiny",
+				verdict: verdict(),
+			},
+		});
+		expect(
+			tallyOf({ ...carried, held: [], ruled: [], lensed, tier: "tiny" }, ctx()),
+		).toMatchObject({ session: "c.build", upheld: [], verdict: verdict() });
+	});
+
 	test("upholds each criterion a consolidator rules not met, and renders the review from the verdict", () => {
 		const criteria = [
 			{
@@ -1413,7 +1454,7 @@ describe("moves", () => {
 });
 
 describe("tieredOf", () => {
-	const SIZES = { small: 200, medium: 800, large: 2000 };
+	const SIZES = { tiny: 20, small: 200, medium: 800, large: 2000 };
 	const IGNORE = ["**/*.lock"];
 	const ctx = () =>
 		({
@@ -1455,6 +1496,7 @@ describe("tieredOf", () => {
 				sections: SECTIONS,
 				leads: { behaviour: "LEAD", standards: "STANDARDS" },
 				close: "CLOSE",
+				floor: "small",
 				...over,
 			},
 			ctx(),
@@ -1498,6 +1540,43 @@ describe("tieredOf", () => {
 			});
 		},
 	);
+
+	test("a change of at most tiny lines seats the lens alone, on one checklist of both halves under the standards lead", () => {
+		const over = tiered(
+			{ "a.ts": [10, 10], "b.txt": [1, 0] },
+			{ floor: undefined },
+		);
+		expect(over).toMatchObject({
+			lines: 21,
+			tier: "small",
+			consolidators: ["consolidator"],
+		});
+		const tiny = tiered({ "a.ts": [10, 10] }, { floor: undefined });
+		expect(tiny).toMatchObject({
+			lines: 20,
+			tier: "tiny",
+			consolidators: [],
+		});
+		expect(seatsOf(tiny)).toEqual({ ...NONE, lens: ["lens"] });
+		expect(headings(tiny.behaviour)).toEqual([
+			"correctness",
+			"spec",
+			"design",
+			"smells",
+		]);
+		expect(tiny.behaviour.startsWith("STANDARDS\n\n### correctness\n")).toBe(
+			true,
+		);
+		expect(tiny.behaviour.endsWith("\n\nCLOSE")).toBe(true);
+		expect(headings(tiny.checklist)).toEqual(headings(tiny.behaviour));
+		// A tiny change that picks no section has no checklist and seats no lens.
+		const bare = tiered(
+			{ "a.ts": [10, 10] },
+			{ floor: undefined, sections: { behaviour: {}, standards: {} } },
+		);
+		expect(bare).toMatchObject({ tier: "tiny", behaviour: "", checklist: "" });
+		expect(seatsOf(bare)).toEqual(NONE);
+	});
 
 	test("each half's checklist holds its picked sections under its lead and the close", () => {
 		const out = tiered({ "CLAUDE.md": [3, 0], "a.test.ts": [3, 0] });
@@ -1721,11 +1800,17 @@ describe("tiered_review", () => {
 		).toEqual([]);
 		expect(
 			(
-				node(ir, "tiered_review/consolidator") as unknown as {
+				node(ir, "tiered_review/consolidate/consolidator") as unknown as {
 					literals: { prompt: string };
 				}
 			).literals.prompt,
 		).toContain("THE GROUNDS");
+		// The consolidator sits through a parMap of at most one, over the selector's list that is empty in tier tiny.
+		expect(node(ir, "tiered_review/consolidate")).toMatchObject({
+			kind: "parMap",
+			cardinality: { upTo: 1 },
+			onError: "stop",
+		});
 	});
 
 	test("earlier opens the selector's leads with again.md and relays upheld to every lens", () => {
@@ -1782,13 +1867,15 @@ describe("review_change", () => {
 		git(target, "commit", "-q", "-m", "feature");
 		git(target, "checkout", "-q", BASE);
 	});
-	const BEHIND = ["-c", "classics.tiered_review.small=1"];
 	const XLARGE = [
-		...BEHIND,
 		"-c",
-		"classics.tiered_review.medium=2",
+		"classics.tiered_review.tiny=1",
 		"-c",
-		"classics.tiered_review.large=3",
+		"classics.tiered_review.small=2",
+		"-c",
+		"classics.tiered_review.medium=3",
+		"-c",
+		"classics.tiered_review.large=4",
 	];
 
 	/** Performs `review_change` on the stub harness, with `outputs` scripting what its agents deliver. */
@@ -1833,23 +1920,44 @@ describe("review_change", () => {
 		});
 	});
 
-	test("thresholds that do not rise are refused, naming all three", async () => {
-		const { err, code } = await maestro([
-			"compose",
-			...REVIEW_CHANGE,
-			"-c",
-			"classics.tiered_review.medium=100",
-		]);
-		expect(code).toBe(2);
-		expect(err).toContain("classics.tiered_review.small, medium and large");
-		expect(err).toContain("got 200, 100 and 2000");
-	});
+	test.each(["medium=100", "tiny=200"])(
+		"thresholds that do not rise are refused: %s",
+		async (flag) => {
+			const { code } = await maestro([
+				"compose",
+				...REVIEW_CHANGE,
+				"-c",
+				`classics.tiered_review.${flag}`,
+			]);
+			expect(code).toBe(2);
+		},
+	);
 
-	test("a small commit runs the lens alone", async () => {
+	test("a tiny commit runs the lens alone and no consolidator, and the lens's findings stand as held", async () => {
 		const ran = await performed([]);
 		expect(ran.code).toBe(0);
 		expect(ran.ls).toMatch(/^tiered_review\/lens\[lens\]\/lens +ok/m);
-		expect(ran.ls).not.toMatch(/\[(deep|top|cross)-lens\]/);
+		expect(ran.ls).not.toMatch(/\[(deep|top|cross)-lens\]|consolidator/);
+		const outputs = mkdtempSync(join(root, "outputs-"));
+		mkdirSync(join(outputs, "tiered_review/lens/lens"), { recursive: true });
+		writeFileSync(
+			join(outputs, "tiered_review/lens/lens/findings.json"),
+			JSON.stringify([F1]),
+		);
+		writeFileSync(
+			join(outputs, "tiered_review/lens/lens/verdict"),
+			"rejected F1",
+		);
+		const held = await performed([], outputs);
+		expect(held.code).toBe(3);
+		expect(held.ls).toMatch(
+			/^tiered_review\/upheld +rejected .*1 upheld: lens\/F1/m,
+		);
+		expect(held.ls).not.toContain("consolidator");
+		const tally = JSON.parse(
+			(await maestro(["ls", held.id, "tiered_review/upheld", "--json"])).out,
+		);
+		expect(tally.outputs.session).toMatch(/tiered_review\/lens\[lens\]\/lens$/);
 	});
 
 	test("an xlarge commit runs top-lens and cross-lens on the same task", async () => {
@@ -1860,6 +1968,9 @@ describe("review_change", () => {
 			/^tiered_review\/cross-lens\[cross-lens\]\/lens +ok/m,
 		);
 		expect(ran.ls).not.toMatch(/^tiered_review\/lens\[lens\]/m);
+		expect(ran.ls).toMatch(
+			/^tiered_review\/consolidate\[consolidator\]\/consolidator +ok/m,
+		);
 		const prompt = async (name: string) =>
 			(
 				await maestro([
@@ -1877,19 +1988,21 @@ describe("review_change", () => {
 
 	test("a consolidator verdict whose criterion lacks shownBy is refused at the boundary", async () => {
 		const outputs = mkdtempSync(join(root, "outputs-"));
-		mkdirSync(join(outputs, "tiered_review/consolidator"), {
+		mkdirSync(join(outputs, "tiered_review/consolidate/consolidator"), {
 			recursive: true,
 		});
 		writeFileSync(
-			join(outputs, "tiered_review/consolidator/verdict.json"),
+			join(outputs, "tiered_review/consolidate/consolidator/verdict.json"),
 			JSON.stringify({
 				criteria: [{ id: "C1", met: true, evidence: "ok" }],
 				upholds: [],
 			}),
 		);
-		const ran = await performed([], outputs);
+		const ran = await performed(XLARGE, outputs);
 		expect(ran.code).toBe(1);
-		expect(ran.ls).toMatch(/^tiered_review\/consolidator +failed/m);
+		expect(ran.ls).toMatch(
+			/^tiered_review\/consolidate\[consolidator\]\/consolidator +failed/m,
+		);
 		expect(ran.ls).toContain("shownBy");
 	});
 
@@ -2051,14 +2164,6 @@ describe("recipes", () => {
 			{
 				...raised("cheap/tiered_review/lens/lens"),
 				...raised("cheap/fixes/tiered_review/lens/lens"),
-				"cheap/tiered_review/consolidator/verdict.json": {
-					criteria: [],
-					upholds: ["lens/F1"],
-				},
-				"cheap/fixes/tiered_review/consolidator/verdict.json": {
-					criteria: [],
-					upholds: ["lens/F1"],
-				},
 			},
 			"ok",
 		],

@@ -26,7 +26,7 @@ test("review composes tiered_review at floor large under --preset high, its cons
 	const { nodes }: { nodes: Node[] } = (await planOf()).ir;
 	const byId = (id: string) => nodes.find((n) => n.id === id);
 	expect(byId("tiered_review/tieredOf")?.literals?.floor).toBe("large");
-	expect(JSON.stringify(byId("tiered_review/consolidator"))).toContain(
-		JSON.stringify(JUDGED).slice(1, -1),
-	);
+	expect(
+		JSON.stringify(byId("tiered_review/consolidate/consolidator")),
+	).toContain(JSON.stringify(JUDGED).slice(1, -1));
 });

@@ -192,8 +192,8 @@ test.each(seated)(
 );
 
 test.each([
-	["low", false, "small"],
-	["medium", true, "small"],
+	["low", false, undefined],
+	["medium", true, undefined],
 	["high", true, "large"],
 ])(
 	"under --preset %s, a tester is composed: %s, the build extends its lane, and the writer and the lenses read the build's spec; the review's floor is %s",
