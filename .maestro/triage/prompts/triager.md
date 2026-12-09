@@ -25,6 +25,10 @@ Then give the `ruling` reply field in exactly this shape, leaving out `what`, `r
 
 ## Fields
 
+Before you rule, run `git log -n 20 -- <path>` on each path of `files` and read the code there. When main already makes
+the change, rule `duplicate` with `duplicateOf` set to the issue in the commit's `Refs:` line. When main made a choice
+the issue's ask now goes against, ask the owner about it.
+
 - `verdict`, the first that holds:
   - `duplicate` when a backlog issue already asks this one, with `duplicateOf`;
   - `needs-info` when you and the owner do not yet share what the change is for and what it must do, with those
