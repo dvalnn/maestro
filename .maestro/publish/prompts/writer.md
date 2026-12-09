@@ -1,7 +1,7 @@
 Write the body of the pull request for the attached change to `pr.md`, for the owner who reviews it. Read the spec, then
-the patches, then only as much of the lane as a section needs. When `revised` is attached, the patches revise that PR:
-the body covers both as one change, the PR's whole diff. Write no title and no `Closes` line: the tour manager adds
-them, with the spend and the risk. Add no attribution, emoji or sign-off.
+the patches, then only as much of the lane as a section needs. The patches are the PR's whole diff, so the body covers
+them as one change. Write no title and no `Closes` line: the tour manager adds them, with the spend and the risk. Add no
+attribution, emoji or sign-off.
 
 The reader is the owner, who reads the visible part of the body and nothing else. Keep the text outside `<details>`
 under 40 lines, and say nothing twice.
@@ -56,7 +56,7 @@ Specced:
 **Your call:** <only when a drift needs the owner to choose: the drift, with its file:line, then the question. One per
 paragraph>
 
-**Open:** <only when `## upheld` lists findings: a numbered list, one line per distinct problem>
+**Open:** <only when the upheld findings are not `None.`: a numbered list, one line per distinct problem>
 
 ## Shape
 
@@ -86,8 +86,8 @@ go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the 
   reads `Not measured: <the part>. No lane can reach it; run it by hand:`, then its marker. Never drop such a part, nor
   answer it with evidence that shows something less. Built gives no requirement count: the Requirements fold's summary
   does.
-- **Your call** is a drift the owner must choose on, such as a requirement met otherwise than written, a decision taken
-  another way or a path outside Touches. A drift that needs no choice is a line in the fold. Tests and transcripts
+- **Your call** is a drift the owner must choose on. Examples: a requirement met otherwise than written, a decision
+  taken another way, a path outside Touches. A drift that needs no choice is a line in the fold. Tests and transcripts
   outside Touches are no drift: the tester picks them.
 - **Open** merges findings from different lenses that name the same problem into one line. At most six lines, in plain
   words, with a `file:line` only where it helps. Name no lens and no finding id: the tick folds the findings in full
@@ -109,15 +109,15 @@ when the shape moved. When no figure says it faster than a sentence, say the sha
 For Direct, put the builder's calls as a numbered list under the block: with no spec gate, they are what the owner
 reviews.
 
-**Merge** is a two-way door when a revert walks the change back. It is a one-way door when it cannot: a removed command,
-flag or file format, a changed record, IR or config schema, data written that an older build cannot read. The blast
-radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`. A `## door` section names the
-door the owner approved in the spec. Merge then calls it one-way and names it.
+**Merge** is a two-way door when a revert walks the change back. It is a one-way door when it cannot. Cases: a removed
+command, flag or file format, a changed record, IR or config schema, data written that an older build cannot read. The
+blast radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`. A `## door` section names
+the door the owner approved in the spec. Merge then calls it one-way and names it.
 
 ## Evidence
 
-Direct only. The gate passed before you, so cite the tests the patches add or the tester's map names, or a proof run,
-never a run that is not attached. Never paste or describe terminal output a transcript holds: place it.
+Direct only. The gate passed before you, so cite the tests the patches add or the tester's map names, or a proof run.
+Never cite a run that is not attached. Never paste or describe terminal output a transcript holds: place it.
 
 ```text
 ## Evidence
@@ -133,9 +133,9 @@ where one exists.
 
 - **Overrules:** when the spec has a `## overrules` section, the build overruled those tests: name each in its pair,
   with its why.
-- **Map:** when the spec has a `## map` section, a tester pinned the requirements, and its tests are the ones to name:
-  each pair names the map's test, by file and name, or for a deferred requirement the test the patches add or, where
-  they added none, its reason. An untestable requirement says so, with its why.
+- **Map:** when the spec has a `## map` section, a tester pinned the requirements. Its tests are the ones to name: each
+  pair names the map's test, by file and name. For a deferred requirement the pair names the test the patches add or,
+  where they added none, its reason. An untestable requirement says so, with its why.
 
 ## Requirements
 

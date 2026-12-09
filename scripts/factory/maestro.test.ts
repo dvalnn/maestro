@@ -75,7 +75,7 @@ case "$1 $2 $3" in
 	"ls c"?" build") echo '{"name":"build","node":"build","harness":"stub","report":{"summary":"s","obstacles":["no rg"],"sightings":[{"path":"a.ts","cites":"R1","text":"drops x"},{"path":"b.ts","text":"no cites"}]}}' ;;
 	"ls c"?" fixes/reviewer") echo '{"name":"fixes/reviewer","node":"fixes/reviewer","harness":"stub","report":{"summary":"s","lessons":["run just fmt first"]}}' ;;
 	"ls c5 tester") echo '{"name":"tester","node":"tester","harness":"stub","outputs":{"map":{"pinned":[{}],"deferred":[],"untestable":[]}}}' ;;
-	"ls c2 --json"|"ls c3 --json"|"ls c4 --json"|"ls c6 --json") echo '{"short":"c2","encoreOf":"c1","elapsedMs":90000,"metrics":{"tokens_in":100,"tokens_out":20,"tokens_cache_read":5000,"tokens_cache_write":300,"tokens_reasoning":7},"tokens":5420,"instances":[{"name":"build/tester","node":"build/tester","harness":"stub"},{"name":"build","node":"build","harness":"stub","notes":{"Obstacles":["no rg"]}},{"name":"build/lens","node":"build/lens","harness":"stub"},{"name":"fixes[0]/fix","node":"fixes/fix","expansion":"[0]"},{"name":"fix_until_clean/fixes[1]/fix","node":"fix_until_clean/fixes/fix","expansion":"[1]"},{"name":"fix_until_clean/fixes/brief","node":"fix_until_clean/fixes/brief"},{"name":"fixes/reviewer","node":"fixes/reviewer","harness":"stub","notes":{"Lessons":["run just fmt first"]}},{"name":"fix_until_clean/fixes[0]/tiered_review/tieredOf","status":"ok","startedAt":5},{"name":"fix_until_clean/fixes[0]/tiered_review/lens[lens]/lens","harness":"pi","model":"m2","thinking":"high","status":"rejected","reason":"F1 stands","startedAt":5},{"name":"fix_until_clean/fixes[0]/tiered_review/consolidator","harness":"claude","model":"m3","status":"ok","startedAt":6},{"name":"fix_until_clean/tiered_review/lens[lens]/lens","harness":"stub","model":"m1","status":"ok","startedAt":1},{"name":"writer","harness":"stub","status":"ok","startedAt":9}]}' ;;
+	"ls c2 --json"|"ls c3 --json"|"ls c4 --json"|"ls c6 --json"|"ls ca --json") echo '{"short":"c2","encoreOf":"c1","elapsedMs":90000,"metrics":{"tokens_in":100,"tokens_out":20,"tokens_cache_read":5000,"tokens_cache_write":300,"tokens_reasoning":7},"tokens":5420,"instances":[{"name":"build/tester","node":"build/tester","harness":"stub"},{"name":"build","node":"build","harness":"stub","notes":{"Obstacles":["no rg"]}},{"name":"build/lens","node":"build/lens","harness":"stub"},{"name":"fixes[0]/fix","node":"fixes/fix","expansion":"[0]"},{"name":"fix_until_clean/fixes[1]/fix","node":"fix_until_clean/fixes/fix","expansion":"[1]"},{"name":"fix_until_clean/fixes/brief","node":"fix_until_clean/fixes/brief"},{"name":"fixes/reviewer","node":"fixes/reviewer","harness":"stub","notes":{"Lessons":["run just fmt first"]}},{"name":"fix_until_clean/fixes[0]/tiered_review/tieredOf","status":"ok","startedAt":5},{"name":"fix_until_clean/fixes[0]/tiered_review/lens[lens]/lens","harness":"pi","model":"m2","thinking":"high","status":"rejected","reason":"F1 stands","startedAt":5},{"name":"fix_until_clean/fixes[0]/tiered_review/consolidator","harness":"claude","model":"m3","status":"ok","startedAt":6},{"name":"fix_until_clean/tiered_review/lens[lens]/lens","harness":"stub","model":"m1","status":"ok","startedAt":1},{"name":"writer","harness":"stub","status":"ok","startedAt":9}]}' ;;
 	"config tree --json") echo '{"values":[],"presets":[],"flags":[],"params":{},"moduleDir":"/cache/trees/abc/.maestro","file":"slice.ts"}' ;;
 	"config d"*) echo '{"values":[],"presets":[],"flags":[],"params":{}}' ;;
 	"config gone --json") echo '{"ok":false,"error":"no concert gone in the record"}' ;;
@@ -99,7 +99,8 @@ case "$1 $2" in
 	"ls --tour") [ "$6" = "--composition" ] && by="-$7"; echo '[{"id":"l'"$5$by"'","status":"ok","pack":"slice","composition":"slice","tour":"'"$3"'.i1","startedAt":10,"settledAt":25}]' ;;
 	"wait c2") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"draft":true,"delivered":2,"touched":["a.ts"],"notice":{"path":"notice.md"},"pr":{"path":"pr.md"},"seen":{"path":"seen"},"changeset":{"path":"c-added"}}}' ;;
 	"wait c4") echo '{"status":"rejected","artifacts":"${dir}","outputs":{"review":{"path":"review.md"},"upheld":[{"id":"F1","lens":"spec","where":"a.ts:3","issue":"A seam breaks","cites":"R1"}]}}' ;;
-	"wait c6") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"}}}' ;;
+	"wait c6") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"spec":{"path":"spec.md"},"review":{"path":"review.md"},"brief":{"summary":"s","gaps":["g"]}}}' ;;
+	"wait ca") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"spec":{"path":"spec.md"},"review":{"path":"empty.md"}}}' ;;
 	"wait c3"|"wait c5") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"missing.md"},"pr":{"path":"empty.md"},"seen":{"path":"gone"}}}' ;;
 	"ls gone") echo '{"ok":false,"error":"no concert gone in the record"}' ;;
 	"ls d"*) echo '{}' ;;
@@ -127,6 +128,7 @@ writeFileSync(join(dir, "notice.md"), "Draft: x\n");
 writeFileSync(join(dir, "pr.md"), "## Summary\n\nx\n");
 writeFileSync(join(dir, "review.md"), "# Review\n\nA seam breaks.\n");
 writeFileSync(join(dir, "empty.md"), "");
+writeFileSync(join(dir, "spec.md"), "# Spec\n");
 mkdirSync(join(dir, "seen"));
 writeFileSync(join(dir, "k-long.log"), `HEAD${"0".repeat(2000)}`);
 writeFileSync(join(dir, "k-empty.log"), "");
@@ -298,6 +300,20 @@ test("a report whose upheld file or seen directory is gone has neither, one whos
 		undefined,
 		undefined,
 	]);
+});
+
+test("a slice's report names the files and brief its publish reads: the review only when one ruled, and none when it left no spec", async () => {
+	expect((await fake.report("c6")).built).toEqual({
+		spec: join(dir, "spec.md"),
+		upheld: join(dir, "upheld.md"),
+		review: join(dir, "review.md"),
+		brief: '{"summary":"s","gaps":["g"]}',
+	});
+	expect((await fake.report("ca")).built).toEqual({
+		spec: join(dir, "spec.md"),
+		upheld: join(dir, "upheld.md"),
+	});
+	expect((await fake.report("c2")).built).toBeUndefined();
 });
 
 test("a perform started in the background returns its concert", async () => {

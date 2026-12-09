@@ -54,7 +54,9 @@ A slice run as the slice composition adds `Leave your changes uncommitted; maest
    `maestro perform .maestro/slice.ts --preset <risk> --request <brief> --detach --tour release.<version>`, from a
    checkout at `main` (`packages/cli/README.md`). Its lane splits from `main` (`target.base`); a slice that depends on
    work not yet on `main` sets `-c target.base=<commit>`. Start it detached, never as a session background task: a
-   rewind or a session end cancels it. The release's tour lets `ls` list its slices together.
+   rewind or a session end cancels it. The release's tour lets `ls` list its slices together. A slice leaves a changeset
+   and its review but no PR body, pictures, guards or proof;
+   `maestro perform .maestro/publish.ts --revs <commit>^! --spec <file> --upheld <file>` gives them for a landed commit.
 
 3. **Mechanical gate** (conductor). The conductor runs `just check` itself. Anything a linter can check stays in Biome.
 4. **Review** (one fresh read-only subagent, the other model from the implementer, at high effort). Runs the

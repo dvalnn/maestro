@@ -16,11 +16,13 @@ import type { Issue } from "../../.maestro/forge";
 import {
 	busySlots,
 	isMasterclass,
+	isPublish,
 	isSlice,
 	isStackReview,
 	isTriage,
 	listConcerts,
 	startMasterclass,
+	startPublish,
 	startRange,
 	startSlice,
 	startTriage,
@@ -110,12 +112,19 @@ const REVIEW_INPUT = {
 	cut: "base0",
 };
 const BUILD_INPUT = { request: "build it", risk: "low" } as const;
+const LANDED = "d".repeat(40);
+const PUBLISH_INPUT = {
+	commit: LANDED,
+	risk: "low",
+	files: { spec: "s.md", upheld: "u.md" },
+} as const;
 
 type Start = (t: Setup) => Promise<string | undefined>;
 const kinds = {
 	triage: (t) => startTriage(t.tick, issue, TRIAGE_INPUT),
 	slice: (t) => startSlice(t.tick, issue, BUILD_INPUT),
 	review: (t) => startRange(t.tick, issue, REVIEW_INPUT, "review"),
+	publish: (t) => startPublish(t.tick, issue, PUBLISH_INPUT),
 	masterclass: (t) => startMasterclass(t.tick, FILES),
 } satisfies Record<string, Start>;
 /** What a halt names, by kind. */
@@ -123,6 +132,7 @@ const WHAT = {
 	triage: "triage of #7",
 	slice: "build of #7",
 	review: "stack review of #7",
+	publish: "publish of #7",
 	masterclass: "masterclass",
 };
 
@@ -171,28 +181,53 @@ describe("starting a concert", () => {
 			],
 		],
 		[
-			"a slice for a spec with proof claims and a contract, each a param of its own",
+			"a publish of a landed commit, in main's tree, cut at it, over the build's files, claims and contract, under the triaged risk",
 			(t) =>
-				startSlice(t.tick, issue, {
-					...BUILD_INPUT,
+				startPublish(t.tick, issue, {
+					...PUBLISH_INPUT,
+					files: { ...PUBLISH_INPUT.files, review: "v.md", brief: "{}" },
 					claims: "P1 a",
 					contract: "the --json flag",
 				}),
 			MAIN,
 			[
 				"perform",
-				treeAt(MAIN, "slice.ts"),
-				"--request",
-				"build it",
-				"--revises",
-				"",
+				treeAt(MAIN, "publish.ts"),
+				"--revs",
+				`${LANDED}^!`,
+				"--spec",
+				"s.md",
+				"--upheld",
+				"u.md",
+				"--review",
+				"v.md",
+				"--brief",
+				"{}",
 				"--claims",
 				"P1 a",
 				"--contract",
 				"the --json flag",
 				...presets("low"),
 				...NAMED,
-				...pinned(MAIN),
+				...pinned(LANDED),
+			],
+		],
+		[
+			"a publish with no review, brief, claims or contract, which it leaves out",
+			(t) => startPublish(t.tick, issue, PUBLISH_INPUT),
+			MAIN,
+			[
+				"perform",
+				treeAt(MAIN, "publish.ts"),
+				"--revs",
+				`${LANDED}^!`,
+				"--spec",
+				"s.md",
+				"--upheld",
+				"u.md",
+				...presets("low"),
+				...NAMED,
+				...pinned(LANDED),
 			],
 		],
 		[
@@ -391,6 +426,7 @@ describe("starting a concert", () => {
 test("a start keeps the trees of the running concerts, of any kind, and not those of settled ones", async () => {
 	const busy = "a".repeat(40);
 	const done = "b".repeat(40);
+	const publishing = "f".repeat(40);
 	const t = setup({
 		concerts: [
 			{
@@ -399,6 +435,13 @@ test("a start keeps the trees of the running concerts, of any kind, and not thos
 				status: "running",
 				pack: "slice",
 				composition: "slice",
+			},
+			{
+				id: "pub",
+				tour: MILESTONE,
+				status: "running",
+				pack: "publish",
+				composition: "publish",
 			},
 			{
 				id: "old",
@@ -410,11 +453,15 @@ test("a start keeps the trees of the running concerts, of any kind, and not thos
 		],
 	});
 	t.recorded.run = `${TREES}/${busy}/.maestro`;
+	t.recorded.pub = `${TREES}/${publishing}/.maestro`;
 	t.recorded.old = `${TREES}/${done}/.maestro`;
 	await startTriage(t.tick, issue, TRIAGE_INPUT);
 	t.recorded.c0 = `${TREES}/${done}/.maestro`;
 	await startTriage(t.tick, issue, { ...TRIAGE_INPUT, encore: "c0" });
-	expect(t.kept).toEqual([[busy], [busy]]);
+	expect(t.kept).toEqual([
+		[busy, publishing],
+		[busy, publishing],
+	]);
 });
 
 type RecordRow = Concert & { dir?: string; error?: string };
@@ -704,6 +751,7 @@ describe("recognising a concert", () => {
 			["triage", isTriage],
 			["slice", isSlice],
 			["review", isStackReview],
+			["publish", isPublish],
 		] as const;
 		expect(kinds.map(([, is]) => kinds.map(([p]) => is(concert(p))))).toEqual(
 			kinds.map(([pack]) => kinds.map(([p]) => p === pack)),
@@ -734,6 +782,7 @@ describe("the busy slots", () => {
 		["review", { code: true, second: false }],
 		["restack", { code: true, second: false }],
 		["triage", { code: false, second: true }],
+		["publish", { code: false, second: true }],
 		["masterclass", { code: false, second: true }],
 	])("a running %s fills its slot", (pack, slots) => {
 		expect(busySlots([running(pack)])).toEqual(slots);
@@ -764,8 +813,14 @@ describe("listing a milestone's concerts", () => {
 			pack: "triage",
 			composition: "triage",
 		};
-		const { maestro } = fakeMaestro([slice, triage], {}, {});
+		const publish: Concert = {
+			...slice,
+			id: "c3",
+			pack: "publish",
+			composition: "publish",
+		};
+		const { maestro } = fakeMaestro([slice, triage, publish], {}, {});
 		const listed = await listConcerts(maestro, MILESTONE);
-		expect(listed.map((c) => c.id)).toEqual(["b2", "a1"]);
+		expect(listed.map((c) => c.id)).toEqual(["c3", "b2", "a1"]);
 	});
 });

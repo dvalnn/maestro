@@ -71,14 +71,19 @@ export type Report = {
 	notice?: string;
 	/** How many lenses the slice's last review delivered. */
 	delivered?: number;
-	/** The PR body the slice's writer wrote. */
+	/** The PR body the publish's writer wrote. */
 	pr?: string;
-	/** The directory of transcript pictures and diffs the slice drew, when the concert has one. */
+	/** The directory of transcript pictures and diffs the publish drew, when the concert has one. */
 	seen?: string;
-	/** The directory holding the `guards.json` the slice wrote, when the concert has one. */
+	/** The directory holding the `guards.json` the publish wrote, when the concert has one. */
 	guards?: string;
 	/** The directory of the prover's result files and script, when the concert has one. */
 	proof?: string;
+	/**
+	 * What a slice leaves for its publish: the paths of its `spec`, `upheld` and last `review` files, the last empty
+	 * when none ruled, and the builder's `brief` as JSON when it gave one. Absent when the concert left no spec.
+	 */
+	built?: { spec: string; upheld: string; review?: string; brief?: string };
 	/** The last review, as its consolidator ruled it, and for a review concert the findings it upheld. */
 	review?: string;
 	/** The paths the slice's change touches, when its result names them. */
@@ -353,6 +358,20 @@ function touchedOf(doc: unknown) {
 	return Array.isArray(touched) ? strings(touched) : undefined;
 }
 
+/** What the `wait <concert> --json` document of a slice leaves for its publish, when it left a spec and the upheld findings. */
+function builtOf(doc: unknown): Report["built"] {
+	const spec = outputPath(doc, "spec");
+	const upheld = outputPath(doc, "upheld");
+	if (!spec || !upheld) return undefined;
+	const brief = outputOf(doc, "brief");
+	return {
+		spec,
+		upheld,
+		review: outputText(doc, "review") ? outputPath(doc, "review") : undefined,
+		brief: brief === undefined ? undefined : JSON.stringify(brief),
+	};
+}
+
 /** The writer's PR body in the `pr` output of a `wait <concert> --json` document, when it wrote one. */
 const prOf = (doc: unknown) => outputText(doc, "pr") || undefined;
 
@@ -565,6 +584,7 @@ export function maestro(bin = "maestro"): Maestro {
 				seen: outputPath(result, "seen"),
 				guards: outputPath(result, "guards"),
 				proof: outputPath(result, "proof"),
+				built: builtOf(result),
 				review: outputText(result, "review"),
 				reviewers: reviewersOf(instancesOf(doc)),
 				touched: touchedOf(result),

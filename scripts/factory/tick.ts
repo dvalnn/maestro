@@ -219,6 +219,7 @@ export const UNCONTINUED: Data = {
 	conflicted: undefined,
 	conflict: undefined,
 	checked: undefined,
+	publish: undefined,
 };
 
 /** Whether `issue` is low risk, so its PR to `main` merges on its own (factory.md, Rules, Policy: Risk). */

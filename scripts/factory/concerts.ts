@@ -17,6 +17,11 @@ const TRIAGE: Kind = {
 	composition: "triage",
 };
 const SLICE: Kind = { file: "slice.ts", pack: "slice", composition: "slice" };
+const PUBLISH: Kind = {
+	file: "publish.ts",
+	pack: "publish",
+	composition: "publish",
+};
 const STACK_REVIEW: Kind = {
 	file: "review.ts",
 	pack: "review",
@@ -50,22 +55,30 @@ const RESTACK_PRESET = "medium";
 const TITLE_CHARS = 60;
 
 /** The kinds the factory starts. */
-const FACTORY_KINDS = [SLICE, TRIAGE, STACK_REVIEW, RESTACK, MASTERCLASS];
+const FACTORY_KINDS = [
+	SLICE,
+	PUBLISH,
+	TRIAGE,
+	STACK_REVIEW,
+	RESTACK,
+	MASTERCLASS,
+];
 
 const is = (kind: Kind) => (c: Concert) =>
 	c.pack === kind.pack && c.composition === kind.composition;
 export const isTriage = is(TRIAGE);
 export const isSlice = is(SLICE);
+export const isPublish = is(PUBLISH);
 export const isStackReview = is(STACK_REVIEW);
 
-/** Whether `c` runs in the code slot: a slice, an encore of one, a stack review or a restack. */
+/** Whether `c` runs in the code slot: a slice, an encore of one, a stack review or a restack; a publish does not. */
 const fillsCode = (c: Concert) =>
 	isSlice(c) || isStackReview(c) || is(RESTACK)(c);
 
-/** Which slots hold a running concert: `code` for a slice, an encore, a stack review or a restack; `second` for a triage, an encore of one or a masterclass. */
+/** Which slots hold a running concert: `code` for a slice, an encore, a stack review or a restack; `second` for a publish, a triage, an encore of one or a masterclass. */
 export type Slots = { code: boolean; second: boolean };
 
-/** The slots the running concerts of `concerts` fill: one for code, one for a triage or a masterclass. */
+/** The slots the running concerts of `concerts` fill: one for code, one for a publish, a triage or a masterclass. */
 export function busySlots(concerts: readonly Concert[]): Slots {
 	const running = concerts.filter((c) => c.status === "running");
 	return {
@@ -318,10 +331,6 @@ export function startSlice(
 	input: {
 		request: string;
 		risk: Risk;
-		/** What the spec's proof claims, as `claims` takes them; empty for none. */
-		claims?: string;
-		/** The one-way door the planner named; empty for none. */
-		contract?: string;
 		encore?: string;
 		revisionBase?: string;
 		/** The commit a fresh slice is cut at, `main` when absent. */
@@ -342,8 +351,6 @@ export function startSlice(
 			input.request,
 			"--revises",
 			revisionBase ? `${revisionBase}^!` : "",
-			...(input.claims ? ["--claims", input.claims] : []),
-			...(input.contract ? ["--contract", input.contract] : []),
 			// Tests come first only on the first build: an encore's change already holds them.
 			...(input.encore ? ["-c", "classics.build.testFirst=false"] : []),
 		],
@@ -353,6 +360,46 @@ export function startSlice(
 				? [`area-${area}`]
 				: []),
 		],
+		...named(tick, issue),
+	});
+}
+
+/**
+ * Starts the publish of `issue`'s landed `commit`, written from the files a build concert left, under its risk's preset
+ * (`risk` is the triaged one). Returns its id.
+ */
+export function startPublish(
+	tick: Tick,
+	issue: Issue,
+	input: {
+		commit: string;
+		risk: Risk;
+		/** The build's `spec` and `upheld` files, its last `review` file when one ruled and its builder `brief` as JSON. */
+		files: { spec: string; upheld: string; review?: string; brief?: string };
+		/** What the spec's proof claims, as `claims` takes them; empty for none. */
+		claims?: string;
+		/** The one-way door the planner named; empty for none. */
+		contract?: string;
+	},
+) {
+	const { files } = input;
+	return startConcert(tick, {
+		kind: PUBLISH,
+		what: `publish of #${issue.number}`,
+		cut: input.commit,
+		params: [
+			"--revs",
+			`${input.commit}^!`,
+			"--spec",
+			files.spec,
+			"--upheld",
+			files.upheld,
+			...(files.review ? ["--review", files.review] : []),
+			...(files.brief ? ["--brief", files.brief] : []),
+			...(input.claims ? ["--claims", input.claims] : []),
+			...(input.contract ? ["--contract", input.contract] : []),
+		],
+		presets: [riskOf(issue, input.risk)],
 		...named(tick, issue),
 	});
 }

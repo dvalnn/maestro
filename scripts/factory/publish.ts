@@ -1,4 +1,5 @@
-// Landing a slice's change as its PR to `main` (factory.md, Rules, Landing and PRs).
+// Landing a slice's change and showing it as its PR to `main`, once its publish settles (factory.md, Rules, Landing and
+// PRs).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -11,7 +12,7 @@ import {
 } from "../../.maestro/forge";
 import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
-import { isSlice, startLandingCheck, tourOf } from "./concerts";
+import { isPublish, isSlice, startLandingCheck, tourOf } from "./concerts";
 import type { Concert, Report, Spend } from "./maestro";
 import { riskOf, stateOf } from "./pick";
 import {
@@ -25,6 +26,7 @@ import {
 	type Proof,
 	type ProofResult,
 	type ProofRow,
+	type Publish,
 	pullBody,
 	specCommentOf,
 	unresolvedOf,
@@ -66,7 +68,8 @@ async function closeWorkspace(tick: Tick, dir: string, name: string) {
 /**
  * Runs `work` in a fresh jj workspace `factory-i<number>` of issue `number`, at
  * `$XDG_CACHE_HOME/maestro-factory/i<number>`, on revision `base`, then forgets and removes it; undefined when it
- * halted, keeping the workspace for the next tick to replace once the halt closes.
+ * halted, keeping the workspace for the next tick to replace once the halt closes. A halt of `settling` the publish of an
+ * already landed slice says so, not that the landing failed.
  */
 async function inWorkspace<T>(
 	tick: Tick,
@@ -74,6 +77,7 @@ async function inWorkspace<T>(
 	base: string,
 	id: string,
 	work: (dir: string) => Promise<T>,
+	settling = false,
 ) {
 	const name = `factory-i${number}`;
 	const dir = join(tick.cache, `i${number}`);
@@ -84,8 +88,12 @@ async function inWorkspace<T>(
 	} catch (error) {
 		await halt(
 			tick,
-			`landing of #${number} failed`,
-			`The slice concert \`${id}\` of #${number} did not land from the workspace \`${dir}\`:`,
+			settling
+				? `publish of #${number} failed`
+				: `landing of #${number} failed`,
+			settling
+				? `The slice of #${number}, built by \`${id}\`, landed, but its publish did not push or open its PR from the workspace \`${dir}\`:`
+				: `The slice concert \`${id}\` of #${number} did not land from the workspace \`${dir}\`:`,
 			message(error),
 			"Look at the workspace first: closing this issue lets the next tick replace it with a fresh one.",
 		);
@@ -254,11 +262,34 @@ export async function retitleBatch(tick: Tick, split: Split) {
 	await tick.forge.editPull(pull.number, title, pull.body);
 }
 
-/** What each slice concert of `tour` spent, oldest first, the one still running left out. */
+/**
+ * What each slice concert of `tour` spent, oldest first, the one still running left out. A publish that settled adds
+ * its spend to the slice it follows, so a row covers the writer and the prover too.
+ */
 async function spendOf(tick: Tick, tour: readonly Concert[]) {
-	const slices = tour.filter((c) => isSlice(c) && c.status !== "running");
-	return Promise.all(slices.reverse().map((c) => tick.maestro.spend(c.id)));
+	const done = tour
+		.filter((c) => (isSlice(c) || isPublish(c)) && c.status !== "running")
+		.reverse();
+	const spends = await Promise.all(done.map((c) => tick.maestro.spend(c.id)));
+	const rows: Spend[] = [];
+	done.forEach((c, i) => {
+		const spent = spends[i] as Spend;
+		const last = rows.at(-1);
+		if (!isPublish(c)) rows.push(spent);
+		else if (last) rows[rows.length - 1] = withSpend(last, spent);
+	});
+	return rows;
 }
+
+/** `row` with the time and tokens of `extra` added. */
+const withSpend = (row: Spend, extra: Spend): Spend => ({
+	...row,
+	elapsedMs: row.elapsedMs + extra.elapsedMs,
+	input: row.input + extra.input,
+	output: row.output + extra.output,
+	cacheRead: row.cacheRead + extra.cacheRead,
+	cacheWrite: row.cacheWrite + extra.cacheWrite,
+});
 
 const GUARDS_FILE = "guards.json";
 
@@ -359,8 +390,8 @@ function proofOf(dir: string): Proof {
 }
 
 /**
- * The PR text of `issue`'s slice, with its `report` and the `spend` of its concerts (factory.md, Rules, Landing and
- * PRs: PRs).
+ * The PR text of `issue`'s slice, with its `report`, the build's merged with its publish's, and the `spend` of its
+ * concerts (factory.md, Rules, Landing and PRs: PRs).
  */
 function pullText(
 	issue: Issue,
@@ -540,10 +571,10 @@ async function record(
 }
 
 /**
- * A landing that applied cleanly: the PR it opened, or the merge that failed `just check`; else that the slice conflicts
- * with the base it landed on.
+ * A landing that applied cleanly: the `commit` it made, or the merge that failed `just check`; else that the slice
+ * conflicts with the base it landed on.
  */
-type Landed = { pull: number } | { failed: CheckFailure } | "conflicted";
+type Landed = { commit: string } | { failed: CheckFailure } | "conflicted";
 
 /** A slice whose merge onto `main` failed `just check`: the `commit` of the merge and the `output` tail. */
 type CheckFailure = { commit: string; output: string };
@@ -582,32 +613,30 @@ async function checkMerge(
 }
 
 /**
- * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, and
- * publishes it on `base`, force-pushing the branch onto the open PR. When `base` moved since the slice was cut, it
- * checks the merge in a sandboxed concert first and returns the failure instead of publishing.
- * @throws Error when a revision does not apply.
+ * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, on `base`.
+ * When `base` moved since the slice was cut, it checks the merge in a sandboxed concert first and returns the failure.
+ * @throws Error when a revision does not apply, or the spec holds no subject.
  */
 async function landIn(
 	tick: Tick,
 	entry: Entry,
 	id: string,
-	report: Report,
 	dir: string,
 	base: string,
-	split: Split | undefined,
 ): Promise<Landed> {
 	const { issue, data } = entry;
+	const subject = data.result?.spec?.subject;
+	if (subject === undefined) throw new Error(`#${issue.number} holds no spec`);
 	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
 	const tour = await tick.maestro.concerts(
 		tourOf(tick.milestone, issue.number),
 	);
-	const text = pullText(issue, data, report, await spendOf(tick, tour));
 	if ((await tick.maestro.apply(id, dir)) === "conflicted") {
 		if (data.revisionBase)
 			throw new Error(`the revision ${id} conflicts in ${dir}`);
 		return "conflicted";
 	}
-	const message = `${text.title}\n\nRefs: #${issue.number}\n`;
+	const message = `${subject}\n\nRefs: #${issue.number}\n`;
 	const merge = data.revisionBase
 		? await tick.landing.squash(dir, message)
 		: await tick.landing.describe(dir, message);
@@ -617,16 +646,7 @@ async function landIn(
 		if ("failed" in checked) return checked;
 		commit = checked.commit;
 	}
-	const pull = await publish(
-		tick,
-		entry,
-		id,
-		dir,
-		commit,
-		{ ...text, head: branchOf(split?.epic ?? issue.number), base: BASE },
-		split,
-	);
-	return { pull };
+	return { commit };
 }
 
 /**
@@ -741,22 +761,18 @@ export async function reencore(
 }
 
 /**
- * Lands ok slice `id` of `entry` in a fresh workspace on its base (`main`, or its split's PR head), then records its
- * PR; a fresh slice that conflicts with it goes back to `ready-for-agent` for an encore, as does one whose merge onto
- * `main` failed `just check`. False when it halted, keeping the workspace.
+ * Lands ok slice `id` of `entry` in a fresh workspace on its base (`main`, or its split's PR head) and records its
+ * commit as the `publish` the ticket waits on, in `in-progress`; a fresh slice that conflicts with it goes back to
+ * `ready-for-agent` for an encore, as does one whose merge onto `main` failed `just check`. False when it halted,
+ * keeping the workspace.
  */
-export async function land(
-	tick: Tick,
-	entry: Entry,
-	id: string,
-	report: Report,
-) {
+export async function land(tick: Tick, entry: Entry, id: string) {
 	const { issue, data } = entry;
 	const split = await splitOf(tick, issue);
 	const base =
 		data.revisionBase ?? (await startOf(tick, issue.number, split)).base;
 	const landed = await inWorkspace(tick, issue.number, base, id, (dir) =>
-		landIn(tick, entry, id, report, dir, base, split),
+		landIn(tick, entry, id, dir, base),
 	);
 	if (landed === undefined) return false;
 	if (landed === "conflicted")
@@ -768,7 +784,104 @@ export async function land(
 			base,
 		);
 	if ("failed" in landed) await reencore(tick, entry, id, landed.failed);
-	else await record(tick, entry, id, landed.pull, report.upheld);
+	else await recordLanding(tick, entry, id, landed.commit);
+	return true;
+}
+
+/** Writes `entry`'s landed `commit` of slice `id` back as the `publish` it waits on, still `in-progress`. */
+async function recordLanding(
+	tick: Tick,
+	{ issue, data }: Entry,
+	id: string,
+	commit: string,
+) {
+	await writeSpec(tick, issue.number, "in-progress", {
+		...data,
+		concert: id,
+		publish: { commit, build: id },
+	});
+	tick.say(
+		`#${issue.number}'s slice landed as ${commit.slice(0, 12)}, to publish`,
+	);
+}
+
+/**
+ * Routes the settled publish `published.concert` of `entry`'s landed slice, or with none the build's report alone:
+ * pushes the landed commit from a reopened workspace, opens or rewrites its PR from the build's report and the
+ * publish's, answers a revision's reviewers, arms a low PR, then records the ticket `in-review`. A publish that did not
+ * settle ok, or that maestro no longer holds, leaves the body to the tick's data; it spends no attempt and halts
+ * nothing. Does nothing while the publish runs; false when the push or the PR halted, keeping the workspace
+ * (factory.md, Rules, Landing and PRs).
+ */
+export async function settlePublish(
+	tick: Tick,
+	entry: Entry,
+	published: Publish,
+) {
+	const { concert, build } = published;
+	if (concert && (await running(tick, concert))) return true;
+	const result =
+		concert && (await tick.maestro.has(concert))
+			? await tick.maestro.result(concert)
+			: undefined;
+	const shown =
+		concert && result?.status === "ok"
+			? await tick.maestro.report(concert)
+			: undefined;
+	const built = await tick.maestro.report(build);
+	return pullOfBuild(tick, entry, published, {
+		...built,
+		pr: shown?.pr,
+		seen: shown?.seen,
+		guards: shown?.guards,
+		proof: shown?.proof,
+	});
+}
+
+/** Whether `concert` runs, listed in the tick's window or, past it, among every running concert. */
+async function running(tick: Tick, concert: string) {
+	const listed = tick.concerts.find((c) => c.id === concert);
+	if (listed) return listed.status === "running";
+	return (await tick.maestro.running()).some((c) => c.id === concert);
+}
+
+/**
+ * Pushes `entry`'s landed commit and opens or rewrites its PR from `report`, the build's with a publish's `pr`, `seen`,
+ * `guards` and `proof`, and records it.
+ */
+async function pullOfBuild(
+	tick: Tick,
+	entry: Entry,
+	{ build, commit }: Publish,
+	report: Report,
+) {
+	const { issue, data } = entry;
+	// The ticket's own tour, since the tick's window may no longer hold the slices of a long one.
+	const tour = await tick.maestro.concerts(
+		tourOf(tick.milestone, issue.number),
+	);
+	const text = pullText(issue, data, report, await spendOf(tick, tour));
+	const split = await splitOf(tick, issue);
+	const head = branchOf(split?.epic ?? issue.number);
+	const pull = await inWorkspace(
+		tick,
+		issue.number,
+		commit,
+		build,
+		(dir) =>
+			publish(
+				tick,
+				entry,
+				build,
+				dir,
+				commit,
+				{ ...text, head, base: BASE },
+				split,
+			),
+		true,
+	);
+	if (pull === undefined) return false;
+	await record(tick, entry, build, pull, report.upheld);
 	return true;
 }
 

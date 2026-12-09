@@ -7,14 +7,9 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import {
-	type ArtifactRef,
-	type CodeContext,
-	reject,
-	type Settled,
-} from "@maestro/sdk";
+import { type ArtifactRef, type CodeContext, reject } from "@maestro/sdk";
 import { proving } from "./shared";
-import { checksOf, requirePatch } from "./slice";
+import { requirePatch } from "./slice";
 import { call, classics, maestro, scratch, targetRepo } from "./testing/stub";
 
 const finding = (id: string) => ({
@@ -59,7 +54,6 @@ const LENSES: Record<string, Runtime> = {
 	"classics/top-lens": ["claude", "claude-opus-5-5", "medium"],
 	"classics/cross-lens": ["pi", "github-copilot/gpt-6.2-sol", "medium"],
 };
-const WRITER: Runtime = ["claude", "claude-sonnet-5-5", "high"];
 
 /** The runtime of each profile a risk preset seats, as `.maestro/presets/<risk>.yaml` and the config set it. */
 const seated: [string, Record<string, Runtime>][] = [
@@ -71,7 +65,6 @@ const seated: [string, Record<string, Runtime>][] = [
 			"classics/deep-lens": ["pi", "github-copilot/gpt-6.1-terra", "medium"],
 			"classics/builder": ["claude", "claude-haiku-5-5", "medium"],
 			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
-			writer: WRITER,
 		},
 	],
 	[
@@ -83,7 +76,6 @@ const seated: [string, Record<string, Runtime>][] = [
 			"classics/builder": ["claude", "claude-sonnet-5-5", "medium"],
 			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
 			"classics/tester": ["pi", "github-copilot/gpt-6.1-terra", "medium"],
-			writer: WRITER,
 		},
 	],
 	[
@@ -95,7 +87,6 @@ const seated: [string, Record<string, Runtime>][] = [
 			"classics/builder": ["claude", "claude-opus-5-5", "medium"],
 			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
 			"classics/tester": ["pi", "github-copilot/gpt-6.2-sol", "medium"],
-			writer: WRITER,
 		},
 	],
 ];
@@ -196,7 +187,7 @@ test.each([
 	["medium", true, undefined],
 	["high", true, "large"],
 ])(
-	"under --preset %s, a tester is composed: %s, the build extends its lane, and the writer and the lenses read the build's spec; the review's floor is %s",
+	"under --preset %s, a tester is composed: %s, the build extends its lane, and the lenses read the build's spec; the review's floor is %s",
 	async (risk, tested, floor) => {
 		const { nodes, edges } = await composed([risk]);
 		const ids = nodes.map((n) => n.id);
@@ -205,7 +196,6 @@ test.each([
 		expect(from(edges, "build/build", "lane")).toEqual(buildLane);
 		expect(ids).toContain("build/build");
 		const spec = [{ node: "build/spec", port: "file" }];
-		expect(from(edges, "writer", "spec")).toEqual(spec);
 		const lenses = ids.filter((id) => /tiered_review\/[^/]+\/lens$/.test(id));
 		expect(lenses.length).toBeGreaterThan(0);
 		expect(lenses.map((id) => from(edges, id, "spec"))).toEqual(
@@ -231,139 +221,45 @@ test("with only the stub preset, no tester is composed", async () => {
 	expect(nodes.map((n) => n.id)).not.toContain("build/tester");
 });
 
-test.each(["--risk", "--tier", "--max-fixes", "--max-repairs"])(
-	"slice refuses %s as an unknown flag",
-	async (flag) => {
-		const ran = await call([...(await slice("compose", "low")), flag, "1"]);
-		expect(ran.code).toBe(2);
-		expect(ran.out).toContain(`unknown flag ${flag}`);
-	},
-);
+test.each([
+	"--risk",
+	"--tier",
+	"--max-fixes",
+	"--max-repairs",
+	"--claims",
+	"--contract",
+])("slice refuses %s as an unknown flag", async (flag) => {
+	const ran = await call([...(await slice("compose", "low")), flag, "1"]);
+	expect(ran.code).toBe(2);
+	expect(ran.out).toContain(`unknown flag ${flag}`);
+});
 
 test.each([
-	[[], ["guards", "patches", "review", "seen", "spec"]],
-	[
-		["--revises", "HEAD^!"],
-		["guards", "patches", "review", "revised", "seen", "spec"],
-	],
+	[[], 0],
+	[["--revises", "HEAD^!"], 1],
 ])(
-	"under --revises, the writer and the result node take the prior patches: flags %j attach %j, and the result is told how many lenses delivered and leaves the count as an output; both read the checks' outputs",
-	async (flags, attached) => {
+	"under flags %j, the result node takes the prior patches %j times, is told how many lenses delivered and leaves the count, the last review, the spec and the brief as outputs, and no writer or check is composed",
+	async (flags, revised) => {
 		const { nodes, edges } = await composed(["low"], ...flags);
-		expect(from(edges, "result", "revised")).toEqual(
-			from(edges, "writer", "revised"),
-		);
-		expect(from(edges, "result", "revised").length).toBe(
-			attached.includes("revised") ? 1 : 0,
-		);
+		expect(from(edges, "result", "revised").length).toBe(revised);
 		expect(from(edges, "result", "delivered")).toEqual([
 			{ node: "fix_until_clean/fixes", port: "delivered" },
 		]);
-		expect(nodes.find((n) => n.id === "result")?.out).toHaveProperty(
-			"delivered",
-		);
-		expect(nodes.find((n) => n.id === "result")?.out).toHaveProperty("seen");
-		expect(nodes.find((n) => n.id === "result")?.out).toHaveProperty("guards");
 		// The last round's review reaches the result, which leaves it as an output.
 		expect(from(edges, "result", "review")).toEqual([
 			{ node: "fix_until_clean/fixes", port: "review" },
 		]);
-		expect(nodes.find((n) => n.id === "result")?.out).toHaveProperty("review");
-		// Against the lane's base, and under --revises against the base of the PR revised.
-		for (const [id, recipe] of [
-			["seen", "pictures"],
-			["guarded", "guards"],
-		]) {
-			expect(JSON.stringify(nodes.find((n) => n.id === id))).toContain(
-				flags.length
-					? `"env":{"REVISES":"HEAD^!"},"run":"just ${recipe} \\"$MAESTRO_CHECK_OUTPUT\\" \\"$(git rev-list --reverse \\"$REVISES\\" | head -n 1)^\\""`
-					: `just ${recipe} \\"$MAESTRO_CHECK_OUTPUT\\" \\"$MAESTRO_LANE_BASE\\"`,
-			);
-		}
-		// The writer reads the same review, for the requirements it counts as met.
-		expect(from(edges, "writer", "review")).toEqual(
-			from(edges, "result", "review"),
-		);
-		// `seen` and `guarded` read the lane the writer reads, and run though the review rejected.
-		for (const id of ["seen", "guarded"]) {
-			expect(from(edges, id, "lane")).toEqual(from(edges, "writer", "lane"));
-			expect(
-				edges.some((e) => e.to.node === id && e.tolerate === "rejected"),
-			).toBe(true);
-		}
-		const writer = nodes.find((n) => n.id === "writer");
-		expect(Object.keys(writer?.config.attachments ?? {}).sort()).toEqual(
-			attached,
-		);
-		// The writer waits on the checks, so it reads what they measured.
-		expect(from(edges, "checks", "seen")).toEqual([
-			{ node: "seen_settled", port: "value" },
+		expect(from(edges, "result", "spec")).toEqual([
+			{ node: "build/spec", port: "file" },
 		]);
-		expect(from(edges, "checks", "guarded")).toEqual([
-			{ node: "guarded_settled", port: "value" },
-		]);
-		for (const port of ["seen", "guards"]) {
-			expect(from(edges, "writer", port)).toEqual([{ node: "checks", port }]);
-		}
-		for (const port of ["seen", "guards", "proof"]) {
-			expect(from(edges, "result", port)).toEqual([{ node: "checks", port }]);
-		}
-	},
-);
-
-test.each([
-	[["--contract", "the harness value"], true],
-	[[], false],
-])(
-	"with flags %j, the writer is relayed the planner's one-way door, or none",
-	async (flags, named) => {
-		const { nodes, edges } = await composed(["low"], ...flags);
-		expect(from(edges, "writer", "door")).toEqual(
-			named ? [{ node: "door", port: "file" }] : [],
-		);
-		expect(
-			JSON.stringify(nodes.find((n) => n.id === "door") ?? {}).includes(
-				"the harness value",
-			),
-		).toBe(named);
-	},
-);
-
-test.each([
-	["claims given", ["--claims", "P1 a\nP2 b"], true],
-	// The request's own text never starts a prover: only the claims param does.
-	["none, a Proof heading in the request", [], false],
-])(
-	"with %s, a prover and its check are composed: %s; the prover forks the reviewed lane, the check reads the prover's, and the changeset stays the reviewed lane's",
-	async (_, flags, proved) => {
-		const { nodes, edges, agents } = await composed(
-			["low"],
-			"--request",
-			"#### Proof\n\n- **P1** a\n\n#### Shape\n",
-			...flags,
-		);
+		const out = nodes.find((n) => n.id === "result")?.out ?? {};
+		for (const name of ["delivered", "review", "spec", "brief"])
+			expect(out).toHaveProperty(name);
+		for (const name of ["pr", "seen", "guards", "proof"])
+			expect(out).not.toHaveProperty(name);
 		const ids = nodes.map((n) => n.id);
-		expect(ids.includes("prover")).toBe(proved);
-		expect(ids.includes("proved")).toBe(proved);
-		expect(agents.some((a) => a.profile === "prover")).toBe(proved);
-		expect(nodes.find((n) => n.id === "result")?.out).toHaveProperty("proof");
-		expect(from(edges, "checks", "proved").length).toBe(proved ? 1 : 0);
-		// The writer reads the proof only when a prover ran: an empty one then means a failed run.
-		const writer = nodes.find((n) => n.id === "writer");
-		expect("proof" in (writer?.config.attachments ?? {})).toBe(proved);
-		expect(from(edges, "writer", "proof")).toEqual(
-			proved ? [{ node: "checks", port: "proof" }] : [],
-		);
-		if (!proved) return;
-		expect(from(edges, "proved", "lane")).toEqual([
-			{ node: "prover", port: "lane" },
-		]);
-		expect(from(edges, "changes", "lane")).toEqual(
-			from(edges, "writer", "lane"),
-		);
-		expect(JSON.stringify(nodes.find((n) => n.id === "prover"))).toContain(
-			"P1",
-		);
+		for (const id of ["writer", "seen", "guarded", "prover", "checks"])
+			expect(ids).not.toContain(id);
 	},
 );
 
@@ -487,89 +383,58 @@ test("each config and preset file gives classics/skeptic and classics/consolidat
 	expect(files.flatMap(missingJudgeAttachments)).toEqual([]);
 });
 
-test("requirePatch returns a changeset that holds a patch, the writer's body unchanged, an empty body when the writer failed, the review given or an empty one, and the delivered count, 0 included, and rejects one that holds none; it renders the upheld findings once, grouped by cite", () => {
+test("requirePatch returns a changeset that holds a patch, the spec and the brief it was given, the review given or an empty one, and the delivered count, 0 included, and rejects one that holds none; it renders the upheld findings once, grouped by cite", () => {
 	const made = (...files: string[]) => {
 		const dir = mkdtempSync(join(scratch, "changeset-"));
 		for (const f of files) writeFileSync(join(dir, f), "x");
 		return dir;
 	};
 	const ref = { path: "c", contentHash: "sha256:0" };
-	const pr = { path: "p", contentHash: "sha256:2" };
+	const spec = { path: "s", contentHash: "sha256:1" };
 	const review = { path: "v", contentHash: "sha256:3" };
+	const brief = { summary: "did it", gaps: [] };
 	const ctx = mkdtempSync(join(scratch, "result-"));
 	const upheldFile = join(ctx, "upheld.md");
-	const checks = {
-		seen: { path: "s", contentHash: "sha256:4" },
-		guards: { path: "g", contentHash: "sha256:5" },
-		proof: { path: "f", contentHash: "sha256:6" },
-	};
 	const run = (
 		dir: string,
-		written: Settled<ArtifactRef>[],
 		upheld: Parameters<typeof requirePatch>[0]["upheld"] = [],
 		delivered = 1,
 	) =>
-		requirePatch(
-			{ changeset: ref, upheld, delivered, review, written, ...checks },
-			{
-				path: () => dir,
-				scratch: ctx,
-			} as unknown as CodeContext,
-		);
+		requirePatch({ changeset: ref, upheld, delivered, review, spec, brief }, {
+			path: () => dir,
+			scratch: ctx,
+		} as unknown as CodeContext);
 	const patched = made("base", "0001.patch");
-	expect(run(patched, [{ outcome: "ok", value: pr }])).toEqual({
+	expect(run(patched)).toEqual({
 		changeset: ref,
+		spec,
 		upheld: upheldFile,
 		draft: false,
 		notice: join(ctx, "notice.md"),
-		pr,
 		delivered: 1,
 		review,
 		touched: [],
-		...checks,
+		brief,
 	});
 	expect(readFileSync(join(ctx, "notice.md"), "utf8")).toBe("");
 	expect(readFileSync(upheldFile, "utf8")).toBe("# Upheld findings\n\nNone.\n");
-	const failed = run(patched, [{ outcome: "failed", reason: "x" }]);
-	expect(failed).toEqual({
-		changeset: ref,
-		upheld: upheldFile,
-		draft: false,
-		notice: join(ctx, "notice.md"),
-		pr: join(ctx, "pr.md"),
-		delivered: 1,
-		review,
-		touched: [],
-		...checks,
-	});
-	expect(readFileSync(join(ctx, "pr.md"), "utf8")).toBe("");
-	expect(run(patched, [], [], 0)).toMatchObject({
+	expect(run(patched, [], 0)).toMatchObject({
 		delivered: 0,
 	});
 	// A review no consolidator ruled leaves an empty file.
 	const unruled = requirePatch(
-		{
-			changeset: ref,
-			upheld: [],
-			delivered: 1,
-			written: [],
-			...checks,
-		},
+		{ changeset: ref, upheld: [], delivered: 1, spec },
 		{ path: () => patched, scratch: ctx } as unknown as CodeContext,
 	);
 	expect(unruled).toMatchObject({ review: join(ctx, "review.md") });
 	expect(readFileSync(join(ctx, "review.md"), "utf8")).toBe("");
-	expect(run(made("base"), [])).toEqual(reject("the slice changed nothing"));
+	expect(run(made("base"))).toEqual(reject("the slice changed nothing"));
 
-	run(
-		patched,
-		[],
-		[
-			{ ...finding("F1"), lens: "lens", why: "a.ts:1 shows it" },
-			{ ...finding("F2"), lens: "deep-lens" },
-			{ ...finding("F3"), lens: "deep-lens", cites: "R3" },
-		],
-	);
+	run(patched, [
+		{ ...finding("F1"), lens: "lens", why: "a.ts:1 shows it" },
+		{ ...finding("F2"), lens: "deep-lens" },
+		{ ...finding("F3"), lens: "deep-lens", cites: "R3" },
+	]);
 	expect(readFileSync(upheldFile, "utf8")).toBe(
 		[
 			"# Upheld findings",
@@ -586,46 +451,6 @@ test("requirePatch returns a changeset that holds a patch, the writer's body unc
 			"",
 		].join("\n"),
 	);
-});
-
-test("checksOf passes each check's output on, and an empty directory for one that did not settle ok or, for proof, was not composed", () => {
-	const ctx = mkdtempSync(join(scratch, "checks-"));
-	const ref = (path: string) => ({ path, contentHash: "sha256:7" });
-	const run = (
-		seen: Settled<ArtifactRef>[],
-		guarded: Settled<ArtifactRef>[],
-		proved?: Settled<ArtifactRef>[],
-	) =>
-		checksOf({ seen, guarded, proved }, {
-			scratch: ctx,
-		} as unknown as CodeContext);
-	const ok = (path: string): Settled<ArtifactRef>[] => [
-		{ outcome: "ok", value: ref(path) },
-	];
-	expect(run(ok("s"), ok("g"), ok("p"))).toEqual({
-		seen: ref("s"),
-		guards: ref("g"),
-		proof: ref("p"),
-	});
-	// A rejected check's output is no result, though it carries one.
-	const rejected: Settled<ArtifactRef>[] = [
-		{ outcome: "rejected", value: ref("r"), reason: "x" },
-	];
-	const failed: Settled<ArtifactRef>[] = [{ outcome: "failed", reason: "x" }];
-	expect(run(rejected, ok("g"), failed)).toEqual({
-		seen: join(ctx, "seen"),
-		guards: ref("g"),
-		proof: join(ctx, "proof"),
-	});
-	expect(run(ok("s"), rejected)).toEqual({
-		seen: ref("s"),
-		guards: join(ctx, "guards"),
-		proof: join(ctx, "proof"),
-	});
-	expect(readdirSync(ctx).sort()).toEqual(["guards", "proof", "seen"]);
-	expect(
-		["guards", "proof", "seen"].flatMap((d) => readdirSync(join(ctx, d))),
-	).toEqual([]);
 });
 
 test("requirePatch drafts a change that leaves findings upheld, edits a held path or got no review, naming each reason in its notice, and lists the paths touched", () => {
@@ -648,10 +473,7 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 				...(revised && { revised: { path: "r", contentHash: "sha256:1" } }),
 				upheld,
 				delivered,
-				written: [],
-				seen: none,
-				guards: none,
-				proof: none,
+				spec: none,
 			},
 			{
 				path: (ref: ArtifactRef) => (ref.path === "r" ? earlier : dir),

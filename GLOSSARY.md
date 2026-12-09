@@ -13,8 +13,8 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 
 - [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Fingerprint, Short id, Concert record,
   Node instance, Resume key, Stale instance, Event, Outcome, Node result, Result rule, Metric
-- [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Stack review, Restack, Masterclass, Watermark,
-  Dependency
+- [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Publish, Stack review, Restack, Masterclass,
+  Watermark, Dependency
 - [Authoring](#authoring): Composition, Subcomposition, Params, Ports, Plain value, Ref, Example input set, Code node,
   Pack
 - [Graph](#graph): Graph, IR, Node, Group node, Iteration, Instance name, On error, Host node, Edge, Barrier, Status
@@ -99,6 +99,9 @@ next action. [Home](docs/agents/factory.md)
 **Settle**: A finished concert awaiting routing by the tick. [Home](docs/agents/factory.md#routing-a-settle)
 
 **Slice**: The concert that builds one ticket's change (`.maestro/slice.ts`). [Home](docs/agents/factory.md#build)
+
+**Publish**: The concert that writes the PR for a landed slice's commit (`.maestro/publish.ts`).
+[Home](docs/agents/factory.md#landing-and-prs)
 
 **Stack review**: The concert that reviews a split epic's children as one change (`.maestro/review.ts`).
 [Home](docs/agents/factory.md#build)

@@ -119,6 +119,43 @@ test("a squash folds the change into its parent, even a pushed branch head, desc
 	expect(squashed).not.toBe(top);
 });
 
+test("a landed commit outlives its forgotten workspace and a fetch, and a workspace reopened on it pushes it", async () => {
+	const { dir } = repository();
+	const remote = mkdtempSync(join(tmpdir(), "factory-remote-"));
+	Bun.spawnSync(["git", "init", "--bare", "-q", remote]);
+	jj(dir, "git", "remote", "add", "origin", remote);
+	jj(dir, "git", "push", "--remote", "origin", "--bookmark", "main");
+	const lands = landing(dir, account);
+	const work = join(mkdtempSync(join(tmpdir(), "factory-ws-")), "i7");
+	await lands.open(work, "factory-i7", "main");
+	writeFileSync(join(work, "d"), "d\n");
+	const described = await lands.describe(work, "feat: x");
+	await lands.close(work, "factory-i7");
+	await lands.fetch();
+	expect(await lands.commit(described)).toBe(described);
+	expect(
+		jj(
+			dir,
+			"log",
+			"--no-graph",
+			"-T",
+			"commit_id",
+			"-r",
+			`${described} & ::visible_heads()`,
+		),
+	).toBe(described);
+	await lands.open(work, "factory-i7", described);
+	const pushed = Bun.spawnSync(
+		["git", "push", remote, `${described}:refs/heads/maestro-tm/i7`],
+		{ cwd: work },
+	);
+	expect(pushed.exitCode).toBe(0);
+	const head = Bun.spawnSync(["git", "rev-parse", "maestro-tm/i7"], {
+		cwd: remote,
+	});
+	expect(head.stdout.toString().trim()).toBe(described);
+});
+
 test("with a signing key set, a described commit is signed", async () => {
 	const { dir } = repository();
 	const lands = landing(dir, account, keyFile());

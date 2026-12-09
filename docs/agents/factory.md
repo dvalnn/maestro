@@ -5,9 +5,10 @@ For the owner and agents looking up how the tour manager moves a ticket and what
 The Maestro Tour Manager ("tour manager") is maestro in factory mode, and the name it signs on a ticket. A **tick**, one
 run of `scripts/factory` (install and flags in its `README.md`), reads the forge, routes whatever a finished concert
 left, and starts at most one next action. A concert that has finished and awaits routing is a **settle**. A **slice** is
-the concert that builds one ticket's change (`.maestro/slice.ts`); a **stack review** reviews a split epic's children as
-one change (`.maestro/review.ts`). A **restack** replays a batch PR's commits onto a newer `main`
-(`.maestro/restack.ts`). A **masterclass** is the concert that gathers lessons from settled concerts.
+the concert that builds one ticket's change (`.maestro/slice.ts`). A **publish** writes its PR from the landed commit
+(`.maestro/publish.ts`). A **stack review** reviews a split epic's children as one change (`.maestro/review.ts`). A
+**restack** replays a batch PR's commits onto a newer `main` (`.maestro/restack.ts`). A **masterclass** is the concert
+that gathers lessons from settled concerts.
 
 ## State machine
 
@@ -17,7 +18,7 @@ The actors:
 
 - **owner**: the human, or forge-bot acting for them.
 - **tick**: the script, as its own account `maestro-tm`, apart from forge-bot, the sessions' account.
-- **triage**, **slice**, **masterclass**: the concerts the tick performs; the tick routes their outcome.
+- **triage**, **slice**, **publish**, **masterclass**: the concerts the tick performs; the tick routes their outcome.
 - **auto-merge**: the forge, on a low-risk PR the tick armed.
 
 Bold edges are the owner's moves, dashed ones park a ticket for an answer, gold states wait on the owner, green is done.
@@ -133,7 +134,8 @@ flowchart TD
     SR -->|none| E{"encore?"}
     E -->|none| SL{"build?"}
     SL -->|none| Q{"second slot free?"}
-    Q -->|yes| MO{"overdue masterclass?"}
+    Q -->|yes| PB{"publish?"}
+    PB -->|none| MO{"overdue masterclass?"}
     Q -->|no| X(["none started"])
     MO -->|none| TR{"triage?"}
     TR -->|none| MC{"due masterclass?"}
@@ -141,6 +143,7 @@ flowchart TD
     SR -->|starts| S(["one started"])
     E -->|starts| S
     SL -->|starts| S
+    PB -->|starts| S
     MO -->|starts| S
     TR -->|starts| S
     MC -->|starts| S
@@ -158,6 +161,7 @@ flowchart TD
     M -->|no| K{"concert"}
     K -->|triage| TR[["triage"]]
     K -->|slice| SL[["slice"]]
+    K -->|publish| PU["open the PR ⁴"]
     K -->|"stack review"| SV[["stack review"]]
     K -->|restack| RS["push, or wait by hand ³"]
     K -->|masterclass| PR["needs-approval ²"]
@@ -168,6 +172,7 @@ flowchart TD
 2. One issue per proposal, a slice's obstacles and sightings among what it merges (Rules, Masterclass).
 3. An ok restack is checked and pushed as the batch PR's commits; any other leaves the PR for a rebase by hand (Rules,
    Build: Restack).
+4. Whatever its outcome: the ticket moves to `in-review` (Rules, Landing and PRs: PRs).
 
 A triage:
 
@@ -189,7 +194,7 @@ A slice:
 ```mermaid
 flowchart TD
     O{"outcome"}
-    O -->|ok| LAND["land ¹"] --> IR["in-review"]
+    O -->|ok| LAND["land ¹"] --> PU[["publish ⁵"]] --> IR["in-review"]
     LAND -.->|"check fails ⁴"| RA
     O -->|"rejected ²"| A{"attempts left?"}
     A -->|yes| RA["ready-for-agent"]
@@ -207,6 +212,7 @@ flowchart TD
 3. Rules, Build: Blocked.
 4. `just check` failed on the slice merged onto a moved `main`: an encore, no attempt spent (Rules, Build: Encore;
    Landing and PRs: Landing).
+5. The ticket stays `in-progress` until the publish settles (Rules, Landing and PRs: PRs).
 
 A stack review (Rules, Build: Stack review):
 
@@ -235,18 +241,19 @@ flowchart TD
   re-triage keeps the approved spec (Rules, Build: Stale spec), then merges as medium does. The owner merges by
   fast-forward, as `main` takes signed commits only. A split's batch PR arms only once its stack review clears it
   (Rules, Build: Stack review).
-- **One concert per slot.** The code slot holds a slice, its encore, a stack review or a restack; the second, a triage,
-  its encore or a masterclass. The tick routes and syncs on every run, then starts a concert only in a free slot. A
-  running concert holds its slot however many newer concerts of other kinds there are. A busy code slot skips the whole
-  build step, Stale spec bounces and dependency queueing included; a busy second slot skips triage and masterclass. An
-  issue whose own concert runs is neither triaged nor built, and that concert is routed once it settles. A masterclass
-  is routed and retried as Masterclass says.
+- **One concert per slot.** The code slot holds a slice, its encore, a stack review or a restack. The second holds a
+  publish, a triage, its encore or a masterclass. The tick routes and syncs on every run, then starts a concert only in
+  a free slot. A running concert holds its slot however many newer concerts of other kinds there are. A busy code slot
+  skips the whole build step, Stale spec bounces and dependency queueing included; a busy second slot skips publish,
+  triage and masterclass. An issue whose own concert runs is neither triaged nor built, and that concert is routed once
+  it settles. A masterclass is routed and retried as Masterclass says.
 - **Pick order.** Rebase a PR that fell behind `main` first, as it needs no slot (Build: Behind main); a conflicting
   batch PR's restack starts there. Then finish work: a stack review, then an encore of a PR with changes requested, then
-  a build, then an overdue masterclass, then triage, then a due masterclass (Rules, Masterclass). A tick that routes a
-  settle still starts one concert in a free slot. The next run fills the other slot. Within builds and within triage, an
-  issue the owner pinned on the forge comes first, in pinned order, then the rest oldest first. A build or a triage
-  skips a ticket with an open dependency, a pinned one included (Rules, Build: Dependencies).
+  a build, then, in the second slot, a publish, an overdue masterclass, then triage, then a due masterclass (Rules,
+  Masterclass). A tick that routes a settle still starts one concert in a free slot. The next run fills the other slot.
+  Within builds and within triage, an issue the owner pinned on the forge comes first, in pinned order, then the rest
+  oldest first. A build or a triage skips a ticket with an open dependency, a pinned one included (Rules, Build:
+  Dependencies).
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage that fails, does not start or gives a malformed output: the ticket keeps its state and is triaged again;
   - a build, a stack review, a restack or a masterclass that does not start;
@@ -360,15 +367,15 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
 - **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is. For
   what no lane can reach, it names up to two hand runs in By hand instead, which no prover runs.
   `.maestro/triage/prompts/planner.md` owns what makes a claim.
-  - With claims, the slice composes a `prover` after the last review and a `proved` check, tolerated as `seen` and
-    `guarded` are. The prover works on a fork of the reviewed lane, so `.proof/` never enters the changeset.
+  - With claims, the publish composes a `prover` and a `proved` check, tolerated as `seen` and `guarded` are. The prover
+    works on a fork of the landed commit's lane, so `.proof/` never enters the changeset.
   - It writes `.proof/prove.sh`. The `base` file of the changeset attached to it names the base commit, from which it
     builds a base tree to test the script on.
   - `proved` runs `sh .proof/prove.sh <base tree> <lane> <out>` by shell lines of its own, none from the lane's
-    justfile. On a revision the base is the revised PR's own.
+    justfile. The base is the landed commit's parent, which on a revision is the revised PR's own.
   - The result's `proof` directory holds a `<n>.json` per claim and a `scripts` directory of the script files. It is
     empty when the check did not settle ok or none was composed.
-  - `.maestro/prove.ts` runs the same prover and check on a range of commits.
+  - `.maestro/prove.ts` runs the same prover and check on a range of commits, as `.maestro/publish.ts` runs them.
 - **Dependencies.** A dependency is a forge "blocked by" link, a split's children or not, that sets triage and build
   order: a spec is written, and built, against real `main`. Triage skips an intake ticket while any of its dependencies
   is open, and a build skips a ready ticket while any is open. A dependency is freed when it closes, merged or not, or
@@ -426,6 +433,10 @@ flowchart TD
     (Restack). A tip retried builds as a revision of the PR head, folded into it. A landed child that is not the tip is
     not built again, since that would drop the later commits, and each tick says so. Once its stack review clears it and
     every child on it is low, the PR is armed (Stack review); the owner merges any other.
+
+  - **Batch publish.** While a child's publish runs, the batch's other children take no review, rebase or rebuild. The
+    settle force-pushes a commit built on the PR's head as it stands. That would undo a review's revision, a rebase or a
+    rebuild made in between.
 
   - **Behind main.** A tick rebases the PR to `main` of the oldest `in-review` ticket whose head `main` is no ancestor
     of. The merge onto `main` must have no conflict. An encore must have nothing to start for it: no changes requested,
@@ -527,7 +538,9 @@ flowchart TD
 - **Landing.** An ok slice lands in a fresh jj workspace on the tick's `main` commit, or on its `revisionBase` for a
   revision: `maestro cs apply`, then `jj describe` with the spec's subject and `Refs: #N`, or for a revision `jj squash`
   into the `revisionBase` with that description. A split's child cuts and lands on the head of the split's open PR, else
-  on `main`. Once the PR is open the ticket moves to `in-review` and the workspace is removed.
+  on `main`. The tick records the commit as the ticket's `publish`, the ticket staying `in-progress`, and the workspace
+  is removed. It pushes nothing: jj keeps the commit, and the branch and PR take it when the publish settles (PRs). A
+  tick cut before the record lands the slice again.
   - **Check.** A fresh slice is checked first when its cut commit differs from the landing base or cannot be read. After
     the apply the landing describes the merge, then starts a landing check concert on the ticket's tour. It performs
     `.maestro/landing-check.ts` from the tree of the tick's `main`, with its lane cut at the merge commit through
@@ -536,7 +549,7 @@ flowchart TD
   - The tour manager never runs a slice's code on its own host. It installs only in trees of `main`. The check runs in a
     lane's sandbox.
   - A settle `ok` whose changeset holds a patch applies what fmt and lint wrote to the merge. The landing describes the
-    merge again and pushes that commit. A settle `failed`, or a check that does not start, halts and keeps the
+    merge again and records that commit. A settle `failed`, or a check that does not start, halts and keeps the
     workspace.
   - A settle `rejected` opens no PR. The merge commit is kept as `revisionBase`. The ticket moves to `ready-for-agent`
     for an encore (Build: Encore, Check on main). Its attempts are kept. The tail of the check's logs, else the settle's
@@ -548,40 +561,60 @@ flowchart TD
   `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.
   The ticket moves to `ready-for-agent` and spends no attempt. Its encore is fed `## Conflict with main` and lands
   folded into the `revisionBase`. The PR it opens anew gets no revision comment.
-- **PRs.** One commit per ticket, pushed by `maestro-tm` over HTTPS as `maestro-tm/i<n>`, replacing what the branch
-  held, titled with the spec's subject, to `main`. A split's children share one PR, the batch, on `maestro-tm/i<epic>`,
-  titled with the epic's title, one commit per child in `filed` order. Its body holds a section per landed child, in
-  that order, under a `<!-- batch #N -->` marker. A section is what a lone PR would show, `Closes #N` included. Each
-  landing rewrites its own and keeps the others. The batch is a draft while a child has yet to land or close, any
-  landing was a draft, or its stack review holds it. Once it is not, it is armed when every landed child is low: the
-  owner merges any other. The slice's writer writes the body for the owner, in the form
-  `.maestro/slice/prompts/writer.md` gives. It holds a Verdict, a Shape view with the merge line, and the requirements
-  or the builder's gaps folded. The tick shows at most 40 visible lines of it and folds the sections past that under
-  "More from the writer". The first section stays even when it alone passes 40. The slice takes the planner's contract
-  as `--contract`, and the writer's merge line names it as the one-way door. Below the body the tick adds a risk line.
-  It adds the contract as the one-way door when the writer's merge line does not call it one-way. Above that line the
-  tick adds a tests line, with no model. The slice's `guarded` step runs `just guards`, which runs the tests the change
-  adds or edits on this tree and on the base's source. The line counts those that fail on the base and pass here, and
-  counts those that do not load on the base. It names the new ones that pass on both, which guard nothing, up to three.
-  A fold lists every test by group. Then come folds it computes from the concert's record. They are the findings left
-  upheld after the last fix round, the plan held against the change, the review's agents with their runtime and how each
-  settled, and the spend. The spend is a row per slice concert of the ticket's tour, a build or an encore as its record
-  says, then a total. `Closes #N` with the `Relates to` links comes last. The plan fold names the paths the spec's
-  `touches` planned that the change left alone, and those it touches unplanned. Tests, the transcripts they write,
-  `test-support.ts` files and files under `fixtures/` are left out of the unplanned: the tester chooses them. A
-  transcript the change moved and the writer did not place shows under "What the user sees", after the proof when the
-  spec has claims. The slice's `seen` step, not the writer, runs `just pictures` in the review's sandbox, against the
-  PR's base on a revision too. The tick attaches each picture, one at a time, and shows the diffs. A picture the forge
-  refuses is left out with its reason and never costs the landing. A writer that fails costs the build nothing: the tick
-  builds the body from its data alone, with the upheld findings folded under `Findings` and no gaps. A PR is a draft,
-  opened with the `WIP: ` title prefix, which Forgejo treats as a draft and refuses to merge, when the review left
-  findings upheld, no lens delivered a review, or the change, or an earlier round of the same PR, edits
-  `docs/rulings.md` or `docs/adr/`. The slice's result node decides it and writes the notice that opens the body, a line
-  per reason, which the writer does not write. A draft is never armed. Every landing, an encore's included, rewrites the
-  title and body of the PR already open on the branch, so an encore that clears the draft drops the prefix. A revision's
-  landing onto a PR already open then comments on the PR that it was revised, by which concert, with the conflicts it
-  resolved, and asks each official reviewer who requested changes on the PR to review it again, before the ticket moves
-  to `in-review`, so a tick cut in between lands and answers again.
+- **Publish.** The slice leaves the change, not its PR.
+  - Once the tick has recorded the landed commit, it starts a publish on it in the second slot, on the ticket's tour.
+  - It performs `.maestro/publish.ts` with `--revs <commit>^!`, the ticket's risk as `--preset`, then the tick's own.
+  - The ticket stays `in-progress`. Its `publish` holds the commit, the build concert and, once started, the publish.
+  - A busy second slot, or a tick cut after the record, leaves the commit recorded with no publish. A later run starts
+    it. A publish started before a tick was cut is found on the ticket's tour by its commit, and routed.
+  - A build that left no files to write from opens the PR from its own report, with no publish. A slice started before
+    publishes were concerts leaves none.
+  - The slice hands its publish the files it left: its `spec`, its `upheld` findings as Markdown and its last review,
+    when one ruled. It hands the builder's brief too.
+  - The tick adds the spec's claims as `--claims` and the planner's contract as `--contract`.
+  - The publish runs the prover, `seen` and `guarded` on the commit's base, then the writer.
+  - The writer reads the commit's patches, which are the whole PR. The spend of both concerts counts in the build's row.
+  - It settles ok whatever its checks did. One that fails, is interrupted or is gone from the record spends no attempt,
+    files no halt and is not encored. The PR then takes its body from the tick's data.
+- **PRs.** When its publish settles, ok or not, the tick pushes the landed commit from a fresh workspace. Next it opens
+  or rewrites the PR from the build's report and the publish's. Then it moves the ticket to `in-review`. One commit per
+  ticket, pushed by `maestro-tm` over HTTPS as `maestro-tm/i<n>`, replacing what the branch held, titled with the spec's
+  subject, to `main`. A split's children share one PR, the batch, on `maestro-tm/i<epic>`, titled with the epic's title,
+  one commit per child in `filed` order. Its body holds a section per landed child, in that order, under a
+  `<!-- batch #N -->` marker. A section is what a lone PR would show, `Closes #N` included. Each landing rewrites its
+  own and keeps the others. The batch is a draft while a child has yet to land or close, any landing was a draft, or its
+  stack review holds it. Once it is not, it is armed when every landed child is low: the owner merges any other. The
+  publish's writer writes the body for the owner, in the form `.maestro/publish/prompts/writer.md` gives. It holds a
+  Verdict, a Shape view with the merge line, and the requirements or the builder's gaps folded. The tick shows at most
+  40 visible lines of it and folds the sections past that under "More from the writer". The first section stays even
+  when it alone passes 40. The publish takes the planner's contract as `--contract`, and the writer's merge line names
+  it as the one-way door. Below the body the tick adds a risk line. It adds the contract as the one-way door when the
+  writer's merge line does not call it one-way. Above that line the tick adds a tests line, with no model. The publish's
+  `guarded` step runs `just guards`, which runs the tests the change adds or edits on this tree and on the base's
+  source. The line counts those that fail on the base and pass here, and counts those that do not load on the base. It
+  names the new ones that pass on both, which guard nothing, up to three. A fold lists every test by group. Then come
+  folds it computes from the concert's record. They are the findings left upheld after the last fix round, the plan held
+  against the change, the review's agents with their runtime and how each settled, and the spend. The spend is a row per
+  slice concert of the ticket's tour, a build or an encore as its record says, then a total. `Closes #N` with the
+  `Relates to` links comes last. The plan fold names the paths the spec's `touches` planned that the change left alone,
+  and those it touches unplanned. Tests, the transcripts they write, `test-support.ts` files and files under `fixtures/`
+  are left out of the unplanned: the tester chooses them. A transcript the change moved and the writer did not place
+  shows under "What the user sees", after the proof when the spec has claims. The publish's `seen` step, not the writer,
+  runs `just pictures` in its sandbox, against the commit's parent, which on a revision is the PR's base. The tick
+  attaches each picture, one at a time, and shows the diffs. A picture the forge refuses is left out with its reason and
+  never costs the landing. A writer that fails costs the build nothing: the tick builds the body from its data alone,
+  with the upheld findings folded under `Findings` and no gaps. A PR is a draft, opened with the `WIP: ` title prefix,
+  which Forgejo treats as a draft and refuses to merge, when the review left findings upheld, no lens delivered a
+  review, or the change, or an earlier round of the same PR, edits `docs/rulings.md` or `docs/adr/`. The slice's result
+  node decides it and writes the notice that opens the body, a line per reason, which the writer does not write. A draft
+  is never armed. Every publish settle rewrites the title and body of the PR already open on the branch. An encore that
+  clears the draft so drops the prefix. A revision's settle onto a PR already open comments on the PR that it was
+  revised. The comment names the concert and the conflicts it resolved. It asks each official reviewer who requested
+  changes to review again. This comes before the ticket moves to `in-review`, so a tick cut in between shows and answers
+  again. The push comes just before the text, and a tick cut between them rewrites the text on its next run. A push or
+  PR edit that fails halts, naming the landed slice, and keeps the workspace; the next tick pushes again once the halt
+  closes. A tick cut after the push finds the PR by its branch. A split's siblings wait while one child's publish is
+  recorded, queued or running.
 - **Placed evidence.** The writer places evidence where it serves the reader, by a marker line per piece.
   `<!-- evidence: P<n> -->` places a claim's result, `<!-- evidence: H<n> -->` a hand run as a task item,
   `<!-- evidence: tests -->` the tests line and `<!-- evidence: seen <name> -->` a moved transcript. The tick swaps each
@@ -599,8 +632,8 @@ flowchart TD
   - The section is the tick's: the writer's 40 lines neither count nor fold it, and the writer never restates its
     numbers.
   - The writer starts once `seen`, `guarded` and `proved` have settled, and reads their outputs, an empty directory for
-    a check that did not settle ok. It reads `proof` only when the slice was given claims. How it uses them is
-    `.maestro/slice/prompts/writer.md`'s.
+    a check that did not settle ok. It reads `proof` only when the publish was given claims. How it uses them is
+    `.maestro/publish/prompts/writer.md`'s.
   - The tick reads regular files directly in the `proof` directory only.
   - A fold "How it was measured" holds each script file under its name, in a block of its own, with the other folds.
 
@@ -814,6 +847,7 @@ positions a later tick resumes from. A line the tick cannot read halts the tour 
 | `pending`      | A result whose labels are not yet applied             | a routed triage                                                                | the labels applied                                                                  |
 | `filed`        | An approved split's children                          | the split's approval                                                           | not cleared                                                                         |
 | `slice`        | The slice concert the last build started              | a build                                                                        | not cleared                                                                         |
+| `publish`      | A landed slice's commit, build and publish concert    | a landing, a publish start                                                     | the publish settle, a build, a failure                                              |
 | `attempts`     | The slices spent, rejected or left with findings      | a rejected slice, upheld findings                                              | not cleared                                                                         |
 | `failure`      | The reason the last slice failed                      | a slice that does not land, a failed landing check                             | a landing, a landing conflict                                                       |
 | `parked`       | A slice concert routed but not applied                | a settle moved during its run                                                  | routing it, or any other move                                                       |

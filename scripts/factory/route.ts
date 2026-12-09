@@ -80,6 +80,12 @@ export type Restack = {
 };
 
 /**
+ * The publish of a landed slice, until the PR it shows is routed: the `commit` the landing made, the build concert
+ * `build` that made it, and the `concert` that publishes it once started.
+ */
+export type Publish = { commit: string; build: string; concert?: string };
+
+/**
  * The tick's state for one issue (factory.md, Forge surfaces: Data): `concert` is the last settled concert it routed,
  * `triage` the last ok triage concert, which a re-triage continues, `read` the id of the newest comment a triage was
  * fed, `version` the spec's, counting routed triages, `specBase` the commit of `main` the last routed triage was cut
@@ -95,7 +101,8 @@ export type Restack = {
  * started; on its child, `findings` is the stack review whose
  * findings an encore has yet to be fed, and on its epic a rejected review not yet answered. On an epic, `restack` is the
  * last restack of its batch PR. `unresolved` marks a landed slice whose review left findings upheld, which an
- * encore has yet to be fed.
+ * encore has yet to be fed. `publish` is a landed slice whose PR the tick has yet to open: its commit, its build concert
+ * and the publish concert once started.
  */
 export type Data = {
 	concert?: string;
@@ -120,6 +127,7 @@ export type Data = {
 	stackReview?: string;
 	findings?: string;
 	restack?: Restack;
+	publish?: Publish;
 	unresolved?: true;
 };
 
@@ -168,6 +176,12 @@ const isRestack = (v: unknown): v is Restack =>
 	typeof v.main === "string" &&
 	(v.concert === undefined || typeof v.concert === "string") &&
 	(v.fixed === undefined || isStrings(v.fixed));
+
+const isPublish = (v: unknown): v is Publish =>
+	isJson(v) &&
+	typeof v.commit === "string" &&
+	typeof v.build === "string" &&
+	(v.concert === undefined || typeof v.concert === "string");
 
 function optional<T>(
 	o: Json,
@@ -335,6 +349,7 @@ export function dataOf(comment: string): Data {
 		stackReview: optional(data, "stackReview", isString, "a concert id"),
 		findings: optional(data, "findings", isString, "a concert id"),
 		restack: optional(data, "restack", isRestack, "a restack"),
+		publish: optional(data, "publish", isPublish, "a publish"),
 		unresolved: data.unresolved === true || undefined,
 	};
 }
@@ -527,10 +542,19 @@ function buildLines({ attempts, failure, slice }: Data) {
 	];
 }
 
-/** What runs in `in-progress`: an epic's stack review until routed, else the children it builds, else its slice. */
-function running({ slice, attempts, filed, concert, stackReview }: Data) {
+/** What runs in `in-progress`: an epic's stack review until routed, else the children it builds, else its landed slice's publish, else its slice. */
+function running({
+	slice,
+	attempts,
+	filed,
+	concert,
+	stackReview,
+	publish,
+}: Data) {
 	if (stackReview && stackReview !== concert)
 		return `stack review \`${stackReview}\` running`;
+	if (publish)
+		return `publish of \`${publish.commit.slice(0, 12)}\` ${publish.concert ? "running" : "queued"}`;
 	return filed
 		? `building the children ${refs(filed)}`
 		: `slice \`${slice}\` running, attempt ${(attempts ?? 0) + 1} of ${ATTEMPTS}`;

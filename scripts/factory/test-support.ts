@@ -199,6 +199,11 @@ export function fakeForge(
 }
 
 export const NO_REPORT: Report = { obstacles: [], lessons: [], sightings: [] };
+/** The files a slice's report names for its publish, unless a report holds its own. */
+const BUILT: Report["built"] = {
+	spec: "/artifacts/spec.md",
+	upheld: "/artifacts/upheld.md",
+};
 /** The slice concerts that continue another. */
 const ENCORES = ["s2"];
 const spendOf = (short: string): Spend => ({
@@ -275,7 +280,7 @@ export function fakeMaestro(
 			events.push("start");
 			return "started";
 		},
-		report: async (id) => reports[id] ?? NO_REPORT,
+		report: async (id) => ({ built: BUILT, ...(reports[id] ?? NO_REPORT) }),
 		spend: async (id) => spendOf(id),
 		rejected: async () => 0,
 		has: async (id) => !pruned.has(id),

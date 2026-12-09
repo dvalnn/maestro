@@ -19,12 +19,14 @@ import {
 import { childBody } from "../../.maestro/triage/spec-body";
 import {
 	busySlots,
+	isPublish,
 	isSlice,
 	isStackReview,
 	isTriage,
 	listConcerts,
 	masterclassTour,
 	type Slots,
+	startPublish,
 	startRange,
 	startSlice,
 	startTriage,
@@ -61,6 +63,7 @@ import {
 	rebase,
 	republish,
 	retitleBatch,
+	settlePublish,
 } from "./publish";
 import {
 	ATTEMPTS,
@@ -430,11 +433,8 @@ async function fail(
  * when it halted.
  */
 async function settleSlice(tick: Tick, entry: Entry, id: string) {
-	const [result, report] = await Promise.all([
-		tick.maestro.result(id),
-		tick.maestro.report(id),
-	]);
-	if (result.status === "ok") return land(tick, entry, id, report);
+	const result = await tick.maestro.result(id);
+	if (result.status === "ok") return land(tick, entry, id);
 	const reason = result.reason ?? `settled ${result.status}`;
 	return fail(tick, entry, id, result.status, reason);
 }
@@ -824,12 +824,24 @@ async function settleRestack(
 	return true;
 }
 
-/** Routes one issue's newest concert the tick has not routed yet, or its parked one; false when it halted. */
+/**
+ * Routes one issue's newest concert the tick has not routed yet, or its parked one, its restack, or the publish of its
+ * landed slice; false when it halted.
+ */
 async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (entry.data.parked) return unpark(tick, entry, entry.data.parked);
-	const { restack } = entry.data;
+	const { restack, publish } = entry.data;
 	if (restack?.concert)
 		return settleRestack(tick, entry, entries, restack, restack.concert);
+	// A tick cut before it recorded its publish leaves it on the tour, cut at the commit.
+	const started =
+		publish?.concert ??
+		onTour(tick, entry.issue).find(
+			(c) => isPublish(c) && c.base === publish?.commit,
+		)?.id;
+	// A publish left behind by a ticket the owner moved is no one's to route.
+	if (publish && started && stateOf(entry.issue) === "in-progress")
+		return settlePublish(tick, entry, { ...publish, concert: started });
 	const concert = unrouted(tick, entry);
 	if (!concert) return true;
 	if (isStackReview(concert))
@@ -946,6 +958,12 @@ async function sync(tick: Tick, entries: Entry[]) {
 
 type Perform = { request: string; encore?: string; data: Data };
 
+/** What the spec's proof claims, one numbered claim per line, as the slice and the publish take them; empty for none. */
+const claimsOf = (result: Triage) =>
+	(result.spec?.proof ?? [])
+		.map((c, i) => `P${i + 1} ${c.replace(/\s+/g, " ")}`)
+		.join("\n");
+
 /**
  * Performs `perform` for `entry`, cut at its PR's head and revising that commit when it revises or its `split`'s PR
  * holds it, else on the head of that PR, else on `main`, and moves it to `in-progress`; halts on a refusal.
@@ -965,10 +983,6 @@ async function startBuild(
 	const id = await startSlice(tick, issue, {
 		request: perform.request,
 		risk: result.risk,
-		claims: (result.spec?.proof ?? [])
-			.map((c, i) => `P${i + 1} ${c.replace(/\s+/g, " ")}`)
-			.join("\n"),
-		contract: result.contract,
 		encore: perform.encore,
 		revisionBase,
 		base: start.base,
@@ -979,6 +993,7 @@ async function startBuild(
 		...perform.data,
 		revisionBase,
 		slice: id,
+		publish: undefined,
 	});
 	tick.say(`building #${issue.number}: concert ${id}`);
 }
@@ -1212,6 +1227,19 @@ async function revision(
 }
 
 /**
+ * Whether an `in-progress` child of `split` has a publish recorded, as `routeOne` settles one. Its settle force-pushes a
+ * commit built on the PR's head as it stands now, which would undo a revision, rebase or rebuild made meanwhile.
+ */
+const publishing = (entries: readonly Entry[], split: Split | undefined) =>
+	split !== undefined &&
+	entries.some(
+		(e) =>
+			split.filed.includes(e.issue.number) &&
+			stateOf(e.issue) === "in-progress" &&
+			e.data.publish,
+	);
+
+/**
  * Starts the encore of the oldest in-review ticket with changes requested where a build would; true when it started
  * none.
  */
@@ -1223,6 +1251,7 @@ async function revise(tick: Tick, entries: Entry[]) {
 	const pulls = await tick.forge.pulls();
 	for (const entry of reviewed) {
 		const split = await splitOf(tick, entry.issue);
+		if (publishing(entries, split)) continue;
 		const perform = await revision(tick, entry, pulls, split);
 		if (!perform) continue;
 		await startBuild(tick, entry, perform, split);
@@ -1428,7 +1457,7 @@ async function held(
 	entries: readonly Entry[],
 	split: Split | undefined,
 ) {
-	if (await buried(tick, entry.issue.number, split)) return true;
+	if (await buried(tick, entry.issue.number, entries, split)) return true;
 	const waiting = await waitingOn(tick, entry, entries, split);
 	if (waiting.length) await queue(tick, entry, waiting);
 	return waiting.length > 0;
@@ -1438,9 +1467,15 @@ async function held(
  * Whether issue `number`'s commit lies under a later child's on its `split`'s PR, so building it again would drop theirs;
  * the tick says so.
  */
-async function buried(tick: Tick, number: number, split: Split | undefined) {
+async function buried(
+	tick: Tick,
+	number: number,
+	entries: readonly Entry[],
+	split: Split | undefined,
+) {
 	const pull = split && pullOf(await tick.forge.pulls(), number, split);
 	if (!pull || !childSectionsOf(pull.body).has(number)) return false;
+	if (publishing(entries, split)) return true;
 	if (split && tipOf(split, childSectionsOf(pull.body)) === number)
 		return false;
 	tick.say(
@@ -1663,6 +1698,7 @@ async function rebaseEntry(
 	pulls: readonly Pull[],
 ) {
 	const split = await splitOf(tick, entry.issue);
+	if (publishing(entries, split)) return undefined;
 	const pull = await behindPull(tick, entry, pulls, split);
 	const subject = entry.data.result?.spec?.subject;
 	const { concert } = entry.data;
@@ -1698,13 +1734,54 @@ async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/** The tick's steps: route and sync, then the rebase, then each start step whose slot is free, in pick order. */
+/**
+ * Starts the publish of the oldest idle in-progress ticket whose slice landed and has no publish yet, written from the
+ * files its build left (factory.md, Rules, Landing and PRs); true when it started none. A build that left none, as one
+ * started before publishes were concerts did, opens the PR from its own report with no publish.
+ */
+async function publishDue(tick: Tick, entries: Entry[]) {
+	const due = entries
+		.filter(
+			(e) =>
+				stateOf(e.issue) === "in-progress" &&
+				e.data.publish &&
+				idle(tick, e.issue),
+		)
+		.sort((a, b) => a.issue.number - b.issue.number)[0];
+	const { publish, result } = due?.data ?? {};
+	if (!due || !publish || !result) return true;
+	const { issue, data } = due;
+	const { built } = await tick.maestro.report(publish.build);
+	if (!built) {
+		await settlePublish(tick, due, publish);
+		return false;
+	}
+	const id = await startPublish(tick, issue, {
+		commit: publish.commit,
+		risk: result.risk,
+		files: built,
+		claims: claimsOf(result),
+		contract: result.contract,
+	});
+	if (id === undefined) return false;
+	await writeSpec(tick, issue.number, "in-progress", {
+		...data,
+		publish: { ...publish, concert: id },
+	});
+	tick.say(`publishing #${issue.number}: concert ${id}`);
+	return false;
+}
+
+/**
+ * The tick's steps: route and sync, then the rebase, then each start step whose slot is free, in pick order: the
+ * publish of a landed slice first in the second slot, since it finishes work.
+ */
 const stepsFor = (busy: Slots) => [
 	route,
 	sync,
 	rebaseBehind,
 	...(busy.code ? [] : [stackReview, build]),
-	...(busy.second ? [] : [overdueMasterclass, triage, masterclass]),
+	...(busy.second ? [] : [publishDue, overdueMasterclass, triage, masterclass]),
 ];
 
 /**

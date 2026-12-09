@@ -278,9 +278,24 @@ function setup(
 			},
 			options,
 		);
+	/**
+	 * Settles the publish concert the last tick started for issue `n` with `status` and the report `shown`, then runs
+	 * the tick again, which routes it.
+	 */
+	const published = async (
+		n: number,
+		shown: Partial<Report> = {},
+		status = "ok",
+	) => {
+		concerts.unshift(publishConcert("started", n, status));
+		results.started = { status, outputs: {} };
+		reports.started = { ...NO_REPORT, ...shown };
+		await run();
+	};
 	return {
 		...forge,
 		...maestro,
+		published,
 		steps: landing.steps,
 		events: landing.events,
 		conflicting: landing.conflicting,
@@ -963,6 +978,14 @@ const sliceConcert = (id: string, n: number, status = "ok"): Concert => ({
 	tour: `${MILESTONE}.i${n}`,
 });
 
+const publishConcert = (id: string, n: number, status = "ok"): Concert => ({
+	id,
+	status,
+	pack: "publish",
+	composition: "publish",
+	tour: `${MILESTONE}.i${n}`,
+});
+
 const masterclassConcert = (id: string, status = "ok"): Concert => ({
 	id,
 	status,
@@ -1568,7 +1591,7 @@ describe("a build", () => {
 		);
 	});
 
-	test("starts a slice of the oldest ready issue free of open blockers before any triage, handing it the planner's contract", async () => {
+	test("starts a slice of the oldest ready issue free of open blockers before any triage", async () => {
 		const blocked = specced(5, "ready-for-agent");
 		const epic = specced(6, "ready-for-agent");
 		epic.labels.push("kind/epic");
@@ -1590,7 +1613,7 @@ describe("a build", () => {
 		expect(started(args)).toBe("perform slice.ts");
 		expect(argAfter(args, "--request")).toBe(requestFor(8));
 		expect(argAfter(args, "--preset")).toBe("medium");
-		expect(argAfter(args, "--contract")).toBe("the --json flag");
+		expect(args).not.toContain("--contract");
 		expect(configsOf(args)).toEqual(["target.base=sha-main"]);
 		expect(t.find(8).labels).toEqual([
 			"kind/enhancement",
@@ -1651,6 +1674,22 @@ describe("a build", () => {
 		expect(t.steps).toEqual([
 			`open factory-i7 at ${CACHED} on sha-main`,
 			`describe ${CACHED}: feat: greet by name\n\nRefs: #7\n`,
+			`close factory-i7 at ${CACHED}`,
+		]);
+		// The landing pushes nothing and starts the publish, which holds the PR back, the ticket still in progress.
+		expect(t.writes.filter((w) => !w.startsWith("edit"))).toEqual([]);
+		expect(t.starts.map(started)).toEqual(["perform publish.ts"]);
+		expect(dataAt(t.find(7)).publish).toEqual({
+			commit: "abc123",
+			build: "s1",
+			concert: "started",
+		});
+		expect(stateOf(t.find(7))).toBe("in-progress");
+		t.starts.length = 0;
+		t.writes.length = 0;
+		await t.published(7);
+		expect(t.steps.slice(-2)).toEqual([
+			`open factory-i7 at ${CACHED} on abc123`,
 			`close factory-i7 at ${CACHED}`,
 		]);
 		expect(t.writes.filter((w) => !w.startsWith("edit"))).toEqual([
@@ -1715,8 +1754,9 @@ describe("a build", () => {
 				"",
 				"| Concert | Time | Tokens | In | Cache r/w | Out |",
 				"| ------- | ---- | ------ | -- | --------- | --- |",
-				"| `s1` build | 12m | 957k | 100 | 812k / 131k | 14k |",
-				"| **Total** | 12m | 957k |  |  |  |",
+				// The row covers the slice and its publish, whose spend the fake gives the same.
+				"| `s1` build | 24m | 1.91M | 200 | 1.62M / 262k | 28k |",
+				"| **Total** | 24m | 1.91M |  |  |  |",
 				"",
 			].join("\n"),
 		);
@@ -1736,14 +1776,16 @@ describe("a build", () => {
 			draft: true,
 		};
 		await t.run();
+		await t.published(7);
 		const body = t.pulls.find((p) => p.number === FIRST_PULL)?.body ?? "";
 		expect(body).toContain("Findings: 1 upheld");
 		expect(body).not.toContain("Interim:");
 		expect(dataAt(t.find(7))).toMatchObject({ concert: "s2", attempts: 2 });
 		expect(stateOf(t.find(7))).toBe("in-review");
 		const writes = t.writes.length;
+		const startsMade = t.starts.length;
 		await t.run();
-		expect(t.starts).toHaveLength(1);
+		expect(t.starts).toHaveLength(startsMade);
 		expect(t.writes).toHaveLength(writes);
 	});
 
@@ -1760,7 +1802,8 @@ describe("a build", () => {
 			},
 		);
 		await t.run();
-		expect(t.starts).toEqual([]);
+		await t.published(7);
+		expect(t.starts.map(started)).toEqual(["perform publish.ts"]);
 		expect(t.opened[0]?.body).not.toContain("Interim:");
 		expect(dataAt(t.find(7)).attempts).toBe(2);
 	});
@@ -1791,10 +1834,11 @@ describe("a build", () => {
 				{ s1: { status: "ok", outputs: {} } },
 				undefined,
 				{
-					reports: { s1: { ...NO_REPORT, draft: true, notice: NOTICE, seen } },
+					reports: { s1: { ...NO_REPORT, draft: true, notice: NOTICE } },
 				},
 			);
 			await t.run();
+			await t.published(7, { seen });
 			expect(t.writes.filter((w) => /^(attach|rewrite)/.test(w))).toEqual([
 				...(files.includes("a.png") ? ["attach #30 a.png"] : []),
 				...(opens ? ["rewrite #30: WIP: feat: greet by name"] : []),
@@ -1838,9 +1882,9 @@ describe("a build", () => {
 				[sliceConcert("s1", 7)],
 				{ s1: { status: "ok", outputs: {} } },
 				undefined,
-				{ reports: { s1: { ...NO_REPORT, pr: "## Summary\n\nx", guards } } },
 			);
 			await t.run();
+			await t.published(7, { pr: "## Summary\n\nx", guards });
 			const body = t.opened[0]?.body ?? "";
 			expect(body.includes("**Tests:** 1 new or edited test fails")).toBe(
 				shown,
@@ -1893,9 +1937,9 @@ describe("a build", () => {
 				[sliceConcert("s1", 7)],
 				{ s1: { status: "ok", outputs: {} } },
 				undefined,
-				{ reports: { s1: { ...NO_REPORT, pr: "## Summary\n\nx", proof } } },
 			);
 			await t.run();
+			await t.published(7, { pr: "## Summary\n\nx", proof });
 			const body = t.opened[0]?.body ?? "";
 			expect(body.includes("**P1: size: 51%**")).toBe(shown);
 			expect(body).toContain(shown ? "## Proof" : "**P1:** not measured");
@@ -1913,9 +1957,10 @@ describe("a build", () => {
 			[sliceConcert("s1", 7)],
 			{ s1: { status: "ok", outputs: {} } },
 			"attach #30 a.png",
-			{ reports: { s1: { ...NO_REPORT, draft: true, notice: NOTICE, seen } } },
+			{ reports: { s1: { ...NO_REPORT, draft: true, notice: NOTICE } } },
 		);
 		await t.run();
+		await t.published(7, { seen });
 		const body = t.pulls.find((p) => p.number === FIRST_PULL)?.body ?? "";
 		expect(body).toContain("forge: cut at attach #30 a.png");
 		expect(body).toContain("![b](");
@@ -1937,12 +1982,11 @@ describe("a build", () => {
 				{ s1: { status: "ok", outputs: {} } },
 				undefined,
 				{
-					reports: {
-						s1: { ...NO_REPORT, draft: true, notice, pr: "## Summary\n\nx" },
-					},
+					reports: { s1: { ...NO_REPORT, draft: true, notice } },
 				},
 			);
 			await t.run();
+			await t.published(8, { pr: "## Summary\n\nx" });
 			expect(merging(t.writes)).toEqual([
 				"pull maestro-tm/i8 to main: WIP: feat: greet by name",
 			]);
@@ -1957,6 +2001,7 @@ describe("a build", () => {
 			{ s2: { status: "ok", outputs: {} } },
 		);
 		await t.run();
+		await t.published(6);
 		expect(t.writes.filter((w) => w.startsWith("pull"))).toEqual([]);
 		expect(t.writes).toContain("rewrite #20: feat: greet by name");
 		const body = t.pulls.find((p) => p.number === 20)?.body ?? "";
@@ -1966,9 +2011,10 @@ describe("a build", () => {
 				.filter((l) => l.includes("build") || l.includes("encore")),
 		).toEqual([
 			"| `s1` build | 12m | 957k | 100 | 812k / 131k | 14k |",
-			"| `s2` encore | 12m | 957k | 100 | 812k / 131k | 14k |",
+			// The publish's spend joins the row of the slice it follows.
+			"| `s2` encore | 24m | 1.91M | 200 | 1.62M / 262k | 28k |",
 		]);
-		expect(body).toContain("| **Total** | 24m | 1.91M |");
+		expect(body).toContain("| **Total** | 36m | 2.87M |");
 	});
 
 	test.each([
@@ -2208,7 +2254,8 @@ describe("a build", () => {
 			);
 			landed.options.routeOnly = true;
 			await landed.run();
-			expect(landed.find(7).labels).toContain("state/in-review");
+			expect(landed.find(7).labels).toContain("state/in-progress");
+			expect(dataAt(landed.find(7)).publish?.build).toBe("s1");
 			expect(landed.writes.filter((w) => w.startsWith("file"))).toEqual([]);
 		}
 	});
@@ -2257,21 +2304,41 @@ describe("a build", () => {
 		t.find(100).open = false;
 		landing.heal();
 		await t.run();
+		await t.published(7);
 		expect(t.find(7).labels).toContain("state/in-review");
 		expect(t.opened).toHaveLength(1);
 	});
 
-	test("opens one PR when a tick cut after the push lands again", async () => {
+	test("opens one PR when a tick cut after the landing lands again", async () => {
 		const t = setup(
 			[specced(7, "in-progress", { slice: "s1" })],
 			[sliceConcert("s1", 7)],
 			{ s1: { status: "ok", outputs: {} } },
-			"labels #7",
+			"edit comment",
 		);
-		await expect(t.run()).rejects.toThrow("cut at labels #7");
+		await expect(t.run()).rejects.toThrow("cut at edit comment");
 		await t.run();
+		await t.published(7);
 		expect(t.opened).toHaveLength(1);
 		expect(t.find(7).labels).toContain("state/in-review");
+	});
+
+	test("halts on a push that fails when the publish settles, keeping the publish for the next tick", async () => {
+		const t = setup(
+			[specced(7, "in-progress", { slice: "s1" })],
+			[sliceConcert("s1", 7)],
+			{ s1: { status: "ok", outputs: {} } },
+			"push",
+		);
+		await t.run();
+		await t.published(7);
+		expect(t.writes.filter((w) => w.startsWith("file"))).toHaveLength(1);
+		expect(t.opened).toEqual([]);
+		expect(stateOf(t.find(7))).toBe("in-progress");
+		t.find(100).open = false;
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(stateOf(t.find(7))).toBe("in-review");
 	});
 
 	test("warns and carries on when the landed workspace will not close", async () => {
@@ -2287,7 +2354,7 @@ describe("a build", () => {
 			{ landing },
 		);
 		await t.run();
-		expect(t.find(7).labels).toContain("state/in-review");
+		expect(t.find(7).labels).toContain("state/in-progress");
 		expect(t.said).toContain(
 			`could not remove workspace factory-i7 at ${CACHED}: jj workspace forget failed:`,
 		);
@@ -2302,7 +2369,7 @@ describe("a build", () => {
 		["in-progress", "in-review", 0],
 		["ready-for-agent", "in-progress", 1],
 	] as const)(
-		"parks a slice that settles after the owner moved its issue, then the owner's %s routes it to %s",
+		"parks a slice that settles after the owner moved its issue, then the owner's %s routes it to %s, once its publish settled when it applies",
 		async (choice, routed, starts) => {
 			const t = setup(
 				[
@@ -2339,10 +2406,14 @@ describe("a build", () => {
 				l === "state/needs-info" ? `state/${choice}` : l,
 			);
 			await t.run();
-			expect(parked.labels).toContain(`state/${routed}`);
+			// Applying lands the slice and starts its publish, which opens the PR; building again starts a slice.
+			expect(parked.labels).toContain("state/in-progress");
 			expect(dataAt(parked)).toMatchObject({ parked: undefined, version: 3 });
 			expect(parked.body).toContain("[spec v3]");
-			expect([t.opened.length, t.starts.length]).toEqual([1 - starts, starts]);
+			expect([t.opened.length, t.starts.length]).toEqual([0, 1]);
+			expect(t.starts.map(started)).toEqual([
+				starts ? "perform slice.ts" : "perform publish.ts",
+			]);
 			expect(t.starts.flat()).not.toContain("encore");
 			expect(t.starts.flat()).not.toContain("target.base=sha7");
 			expect(t.steps.slice(0, 2)).toEqual(
@@ -2353,6 +2424,9 @@ describe("a build", () => {
 							`squash ${CACHED}: feat: greet by name\n\nRefs: #7\n`,
 						],
 			);
+			if (!starts) await t.published(7);
+			expect(t.opened).toHaveLength(starts ? 0 : 1);
+			expect(parked.labels).toContain(`state/${routed}`);
 			expect(dataAt(parked).revisionBase).toBeUndefined();
 			writes = t.writes.length;
 			await t.run();
@@ -2483,6 +2557,7 @@ describe("a merge", () => {
 			{ s1: { status: "ok", outputs: {} } },
 		);
 		await t.run();
+		await t.published(7);
 		expect(merging(t.writes)).toEqual([
 			"pull maestro-tm/i7 to main: feat: greet by name",
 		]);
@@ -2500,6 +2575,9 @@ describe("a merge", () => {
 			`describe ${CACHED_8}: feat: greet by name\n\nRefs: #8\n`,
 			`close factory-i8 at ${CACHED_8}`,
 		]);
+		// The PR opens, and arms, when the publish settles.
+		expect(merging(t.writes)).toEqual([]);
+		await t.published(8);
 		expect(merging(t.writes)).toEqual([
 			"pull maestro-tm/i8 to main: feat: greet by name",
 			"arm #30",
@@ -2580,6 +2658,11 @@ describe("a review", () => {
 			`open factory-i7 at ${CACHED} on sha7`,
 			`squash ${CACHED}: feat: greet by name\n\nRefs: #7\n`,
 		]);
+		// The revision is pushed with its PR's text, armed and its reviewer asked again when the publish settles.
+		expect(t.writes.some((w) => w.startsWith("push"))).toBe(false);
+		expect(t.pullComments).toHaveLength(0);
+		expect(dataAt(t.find(7)).revisionBase).toBe("sha7");
+		await t.published(7);
 		expect(t.writes).toContain(`push abc123 as maestro-tm/i7 from ${CACHED}`);
 		expect(merging(t.writes)).toEqual(["arm #31"]);
 		expect(t.pullComments).toHaveLength(1);
@@ -2592,7 +2675,7 @@ describe("a review", () => {
 		const writes = t.writes.length;
 		await t.run();
 		expect(t.writes).toHaveLength(writes);
-		expect(t.starts).toHaveLength(1);
+		expect(t.starts.map(started)).toEqual(["encore s1", "perform publish.ts"]);
 	});
 });
 
@@ -2650,6 +2733,7 @@ describe("a PR that conflicts with main", () => {
 			delete t.conflicting.sha7;
 			await t.run();
 			expect(t.steps[0]).toBe(`open factory-i7 at ${CACHED} on merged-sha7`);
+			await t.published(7);
 			expect(t.pullComments).toHaveLength(1);
 			for (const named of ["`started`", "`greet.sh`", "`gone.sh`", "`old.sh`"])
 				expect(t.pullComments[0]).toContain(named);
@@ -2888,6 +2972,7 @@ describe("a fresh slice that conflicts on landing", () => {
 			{ s2: { status: "ok", outputs: {} } },
 		);
 		await t.run();
+		await t.published(7);
 		expect(t.opened).toHaveLength(1);
 		expect(t.opened[0]).toMatchObject({ head: "maestro-tm/i7", base: "main" });
 		expect(t.pullComments).toEqual([]);
@@ -2917,6 +3002,7 @@ describe("a fresh slice that conflicts on landing", () => {
 		);
 		t.pulls.push(pullOf(31, 7));
 		await t.run();
+		await t.published(7);
 		expect(t.opened).toHaveLength(0);
 		expect(t.pullComments).toEqual([]);
 		expect(t.find(7).labels).toContain("state/in-review");
@@ -3077,13 +3163,17 @@ describe("a landing check on moved main", () => {
 			const t = landsMoved();
 			t.concerts[0] = { ...sliceConcert("s1", 7), base };
 			await t.run();
-			expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
+			expect(t.starts.map(started)).toEqual([
+				"perform landing-check.ts",
+				"perform publish.ts",
+			]);
 			expect(t.starts[0]?.[1]).toStartWith(
 				"/cache/maestro-factory/trees/sha-main/maestro-tm/.maestro/",
 			);
 			expect(argAfter(t.starts[0] ?? [], "--tour")).toBe(`${MILESTONE}.i7`);
 			expect(targetBaseOf(t.starts[0])).toBe(MERGE);
-			expect(t.landing.trees).toEqual(["sha-main"]);
+			// The check's tree, then the publish's: both are the tick's main, so only approved code runs.
+			expect(t.landing.trees).toEqual(["sha-main", "sha-main"]);
 			expect(t.checks).toEqual(["started"]);
 		},
 	);
@@ -3093,6 +3183,7 @@ describe("a landing check on moved main", () => {
 		await t.run();
 		expect(t.applied).toEqual([`s1 in ${CACHED}`]);
 		expect(t.steps.some((s) => s.startsWith("squash"))).toBe(false);
+		await t.published(7);
 		expect(t.writes).toContain(`push ${MERGE} as maestro-tm/i7 from ${CACHED}`);
 		expect(t.opened).toHaveLength(1);
 		expect(stateOf(t.find(7))).toBe("in-review");
@@ -3113,6 +3204,7 @@ describe("a landing check on moved main", () => {
 			`describe ${CACHED}: ${message}`,
 			`squash ${CACHED}: ${message}`,
 		]);
+		await t.published(7);
 		expect(t.writes).toContain(`push squashed as maestro-tm/i7 from ${CACHED}`);
 		expect(t.opened).toHaveLength(1);
 	});
@@ -3150,6 +3242,7 @@ describe("a landing check on moved main", () => {
 		t.concerts.unshift({ ...sliceConcert("s2", 7), base: MERGE });
 		t.results.s2 = { status: "ok", outputs: {} };
 		await t.run();
+		await t.published(7);
 		expect(t.opened).toHaveLength(1);
 		expect(stateOf(t.find(7))).toBe("in-review");
 		expect(t.pullComments).toEqual([]);
@@ -3198,7 +3291,7 @@ describe("a landing check on moved main", () => {
 		t.recorded["lc-old"] =
 			"/cache/maestro-factory/trees/old-merge/maestro-tm/.maestro";
 		await t.run();
-		expect(t.landing.kept).toEqual([["old-merge"]]);
+		expect(t.landing.kept[0]).toEqual(["old-merge"]);
 	});
 
 	test("runs a landing check without filling either slot of the tick", async () => {
@@ -3241,6 +3334,7 @@ describe("a landing check on moved main", () => {
 		);
 		const t = landsMoved(undefined, [lc, ...prior, masterclassConcert("m0")]);
 		await t.run();
+		await t.published(7);
 		expect(t.opened[0]?.body).not.toContain("lc1");
 		expect(t.starts.map(started)).not.toContain("perform masterclass.ts");
 		t.concerts.unshift(triageConcert("t10", 30));
@@ -3320,6 +3414,8 @@ describe("a landing check on moved main", () => {
 		});
 		t.results.started = { status: "ok", outputs: {} };
 		await t.run();
+		// The tick that shows the PR fails at its arming, a caught error that halts; the next one, once the halt closes, shows it again.
+		await t.published(7);
 		t.find(100).open = false;
 		await t.run();
 		expect(stateOf(t.find(7))).toBe("in-review");
@@ -3343,6 +3439,7 @@ describe("a landing check on moved main", () => {
 		t.concerts.unshift({ ...sliceConcert("s2", 7), base: "sha-main" });
 		t.results.s2 = { status: "ok", outputs: {} };
 		await t.run();
+		await t.published(7);
 		expect(stateOf(t.find(7))).toBe("in-review");
 		expect(dataAt(t.find(7)).checked).toBeUndefined();
 	});
@@ -3371,6 +3468,7 @@ describe("a landing check on moved main", () => {
 		t.concerts.unshift({ ...sliceConcert("last", 7), base: "merged" });
 		t.results.last = { status: "ok", outputs: {} };
 		await t.run();
+		await t.published(7);
 		t.find(100).open = false;
 		await t.run();
 		expect(stateOf(t.find(7))).toBe("in-review");
@@ -3388,7 +3486,8 @@ describe("a landing check on moved main", () => {
 		t.maestro.concerts = async (tour, limit, kind) =>
 			tour === MILESTONE ? [] : listed(tour, limit, kind);
 		await t.run();
-		expect(t.starts).toEqual([]);
+		expect(t.starts.map(started)).toEqual(["perform publish.ts"]);
+		await t.published(7);
 		expect(stateOf(t.find(7))).toBe("in-review");
 	});
 
@@ -3549,6 +3648,25 @@ describe("two slots in a tick", () => {
 		expect(specAt(t.find(8))?.body).toBe(before);
 	});
 
+	test("a running publish holds the second slot, not the code slot, and its ticket's tour", async () => {
+		const t = setup(
+			[
+				specced(7, "in-progress", {
+					concert: "s1",
+					publish: { commit: "abc123", build: "s1", concert: "p1" },
+				}),
+				specced(8, "ready-for-agent"),
+				issue(9, "needs-triage"),
+			],
+			[publishConcert("p1", 7, "running"), sliceConcert("s1", 7)],
+		);
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(t.starts[0]).toContain(`${MILESTONE}.i8`);
+		expect(dataAt(t.find(7)).publish?.concert).toBe("p1");
+		expect(t.opened).toEqual([]);
+	});
+
 	test("a busy second slot builds instead of triaging another issue", async () => {
 		const t = setup(
 			[specced(7, "ready-for-agent"), issue(8, "needs-triage")],
@@ -3605,6 +3723,184 @@ describe("two slots in a tick", () => {
 		await t.run();
 		expect(t.starts.map(started)).toEqual(["perform review.ts"]);
 	});
+});
+
+describe("a publish", () => {
+	const LANDED = "d".repeat(40);
+	/** In-progress #7 whose slice `s1` landed as `LANDED`, with no publish concert yet. */
+	const landed = () =>
+		specced(7, "in-progress", {
+			slice: "s1",
+			concert: "s1",
+			publish: { commit: LANDED, build: "s1" },
+			result: {
+				...ready,
+				contract: "the --json flag",
+				spec: { ...spec, proof: ["it shrinks"] },
+			},
+		});
+	const files = {
+		spec: "/a/spec.md",
+		upheld: "/a/upheld.md",
+		review: "/a/review.md",
+		brief: '{"summary":"s","gaps":[]}',
+	};
+
+	test("starts for an in-progress ticket whose landed commit is recorded and none runs, over its build's files, then waits for its settle", async () => {
+		const concerts = [sliceConcert("s1", 7)];
+		const t = setup([landed()], concerts, {}, undefined, {
+			reports: { s1: { ...NO_REPORT, built: files } },
+		});
+		await t.run();
+		const [args = []] = t.starts;
+		expect(started(args)).toBe("perform publish.ts");
+		expect(argAfter(args, "--revs")).toBe(`${LANDED}^!`);
+		const flags: [string, string][] = [
+			["--spec", files.spec],
+			["--upheld", files.upheld],
+			["--review", files.review],
+			["--brief", files.brief],
+			["--claims", "P1 it shrinks"],
+			["--contract", "the --json flag"],
+			["--preset", "low"],
+		];
+		expect(flags.map(([flag]) => argAfter(args, flag))).toEqual(
+			flags.map(([, value]) => value),
+		);
+		expect(args).toContain(`${MILESTONE}.i7`);
+		expect(dataAt(t.find(7)).publish).toEqual({
+			commit: LANDED,
+			build: "s1",
+			concert: "started",
+		});
+		expect(stateOf(t.find(7))).toBe("in-progress");
+		expect(specAt(t.find(7))?.body).toContain(
+			"publish of `dddddddddddd` running",
+		);
+		concerts.unshift(publishConcert("started", 7, "running"));
+		await t.run();
+		expect(t.starts).toHaveLength(1);
+		expect(t.opened).toEqual([]);
+	});
+
+	test("waits for the second slot, and opens the PR from its build's report when that left no files", async () => {
+		const busy = setup(
+			[landed()],
+			[triageConcert("c1", 9, "running"), sliceConcert("s1", 7)],
+		);
+		await busy.run();
+		expect(busy.starts).toEqual([]);
+		expect(dataAt(busy.find(7)).publish?.concert).toBeUndefined();
+		const bare = setup([landed()], [sliceConcert("s1", 7)], {}, undefined, {
+			reports: { s1: { ...NO_REPORT, built: undefined, pr: "OLD" } },
+		});
+		bare.maestro.report = async () => ({ ...NO_REPORT, pr: "OLD" });
+		await bare.run();
+		expect(bare.starts).toEqual([]);
+		expect(bare.opened).toHaveLength(1);
+		expect(stateOf(bare.find(7))).toBe("in-review");
+		expect(bare.writes.some((w) => w.startsWith("file"))).toBe(false);
+	});
+
+	test("a landing is not repeated while its publish waits for the second slot", async () => {
+		const t = setup(
+			[specced(7, "in-progress", { slice: "s1" })],
+			[
+				{ ...sliceConcert("s1", 7), base: "sha-main" },
+				triageConcert("c1", 9, "running"),
+			],
+			{ s1: { status: "ok", outputs: {} } },
+		);
+		await t.run();
+		await t.run();
+		expect(t.applied).toHaveLength(1);
+		expect(dataAt(t.find(7)).publish?.concert).toBeUndefined();
+	});
+
+	test("an encore drops the publish a moved ticket left, which opens no PR before or while the new slice runs", async () => {
+		const concerts = [sliceConcert("s1", 7), publishConcert("p1", 7)];
+		const t = setup(
+			[
+				answeredOnce(
+					specced(7, "ready-for-agent", {
+						concert: "s1",
+						encore: "s1",
+						publish: { commit: LANDED, build: "s1", concert: "p1" },
+					}),
+				),
+			],
+			concerts,
+			{ p1: { status: "ok", outputs: {} } },
+		);
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["encore s1"]);
+		expect(dataAt(t.find(7)).publish).toBeUndefined();
+		concerts.unshift(sliceConcert("started", 7, "running"));
+		await t.run();
+		expect(t.opened).toEqual([]);
+	});
+
+	test.each([
+		["a ticket that is not in progress", "needs-info", []],
+		[
+			"a ticket whose tour runs",
+			"in-progress",
+			[sliceConcert("s2", 7, "running")],
+		],
+	] as const)("starts no publish for %s", async (_, state, running) => {
+		const t = setup(
+			[
+				specced(7, state, {
+					concert: "s1",
+					publish: { commit: LANDED, build: "s1" },
+				}),
+			],
+			[...running, sliceConcert("s1", 7)],
+		);
+		await t.run();
+		expect(t.starts).toEqual([]);
+	});
+
+	test("a tick cut after the publish started, before it recorded it, routes that publish instead of starting another", async () => {
+		const t = setup(
+			[landed()],
+			[{ ...publishConcert("p1", 7), base: LANDED }, sliceConcert("s1", 7)],
+			{ p1: { status: "ok", outputs: {} } },
+		);
+		await t.run();
+		expect(t.starts).toEqual([]);
+		expect(t.opened).toHaveLength(1);
+	});
+
+	test.each([
+		[
+			"settled failed",
+			(t: ReturnType<typeof setup>) =>
+				t.published(7, { pr: "WRITTEN" }, "failed"),
+		],
+		[
+			"vanished from the record",
+			(t: ReturnType<typeof setup>) => {
+				t.pruned.add("started");
+				return t.run();
+			},
+		],
+	])(
+		"that %s opens the PR with the tick's own body, spends no attempt and halts nothing",
+		async (_, end) => {
+			const t = setup([landed()], [sliceConcert("s1", 7)]);
+			await t.run();
+			await end(t);
+			expect(t.opened).toHaveLength(1);
+			expect(t.opened[0]?.body).not.toContain("WRITTEN");
+			expect(t.opened[0]?.body).toContain("## Summary");
+			expect(stateOf(t.find(7))).toBe("in-review");
+			expect(dataAt(t.find(7)).attempts).toBeUndefined();
+			expect(dataAt(t.find(7)).publish).toBeUndefined();
+			expect(t.writes.some((w) => w.startsWith("file"))).toBe(false);
+			expect(t.starts.map(started)).toEqual(["perform publish.ts"]);
+		},
+	);
 });
 
 // Seam: the tick reads the external maestro list, whose tour, composition and limit filters act before its window.
@@ -3751,6 +4047,7 @@ describe("a split's children", () => {
 				{ reports: { s1: { ...NO_REPORT, draft } } },
 			);
 			await t.run();
+			await t.published(5);
 			const batch = () => t.pulls.find((p) => p.head === "maestro-tm/i9");
 			expect(t.writes).toContain(
 				"pull maestro-tm/i9 to main: WIP: Greet in steps",
@@ -3758,11 +4055,17 @@ describe("a split's children", () => {
 			expect(batch()?.body).toStartWith(
 				`<!-- batch #5${draft ? " draft" : ""} -->\n# #5 feat: greet by name\n\n`,
 			);
-			// #7 builds on the landed commit, and lands on it.
-			expect(configsOf(t.starts[0]).at(-1)).toBe("target.base=abc123");
+			// #7 builds on the landed commit once #5's PR is open, and lands on it.
+			expect(t.starts.map(started)).toEqual([
+				"perform landing-check.ts",
+				"perform publish.ts",
+				"perform slice.ts",
+			]);
+			expect(configsOf(t.starts[2]).at(-1)).toBe("target.base=abc123");
 			concerts.push(sliceConcert("s2", 7));
 			results.s2 = { status: "ok", outputs: {} };
 			await t.run();
+			await t.published(7);
 			expect(t.steps).toContain(
 				"open factory-i7 at /cache/maestro-factory/i7 on abc123",
 			);
@@ -3794,6 +4097,56 @@ describe("a split's children", () => {
 		expect(t.starts.map(started)).toEqual(["encore s7"]);
 		expect(configsOf(t.starts[0])).toEqual([ENCORE_CONFIG, "target.base=sha9"]);
 	});
+
+	test.each([
+		[
+			"an owner's review",
+			"in-review",
+			(t: ReturnType<typeof setup>) => {
+				t.reviews[31] = [review(3)];
+			},
+			"in-progress",
+			true,
+		],
+		[
+			"a PR behind main",
+			"in-review",
+			(t: ReturnType<typeof setup>) => {
+				t.behind.add("sha9");
+			},
+			"in-progress",
+			true,
+		],
+		["a rebuild", "ready-for-agent", () => undefined, "in-progress", true],
+		[
+			"a rebuild beside an in-review child still holding its publish",
+			"ready-for-agent",
+			() => undefined,
+			"in-review",
+			false,
+		],
+	] as const)(
+		"%s: waits only while a later in-progress child's publish is recorded, since its settle pushes a commit built on the old head",
+		async (_, state, arrange, holder, waits) => {
+			const t = setup(
+				[
+					epicOf([5, 7]),
+					child(5, state, { slice: "s5", concert: "s5" }),
+					child(7, holder, {
+						slice: "s7",
+						concert: "s7",
+						publish: { commit: "sha9", build: "s7", concert: "p7" },
+					}),
+				],
+				[...tour, publishConcert("p7", 7, "running")],
+			);
+			t.pulls.push(batchPull());
+			arrange(t);
+			await t.run();
+			expect(t.starts.length > 0).toBe(!waits);
+			expect(t.steps.some((s) => s.startsWith("rebase"))).toBe(false);
+		},
+	);
 
 	/** The restack concert `id` of epic #9's batch PR. */
 	const restackConcert = (id: string, status = "ok"): Concert => ({
@@ -4316,6 +4669,7 @@ describe("a split's children", () => {
 			),
 		);
 		await t.run();
+		await t.published(7);
 		const body = t.pulls.find((p) => p.number === 31)?.body ?? "";
 		expect(body).toStartWith(
 			"<!-- batch #5 -->\n# #5 x\n\nOLD5 Closes #5\n\n<!-- batch #7 -->\n# #7 feat: greet by name\n\n",
@@ -4470,6 +4824,7 @@ describe("a stack review", () => {
 		t.concerts.unshift(sliceConcert("s2", 7));
 		t.results.s2 = { status: "ok", outputs: {} };
 		await t.run();
+		await t.published(7);
 		expect(t.writes).toContain("rewrite #31: WIP: Greet in two steps");
 		expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
 	});
@@ -4495,6 +4850,7 @@ describe("a stack review", () => {
 		t.concerts.unshift(sliceConcert("started", 7));
 		t.results.started = { status: "ok", outputs: {} };
 		await t.run();
+		await t.published(7);
 		expect(rewrites(t)).toEqual(["rewrite #31: Greet in two steps", "arm #31"]);
 		expect(reviewsOf(t)).toEqual([]);
 	});
