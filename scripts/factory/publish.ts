@@ -96,7 +96,7 @@ async function inWorkspace<T>(
 }
 
 /** Forgejo's draft marker: a title with it opens a draft, which the forge refuses to merge. */
-const DRAFT_PREFIX = "WIP: ";
+export const DRAFT_PREFIX = "WIP: ";
 
 /**
  * A PR's title and body, and whether it is a draft, which holds it unarmed. `seen` is the directory of transcripts the
@@ -189,7 +189,11 @@ const titled = (title: string, draft: boolean) =>
 	draft ? `${DRAFT_PREFIX}${title}` : title;
 
 /** Arms PR `number`, which holds the issues `landed`, when every one is low risk (factory.md, Rules, Policy: Risk). */
-async function armIfLow(tick: Tick, number: number, landed: readonly number[]) {
+export async function armIfLow(
+	tick: Tick,
+	number: number,
+	landed: readonly number[],
+) {
 	const low = await Promise.all(
 		landed.map(async (n) =>
 			isLow(

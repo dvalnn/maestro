@@ -54,14 +54,16 @@ export type Landing = {
 	 * the restack concert's changeset at `changeset` holds, one commit for each `apply` patch with the patches that fix
 	 * it folded in. Each commit keeps its original description, and its author unless the account made it; all are
 	 * signed. Returns the new tip's commit id, and leaves the workspace on a new change on it; `"refused"` when the
-	 * changeset does not hold one commit per original, or a commit it creates introduces a conflict marker.
+	 * changeset does not hold one commit per original, or a commit it creates introduces a conflict marker. `fix` is
+	 * what the resolvers changed (`Fix`), given the `rejected` apply steps of the concert.
 	 */
 	restack(
 		dir: string,
 		head: string,
 		onto: string,
 		changeset: string,
-	): Promise<{ commit: string } | "refused">;
+		rejected: number,
+	): Promise<{ commit: string; fix: Fix } | "refused">;
 	/** The commit where commit `head` forked from commit `onto`: their newest common ancestor. */
 	mergeBase(head: string, onto: string): Promise<string>;
 	/** Whether the revset `onto` holds a commit that is no ancestor of commit `head`, so `head` cannot fast-forward it. */
@@ -146,6 +148,87 @@ function patchGroups(dir: string) {
 		else groups.push([file]);
 	}
 	return groups;
+}
+
+/** The most lines (added plus removed) the resolvers of a restack change for the fix to be small. */
+const SMALL_FIX_LINES = 20;
+
+/** A line a patch adds that opens or closes a conflict marker. */
+const MARKER = /^\+(<{7}|>{7})( |\r?$)/m;
+
+/**
+ * What the resolvers of a restack changed: `small` when they changed `SMALL_FIX_LINES` lines or fewer and only files
+ * their commit's `apply` patch left conflict markers in, and every rejected apply step has a resolver patch (a conflict
+ * with no markers, as a file `main` deleted, or one no resolver fixed, leaves none); their `diff`, and the `files` they
+ * changed, which are undefined when a rejected apply step has no resolver patch: the restack is then unfixed, and
+ * no list of files stands for what it changed.
+ */
+export type Fix = { small: boolean; diff: string; files?: string[] };
+
+/** The files `patch` adds a conflict marker to. */
+function markedFiles(patch: string) {
+	const marked = new Set<string>();
+	let path = "";
+	for (const line of patch.split("\n")) {
+		path = /^diff --git a\/.* b\/(.*)$/.exec(line)?.[1] ?? path;
+		if (MARKER.test(line)) marked.add(path);
+	}
+	return marked;
+}
+
+/** Each file `patch` changes with the lines it adds plus removes there, a binary file's being infinite. */
+async function changedIn(patch: string) {
+	const numstat = await run(dirname(patch), [
+		"git",
+		"apply",
+		"--numstat",
+		patch,
+	]);
+	return numstat
+		.split("\n")
+		.filter(Boolean)
+		.map((row) => {
+			const [added = "", removed = "", path = ""] = row.split("\t");
+			return [
+				path,
+				added === "-" ? Infinity : Number(added) + Number(removed),
+			] as const;
+		});
+}
+
+/** The `Fix` of the resolver patches in `groups`, as `patchGroups` makes them, of a restack with `rejected` apply steps. */
+async function fixOf(
+	groups: readonly string[][],
+	rejected: number,
+): Promise<Fix> {
+	let lines = 0;
+	let stray = false;
+	const files = new Set<string>();
+	const diffs: string[] = [];
+	for (const [apply, ...resolvers] of groups) {
+		const marked = markedFiles(apply ? readFileSync(apply, "utf8") : "");
+		for (const patch of resolvers) {
+			const text = readFileSync(patch, "utf8");
+			// The diff, without format-patch's mail header and signature.
+			diffs.push(
+				text.slice(
+					text.search(/^diff --git /m),
+					text.lastIndexOf("\n-- \n") + 1,
+				),
+			);
+			for (const [path, count] of await changedIn(patch)) {
+				lines += count;
+				files.add(path);
+				stray ||= !marked.has(path);
+			}
+		}
+	}
+	const resolved = rejected <= groups.filter((g) => g.length > 1).length;
+	return {
+		small: lines <= SMALL_FIX_LINES && !stray && resolved,
+		diff: diffs.join("\n"),
+		files: resolved ? [...files] : undefined,
+	};
 }
 
 /** The jj fileset naming exactly the file at root-relative `path`. */
@@ -318,7 +401,7 @@ export function landing(
 				`${made}^`,
 				made,
 			]);
-			if (/^\+(<{7}|>{7})( |\r?$)/m.test(diff)) return true;
+			if (MARKER.test(diff)) return true;
 		}
 		return false;
 	};
@@ -430,7 +513,7 @@ export function landing(
 			await run(dir, ["jj", ...as, "new", commit]);
 			return { commit };
 		},
-		restack: async (dir, head, onto, changeset) => {
+		restack: async (dir, head, onto, changeset, rejected) => {
 			const groups = patchGroups(changeset);
 			const originals = await commitsOf(dir, `${onto}..${head}`);
 			if (originals.length !== groups.length) return "refused";
@@ -444,7 +527,10 @@ export function landing(
 			if (signingKey)
 				await run(dir, ["jj", ...as, "sign", "-r", `${onto}..@-`]);
 			if (await hasMarker(dir, `${onto}..@-`)) return "refused";
-			return { commit: await show(dir, "@-", "commit_id") };
+			return {
+				commit: await show(dir, "@-", "commit_id"),
+				fix: await fixOf(groups, rejected),
+			};
 		},
 		behind: async (head, onto) =>
 			(

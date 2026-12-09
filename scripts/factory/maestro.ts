@@ -155,6 +155,8 @@ export type Maestro = {
 	apply(id: string, dir: string): Promise<"applied" | "conflicted">;
 	/** The directory of concert `id`'s `changeset` output, when it left one on disk. */
 	changeset(id: string): Promise<string | undefined>;
+	/** How many `apply` steps of restack concert `id` settled rejected: a commit that conflicted with its base. */
+	rejected(id: string): Promise<number>;
 };
 
 function str(o: Json, key: string): string {
@@ -242,6 +244,9 @@ function spendOf(doc: unknown): Spend {
 		encore: typeof doc.encoreOf === "string",
 	};
 }
+
+/** The restack composition's apply nodes, which settle rejected on a conflict. */
+const APPLY_NODE = /(^|\/)apply$/;
 
 /** The `instances` of an `ls <concert> --json` document. */
 const instancesOf = (doc: Json) =>
@@ -585,6 +590,19 @@ export function maestro(bin = "maestro"): Maestro {
 			return { status: "failed", reason: reason || `settled ${status}` };
 		},
 		spend: async (id) => spendOf(await json(bin, ["ls", id])),
+		rejected: async (id) => {
+			const doc = await json(bin, ["ls", id]);
+			if (!isJson(doc) || !Array.isArray(doc.instances))
+				throw new Error(
+					`maestro ls ${id}: ${refusal(doc) || "its listing holds no instances"}`,
+				);
+			return instancesOf(doc).filter(
+				(i) =>
+					i.status === "rejected" &&
+					typeof i.node === "string" &&
+					APPLY_NODE.test(i.node),
+			).length;
+		},
 		has: async (id) => {
 			const doc = await json(bin, ["ls", id]);
 			return !(isJson(doc) && doc.ok === false);

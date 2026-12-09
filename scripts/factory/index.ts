@@ -30,7 +30,7 @@ import {
 	startTriage,
 	tourOf,
 } from "./concerts";
-import { type Conflicts, landing } from "./land";
+import { type Conflicts, type Fix, landing } from "./land";
 import {
 	type Concert,
 	checkMaestroVersion,
@@ -54,7 +54,9 @@ import {
 	stateOf,
 } from "./pick";
 import {
+	armIfLow,
 	awaitsLanding,
+	DRAFT_PREFIX,
 	land,
 	rebase,
 	republish,
@@ -71,6 +73,7 @@ import {
 	dataOf,
 	encoreRequest,
 	fingerprintLine,
+	fixesRequest,
 	isBrief,
 	isFed,
 	isReply,
@@ -83,6 +86,7 @@ import {
 	replyHow,
 	reportIssue,
 	requestOf,
+	restackComment,
 	reviewComment,
 	reviewRequest,
 	type Spec,
@@ -628,11 +632,12 @@ const unreviewed = (data: Data): Data => ({
 });
 
 /**
- * Pushes the commits of ok restack `restack` as batch PR `pull`'s, and `"failed"` when the concert did not settle ok,
- * the PR moved since or its tip is not open. A batch whose stack review ran has the review cleared first, and its PR
- * drafted, so the stack review reads the restacked commits and no armed PR merges them unseen; both come before the
- * push, so a tick killed after it leaves the PR held and a tick killed before it redoes the restack. False when it
- * halted.
+ * Pushes the commits of ok restack `restack` as batch PR `pull`'s. Gives `"failed"` when the concert did not settle ok,
+ * the PR moved since or its tip is not open, else what the push left of the review: a batch whose review passed or was
+ * answered (its PR is no draft, and no child holds findings), and whose fix is small, keeps it, and the fix is posted on the PR first, so a kill leaves a trace of it
+ * (the push may then not have landed). Any other batch whose review ran has it cleared first, and its PR drafted, so
+ * the stack review reads the restacked commits and no armed PR merges them unseen. All come before the push, so a tick
+ * killed after it leaves the PR held and a tick killed before it redoes the restack. False when it halted.
  */
 async function pushRestack(
 	tick: Tick,
@@ -652,15 +657,36 @@ async function pushRestack(
 		(await tick.maestro.result(concert)).status === "ok";
 	if (pull.sha !== head) return "moved";
 	if (!tip || !subject || !ok) return "failed";
+	const answered =
+		data.stackReview !== undefined &&
+		!heldFindings(entries, split).length &&
+		!pull.title.startsWith(DRAFT_PREFIX);
+	let fix: Fix | undefined;
 	const done = await republish(tick, tip, pull, subject, concert, {
 		base: main,
 		recreate: async (dir) => {
 			const changes = await tick.maestro.changeset(concert);
-			return changes
-				? tick.landing.restack(dir, head, main, changes)
+			const made = changes
+				? await tick.landing.restack(
+						dir,
+						head,
+						main,
+						changes,
+						await tick.maestro.rejected(concert),
+					)
 				: "refused";
+			if (typeof made === "object") fix = made.fix;
+			return made;
 		},
 		before: async () => {
+			if (answered && fix?.small) {
+				if (fix.diff.trim())
+					await tick.forge.comment(
+						pull.number,
+						restackComment(concert, head, main, fix.diff),
+					);
+				return;
+			}
 			// The epic first, so every partial state leaves the PR drafted; a rerun finishes the clear.
 			if (data.stackReview !== undefined)
 				await writeSpec(
@@ -674,8 +700,15 @@ async function pushRestack(
 		},
 	});
 	if (!done) return false;
-	return typeof done === "object" && "commit" in done ? "pushed" : "failed";
+	if (typeof done !== "object" || !("commit" in done) || !fix) return "failed";
+	return { fix, answered };
 }
+
+/** The filed children of `split` among `entries` that hold stack review findings no encore has answered. */
+const heldFindings = (entries: readonly Entry[], split: Split) =>
+	entries.filter(
+		(e) => split.filed.includes(e.issue.number) && e.data.findings,
+	);
 
 /**
  * Says on the comment of the review the children of `split` name on `epic` that their unanswered findings are dropped,
@@ -688,9 +721,7 @@ async function dropFindings(
 	entries: readonly Entry[],
 	split: Split,
 ) {
-	const held = entries.filter(
-		(e) => split.filed.includes(e.issue.number) && e.data.findings,
-	);
+	const held = heldFindings(entries, split);
 	if (!held.length) return;
 	const outcome =
 		"Dropped: the batch was restacked, and a new stack review reads it.";
@@ -712,6 +743,46 @@ async function dropFindings(
 	tick.say(
 		`#${epic}'s unanswered stack review findings were dropped by its restack`,
 	);
+}
+
+/** Whether a restack's push left the review of an answered batch alone: its fix was small. */
+const keeps = ({ answered, fix }: { answered: boolean; fix: Fix }) =>
+	answered && fix.small;
+
+/**
+ * `data` of an epic after its restack `restack` settled: pushed, it holds no review unless the fix was small, and the
+ * files of a large fix of an answered review for the review to read, none when a rejected apply had no resolver, so the
+ * review is in full; any other holds what it did. Neither this head nor
+ * `main` is restacked again.
+ */
+function afterRestack(
+	data: Data,
+	restack: Restack,
+	pushed?: { answered: boolean; fix: Fix },
+): Data {
+	const { head, main } = restack;
+	if (!pushed || keeps(pushed)) return { ...data, restack: { head, main } };
+	const fixed = pushed.answered ? pushed.fix.files : undefined;
+	return { ...unreviewed(data), restack: { head, main, fixed } };
+}
+
+/**
+ * Says what became of the restack of epic `issue`'s batch PR `pull`, which `done` is the push of: it waits for a rebase
+ * by hand, or was restacked, and a PR that keeps its review is armed again, as a rebase does.
+ */
+async function announceRestack(
+	tick: Tick,
+	issue: Issue,
+	pull: Pull,
+	done: "moved" | "failed" | { answered: boolean; fix: Fix },
+) {
+	if (done === "failed") waitsForHand(tick, pull);
+	if (typeof done !== "object") return;
+	tick.say(
+		`#${issue.number}'s batch PR conflicted with main, restacked as its commits in a line`,
+	);
+	if (keeps(done))
+		await armIfLow(tick, pull.number, [...childSectionsOf(pull.body).keys()]);
 }
 
 /**
@@ -742,15 +813,14 @@ async function settleRestack(
 				)
 			: "failed";
 	if (done === false) return false;
-	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
-		...(done === "pushed" ? unreviewed(data) : data),
-		restack: { head: restack.head, main: restack.main },
-	});
-	if (pull && done === "failed") waitsForHand(tick, pull);
-	if (done === "pushed")
-		tick.say(
-			`#${issue.number}'s batch PR conflicted with main, restacked as its commits in a line`,
-		);
+	const pushed = typeof done === "object" ? done : undefined;
+	await writeSpec(
+		tick,
+		issue.number,
+		stateOf(issue) ?? "in-progress",
+		afterRestack(data, restack, pushed),
+	);
+	if (pull) await announceRestack(tick, issue, pull, done);
 	return true;
 }
 
@@ -1210,16 +1280,25 @@ const rangeOf = async (tick: Tick, { issue, data }: Entry, head: string) => ({
 async function reviewEpic(tick: Tick, entry: Entry, head: string) {
 	const { issue, data } = entry;
 	const range = await rangeOf(tick, entry, head);
+	// A restack's large fix of a reviewed batch has the fixes alone read, as of the head it was reviewed at.
+	const { restack } = data;
 	const id = await startRange(
 		tick,
 		issue,
-		{ ...range, cut: range.base },
-		"review",
+		{
+			...range,
+			request: restack?.fixed
+				? fixesRequest(range.request, restack.head, restack.fixed)
+				: range.request,
+			cut: range.base,
+		},
+		restack?.fixed ? "fixes" : "review",
 	);
 	if (id === undefined) return;
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
 		stackReview: id,
+		restack: restack && { ...restack, fixed: undefined },
 	});
 	tick.say(`reviewing #${issue.number}'s stack: concert ${id}`);
 }

@@ -16,6 +16,7 @@ import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { childBody } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
 import { HALT, lock, milestoneOf, type Options, tick } from "./index";
+import type { Fix } from "./land";
 import { type Concert, maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
 import {
@@ -251,6 +252,7 @@ function setup(
 			| "behind"
 			| "rebasing"
 			| "refused"
+			| "fixes"
 		>;
 	} = {},
 ) {
@@ -285,6 +287,7 @@ function setup(
 		behind: landing.behind,
 		rebasing: landing.rebasing,
 		refused: landing.refused,
+		fixes: landing.fixes,
 		said,
 		files,
 		options,
@@ -3900,13 +3903,17 @@ describe("a split's children", () => {
 	const restacking = (
 		review: Data,
 		result: Result = { status: "ok", outputs: {} },
-		{ drafted = !review.stackReview, tip = {} } = {},
+		{
+			drafted = !review.stackReview,
+			tip = {},
+			fixed = undefined as string[] | undefined,
+		} = {},
 	) => {
 		const t = setup(
 			[
 				epicOf([5, 7], {
 					...review,
-					restack: { head: "sha9", main: "sha-main", concert: "rs1" },
+					restack: { head: "sha9", main: "sha-main", concert: "rs1", fixed },
 				}),
 				landed(5),
 				landed(7, tip),
@@ -3919,6 +3926,8 @@ describe("a split's children", () => {
 		t.options.routeOnly = true;
 		return t;
 	};
+	/** A fix over the small bound, in a file the commit's markers were in. */
+	const LARGE: Fix = { small: false, diff: "-a\n+b\n", files: ["greet.sh"] };
 	const PUSHED = `push restacked-sha9 as maestro-tm/i9 from ${CACHED}`;
 
 	/** The writes that order the restack's push: the epic's edit, the review comment's, the tip's, then the rewrite and push. */
@@ -3951,6 +3960,11 @@ describe("a split's children", () => {
 		],
 		["its stack review has not run", {}, { drafted: true }],
 		[
+			"its stack review rejected and its tip's ticket closed, so the PR stays a draft for the owner",
+			{ stackReview: "r1", concert: "r1", findings: "r1" },
+			{ drafted: true },
+		],
+		[
 			"a killed tick left the review cleared but the PR armed",
 			{},
 			{ drafted: false },
@@ -3959,6 +3973,7 @@ describe("a split's children", () => {
 		"an ok restack is pushed as the batch PR's commits after a landing check; %s",
 		async (_, review, held) => {
 			const t = restacking(review, undefined, held);
+			t.fixes.set("sha9", LARGE);
 			t.find(9).comments.push({
 				id: 900,
 				body: "### Stack review · `r1`\n\n- A seam breaks\n\nIts findings go to the next encore of #7.\n",
@@ -3989,9 +4004,93 @@ describe("a split's children", () => {
 			expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
 			const data = dataAt(t.find(9));
 			expect([data.stackReview, data.findings]).toEqual([undefined, undefined]);
-			expect(data.restack).toEqual({ head: "sha9", main: "sha-main" });
+			// An answered review reads just the files the large fix changed.
+			const answered = review.stackReview && !held.tip && !drafted;
+			expect(data.restack).toEqual({
+				head: "sha9",
+				main: "sha-main",
+				fixed: answered ? ["greet.sh"] : undefined,
+			});
 		},
 	);
+
+	test.each<
+		[string, Data, Fix, { drafted?: boolean; tip?: Data }, boolean, boolean]
+	>([
+		[
+			"a passed review is kept by a small fix",
+			{ stackReview: "r1", concert: "r1" },
+			{ small: true, diff: "-a\n+<!-- b\n", files: ["greet.sh"] },
+			{},
+			true,
+			false,
+		],
+		[
+			"a rejected review the tip answered is kept by a small fix with no resolver",
+			{ stackReview: "r1", concert: "r1", findings: "r1" },
+			{ small: true, diff: "", files: [] },
+			{},
+			true,
+			false,
+		],
+		[
+			"a small fix clears a review whose findings the tip has not answered",
+			{ stackReview: "r1", concert: "r1", findings: "r1" },
+			{ small: true, diff: "-a\n+b\n", files: ["greet.sh"] },
+			{ drafted: true, tip: { findings: "r1" } },
+			false,
+			false,
+		],
+		[
+			"a small fix of a drafted batch whose review was rejected and no child holds leaves it to the full review",
+			{ stackReview: "r1", concert: "r1", findings: "r1" },
+			{ small: true, diff: "-a\n+b\n", files: ["greet.sh"] },
+			{ drafted: true },
+			false,
+			false,
+		],
+		[
+			"a restack with a rejected apply no resolver fixed has the passed review cleared and the PR drafted, to be read in full",
+			{ stackReview: "r1", concert: "r1" },
+			{ small: false, diff: "", files: undefined },
+			{},
+			false,
+			true,
+		],
+		[
+			"a small fix of a batch whose review has not run leaves it to the review",
+			{},
+			{ small: true, diff: "-a\n+b\n", files: ["greet.sh"] },
+			{},
+			false,
+			false,
+		],
+	])("%s", async (_, review, fix, held, keeps, retitled) => {
+		const t = restacking(review, undefined, held);
+		t.fixes.set("sha9", fix);
+		t.find(9).comments.push({
+			id: 900,
+			body: "### Stack review · `r1`\n\nx\n\nIts findings go to the next encore of #7.\n",
+			author: "bot",
+		});
+		await t.run();
+		const data = dataAt(t.find(9));
+		expect(data.stackReview).toBe(keeps ? "r1" : undefined);
+		expect(data.restack?.fixed).toBeUndefined();
+		expect(t.writes).toContain(PUSHED);
+		// A kept review leaves the PR undrafted, shows the owner the fix before the push, and arms the PR again after it.
+		expect(t.writes.some((w) => w.startsWith("rewrite"))).toBe(retitled);
+		expect(
+			t.writes.filter((w) => ["comment #31", PUSHED, "arm #31"].includes(w)),
+		).toEqual(
+			keeps
+				? [...(fix.diff ? ["comment #31"] : []), PUSHED, "arm #31"]
+				: [PUSHED],
+		);
+		expect(t.pullComments.map((c) => c.slice(c.indexOf("```")))).toEqual(
+			keeps && fix.diff ? ["```diff\n-a\n+<! -- b\n```\n"] : [],
+		);
+	});
 
 	test.each([
 		["its concert failed", failed("no"), () => {}, true],
@@ -4019,7 +4118,10 @@ describe("a split's children", () => {
 	])(
 		"a restack whose %s pushes nothing, and its head and main are not restacked again",
 		async (_, result, arrange, byHand) => {
-			const t = restacking({ stackReview: "r1", concert: "r1" }, result);
+			// A stale `fixed` of an earlier killed restack goes with this one's settle.
+			const t = restacking({ stackReview: "r1", concert: "r1" }, result, {
+				fixed: ["stale"],
+			});
 			arrange(t);
 			await t.run();
 			expect(t.writes.some((w) => w.startsWith("push"))).toBe(false);
@@ -4239,6 +4341,23 @@ describe("a stack review", () => {
 		expect(specAt(t.find(9))?.body).toContain(
 			"**Tour manager's turn · stack review `started` running**",
 		);
+	});
+
+	test("reads just the files a restack's large fix changed, at a lower preset, when it holds them, and then forgets them", async () => {
+		const t = epicWith("in-review", {
+			restack: { head: "sha8", main: "sha-main", fixed: ["greet.sh"] },
+		});
+		await t.run();
+		const [args = []] = reviewsOf(t);
+		expect(argAfter(args, "--preset")).toBe("medium");
+		expect(argAfter(args, "--revs")).toBe("fork-sha9..sha9");
+		const request = argAfter(args, "--request") ?? "";
+		expect(request).toContain("\n- greet.sh\n");
+		expect(request).toContain("sha8");
+		expect(dataAt(t.find(9)).restack).toEqual({
+			head: "sha8",
+			main: "sha-main",
+		});
 	});
 
 	test("starts none when one ran already", async () => {

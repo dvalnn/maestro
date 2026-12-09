@@ -224,11 +224,15 @@ test("behind tells a head main is no ancestor of, mergeBase where they forked, a
 });
 
 /**
- * The patches of a restack's changeset in a fresh directory: `feat` adds `b`, then `fix` adds `c` with conflict markers
- * that a resolver patch clears, unless it is not `resolved`. Each is a git commit named as its lane version is, so
- * format-patch writes its subject as the real one is.
+ * The patches of a restack's changeset in a fresh directory: `feat` adds `b`, then `fix` adds `c` and a plain `e`, `c`
+ * with conflict markers unless `markers` is false, that a resolver patch clears by writing the files of `resolved`,
+ * unless it is `false`. With `first`, `b` has markers too, which a resolver patch of `feat` clears. Each is a git commit
+ * named as its lane version is, so format-patch writes its subject as the real one is.
  */
-function restackChangeset(resolved = true) {
+function restackChangeset(
+	resolved: Record<string, string> | false = { c: "c\n" },
+	{ markers = true, first = false } = {},
+) {
 	const git = mkdtempSync(join(tmpdir(), "factory-patches-"));
 	const run = (...args: string[]) => {
 		const done = Bun.spawnSync(["git", ...args], {
@@ -248,19 +252,40 @@ function restackChangeset(resolved = true) {
 	run("add", ".");
 	run("commit", "-qm", "base");
 	run("checkout", "-qb", "stack");
-	const steps: [string, string, string][] = [
+	const steps: [Record<string, string>, string][] = [
 		// A setext underline of seven `=` is no conflict marker.
-		["b", "b\n=======\n", "run.fold[0]/first/apply"],
+		[
+			{ b: first ? "<<<<<<< a\nb\n=======\n>>>>>>> b\n" : "b\n=======\n" },
+			"run.fold[0]/first/apply",
+		],
+		...(first
+			? [
+					[{ b: "b\n" }, "run.fold[0]/first/resolve"] satisfies [
+						Record<string, string>,
+						string,
+					],
+				]
+			: []),
 		// A long subject is folded onto a continuation line, which is where `/apply` then ends.
 		[
-			"c",
-			"<<<<<<< a\nc\n=======\n>>>>>>> b\n",
+			{
+				c: markers ? "<<<<<<< a\nc\n=======\n>>>>>>> b\n" : "c\n",
+				e: "e\n",
+			},
 			`${"long-".repeat(15)}run.fold[1]/step/apply`,
 		],
-		["c", "c\n", "run.fold[1]/step/resolve"],
+		...(resolved
+			? [
+					[resolved, "run.fold[1]/step/resolve"] satisfies [
+						Record<string, string>,
+						string,
+					],
+				]
+			: []),
 	];
-	for (const [file, text, version] of resolved ? steps : steps.slice(0, 2)) {
-		writeFileSync(join(git, file), text);
+	for (const [files, version] of steps) {
+		for (const [file, text] of Object.entries(files))
+			writeFileSync(join(git, file), text);
 		run("add", ".");
 		run("commit", "-qm", version);
 	}
@@ -301,18 +326,21 @@ test("restack re-creates each commit past main from the changeset's patches, a r
 		join(lone, "0001.patch"),
 		"Subject: [PATCH] run.fold[0]/first/apply\n",
 	);
-	expect(await lands.restack(work, top, moved, lone)).toBe("refused");
+	expect(await lands.restack(work, top, moved, lone, 0)).toBe("refused");
 	expect(log("@", "commit_id")).toBe(head);
 
-	const stacked = await lands.restack(work, top, moved, changeset);
+	const stacked = await lands.restack(work, top, moved, changeset, 1);
 	if (stacked === "refused") throw new Error("the patches did not map");
 	const { commit } = stacked;
+	// The fix is the resolver's diff alone, without the mail header and signature.
+	expect(stacked.fix.diff).toStartWith("diff --git a/c b/c");
+	expect(stacked.fix.diff).toEndWith("->>>>>>> b\n");
 	expect(log(`${commit}--`, "commit_id")).toBe(moved);
 	expect(log(`${commit}-|${commit}`, 'description.first_line() ++ " "')).toBe(
 		"fix feat",
 	);
 	expect(jj(work, "file", "list", "-r", `${commit}-`)).toBe("a\nb\nm");
-	expect(jj(work, "file", "list", "-r", commit)).toBe("a\nb\nc\nm");
+	expect(jj(work, "file", "list", "-r", commit)).toBe("a\nb\nc\ne\nm");
 	expect(jj(work, "file", "show", "-r", commit, "c")).toBe("c");
 	expect(who(work, `${commit}-`)).toBe(`${WHO}|signed`);
 	expect(who(work, commit)).toStartWith("Owner|owner@example.com|");
@@ -320,9 +348,60 @@ test("restack re-creates each commit past main from the changeset's patches, a r
 	expect(log("@-", "commit_id")).toBe(commit);
 	const marked = join(mkdtempSync(join(tmpdir(), "factory-restack-")), "ws");
 	await lands.open(marked, "marked", moved);
-	expect(await lands.restack(marked, top, moved, restackChangeset(false))).toBe(
-		"refused",
-	);
+	expect(
+		await lands.restack(marked, top, moved, restackChangeset(false), 1),
+	).toBe("refused");
+	// The resolver's fix is small up to 20 lines added plus removed, in the files its commit's apply patch left markers
+	// in only, and when no rejected apply step lacks a resolver patch.
+	const lines = (n: number) => "x\n".repeat(n);
+	const fixes: [
+		Record<string, string> | false,
+		{ markers?: boolean; first?: boolean },
+		number,
+	][] = [
+		[{ c: "c\n" }, {}, 1],
+		// The four marker lines come out and sixteen go in, then seventeen.
+		[{ c: lines(16) }, {}, 1],
+		[{ c: lines(17) }, {}, 1],
+		// A file the apply patch left no markers in, one it did not touch, and one only another commit's did.
+		[{ c: "c\n", e: "e2\n" }, {}, 1],
+		[{ c: "c\n", d: "d\n" }, {}, 1],
+		[{ c: "c\n", b: "b2\n" }, { first: true }, 2],
+		// A rejected apply no resolver patch fixed leaves the files unknown, though another commit's were fixed.
+		[{ c: "c\n", b: "b2\n" }, { first: true }, 3],
+		// A binary file counts as infinite lines.
+		[{ c: "\0\0" }, {}, 1],
+		// A rejected apply with no markers (main deleted the file) and no resolver patch is no small fix, though a restack that rejected none is.
+		[false, { markers: false }, 1],
+		[false, { markers: false }, 0],
+	];
+	const seen: [boolean, string[] | undefined][] = [];
+	for (const [resolved, options, rejected] of fixes) {
+		const dir = join(mkdtempSync(join(tmpdir(), "factory-restack-")), "ws");
+		await lands.open(dir, "fix", moved);
+		const fixed = await lands.restack(
+			dir,
+			top,
+			moved,
+			restackChangeset(resolved, options),
+			rejected,
+		);
+		if (fixed === "refused") throw new Error("the patches did not map");
+		seen.push([fixed.fix.small, fixed.fix.files]);
+		await lands.close(dir, "fix");
+	}
+	expect(seen).toEqual([
+		[true, ["c"]],
+		[true, ["c"]],
+		[false, ["c"]],
+		[false, ["c", "e"]],
+		[false, ["c", "d"]],
+		[false, ["b", "c"]],
+		[false, undefined],
+		[false, ["c"]],
+		[false, undefined],
+		[true, []],
+	]);
 });
 
 test("changed names the given paths that differ between two commits, a path added since included", async () => {

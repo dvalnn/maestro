@@ -9,7 +9,7 @@ import type {
 	Pull,
 	Review,
 } from "../../.maestro/forge";
-import type { Conflicts, Landing } from "./land";
+import type { Conflicts, Fix, Landing } from "./land";
 import type { Check, Concert, Maestro, Report, Result, Spend } from "./maestro";
 
 export const MILESTONE = "v0.1.0";
@@ -277,6 +277,7 @@ export function fakeMaestro(
 		},
 		report: async (id) => reports[id] ?? NO_REPORT,
 		spend: async (id) => spendOf(id),
+		rejected: async () => 0,
 		has: async (id) => !pruned.has(id),
 		tree: async (id) =>
 			recorded[id] ??
@@ -303,12 +304,16 @@ export function fakeMaestro(
 	};
 }
 
+/** The fix of a restack that changed nothing: small. */
+const SMALL_FIX: Fix = { small: true, diff: "", files: [] };
+
 /**
  * A landing that logs each step, and fails at the step named `failAt` with `output` until it is healed. `changed` holds
  * the paths main changed since any spec's base, and `compared` each `from..to` asked. `conflicting` maps a PR head to
  * its conflicts with `main`, whose merge is `merged-<head>`. `behind` holds the PR heads that `main` is no ancestor of,
  * which `rebase` re-creates as `rebased-<head>`, but for those in `rebasing`, whose commits conflict there. `restack`
- * re-creates a head as `restacked-<head>`, but for those in `refused`, whose changeset maps to no commit of the PR.
+ * re-creates a head as `restacked-<head>`, but for those in `refused`, whose changeset maps to no commit of the PR, with
+ * the fix `fixes` holds for it.
  */
 export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
@@ -323,6 +328,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const behind = new Set<string>();
 	const rebasing = new Set<string>();
 	const refused = new Set<string>();
+	const fixes = new Map<string, Fix>();
 	/** The revisions the repository does not have. */
 	const unknown = new Set<string>();
 	/** The shared trace of each forge head read, the fetch and each start, in order. */
@@ -358,7 +364,9 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 				"restack",
 				`restack ${head} onto ${onto} from ${changeset} in ${dir}`,
 			);
-			return refused.has(head) ? "refused" : { commit: `restacked-${head}` };
+			return refused.has(head)
+				? "refused"
+				: { commit: `restacked-${head}`, fix: fixes.get(head) ?? SMALL_FIX };
 		},
 		behind: async (head) => behind.has(head),
 		mergeBase: async (head) => `fork-${head}`,
@@ -394,6 +402,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		behind,
 		rebasing,
 		refused,
+		fixes,
 		changed,
 		compared,
 		conflicting,

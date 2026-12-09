@@ -42,6 +42,8 @@ const LANDING_CHECK: Kind = {
 const TRIAGE_PRESET = "triage";
 /** The preset a stack review rules at. */
 const STACK_REVIEW_PRESET = "high";
+/** The preset the stack review of a restack's fixes rules at. */
+const FIXES_REVIEW_PRESET = "medium";
 /** The preset a restack resolves its conflicts at. */
 const RESTACK_PRESET = "medium";
 /** The longest issue title a concert's title carries whole. */
@@ -361,6 +363,11 @@ const RANGES = {
 		kind: STACK_REVIEW,
 		what: "stack review",
 		preset: STACK_REVIEW_PRESET,
+	},
+	fixes: {
+		kind: STACK_REVIEW,
+		what: "stack review",
+		preset: FIXES_REVIEW_PRESET,
 	},
 	restack: { kind: RESTACK, what: "restack", preset: RESTACK_PRESET },
 };

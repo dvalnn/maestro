@@ -69,12 +69,14 @@ export type LandingConflict = {
 
 /**
  * The restack of a split's batch PR that conflicts with `main`: the PR's `head` and the `main` it replays onto, which
- * no other restack tries again, and its `concert` until it is routed.
+ * no other restack tries again, and its `concert` until it is routed. `fixed` holds the files a large fix changed in a
+ * batch whose stack review had passed, until the review of just those fixes starts.
  */
 export type Restack = {
 	head: string;
 	main: string;
 	concert?: string;
+	fixed?: string[];
 };
 
 /**
@@ -164,7 +166,8 @@ const isRestack = (v: unknown): v is Restack =>
 	isJson(v) &&
 	typeof v.head === "string" &&
 	typeof v.main === "string" &&
-	(v.concert === undefined || typeof v.concert === "string");
+	(v.concert === undefined || typeof v.concert === "string") &&
+	(v.fixed === undefined || isStrings(v.fixed));
 
 function optional<T>(
 	o: Json,
@@ -791,6 +794,43 @@ export const reviewRequest = (
 /** The comment recording stack review `id`'s `review` on its epic, then `outcome`, what became of its findings. */
 export const reviewComment = (id: string, review: string, outcome: string) =>
 	[`### Stack review · \`${id}\``, "", review.trim(), "", outcome, ""]
+		.map(inert)
+		.join("\n");
+
+/** `request` with the files a restack's `fixed` of a batch reviewed at `head`, the only new work for the review to read. */
+export const fixesRequest = (
+	request: string,
+	head: string,
+	fixed: readonly string[],
+) =>
+	[
+		request,
+		"## Restack fixes",
+		"",
+		`This batch was already reviewed at ${head.slice(0, 12)}. It was restacked onto a newer main since, and only the conflict resolutions in these files are new; review those, and take the rest as context.`,
+		"",
+		...fixed.map((f) => `- ${f}`),
+		"",
+	].join("\n");
+
+/**
+ * The comment showing the `diff` restack `id` fixed conflicts with, which no review reads, posted before the push of
+ * the batch at `head` onto `main`. Agent text in it is made inert.
+ */
+export const restackComment = (
+	id: string,
+	head: string,
+	main: string,
+	diff: string,
+) =>
+	[
+		`### Restack fix · \`${id}\``,
+		"",
+		`Restacking ${head.slice(0, 12)} onto ${main.slice(0, 12)} resolved conflicts with this small fix, so the stack review does not run again. It is posted before the push, so a push that fails leaves it standing:`,
+		"",
+		fenced(diff.trim(), "diff"),
+		"",
+	]
 		.map(inert)
 		.join("\n");
 

@@ -85,6 +85,9 @@ case "$1 $2 $3" in
 	"config l202 --json") echo "no record" >&2; exit 1 ;;
 	"config l203 --json") echo '{"ok":false,"error":"no concert l203 in the record"}' ;;
 	"config l204 --json") echo '{"values":[{"key":"target.base","value":"","layer":"file"}],"presets":[],"flags":[],"params":{}}' ;;
+	"ls c7 --json") echo '{"instances":[{"node":"run.fold[0]/first/apply","status":"rejected"},{"node":"run.fold[1]/step/apply","status":"rejected"},{"node":"run.fold[2]/step/apply","status":"ok"},{"node":"run.fold[0]/first/resolve","status":"rejected"}]}' ;;
+	"ls c8 --json") echo '{"ok":false,"error":"no concert c8 in the record"}' ;;
+	"ls c9 --json") echo '[]' ;;
 	"ls c5 --json") echo '{"instances":[{"name":"tester","node":"tester","harness":"stub"}]}' ;;
 	"cs apply a0") [ "$4" = "-C" ] && [ "$5" = "${dir}" ] || exit 64 ;;
 	"cs apply a3") [ "$4" = "-C" ] && [ "$5" = "${dir}" ] || exit 64; printf '%s\n' 'conflict in greet.sh' >&2; exit 3 ;;
@@ -205,6 +208,15 @@ test("reads a concert's spend: its time, tokens by kind and fix rounds", async (
 		fixes: 2,
 		encore: true,
 	});
+});
+
+test("counts the rejected apply steps of a restack, and refuses a listing that is not a well-formed document", async () => {
+	expect(await fake.rejected("c7")).toBe(2);
+	await expect(fake.rejected("c8")).rejects.toThrow(
+		"no concert c8 in the record",
+	);
+	await expect(fake.rejected("c9")).rejects.toThrow("holds no instances");
+	await expect(fake.rejected("d1")).rejects.toThrow("holds no instances");
 });
 
 test("lists a tour's concerts up to the limit, the tick's window by default, each with its cut, an encore's last", async () => {
