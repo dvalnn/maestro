@@ -1,4 +1,4 @@
-import { check, extend, fresh, read, seat } from "@maestro/host-repo-sdk";
+import { extend, fresh, read, seat } from "@maestro/host-repo-sdk";
 import {
 	code,
 	composition,
@@ -32,6 +32,7 @@ import {
 	Rulings,
 	repairUntilGreen,
 	reviewReads,
+	sealedBase,
 	tally,
 	toMarkdown,
 	Upheld,
@@ -56,10 +57,6 @@ function built() {
 	}).out;
 	return { spec, build, brief };
 }
-
-/** One version of the target, sealed by a no-op check, for a read-only review to read. */
-const sealedBase = () =>
-	check(fresh(), { run: "true" }, { label: "base" }).out.lane;
 
 const strongBuilder = seat("builder_strong", { profile: "classics/builder" });
 

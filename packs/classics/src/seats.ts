@@ -1,6 +1,8 @@
 import { MarkdownOut, seat } from "@maestro/host-repo-sdk";
 import { Answers, Findings, Rulings, TestMap, Verdict } from "./types";
 
+export const agent = seat("agent", { profile: "classics/agent" });
+
 export const scout = seat("scout", {
 	profile: "classics/scout",
 	reply: { answers: Answers },

@@ -356,6 +356,17 @@ export function resultOf({
 	return upheld.length ? rejection(upheld, result) : result;
 }
 
+/** The agent's `changeset` and its Markdown `reply`, unchanged, as one result. */
+export function answerOf({
+	changeset,
+	reply,
+}: {
+	changeset: ArtifactRef;
+	reply: ArtifactRef;
+}): { changeset: ArtifactRef; reply: ArtifactRef } {
+	return { changeset, reply };
+}
+
 const matchesAny = (globs: readonly string[], path: string) =>
 	globs.some((g) => new Bun.Glob(g).match(path));
 

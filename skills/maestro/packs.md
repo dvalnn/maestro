@@ -68,20 +68,23 @@ every code node of the pack.
 and contracts. `@maestro/classics/code` exports its code-node functions alone.
 
 - Entries, performed as `classics.<id>`: `buildThenRepair` (`build_then_repair`), `buildThenReview`
-  (`build_then_review`), `panelReview` (`panel_review`), `reviewChange` (`review_change`).
+  (`build_then_review`), `panelReview` (`panel_review`), `reviewChange` (`review_change`), `agentTask` (`task`),
+  `targetChecks` (`check`).
 - Patterns, which a composition `use`s: `repairUntilGreen` (`repair_until_green`), `panel`, `tieredReview`
   (`tiered_review`), `fixUntilClean` (`fix_until_clean`), `testFirst` (`test_first`), `buildChange` (`build`).
-- Moves: `challenge`, `fix`, `reviewReads`, `tally`. `reviewReads` builds what the lenses read from the `change` and the
-  `spec`; `tally` takes those reads, each lens group's results and how the review settles. `reviewReads` makes the
-  changeset, and `tally` the held node and the consolidator. `challenge` takes the lens's `checklist` and relays it to
-  its skeptic; `tally` takes the lenses' and relays them to the consolidator.
+- Moves: `challenge`, `fix`, `sealedBase`, `reviewReads`, `tally`. `sealedBase` gives a read lane the target's base.
+  `reviewReads` builds what the lenses read from the `change` and the `spec`; `tally` takes those reads, each lens
+  group's results and how the review settles. `reviewReads` makes the changeset, and `tally` the held node and the
+  consolidator. `challenge` takes the lens's `checklist` and relays it to its skeptic; `tally` takes the lenses' and
+  relays them to the consolidator.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Overrule`,
   `Overrules`, `Answers`.
-- Code-node functions: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `tallyOf`, `tieredOf` and
-  `resultOf`.
+- Code-node functions: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `tallyOf`, `tieredOf`, `resultOf`
+  and `answerOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
-- Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`.
+- Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`,
+  `agent`.
 
 Take the layer you need: perform an entry, `use` a pattern in a composition, or call a move or seat among your own
 nodes. `src/recipes.ts` in the pack holds five compositions of these blocks as test fixtures to copy from.

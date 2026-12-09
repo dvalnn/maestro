@@ -3,7 +3,6 @@ import {
 	type changeset,
 	check,
 	fork,
-	fresh,
 	read,
 	seat,
 } from "@maestro/host-repo-sdk";
@@ -21,10 +20,6 @@ import PROVER from "./prompts/prover.md" with { type: "text" };
 
 /** A seat's task: `parts`, each a prompt file or fragment, a blank line apart. */
 export const task = (...parts: string[]) => parts.join("\n\n");
-
-/** One base version of the target, sealed by a no-op check, for every seat of a read-only composition to read. */
-export const sealedBase = () =>
-	check(fresh(), { run: "true" }, { label: "base" }).out.lane;
 
 /**
  * `text` as a Markdown file, by a code node labelled `label`; the calling composition must export `toMarkdown`

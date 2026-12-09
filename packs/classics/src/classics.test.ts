@@ -5,6 +5,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -123,6 +124,337 @@ beforeAll(async () => {
 	await configure();
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+// Seams: compose's JSON plan and perform's exit, diagnostics, result, and published artifacts.
+const TASK_ENTRY = ["classics.task", "--prompt", "Say hello"];
+const CHECK_ENTRY = "classics.check";
+
+function field(value: unknown, key: string): unknown {
+	if (typeof value !== "object" || value === null) return undefined;
+	return Object.getOwnPropertyDescriptor(value, key)?.value;
+}
+
+function array(value: unknown): unknown[] {
+	return Array.isArray(value) ? value : [];
+}
+
+function textField(value: unknown, key: string) {
+	const result = field(value, key);
+	if (typeof result !== "string")
+		throw new Error(`expected string field ${key}`);
+	return result;
+}
+
+async function composeEntry(args: string[]) {
+	const { code, out } = await maestro(["compose", ...args, "--json"]);
+	expect(code).toBe(0);
+	const doc: unknown = JSON.parse(out);
+	const ir = field(field(doc, "plan"), "ir");
+	return {
+		agents: array(field(doc, "agents")),
+		nodes: array(field(ir, "nodes")),
+		edges: array(field(ir, "edges")),
+	};
+}
+
+const ofKind = (nodes: unknown[], kind: string) =>
+	nodes.filter((node) => field(node, "kind") === kind);
+
+function checkOverrides(checks: Record<string, string>) {
+	const named = Object.fromEntries(
+		Object.entries(checks).map(([name, run]) => [name, { run, hint: name }]),
+	);
+	return ["-c", `target.checks=!replace ${JSON.stringify(named)}`];
+}
+
+describe("classics.task", () => {
+	beforeAll(stubPreset);
+	const stub = ["--preset", "stub"];
+
+	test("runs one agent on the prompt in a read lane and returns its Markdown reply without a changeset", async () => {
+		const { nodes, agents } = await composeEntry([...TASK_ENTRY, ...stub]);
+		expect(agents).toEqual([
+			expect.objectContaining({ profile: "classics/agent" }),
+		]);
+		expect(ofKind(nodes, "repo.agent")).toEqual([
+			expect.objectContaining({
+				config: expect.objectContaining({ lane: { mode: "read" } }),
+			}),
+		]);
+		expect(ofKind(nodes, "repo.changeset")).toEqual([]);
+
+		const ran = await maestro([
+			"perform",
+			...TASK_ENTRY,
+			...stub,
+			...checkOverrides({ must_not_gate: "false" }),
+			"--json",
+		]);
+		expect(ran.code).toBe(0);
+		const result: unknown = JSON.parse(ran.out);
+		const id = textField(result, "id");
+		const listing = await maestro(["ls", id, "--json"]);
+		expect(listing.code).toBe(0);
+		const listed: unknown = JSON.parse(listing.out);
+		expect(listed).not.toHaveProperty("changeset");
+		const [agent] = ofKind(array(field(listed, "instances")), "repo.agent");
+		const prompt = await maestro([
+			"artifact",
+			"show",
+			id,
+			textField(agent, "name"),
+			"staged/prompt.md",
+		]);
+		expect(prompt.code).toBe(0);
+		expect(prompt.out).toContain("Say hello");
+
+		const area = textField(result, "artifacts");
+		const outputs = field(result, "outputs");
+		const [planned] = ofKind(nodes, "repo.agent");
+		const declared = field(field(planned, "config"), "out");
+		const markdown = Object.entries(declared ?? {}).filter(
+			([, value]) => field(value, "format") === "markdown",
+		);
+		const replies = markdown.map(([port]) =>
+			field(field(outputs, port), "path"),
+		);
+		expect(replies).toContainEqual(expect.any(String));
+		const reply = replies.find((path) => typeof path === "string");
+		if (reply === undefined) throw new Error("no Markdown reply artifact");
+		expect(await Bun.file(join(area, reply)).text()).not.toBe("");
+	});
+
+	test("plans a fresh write lane at the requested base with a changeset and the rebound agent", async () => {
+		const base = git(target, "rev-parse", BASE).trim();
+		const { agents, nodes } = await composeEntry([
+			...TASK_ENTRY,
+			...stub,
+			"--write",
+			"--base",
+			base,
+			"-c",
+			"seats.classics/task/agent=classics/scout",
+		]);
+		expect(agents).toEqual([
+			expect.objectContaining({ profile: "classics/scout" }),
+		]);
+		expect(ofKind(nodes, "repo.agent")).toEqual([
+			expect.objectContaining({
+				config: expect.objectContaining({ lane: { mode: "fresh", base } }),
+			}),
+		]);
+		expect(ofKind(nodes, "repo.changeset")).toHaveLength(1);
+	});
+
+	test("plans a read lane at the requested base", async () => {
+		const base = git(target, "rev-parse", BASE).trim();
+		const { nodes, edges } = await composeEntry([
+			...TASK_ENTRY,
+			...stub,
+			"--base",
+			base,
+		]);
+		const [sealed] = ofKind(nodes, "repo.check");
+		const [agent] = ofKind(nodes, "repo.agent");
+		expect(sealed).toMatchObject({
+			config: { lane: { mode: "fresh", base } },
+		});
+		expect(agent).toMatchObject({ config: { lane: { mode: "read" } } });
+		expect(edges).toContainEqual(
+			expect.objectContaining({
+				from: { node: textField(sealed, "id"), port: "lane" },
+				to: { node: textField(agent, "id"), port: "lane" },
+			}),
+		);
+	});
+
+	test("mounts each --attach file for its agent by position, in the order given", async () => {
+		const notes = join(root, "notes.md");
+		const data = join(root, "data.tar.gz");
+		await Bun.write(notes, "# Notes\n");
+		await Bun.write(data, "not really gzip\n");
+		const ran = await maestro([
+			"perform",
+			...TASK_ENTRY,
+			...stub,
+			"--attach",
+			notes,
+			"--attach",
+			data,
+			"--json",
+		]);
+		expect(ran.code).toBe(0);
+		const id = textField(JSON.parse(ran.out), "id");
+		const prompt = await maestro([
+			"artifact",
+			"show",
+			id,
+			"agent",
+			"staged/prompt.md",
+		]);
+		expect(prompt.code).toBe(0);
+		// Each mount keeps its file's last extension, which tells the two files apart.
+		expect(prompt.out).toContain("attached_1.md");
+		expect(prompt.out).toContain("attached_2.gz");
+	});
+
+	test("plans a read lane on the requested commits and offers the named checks to its agent", async () => {
+		const revs = "main..feature";
+		const { nodes, edges } = await composeEntry([
+			...TASK_ENTRY,
+			...stub,
+			"--revs",
+			revs,
+			...checkOverrides({ tests: "true", lint: "true", unused: "false" }),
+			"--checks",
+			"tests",
+			"--checks",
+			"lint",
+		]);
+		const [commits] = ofKind(nodes, "repo.commits");
+		const [agent] = ofKind(nodes, "repo.agent");
+		expect(commits).toMatchObject({ config: { revs } });
+		// Bun's toMatchObject rewrites a property it matches asymmetrically, so the count is read first.
+		expect(array(field(field(agent, "config"), "checks"))).toHaveLength(2);
+		expect(agent).toMatchObject({
+			config: {
+				lane: { mode: "read" },
+				checks: expect.arrayContaining(["tests", "lint"]),
+			},
+		});
+		expect(edges).toContainEqual(
+			expect.objectContaining({
+				from: { node: textField(commits, "id"), port: "lane" },
+				to: { node: textField(agent, "id"), port: "lane" },
+			}),
+		);
+	});
+});
+
+test.each([
+	[
+		"task with --base and --revs",
+		[...TASK_ENTRY, "--base", BASE, "--revs", "HEAD^!"],
+		["--base", "--revs"],
+	],
+	[
+		"task with --write and --revs",
+		[...TASK_ENTRY, "--write", "--revs", "HEAD^!"],
+		["--base"],
+	],
+	[
+		"check with --change and --revs",
+		[CHECK_ENTRY, "--change", "c.x", "--revs", "HEAD^!"],
+		["--change", "--revs"],
+	],
+])("refuses %s with the relevant flags", async (_, args, flags) => {
+	const { code, err } = await maestro(["perform", ...args]);
+	expect(code).not.toBe(0);
+	const named = err.match(/--[a-z][a-z-]*/g) ?? [];
+	expect(named).toEqual(expect.arrayContaining(flags));
+});
+
+describe("classics.check", () => {
+	let repo: string;
+	beforeAll(async () => {
+		({ target: repo } = await setup(
+			"t1",
+			mkdtempSync(join(root, "check-")),
+			RUNTIME,
+		));
+		git(repo, "checkout", "-q", "-b", "feature");
+		await Bun.write(join(repo, "subject.txt"), "from feature\n");
+		git(repo, "add", "subject.txt");
+		git(repo, "commit", "-q", "-m", "feature subject");
+	});
+	const atTarget = () => ["-c", `target.repo=${repo}`];
+
+	test.each([
+		["ok", "true"],
+		["rejected", "exit 1"],
+		["failed", "missing-classics-check-command"],
+	])(
+		"on the target base runs every check without an agent and keeps both artifacts when %s",
+		async (status, run) => {
+			const ran = await maestro([
+				"perform",
+				CHECK_ENTRY,
+				...atTarget(),
+				"--json",
+				...checkOverrides({
+					first: `printf '%s\\n' first-seen; ${run}`,
+					base: 'test ! -e subject.txt && printf "%s\\n" base-seen > "$MAESTRO_CHECK_OUTPUT/base.txt" && printf "%s\\n" base-seen',
+				}),
+			]);
+			expect(ran.code === 0).toBe(status === "ok");
+			const result: unknown = JSON.parse(ran.out || "null");
+			expect(result).toMatchObject({ status });
+			const id = textField(result, "id");
+			const listed = await maestro(["ls", id, "--json"]);
+			expect(listed.code).toBe(0);
+			expect(
+				ofKind(array(field(JSON.parse(listed.out), "instances")), "repo.agent"),
+			).toEqual([]);
+
+			const artifacts = await maestro(["artifact", "ls", id, "--json"]);
+			expect(artifacts.code).toBe(0);
+			const paths = array(JSON.parse(artifacts.out)).map((item) =>
+				textField(item, "path"),
+			);
+			const dirs = paths.filter((path) => statSync(path).isDirectory());
+			const files = paths.filter((path) => statSync(path).isFile());
+			expect(
+				dirs.flatMap((path) => {
+					const file = join(path, "base.txt");
+					return existsSync(file) ? [readFileSync(file, "utf8")] : [];
+				}),
+			).toContain("base-seen\n");
+			const logs = files.map((path) => readFileSync(path, "utf8").split("\n"));
+			expect(logs).toContainEqual(
+				expect.arrayContaining(["first-seen", "base-seen"]),
+			);
+		},
+	);
+
+	test("checks the commits or lane version selected by the subject flags", async () => {
+		const file = compositionFile(
+			"check_subject",
+			`import { check, fresh } from "@maestro/host-repo-sdk";
+import { composition } from "@maestro/sdk";
+export const subject = composition("subject", { examples: [{}] }, () =>
+	check(fresh(), { run: "echo from lane > subject.txt" }, { label: "subject" }),
+);
+`,
+		);
+		const seeded = await maestro(["perform", file, ...atTarget(), "--json"]);
+		expect(seeded.code).toBe(0);
+		const id = textField(JSON.parse(seeded.out), "id");
+		const { nodes } = await composeEntry([
+			CHECK_ENTRY,
+			...atTarget(),
+			"--revs",
+			"main..feature",
+		]);
+		expect(ofKind(nodes, "repo.check")).toHaveLength(1);
+		expect(ofKind(nodes, "repo.agent")).toEqual([]);
+		for (const [flag, value, expected] of [
+			["--revs", "main..feature", "from feature"],
+			["--change", `${id}.subject`, "from lane"],
+		] as const) {
+			const ran = await maestro([
+				"perform",
+				CHECK_ENTRY,
+				...atTarget(),
+				flag,
+				value,
+				...checkOverrides({
+					selected: `test "$(head -n 1 subject.txt)" = '${expected}'`,
+				}),
+			]);
+			expect(ran.code).toBe(0);
+		}
+	});
+});
 
 describe("panel_review", () => {
 	test("composes to an exact count for three lenses", async () => {

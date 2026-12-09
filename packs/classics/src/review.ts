@@ -284,14 +284,14 @@ export const SUBJECT = {
 };
 
 /**
- * The lane version under review: `change`, or the target commits `revs` names.
- * @throws BuildError `CFG.param` naming composition `id` unless exactly one is given.
+ * The lane version `change` names, or the target commits `revs` names, or undefined when neither is given.
+ * @throws BuildError `CFG.param` naming composition `id` when both are given.
  */
-export function reviewed(
+export function subjectOf(
 	id: string,
 	change: string | undefined,
 	revs: string | undefined,
-): Ref<string> | string {
+): Ref<string> | string | undefined {
 	if (change !== undefined && revs !== undefined)
 		throw new BuildError({
 			code: "CFG.param",
@@ -300,6 +300,20 @@ export function reviewed(
 		});
 	if (change !== undefined) return change;
 	if (revs !== undefined) return commits(revs).out.lane;
+	return undefined;
+}
+
+/**
+ * The lane version under review: `change`, or the target commits `revs` names.
+ * @throws BuildError `CFG.param` naming composition `id` unless exactly one is given.
+ */
+export function reviewed(
+	id: string,
+	change: string | undefined,
+	revs: string | undefined,
+): Ref<string> | string {
+	const subject = subjectOf(id, change, revs);
+	if (subject !== undefined) return subject;
 	throw new BuildError({
 		code: "CFG.param",
 		message: `classics.${id} needs --change or --revs`,

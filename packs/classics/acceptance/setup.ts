@@ -21,6 +21,7 @@ export const PROFILES = [
 	"skeptic",
 	"consolidator",
 	"tester",
+	"agent",
 ].map((seat) => `classics/${seat}`);
 
 type Runtime = { harness: string; model: string };

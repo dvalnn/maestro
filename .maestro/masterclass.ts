@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { planner } from "@maestro/classics";
+import { planner, sealedBase } from "@maestro/classics";
 import { read } from "@maestro/host-repo-sdk";
 import {
 	type ArtifactRef,
@@ -17,7 +17,7 @@ import {
 import { KINDS } from "./masterclass/kinds";
 import PLANNER from "./masterclass/prompts/planner.md" with { type: "text" };
 import PLAIN from "./prompts/_plain.md" with { type: "text" };
-import { fileOf, sealedBase, task } from "./shared";
+import { fileOf, task } from "./shared";
 
 // ADR 0008: a code node's function must be exported by its composition file.
 export * from "@maestro/classics/code";

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Answers } from "@maestro/classics";
-import { atLeastOne, fill, scout } from "@maestro/classics";
+import { atLeastOne, fill, scout, sealedBase } from "@maestro/classics";
 import { MarkdownOut, read, seat } from "@maestro/host-repo-sdk";
 import {
 	allSettled,
@@ -22,7 +22,7 @@ import {
 } from "@maestro/sdk";
 import FIGURES from "./prompts/_figures.md" with { type: "text" };
 import PLAIN from "./prompts/_plain.md" with { type: "text" };
-import { fileOf, markdownOf, sealedBase, task } from "./shared";
+import { fileOf, markdownOf, task } from "./shared";
 import { MAX_REQUIREMENT_WORDS } from "./triage/ears";
 import GATE from "./triage/prompts/_gate.md" with { type: "text" };
 import SHAPE from "./triage/prompts/_shape.md" with { type: "text" };

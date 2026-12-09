@@ -28,6 +28,8 @@ alone. `linesOf` counts the lines a changeset adds and removes per path; it is e
 | `build_then_review` | Builds the request, then repairs and reviews by tiered review, fixing what it upholds                       | `builder`, `tester`¹, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
 | `panel_review`      | Rules on a change through each lens, a skeptic over each lens's findings, then tallies                      | `lens`, `skeptic`, `consolidator`                                                   |
 | `review_change`     | Rules on a change through the lenses its size picks, on a checklist from the paths it touches, then tallies | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`                       |
+| `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                             |
+| `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                |
 
 ¹ Under `classics.build.testFirst`.
 
@@ -38,6 +40,25 @@ with a review: `fix_until_clean` over the build, ending in a patch series. The l
 tester's map and the builder's overrules when `classics.build.testFirst`. Tune the review in config under
 `classics.tiered_review.*`, its params in the [Params](#params) table. The concert settles `rejected`, with the series
 left, while the last review upholds a finding or delivered no review.
+
+`task` runs its agent in a read lane on the target's base, or on the commits `--revs` names, and leaves no changeset.
+With `--write`, it runs in a fresh lane and leaves the agent's change as the concert's changeset. `--base` cuts either
+lane at a commit. `--revs` takes neither `--base` nor `--write`. `--checks` names the checks the agent may run, in
+either mode.
+
+The agent writes its answer to `reply.md` in its outbox, which `maestro artifact` reads. In read mode the agent is the
+result; with `--write`, the `outcome` node carries the changeset and the reply. Each `--attach` file mounts read-only as
+`attached_<n>`, numbered from 1 in the order given, with the file's last extension. A profile that
+`seats.classics/task/agent` rebinds to hides a file whose name one of its own attachments takes.
+
+`check` runs the checks on the lane version `--change` names or the commits `--revs` names, read-only, else on the
+target's base. It settles as its worst check: failed when one cannot run, else rejected when one rejects. It keeps the
+checks' log and output directory in every outcome.
+
+```sh
+maestro perform classics.task --prompt "Explain this diff" --revs HEAD^! --attach notes.md
+maestro perform classics.check --revs main..feature
+```
 
 ## Patterns
 
@@ -107,6 +128,7 @@ encore that turns `testFirst` off continues that builder's session.
 - `challenge`: a skeptic over any lens's findings, skipped when the lens settled ok; takes `grounds`, the rules a
   finding must cite. It also takes `checklist`, which the lens ruled on.
 - `fix`: a builder fixing the findings a round upheld, in a lane extending its lane and continuing its session.
+- `sealedBase`: one version of the target at a commit, else at `target.base`, sealed by a no-op check for a read lane.
 - `reviewReads`: what a review's lenses read. It takes the `change`, the `spec`, the previous round's `earlier` and the
   builder's `brief` when given, and returns the change's patches and the spec as attachments, and the relays.
 - `tally`: the `Tally` of a review. It takes the reads its lenses read, each group of lenses, and a consolidator's task
@@ -130,10 +152,10 @@ encore that turns `testFirst` off continues that builder's session.
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
-Code-node values: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `tallyOf`, `tieredOf` and `resultOf`.
-`fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role and its
-checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and `maxFixes` are the params of those
-names, for a composition built on the pack to reuse.
+Code-node values: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `tallyOf`, `tieredOf`, `resultOf` and
+`answerOf`. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role
+and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and `maxFixes` are the params of
+those names, for a composition built on the pack to reuse.
 
 ## Seats and profiles
 
@@ -152,6 +174,7 @@ names, for a composition built on the pack to reuse.
 | `consolidator`      | `classics/consolidator` | `verdict`        | `instructions.md`               |
 | `scout`             | `classics/scout`        | `answers`        | `instructions.md`               |
 | `planner`           | `classics/planner`      | `plan`           | `instructions.md`               |
+| `agent`             | `classics/agent`        | the call's       | `instructions.md`               |
 
 [^lens]:
     Each lens's task holds a checklist drawn from `skills/`, which it rules on item by item; `LENSES` holds the tasks.
@@ -206,6 +229,13 @@ In a tiered review, set each tier's seat to a stronger model than the last, and 
 |                      | `gated`          | boolean                                      | false     | The target's checks already passed on the change: the lenses run none and are told so                               |
 | `review_change`      | `request`        | text                                         | required  | What the change must do                                                                                             |
 |                      | `change`, `revs` | as `panel_review`                            | optional³ | The lane version or target commits under review                                                                     |
+| `task`               | `prompt`         | text                                         | required  | What the agent is to do                                                                                             |
+|                      | `write`          | boolean                                      | false     | Runs the agent in a fresh lane and leaves its change as a changeset                                                 |
+|                      | `base`           | git revision                                 | none      | The commit the agent's lane is cut at; not with `revs`                                                              |
+|                      | `revs`           | as `panel_review`                            | none      | The target commits the agent reads; not with `base` or `write`                                                      |
+|                      | `attach`         | list of file paths                           | none      | Files the agent reads, each its own attachment, in order                                                            |
+|                      | `checks`         | list of `target.checks` names                | none      | The checks the agent may run                                                                                        |
+| `check`              | `change`, `revs` | as `panel_review`                            | none      | The lane version or target commits to check, at most one; the target's base when neither                            |
 | `fix_until_clean`    | `maxFixes`       | integer, at least 1                          | 2         | The most fix rounds after a review upholds findings                                                                 |
 |                      | `checks`         | as `repair_until_green`                      | none      | Forwarded to `repair_until_green`, and the checks of the `fix` move                                                 |
 |                      | `grounds`        | as `tiered_review`                           | unset     | Forwarded to `tiered_review` when set                                                                               |
@@ -229,4 +259,4 @@ from `target.base`, and the commits must be one linear series, with no merge.
 - lens fusion: the same lens on two harness families, a skeptic over each, one tally over both; `gated` as `panel`'s.
 - ruling vote: three skeptics over one lens, a finding standing when most hold it.
 - audit sweep: a lens per area over the base, with no change under review.
-- plan review: a planner writes the plan, and the panel rules on it over a sealed base.
+- plan review: a planner writes the plan, and the panel rules on it over `sealedBase`.

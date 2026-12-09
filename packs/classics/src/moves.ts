@@ -1,7 +1,9 @@
 import {
 	type Attachment,
 	changeset,
+	check,
 	extend,
+	fresh,
 	type Relays,
 	read,
 } from "@maestro/host-repo-sdk";
@@ -45,6 +47,10 @@ export const requestOf = (request: string) =>
 		out: { file: Markdown() },
 		label: "request",
 	}).out.file;
+
+/** One version of the target at commit `base`, else at `target.base`, sealed by a no-op check, for a read-only seat to read. */
+export const sealedBase = (base?: string) =>
+	check(fresh(base), { run: "true" }, { label: "base" }).out.lane;
 
 export type Held = Ref<ValueOf<typeof Upheld>[]>;
 

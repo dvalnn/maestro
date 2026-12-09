@@ -1,6 +1,8 @@
 /// <reference path="./md.d.ts" />
 export { buildThenReview } from "./build-then-review";
+export { targetChecks } from "./check";
 export {
+	answerOf,
 	briefOf,
 	copyMarkdown,
 	heldOf,
@@ -11,7 +13,7 @@ export {
 	toMarkdown,
 } from "./code";
 export { fixUntilClean, maxFixes } from "./fix-until-clean";
-export { challenge, fix, reviewReads, tally } from "./moves";
+export { challenge, fix, reviewReads, sealedBase, tally } from "./moves";
 export { type Changed, linesOf } from "./patch";
 export { fill } from "./prompt";
 export { buildThenRepair, maxRepairs, repairUntilGreen } from "./repair";
@@ -25,6 +27,7 @@ export {
 	ROLES,
 } from "./review";
 export {
+	agent,
 	builder,
 	consolidator,
 	crossLens,
@@ -36,6 +39,7 @@ export {
 	tester,
 	topLens,
 } from "./seats";
+export { agentTask } from "./task";
 export { buildChange, testFirst } from "./test-first";
 export { reviewChange, tieredReview } from "./tiered-review";
 export {
