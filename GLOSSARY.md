@@ -13,7 +13,7 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 
 - [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Fingerprint, Short id, Concert record,
   Node instance, Resume key, Stale instance, Event, Outcome, Node result, Result rule, Metric
-- [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Stack review, Masterclass, Watermark,
+- [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Stack review, Restack, Masterclass, Watermark,
   Dependency
 - [Authoring](#authoring): Composition, Subcomposition, Params, Ports, Plain value, Ref, Example input set, Code node,
   Pack
@@ -102,6 +102,9 @@ next action. [Home](docs/agents/factory.md)
 
 **Stack review**: The concert that reviews a split epic's children as one change (`.maestro/review.ts`).
 [Home](docs/agents/factory.md#build)
+
+**Restack**: The concert that replays a split's batch PR commits onto a newer `main`, a resolver fixing each commit that
+conflicts (`.maestro/restack.ts`). [Home](docs/agents/factory.md#build)
 
 **Masterclass**: The concert that gathers lessons from settled concerts into proposals.
 [Home](docs/agents/factory.md#masterclass) _Avoid_: harvest

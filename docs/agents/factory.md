@@ -6,7 +6,8 @@ The Maestro Tour Manager ("tour manager") is maestro in factory mode, and the na
 run of `scripts/factory` (install and flags in its `README.md`), reads the forge, routes whatever a finished concert
 left, and starts at most one next action. A concert that has finished and awaits routing is a **settle**. A **slice** is
 the concert that builds one ticket's change (`.maestro/slice.ts`); a **stack review** reviews a split epic's children as
-one change (`.maestro/review.ts`); a **masterclass** is the concert that gathers lessons from settled concerts.
+one change (`.maestro/review.ts`). A **restack** replays a batch PR's commits onto a newer `main`
+(`.maestro/restack.ts`). A **masterclass** is the concert that gathers lessons from settled concerts.
 
 ## State machine
 
@@ -114,18 +115,19 @@ flowchart TD
 3. A merged PR closes its issue through its `Closes #N`; closed dependencies free tickets; an approved split files its
    children (Rules, Triage: Splits) and its last closed child closes the epic. A batch PR's draft prefix follows what
    holds it, and arms once it drops (Rules, Build: Stack review).
-4. Zoomed below. It rebases at most one PR that fell behind `main` (Rules, Build: Behind main). Then it starts at most
-   one concert, in a free slot (Rules, Policy: Pick order and One concert per slot). `--route-only` routes and syncs but
-   does neither.
+4. Zoomed below. It rebases at most one PR that fell behind `main` (Rules, Build: Behind main), or starts the restack of
+   a batch PR that conflicts (Build: Restack). Then, unless it started a restack, it starts at most one concert, in a
+   free slot (Rules, Policy: Pick order and One concert per slot). `--route-only` routes and syncs but does neither.
 5. Set the labels, edit the spec comment, post any question comment, and rewrite the closing line on a new version
    (Forge surfaces).
 
-The pick step. The rebase fills no slot and runs first, whichever slots are busy. Then the first step that starts a
-concert ends the pick; one that starts none passes on, along `none`:
+The pick step. The rebase step runs first, whichever slots are busy. It fills no slot, but a restack it starts fills the
+code slot. Then the first step that starts a concert ends the pick; one that starts none passes on, along `none`:
 
 ```mermaid
 flowchart TD
-    P(["pick"]) --> RB["rebase one behind PR"] --> C{"code slot free?"}
+    P(["pick"]) --> RB["rebase or restack one PR"] --> C{"code slot free?"}
+    RB -->|restack starts| S
     C -->|yes| SR{"stack review?"}
     C -->|no| Q
     SR -->|none| E{"encore?"}
@@ -157,12 +159,15 @@ flowchart TD
     K -->|triage| TR[["triage"]]
     K -->|slice| SL[["slice"]]
     K -->|"stack review"| SV[["stack review"]]
+    K -->|restack| RS["push, or wait by hand ³"]
     K -->|masterclass| PR["needs-approval ²"]
 ```
 
 1. The owner moved the ticket during the run: a slice is parked, a triage's verdict dropped (Rules, Triage: Moved during
    a run).
 2. One issue per proposal, a slice's obstacles and sightings among what it merges (Rules, Masterclass).
+3. An ok restack is checked and pushed as the batch PR's commits; any other leaves the PR for a rebase by hand (Rules,
+   Build: Restack).
 
 A triage:
 
@@ -228,21 +233,21 @@ flowchart TD
   owner to approve the spec, unless a stale spec's re-triage keeps the approved spec (Rules, Build: Stale spec), then
   merges as medium does. The owner merges by fast-forward, as `main` takes signed commits only. A split's batch PR arms
   only once its stack review clears it (Rules, Build: Stack review).
-- **One concert per slot.** The code slot holds a slice, its encore or a stack review; the second slot holds a triage,
+- **One concert per slot.** The code slot holds a slice, its encore, a stack review or a restack; the second, a triage,
   its encore or a masterclass. The tick routes and syncs on every run, then starts a concert only in a free slot. A
   running concert holds its slot however many newer concerts of other kinds there are. A busy code slot skips the whole
   build step, Stale spec bounces and dependency queueing included; a busy second slot skips triage and masterclass. An
   issue whose own concert runs is neither triaged nor built, and that concert is routed once it settles. A masterclass
   is routed and retried as Masterclass says.
-- **Pick order.** Rebase a PR that fell behind `main` first, as it needs no slot (Build: Behind main). Then finish work:
-  a stack review, then an encore of a PR with changes requested, then a build, then an overdue masterclass, then triage,
-  then a due masterclass (Rules, Masterclass). A tick that routes a settle still starts one concert in a free slot. The
-  next run fills the other slot. Within builds and within triage, an issue the owner pinned on the forge comes first, in
-  pinned order, then the rest oldest first. A build or a triage skips a ticket with an open dependency, a pinned one
-  included (Rules, Build: Dependencies).
+- **Pick order.** Rebase a PR that fell behind `main` first, as it needs no slot (Build: Behind main); a conflicting
+  batch PR's restack starts there. Then finish work: a stack review, then an encore of a PR with changes requested, then
+  a build, then an overdue masterclass, then triage, then a due masterclass (Rules, Masterclass). A tick that routes a
+  settle still starts one concert in a free slot. The next run fills the other slot. Within builds and within triage, an
+  issue the owner pinned on the forge comes first, in pinned order, then the rest oldest first. A build or a triage
+  skips a ticket with an open dependency, a pinned one included (Rules, Build: Dependencies).
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage that fails, does not start or gives a malformed output: the ticket keeps its state and is triaged again;
-  - a build, a stack review or a masterclass that does not start;
+  - a build, a stack review, a restack or a masterclass that does not start;
   - a stack review that settles neither `ok` nor `rejected`, or rejects because no lens delivered a review: the review
     runs again once the halt closes;
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the issue names the concert, and the
@@ -415,10 +420,10 @@ flowchart TD
     main).
 
   - **Batch PR.** On a split's batch PR only its tip takes a review: the last child it holds, while that child is
-    `in-review`. Other children take none. A batch PR that conflicts with main starts no encore, and each tick says it
-    waits for a rebase by hand. A tip retried builds as a revision of the PR head, folded into it. A landed child that
-    is not the tip is not built again, since that would drop the later commits, and each tick says so. Once its stack
-    review clears it and every child on it is low, the PR is armed (Stack review); the owner merges any other.
+    `in-review`. Other children take none. A batch PR that conflicts with main starts no encore: a restack resolves it
+    (Restack). A tip retried builds as a revision of the PR head, folded into it. A landed child that is not the tip is
+    not built again, since that would drop the later commits, and each tick says so. Once its stack review clears it and
+    every child on it is low, the PR is armed (Stack review); the owner merges any other.
 
   - **Behind main.** A tick rebases the PR to `main` of the oldest `in-review` ticket whose head `main` is no ancestor
     of. The merge onto `main` must have no conflict. An encore must have nothing to start for it: no changes requested,
@@ -432,8 +437,25 @@ flowchart TD
     one of a lone PR, or each child's in order for a batch. One landing check runs on the new tip (Landing and PRs:
     Check), and the tip is force-pushed to the PR's branch. A PR that is no draft is armed again when every ticket on it
     is low. A check that settles rejected sends the tip's ticket to `ready-for-agent`, as under Check on main, with the
-    rebased tip as `revisionBase`. A batch whose commits conflict in the rebase starts nothing, and each tick says it
-    waits for a rebase by hand.
+    rebased tip as `revisionBase`.
+
+  - **Restack.** A batch PR that conflicts with `main`, in its rebase or its merge, is restacked by one concert over the
+    whole stack. The rebase step starts it in a free code slot. It performs `.maestro/restack.ts` on the epic's tour
+    with `--preset medium`, then the tick's own `--preset`s, `--revs <base>..<PR head>`, `-c target.base=<main>` and a
+    `--request` of the epic's ask and children. The epic's `restack` records the PR's head, that `main` and the concert.
+    While it runs the PR keeps its prefix and the tick starts no build or encore.
+    - The concert replays each commit onto `main` oldest first, as its own changeset. A resolver resolves the markers of
+      the commit that conflicts, and only those.
+    - An ok settle is pushed as a rebase is, after one landing check. It makes one commit for each original, with its
+      description and a resolver's fix in the commit it fixed. Edits the landing check makes are squashed into the tip
+      commit. That commit takes the tip's subject plus `Refs`, and the account as author, as a rebase's does. A
+      changeset that maps to no such commits fails the restack, as does a commit with a conflict marker.
+    - A restack that fails, or whose check fails, leaves the PR waiting for a rebase by hand, and each tick says so. A
+      PR that moved since says nothing. It spends no attempt. The same head and `main` are not restacked again; a new
+      head or a new `main` is.
+    - A batch whose stack review already ran has the review cleared, a child's `findings` of it too, and its PR drafted
+      before the push. The stack review then runs again on the restacked commits (Stack review). A rejected review the
+      tip had not answered is dropped, and its comment says so.
 
   - **Check on main.** A merge onto a moved `main` that failed `just check` sends its slice back to `ready-for-agent`.
     Its `encore` is its concert and its `revisionBase` the merged commit. `checked` is the output tail. The encore is
@@ -444,9 +466,10 @@ flowchart TD
 
 - **Stack review.** A split's children are reviewed as one change once each has landed on the batch PR or closed, and
   one has. The review catches the seams between them before the epic closes.
-  - It performs `.maestro/review.ts` once per epic, on the epic's tour and title, with `--preset high`, then the tick's
-    own `--preset`s, `--revs <base>..<PR head>`, `base` being the PR's merge-base with the tick's `main`,
-    `-c target.base=<base>`, and a `--request` of the epic's ask and children, naming their commits by `Refs: #N`.
+  - It performs `.maestro/review.ts` once per epic, and again after a restack. It runs on the epic's tour and title,
+    with `--preset high`, then the tick's own `--preset`s, `--revs <base>..<PR head>`, `base` being the PR's merge-base
+    with the tick's `main`, `-c target.base=<base>`, and a `--request` of the epic's ask and children, naming their
+    commits by `Refs: #N`.
   - The batch PR stays a draft while the review is due, running, or rejected and its tip's encore has yet to land.
   - An `ok` review drops the prefix and arms the PR when every landed child is low; the owner merges any other.
   - A `rejected` one posts its review on the epic as a stack review comment and feeds it to the tip's next encore, as a
@@ -454,7 +477,8 @@ flowchart TD
     open, the PR stays a draft for the owner to merge or close, and each blocking finding is filed as `needs-triage`
     `kind/bug` in the milestone, with `Found by #<epic>` and a `<!-- factory-fingerprint <hex> -->` line, a fingerprint
     of the text; a finding whose line an open issue carries is not filed again.
-  - The encore's own slice review covers the fix; the stack review does not run again.
+  - The encore's own slice review covers the fix; the stack review does not run again, until a restack pushes new
+    commits (Restack).
 - **Attempts.** A `rejected` slice, an empty one included, spends an attempt and is retried with a fresh perform. After
   2 attempts the ticket goes to `needs-info`. A slice whose review left findings upheld spends an attempt too, and lands
   as a draft PR all the same. While an attempt is left the PR is marked interim, and that attempt takes the findings as
@@ -504,8 +528,8 @@ flowchart TD
     for an encore (Build: Encore, Check on main). Its attempts are kept. The tail of the check's logs, else the settle's
     reason, shows under Last failure.
   - A slice cut at the landing base and a revision run no check: the slice's gate ran the same checks in its lane. The
-    forge's CI passes the tour manager's PRs without running a step. Only the landing check and the rebase of a PR that
-    fell behind `main` (Build: Behind main) check a PR against the `main` it lands on.
+    forge's CI passes the tour manager's PRs without running a step. Only the landing check, a rebase (Build: Behind
+    main) and a restack (Build: Restack) check a PR against the `main` it lands on.
 - **Landing conflict.** A fresh slice whose `maestro cs apply` exits 3 is no failure. The tick commits it on its own
   `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.
   The ticket moves to `ready-for-agent` and spends no attempt. Its encore is fed `## Conflict with main` and lands
@@ -785,13 +809,15 @@ positions a later tick resumes from. A line the tick cannot read halts the tour 
 | `checked`      | The tail of a landing check that failed on main       | such a landing                                                                 | a landing, a fresh build, a retry, a halt, a re-triage       |
 | `encore`       | The slice concert to continue                         | a slice blocked or out of attempts, a landing conflict, a failed landing check | a retry, a landing, a parked one, a re-triage, an infra halt |
 | `review`       | Id of the newest review an encore was fed             | an encore of a reviewed PR                                                     | not cleared                                                  |
-| `stackReview`  | The stack review an epic started                      | a stack review                                                                 | a stack review that failed                                   |
-| `findings`     | The rejected stack review a child, or its epic, holds | a rejected stack review                                                        | the encore fed them                                          |
+| `stackReview`  | The stack review an epic started                      | a stack review                                                                 | a stack review that failed, a restack pushed over it         |
+| `restack`      | An epic's last restack: head, main, concert           | a restack, its settle                                                          | not cleared                                                  |
+| `findings`     | The rejected stack review a child, or its epic, holds | a rejected stack review                                                        | the encore fed them, a restack pushed over them              |
 | `unresolved`   | A landed slice left findings upheld, an attempt left  | such a landing                                                                 | the encore fed them, a landing                               |
 
 ### Stack review comment
 
-A new comment per rejected stack review on its epic, never edited. Agent text in it is made inert.
+A new comment per rejected stack review on its epic. Only a restack edits it, rewriting its last line when it drops
+findings no encore answered. Agent text in it is made inert.
 
 ```markdown
 ### Stack review · `<concert id>`

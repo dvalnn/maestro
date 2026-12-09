@@ -244,7 +244,13 @@ function setup(
 		milestone?: string;
 		landing?: Pick<
 			ReturnType<typeof fakeLanding>,
-			"landing" | "steps" | "events" | "conflicting" | "behind" | "rebasing"
+			| "landing"
+			| "steps"
+			| "events"
+			| "conflicting"
+			| "behind"
+			| "rebasing"
+			| "refused"
 		>;
 	} = {},
 ) {
@@ -278,6 +284,7 @@ function setup(
 		conflicting: landing.conflicting,
 		behind: landing.behind,
 		rebasing: landing.rebasing,
+		refused: landing.refused,
 		said,
 		files,
 		options,
@@ -3785,21 +3792,244 @@ describe("a split's children", () => {
 		expect(configsOf(t.starts[0])).toEqual([ENCORE_CONFIG, "target.base=sha9"]);
 	});
 
-	test("a batch PR that conflicts with main starts no encore and waits for a rebase by hand", async () => {
-		const t = setup([epicOf([5, 7]), landed(5), landed(7)], tour);
-		t.pulls.push(batchPull(both));
-		t.reviews[31] = [review(3)];
-		t.conflicting.sha9 = {
-			paths: ["greet.sh"],
-			deletedOnto: [],
-			deletedInHead: [],
-		};
-		await t.run();
-		expect(t.starts).toEqual([]);
-		expect(t.said).toContain(
-			"PR #31 of the split conflicts with main, so it waits for a rebase by hand",
-		);
+	/** The restack concert `id` of epic #9's batch PR. */
+	const restackConcert = (id: string, status = "ok"): Concert => ({
+		id,
+		status,
+		pack: "restack",
+		composition: "restack",
+		tour: `${MILESTONE}.i9`,
 	});
+	const BY_HAND =
+		"PR #31 of the split conflicts with main, so it waits for a rebase by hand";
+
+	test.each([
+		[
+			"in its merge onto main, so no encore starts",
+			(t: ReturnType<typeof setup>) => {
+				t.behind.add("sha9");
+				t.reviews[31] = [review(3)];
+				t.conflicting.sha9 = {
+					paths: ["greet.sh"],
+					deletedOnto: [],
+					deletedInHead: [],
+				};
+			},
+		],
+		[
+			"in the rebase of its commits",
+			(t: ReturnType<typeof setup>) => {
+				t.behind.add("sha9");
+				t.rebasing.add("sha9");
+			},
+		],
+	])(
+		"a batch PR that conflicts with main %s starts a restack of its commits on the epic's tour",
+		async (_, arrange) => {
+			const t = setup([epicOf([5, 7]), landed(5), landed(7)], tour);
+			t.pulls.push(batchPull(both));
+			arrange(t);
+			await t.run();
+			const [start] = t.starts;
+			expect(t.starts.map(started)).toEqual(["perform restack.ts"]);
+			expect(start).toContain(`${MILESTONE}.i9`);
+			expect(argAfter(start ?? [], "--revs")).toBe("fork-sha9..sha9");
+			expect(configsOf(start).at(-1)).toBe("target.base=sha-main");
+			expect(dataAt(t.find(9)).restack).toEqual({
+				head: "sha9",
+				main: "sha-main",
+				concert: "started",
+			});
+		},
+	);
+
+	test.each([
+		[
+			"this head and main were restacked already",
+			{ head: "sha9", main: "sha-main" },
+			[],
+			true,
+		],
+		[
+			"a restack of this head and main is in flight",
+			{ head: "sha9", main: "sha-main", concert: "rs1" },
+			[restackConcert("rs1", "running")],
+			false,
+		],
+		[
+			"a restack of an older main failed",
+			{ head: "sha9", main: "old" },
+			[],
+			"starts",
+		],
+		[
+			"a restack of an older head failed",
+			{ head: "old", main: "sha-main" },
+			[],
+			"starts",
+		],
+		[
+			"a slice holds the code slot",
+			undefined,
+			[sliceConcert("s9", 8, "running")],
+			false,
+		],
+	] as const)(
+		"a conflicting batch PR is restacked, said to wait for a rebase by hand, or left to wait quietly, as its record and the slots say: %s",
+		async (_, restack, running, outcome) => {
+			const t = setup(
+				[
+					epicOf([5, 7], { stackReview: "r1", concert: "r1", restack }),
+					landed(5),
+					landed(7),
+				],
+				[...tour, ...running],
+			);
+			t.pulls.push(batchPull(both));
+			t.behind.add("sha9");
+			t.rebasing.add("sha9");
+			await t.run();
+			expect(t.starts.map(started)).toEqual(
+				outcome === "starts" ? ["perform restack.ts"] : [],
+			);
+			expect(t.said.includes(BY_HAND)).toBe(outcome === true);
+		},
+	);
+
+	/** Epic #9 whose restack `rs1` settled, `review` as its stack review, over batch PR #31 behind main at `sha9`. */
+	const restacking = (
+		review: Data,
+		result: Result = { status: "ok", outputs: {} },
+		{ drafted = !review.stackReview, tip = {} } = {},
+	) => {
+		const t = setup(
+			[
+				epicOf([5, 7], {
+					...review,
+					restack: { head: "sha9", main: "sha-main", concert: "rs1" },
+				}),
+				landed(5),
+				landed(7, tip),
+			],
+			[...tour, restackConcert("rs1")],
+			{ rs1: result },
+		);
+		t.pulls.push(batchPull(both, drafted ? undefined : "Greet in steps"));
+		t.behind.add("sha9");
+		t.options.routeOnly = true;
+		return t;
+	};
+	const PUSHED = `push restacked-sha9 as maestro-tm/i9 from ${CACHED}`;
+
+	/** The writes that order the restack's push: the epic's edit, the review comment's, the tip's, then the rewrite and push. */
+	const epicWrites = (t: ReturnType<typeof setup>) => {
+		const names = new Map(
+			[9, 7].map((n, i) => [
+				`edit comment ${specAt(t.find(n))?.id}`,
+				i ? "edit tip" : "edit epic",
+			]),
+		);
+		names.set("edit comment 900", "edit review");
+		return t.writes
+			.filter(
+				(w) => w.startsWith("rewrite") || w.startsWith("push") || names.has(w),
+			)
+			.map((w) => names.get(w) ?? w);
+	};
+
+	test.each<[string, Data, { drafted?: boolean; tip?: Data }]>([
+		["its stack review passed", { stackReview: "r1", concert: "r1" }, {}],
+		[
+			"its stack review rejected and the tip's encore answered it, so the PR is armed",
+			{ stackReview: "r1", concert: "r1", findings: "r1" },
+			{},
+		],
+		[
+			"its stack review rejected and the tip's encore has not run, so the tip's findings go",
+			{ stackReview: "r1", concert: "r1", findings: "r1" },
+			{ drafted: true, tip: { findings: "r1" } },
+		],
+		["its stack review has not run", {}, { drafted: true }],
+		[
+			"a killed tick left the review cleared but the PR armed",
+			{},
+			{ drafted: false },
+		],
+	])(
+		"an ok restack is pushed as the batch PR's commits after a landing check; %s",
+		async (_, review, held) => {
+			const t = restacking(review, undefined, held);
+			t.find(9).comments.push({
+				id: 900,
+				body: "### Stack review · `r1`\n\n- A seam breaks\n\nIts findings go to the next encore of #7.\n",
+				author: "bot",
+			});
+			await t.run();
+			expect(t.steps).toContain(
+				`restack sha9 onto sha-main from /artifacts/rs1/changeset in ${CACHED}`,
+			);
+			expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
+			const drafted = held.drafted ?? !review.stackReview;
+			// The epic is cleared, the dropped review says so, then the tip is cleared and the PR drafted, all before the push, so the review runs again on the new commits.
+			expect(epicWrites(t)).toEqual([
+				...(review.stackReview ? ["edit epic"] : []),
+				...(held.tip ? ["edit review", "edit tip"] : []),
+				...(drafted ? [] : ["rewrite #31: WIP: Greet in steps"]),
+				PUSHED,
+				"edit epic",
+			]);
+			// A rejected review the tip had not answered says it was dropped; any other leaves its comment alone.
+			expect(
+				t.find(9).comments.some((c) => c.body.includes("Dropped: the batch")),
+			).toBe(held.tip !== undefined);
+			expect(t.said.some((l) => l.includes("dropped by its restack"))).toBe(
+				held.tip !== undefined,
+			);
+			expect(dataAt(t.find(7)).findings).toBeUndefined();
+			expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
+			const data = dataAt(t.find(9));
+			expect([data.stackReview, data.findings]).toEqual([undefined, undefined]);
+			expect(data.restack).toEqual({ head: "sha9", main: "sha-main" });
+		},
+	);
+
+	test.each([
+		["its concert failed", failed("no"), () => {}, true],
+		[
+			"its changeset maps to no commit of the PR",
+			undefined,
+			(t: ReturnType<typeof restacking>) => t.refused.add("sha9"),
+			true,
+		],
+		[
+			"its landing check fails",
+			undefined,
+			(t: ReturnType<typeof restacking>) =>
+				t.settleCheck({ status: "rejected", tail: "x" }),
+			true,
+		],
+		[
+			"the PR moved since",
+			undefined,
+			(t: ReturnType<typeof restacking>) => {
+				t.pulls[0] = { ...batchPull(both, "Greet in steps"), sha: "moved" };
+			},
+			false,
+		],
+	])(
+		"a restack whose %s pushes nothing, and its head and main are not restacked again",
+		async (_, result, arrange, byHand) => {
+			const t = restacking({ stackReview: "r1", concert: "r1" }, result);
+			arrange(t);
+			await t.run();
+			expect(t.writes.some((w) => w.startsWith("push"))).toBe(false);
+			// A moved head is nobody's conflict to resolve by hand; the others wait for a hand.
+			expect(t.said.includes(BY_HAND)).toBe(byHand);
+			const data = dataAt(t.find(9));
+			expect(data.stackReview).toBe("r1");
+			expect(data.restack).toEqual({ head: "sha9", main: "sha-main" });
+		},
+	);
 
 	test("a tip whose encore was rejected leaves the review to no earlier child, and its retry revises the PR head, whatever commit that is", async () => {
 		const t = setup(
@@ -3863,25 +4093,16 @@ describe("a split's children", () => {
 		},
 	);
 
-	test("a batch PR whose commits conflict in the rebase starts and pushes nothing, and waits for a rebase by hand", async () => {
-		const t = behindBatch();
-		t.rebasing.add("sha9");
-		await t.run();
-		expect([t.starts, t.writes]).toEqual([[], []]);
-		expect(t.said).toContain(
-			"PR #31 of the split conflicts with main, so it waits for a rebase by hand",
-		);
-	});
-
-	test("a batch whose commits conflict in the rebase does not hold back a lone PR behind main", async () => {
+	test("a batch whose restack is in flight does not hold back a lone PR behind main", async () => {
+		const restack = { head: "sha9", main: "sha-main", concert: "rs1" };
 		const t = setup(
 			[
-				epicOf([5, 7]),
+				epicOf([5, 7], { stackReview: "r1", concert: "r1", restack }),
 				landed(5),
 				landed(7),
 				specced(8, "in-review", { slice: "s8", concert: "s8" }),
 			],
-			[...tour, sliceConcert("s8", 8)],
+			[...tour, sliceConcert("s8", 8), restackConcert("rs1", "running")],
 		);
 		t.pulls.push(batchPull(both, "Greet in steps"), pullOf(38, 8));
 		t.behind.add("sha9");

@@ -21,8 +21,8 @@ import {
 	isTriage,
 	listConcerts,
 	startMasterclass,
+	startRange,
 	startSlice,
-	startStackReview,
 	startTriage,
 } from "./concerts";
 import { landing } from "./land";
@@ -103,14 +103,19 @@ const triageFlags = (respec: string) => [
 	respec,
 ];
 const FILES = { lessons: "l.md", reports: "r.md", backlog: "b.md" };
-const REVIEW_INPUT = { request: "review it", base: "base0", head: "sha7" };
+const REVIEW_INPUT = {
+	request: "review it",
+	base: "base0",
+	head: "sha7",
+	cut: "base0",
+};
 const BUILD_INPUT = { request: "build it", risk: "low" } as const;
 
 type Start = (t: Setup) => Promise<string | undefined>;
 const kinds = {
 	triage: (t) => startTriage(t.tick, issue, TRIAGE_INPUT),
 	slice: (t) => startSlice(t.tick, issue, BUILD_INPUT),
-	review: (t) => startStackReview(t.tick, issue, REVIEW_INPUT),
+	review: (t) => startRange(t.tick, issue, REVIEW_INPUT, "review"),
 	masterclass: (t) => startMasterclass(t.tick, FILES),
 } satisfies Record<string, Start>;
 /** What a halt names, by kind. */
@@ -727,6 +732,7 @@ describe("the busy slots", () => {
 	test.each([
 		["slice", { code: true, second: false }],
 		["review", { code: true, second: false }],
+		["restack", { code: true, second: false }],
 		["triage", { code: false, second: true }],
 		["masterclass", { code: false, second: true }],
 	])("a running %s fills its slot", (pack, slots) => {

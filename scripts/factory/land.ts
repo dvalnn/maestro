@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import type { Account } from "../../.maestro/forge";
 
@@ -43,6 +49,19 @@ export type Landing = {
 		head: string,
 		onto: string,
 	): Promise<{ commit: string } | "conflicted">;
+	/**
+	 * Re-creates each commit of `onto..head`, oldest first, on commit `onto` in the workspace at `dir` from the patches
+	 * the restack concert's changeset at `changeset` holds, one commit for each `apply` patch with the patches that fix
+	 * it folded in. Each commit keeps its original description, and its author unless the account made it; all are
+	 * signed. Returns the new tip's commit id, and leaves the workspace on a new change on it; `"refused"` when the
+	 * changeset does not hold one commit per original, or a commit it creates introduces a conflict marker.
+	 */
+	restack(
+		dir: string,
+		head: string,
+		onto: string,
+		changeset: string,
+	): Promise<{ commit: string } | "refused">;
 	/** The commit where commit `head` forked from commit `onto`: their newest common ancestor. */
 	mergeBase(head: string, onto: string): Promise<string>;
 	/** Whether the revset `onto` holds a commit that is no ancestor of commit `head`, so `head` cannot fast-forward it. */
@@ -103,6 +122,30 @@ function stagesOf(entries: readonly string[]) {
 		stages.set(path, `${stages.get(path) ?? ""}${stage}`);
 	}
 	return stages;
+}
+
+/**
+ * The patch files of the restack changeset at `dir`, grouped by the commit they re-create: a patch the `apply` node
+ * wrote starts a group, and a patch a resolver wrote joins the one before. A patch file's subject
+ * names the lane version that wrote it, `<concert>.<instance>`, possibly folded onto continuation lines.
+ */
+function patchGroups(dir: string) {
+	const groups: string[][] = [];
+	const patches = readdirSync(dir)
+		.filter((f) => f.endsWith(".patch"))
+		.sort();
+	for (const name of patches) {
+		const file = join(dir, name);
+		const header = /^Subject: (.*(?:\n[ \t].*)*)/m.exec(
+			readFileSync(file, "utf8"),
+		)?.[1];
+		const group = header?.replace(/\s+/g, " ").trim().endsWith("/apply")
+			? undefined
+			: groups.at(-1);
+		if (group) group.push(file);
+		else groups.push([file]);
+	}
+	return groups;
 }
 
 /** The jj fileset naming exactly the file at root-relative `path`. */
@@ -244,6 +287,62 @@ export function landing(
 				own.push(copy);
 		return own.join(" | ");
 	};
+	/** The commit ids of `range` in the workspace at `dir`, oldest first. */
+	const commitsOf = async (dir: string, range: string) =>
+		(
+			await run(dir, [
+				"jj",
+				"log",
+				"--reversed",
+				"-r",
+				range,
+				"--no-graph",
+				"-T",
+				'commit_id ++ "\\n"',
+			])
+		)
+			.split("\n")
+			.filter(Boolean);
+	/**
+	 * Whether a commit of `range` in the workspace at `dir` adds a conflict marker. `just check` parses no marker in a
+	 * file it does not read, so git looks at each commit's own change for an added `<<<<<<<` or `>>>>>>>` line.
+	 */
+	const hasMarker = async (dir: string, range: string) => {
+		for (const made of await commitsOf(dir, range)) {
+			const diff = await run(dir, [
+				"git",
+				"diff",
+				"--no-ext-diff",
+				"--no-color",
+				"-U0",
+				`${made}^`,
+				made,
+			]);
+			if (/^\+(<{7}|>{7})( |\r?$)/m.test(diff)) return true;
+		}
+		return false;
+	};
+	/**
+	 * A new change on `parent` in the workspace at `dir` that holds the `patches` and the description of `original`,
+	 * and its author unless the account is.
+	 */
+	const recreate = async (
+		dir: string,
+		original: string,
+		parent: string,
+		patches: readonly string[],
+	) => {
+		const description = await show(dir, original, "description");
+		await run(dir, ["jj", ...as, "new", "-m", description, parent]);
+		for (const patch of patches) await run(dir, ["git", "apply", patch]);
+		if ((await show(dir, original, "author.email()")) === account.email) return;
+		const author = await show(
+			dir,
+			original,
+			'author.name() ++ " <" ++ author.email() ++ ">"',
+		);
+		await run(dir, ["jj", ...as, "metaedit", "--author", author]);
+	};
 	const open = async (dir: string, name: string, base: string) => {
 		await forget(name);
 		rmSync(dir, { recursive: true, force: true });
@@ -330,6 +429,22 @@ export function landing(
 			const commit = await show(dir, `heads(${copies})`, "commit_id");
 			await run(dir, ["jj", ...as, "new", commit]);
 			return { commit };
+		},
+		restack: async (dir, head, onto, changeset) => {
+			const groups = patchGroups(changeset);
+			const originals = await commitsOf(dir, `${onto}..${head}`);
+			if (originals.length !== groups.length) return "refused";
+			let parent = onto;
+			for (const [i, original] of originals.entries()) {
+				await recreate(dir, original, parent, groups[i] ?? []);
+				parent = "@";
+			}
+			await run(dir, ["jj", ...as, "new"]);
+			// `signing.behavior="own"` leaves a commit that keeps another author unsigned, which signed `main` refuses.
+			if (signingKey)
+				await run(dir, ["jj", ...as, "sign", "-r", `${onto}..@-`]);
+			if (await hasMarker(dir, `${onto}..@-`)) return "refused";
+			return { commit: await show(dir, "@-", "commit_id") };
 		},
 		behind: async (head, onto) =>
 			(

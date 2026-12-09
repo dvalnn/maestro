@@ -223,6 +223,108 @@ test("behind tells a head main is no ancestor of, mergeBase where they forked, a
 	expect(await lands.rebase(work, top, clash)).toBe("conflicted");
 });
 
+/**
+ * The patches of a restack's changeset in a fresh directory: `feat` adds `b`, then `fix` adds `c` with conflict markers
+ * that a resolver patch clears, unless it is not `resolved`. Each is a git commit named as its lane version is, so
+ * format-patch writes its subject as the real one is.
+ */
+function restackChangeset(resolved = true) {
+	const git = mkdtempSync(join(tmpdir(), "factory-patches-"));
+	const run = (...args: string[]) => {
+		const done = Bun.spawnSync(["git", ...args], {
+			cwd: git,
+			env: {
+				...process.env,
+				GIT_AUTHOR_NAME: "maestro",
+				GIT_AUTHOR_EMAIL: "m@localhost",
+				GIT_COMMITTER_NAME: "maestro",
+				GIT_COMMITTER_EMAIL: "m@localhost",
+			},
+		});
+		if (done.exitCode !== 0) throw new Error(done.stderr.toString());
+	};
+	run("init", "-q", "-b", "main");
+	writeFileSync(join(git, "a"), "a\n");
+	run("add", ".");
+	run("commit", "-qm", "base");
+	run("checkout", "-qb", "stack");
+	const steps: [string, string, string][] = [
+		// A setext underline of seven `=` is no conflict marker.
+		["b", "b\n=======\n", "run.fold[0]/first/apply"],
+		// A long subject is folded onto a continuation line, which is where `/apply` then ends.
+		[
+			"c",
+			"<<<<<<< a\nc\n=======\n>>>>>>> b\n",
+			`${"long-".repeat(15)}run.fold[1]/step/apply`,
+		],
+		["c", "c\n", "run.fold[1]/step/resolve"],
+	];
+	for (const [file, text, version] of resolved ? steps : steps.slice(0, 2)) {
+		writeFileSync(join(git, file), text);
+		run("add", ".");
+		run("commit", "-qm", version);
+	}
+	const dir = mkdtempSync(join(tmpdir(), "factory-changeset-"));
+	run("format-patch", "-q", "-o", dir, "main");
+	return dir;
+}
+
+test("restack re-creates each commit past main from the changeset's patches, a resolver's folded into the commit it follows, with its description, the account's authorship and its signature, and refuses patches that map to no such commits or leave a conflict marker", async () => {
+	const made = repository();
+	const { dir } = made;
+	const feat = jj(dir, "log", "-r", "@--", "--no-graph", "-T", "commit_id");
+	const base = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
+	Bun.spawnSync(["jj", "metaedit", "--update-author", "-r", feat], {
+		cwd: dir,
+		env: {
+			...process.env,
+			JJ_USER: account.name,
+			JJ_EMAIL: account.email,
+			JJ_CONFIG: "",
+		},
+	});
+	const top = jj(dir, "log", "-r", "@-", "--no-graph", "-T", "commit_id");
+	jj(dir, "new", base);
+	writeFileSync(join(dir, "m"), "m\n");
+	jj(dir, "commit", "-m", "moved");
+	jj(dir, "bookmark", "set", "main", "-r", "@-");
+	const moved = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
+	const lands = landing(dir, account, keyFile());
+	const work = join(mkdtempSync(join(tmpdir(), "factory-restack-")), "ws");
+	await lands.open(work, "ws", moved);
+	const changeset = restackChangeset();
+	const log = (revision: string, template: string) =>
+		jj(work, "log", "-r", revision, "--no-graph", "-T", template);
+	const head = log("@", "commit_id");
+	const lone = mkdtempSync(join(tmpdir(), "factory-changeset-"));
+	writeFileSync(
+		join(lone, "0001.patch"),
+		"Subject: [PATCH] run.fold[0]/first/apply\n",
+	);
+	expect(await lands.restack(work, top, moved, lone)).toBe("refused");
+	expect(log("@", "commit_id")).toBe(head);
+
+	const stacked = await lands.restack(work, top, moved, changeset);
+	if (stacked === "refused") throw new Error("the patches did not map");
+	const { commit } = stacked;
+	expect(log(`${commit}--`, "commit_id")).toBe(moved);
+	expect(log(`${commit}-|${commit}`, 'description.first_line() ++ " "')).toBe(
+		"fix feat",
+	);
+	expect(jj(work, "file", "list", "-r", `${commit}-`)).toBe("a\nb\nm");
+	expect(jj(work, "file", "list", "-r", commit)).toBe("a\nb\nc\nm");
+	expect(jj(work, "file", "show", "-r", commit, "c")).toBe("c");
+	expect(who(work, `${commit}-`)).toBe(`${WHO}|signed`);
+	expect(who(work, commit)).toStartWith("Owner|owner@example.com|");
+	expect(who(work, commit)).toEndWith("|signed");
+	expect(log("@-", "commit_id")).toBe(commit);
+	const marked = join(mkdtempSync(join(tmpdir(), "factory-restack-")), "ws");
+	await lands.open(marked, "marked", moved);
+	expect(await lands.restack(marked, top, moved, restackChangeset(false))).toBe(
+		"refused",
+	);
+});
+
 test("changed names the given paths that differ between two commits, a path added since included", async () => {
 	const { dir, top } = repository();
 	const main = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");

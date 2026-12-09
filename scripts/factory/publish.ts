@@ -43,7 +43,6 @@ import {
 	type Tick,
 	tipOf,
 	UNCONTINUED,
-	waitsForHand,
 	writeSpec,
 } from "./tick";
 
@@ -769,12 +768,57 @@ export async function land(
 	return true;
 }
 
+/** How `republish` re-creates a PR's commits: on `base`, by `recreate` in the workspace, and what runs just before the push. */
+export type Republish = {
+	base: string;
+	recreate(dir: string): Promise<{ commit: string } | "conflicted" | "refused">;
+	before?(): Promise<void>;
+};
+
+/**
+ * Re-creates the commits of PR `pull` in a landing workspace as `how` says, on behalf of the tip `entry` whose spec
+ * subject is `subject`, checks the new tip as a landing does and force-pushes it to the PR's branch. The commits that
+ * `recreate` refuses, or that conflict, push nothing. Gives the check's failure, or the new tip; false when it halted,
+ * keeping the workspace.
+ */
+export async function republish(
+	tick: Tick,
+	{ issue }: Entry,
+	pull: Pull,
+	subject: string,
+	id: string,
+	how: Republish,
+) {
+	const done = await inWorkspace(
+		tick,
+		issue.number,
+		how.base,
+		id,
+		async (dir) => {
+			const made = await how.recreate(dir);
+			if (typeof made === "string") return made;
+			const checked = await checkMerge(
+				tick,
+				issue,
+				made.commit,
+				dir,
+				`${subject}\n\nRefs: #${issue.number}\n`,
+			);
+			if ("failed" in checked) return checked;
+			await how.before?.();
+			await tick.forge.push(dir, checked.commit, pull.head, true);
+			return checked;
+		},
+	);
+	return done ?? false;
+}
+
 /**
  * Re-creates the commits of `entry`'s PR `pull`, one for a lone PR and each child's for its `split`'s batch, which fell
- * behind `main` without a conflict, on the tick's `main` in a landing workspace as `subject` of slice concert `id`,
- * checks the new tip as a landing does and force-pushes it to the PR's branch. A low PR that is no draft is armed again.
- * A check that settles rejected sends the ticket to `ready-for-agent`, as a failed landing check does. A batch whose
- * commits conflict in the rebase starts nothing and gives `"conflicted"`. False when it halted, keeping the workspace.
+ * behind `main` without a conflict, on the tick's `main` as `subject` of slice concert `id`, then checks and pushes
+ * them (`republish`). A low PR that is no draft is armed again. A check that settles rejected sends the ticket to
+ * `ready-for-agent`, as a failed landing check does. A batch whose commits conflict in the rebase gives `"conflicted"`,
+ * for a restack. False when it halted.
  */
 export async function rebase(
 	tick: Tick,
@@ -785,39 +829,22 @@ export async function rebase(
 	split: Split | undefined,
 ) {
 	const { issue } = entry;
-	const done = await inWorkspace(
-		tick,
-		issue.number,
-		tick.main,
-		id,
-		async (dir) => {
-			const rebased = await tick.landing.rebase(dir, pull.sha, tick.main);
-			if (rebased === "conflicted") return rebased;
-			const checked = await checkMerge(
-				tick,
-				issue,
-				rebased.commit,
-				dir,
-				`${subject}\n\nRefs: #${issue.number}\n`,
-			);
-			if ("failed" in checked) return checked;
-			await tick.forge.push(dir, checked.commit, pull.head, true);
-			if (!pull.title.startsWith(DRAFT_PREFIX))
-				await armIfLow(
-					tick,
-					pull.number,
-					split ? [...childSectionsOf(pull.body).keys()] : [issue.number],
-				);
-			return checked;
-		},
-	);
+	const done = await republish(tick, entry, pull, subject, id, {
+		base: tick.main,
+		recreate: (dir) => tick.landing.rebase(dir, pull.sha, tick.main),
+	});
 	if (!done) return false;
-	if (done === "conflicted") {
-		waitsForHand(tick, pull);
-		return done;
+	if (typeof done === "string") return "conflicted";
+	if ("failed" in done) {
+		await reencore(tick, entry, id, done.failed);
+		return true;
 	}
-	if ("failed" in done) await reencore(tick, entry, id, done.failed);
-	else
-		tick.say(`#${issue.number}: PR #${pull.number} fell behind main, rebased`);
+	if (!pull.title.startsWith(DRAFT_PREFIX))
+		await armIfLow(
+			tick,
+			pull.number,
+			split ? [...childSectionsOf(pull.body).keys()] : [issue.number],
+		);
+	tick.say(`#${issue.number}: PR #${pull.number} fell behind main, rebased`);
 	return true;
 }

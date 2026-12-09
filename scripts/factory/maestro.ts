@@ -153,6 +153,8 @@ export type Maestro = {
 	 * @throws Error with maestro's message when it does not apply otherwise.
 	 */
 	apply(id: string, dir: string): Promise<"applied" | "conflicted">;
+	/** The directory of concert `id`'s `changeset` output, when it left one on disk. */
+	changeset(id: string): Promise<string | undefined>;
 };
 
 function str(o: Json, key: string): string {
@@ -600,6 +602,8 @@ export function maestro(bin = "maestro"): Maestro {
 			0
 				? "applied"
 				: "conflicted",
+		changeset: async (id) =>
+			outputPath(await json(bin, ["wait", id]), "changeset"),
 		start: async (args, log, cwd) => {
 			const doc = await json(bin, [...args, "--detach"], log, cwd);
 			if (isJson(doc) && typeof doc.id === "string") return doc.id;

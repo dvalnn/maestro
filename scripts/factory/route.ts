@@ -68,6 +68,16 @@ export type LandingConflict = {
 };
 
 /**
+ * The restack of a split's batch PR that conflicts with `main`: the PR's `head` and the `main` it replays onto, which
+ * no other restack tries again, and its `concert` until it is routed.
+ */
+export type Restack = {
+	head: string;
+	main: string;
+	concert?: string;
+};
+
+/**
  * The tick's state for one issue (factory.md, Forge surfaces: Data): `concert` is the last settled concert it routed,
  * `triage` the last ok triage concert, which a re-triage continues, `read` the id of the newest comment a triage was
  * fed, `version` the spec's, counting routed triages, `specBase` the commit of `main` the last routed triage was cut
@@ -81,7 +91,8 @@ export type LandingConflict = {
  * fresh slice that conflicted on landing is told, until it lands. `checked` is the tail of the `just check` that failed
  * on a fresh slice's merge onto `main`, which that encore is told. Once fed it is empty, which still marks a ticket with no PR, until it lands. On an epic, `stackReview` is the stack review it
  * started; on its child, `findings` is the stack review whose
- * findings an encore has yet to be fed, and on its epic a rejected review not yet answered. `unresolved` marks a landed slice whose review left findings upheld, which an
+ * findings an encore has yet to be fed, and on its epic a rejected review not yet answered. On an epic, `restack` is the
+ * last restack of its batch PR. `unresolved` marks a landed slice whose review left findings upheld, which an
  * encore has yet to be fed.
  */
 export type Data = {
@@ -106,6 +117,7 @@ export type Data = {
 	checked?: string;
 	stackReview?: string;
 	findings?: string;
+	restack?: Restack;
 	unresolved?: true;
 };
 
@@ -147,6 +159,12 @@ const isLandingConflict = (v: unknown): v is LandingConflict =>
 	(v.batch === undefined || v.batch === true) &&
 	isStrings(v.deletedOnto) &&
 	isStrings(v.deletedInHead);
+
+const isRestack = (v: unknown): v is Restack =>
+	isJson(v) &&
+	typeof v.head === "string" &&
+	typeof v.main === "string" &&
+	(v.concert === undefined || typeof v.concert === "string");
 
 function optional<T>(
 	o: Json,
@@ -313,6 +331,7 @@ export function dataOf(comment: string): Data {
 		checked: optional(data, "checked", isString, "a string"),
 		stackReview: optional(data, "stackReview", isString, "a concert id"),
 		findings: optional(data, "findings", isString, "a concert id"),
+		restack: optional(data, "restack", isRestack, "a restack"),
 		unresolved: data.unresolved === true || undefined,
 	};
 }

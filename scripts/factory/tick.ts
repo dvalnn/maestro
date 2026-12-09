@@ -111,7 +111,7 @@ export const tipOf = (
 	sections: ReadonlyMap<number, ChildSection>,
 ) => split.filed.findLast((n) => sections.has(n));
 
-/** Says that batch PR `pull` conflicts with `main` where no tick resolves it, so it waits for a rebase by hand. */
+/** Says that batch PR `pull` conflicts with `main` where no restack resolves it, so it waits for a rebase by hand. */
 export const waitsForHand = ({ say }: Pick<Deps, "say">, pull: Pull) =>
 	say(
 		`PR #${pull.number} of the split conflicts with main, so it waits for a rebase by hand`,

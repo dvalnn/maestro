@@ -22,6 +22,11 @@ const STACK_REVIEW: Kind = {
 	pack: "review",
 	composition: "review",
 };
+const RESTACK: Kind = {
+	file: "restack.ts",
+	pack: "restack",
+	composition: "restack",
+};
 const MASTERCLASS: Kind = {
 	file: "masterclass.ts",
 	pack: "masterclass",
@@ -37,11 +42,13 @@ const LANDING_CHECK: Kind = {
 const TRIAGE_PRESET = "triage";
 /** The preset a stack review rules at. */
 const STACK_REVIEW_PRESET = "high";
+/** The preset a restack resolves its conflicts at. */
+const RESTACK_PRESET = "medium";
 /** The longest issue title a concert's title carries whole. */
 const TITLE_CHARS = 60;
 
 /** The kinds the factory starts. */
-const FACTORY_KINDS = [SLICE, TRIAGE, STACK_REVIEW, MASTERCLASS];
+const FACTORY_KINDS = [SLICE, TRIAGE, STACK_REVIEW, RESTACK, MASTERCLASS];
 
 const is = (kind: Kind) => (c: Concert) =>
 	c.pack === kind.pack && c.composition === kind.composition;
@@ -49,10 +56,11 @@ export const isTriage = is(TRIAGE);
 export const isSlice = is(SLICE);
 export const isStackReview = is(STACK_REVIEW);
 
-/** Whether `c` runs in the code slot: a slice, an encore of one, or a stack review. */
-const fillsCode = (c: Concert) => isSlice(c) || isStackReview(c);
+/** Whether `c` runs in the code slot: a slice, an encore of one, a stack review or a restack. */
+const fillsCode = (c: Concert) =>
+	isSlice(c) || isStackReview(c) || is(RESTACK)(c);
 
-/** Which slots hold a running concert: `code` for a slice, an encore or a stack review; `second` for a triage, an encore of one or a masterclass. */
+/** Which slots hold a running concert: `code` for a slice, an encore, a stack review or a restack; `second` for a triage, an encore of one or a masterclass. */
 export type Slots = { code: boolean; second: boolean };
 
 /** The slots the running concerts of `concerts` fill: one for code, one for a triage or a masterclass. */
@@ -347,26 +355,37 @@ export function startSlice(
 	});
 }
 
+/** What a concert over a range of an epic's batch PR is: its kind, what the tick calls it, and its preset. */
+const RANGES = {
+	review: {
+		kind: STACK_REVIEW,
+		what: "stack review",
+		preset: STACK_REVIEW_PRESET,
+	},
+	restack: { kind: RESTACK, what: "restack", preset: RESTACK_PRESET },
+};
+
 /**
- * Starts the stack review of epic `issue` for `request`, over the commits from `base` to `head`, with the composition
- * and the lane cut at `base`. Returns its id.
+ * Starts the stack review or the restack of epic `issue` for `request`, over the commits from `base` to `head`, with the
+ * lane cut at `cut`. Returns its id.
  */
-export const startStackReview = (
+export const startRange = (
 	tick: Tick,
 	issue: Issue,
-	input: { request: string; base: string; head: string },
+	input: { request: string; base: string; head: string; cut: string },
+	as: keyof typeof RANGES,
 ) =>
 	startConcert(tick, {
-		kind: STACK_REVIEW,
-		what: `stack review of #${issue.number}`,
-		cut: input.base,
+		kind: RANGES[as].kind,
+		what: `${RANGES[as].what} of #${issue.number}`,
+		cut: input.cut,
 		params: [
 			"--request",
 			input.request,
 			"--revs",
 			`${input.base}..${input.head}`,
 		],
-		presets: [STACK_REVIEW_PRESET],
+		presets: [RANGES[as].preset],
 		...named(tick, issue),
 	});
 

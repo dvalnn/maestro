@@ -285,6 +285,7 @@ export function fakeMaestro(
 			applied.push(`${id} in ${dir}`);
 			return replies.shift() ?? "applied";
 		},
+		changeset: async (id) => `/artifacts/${id}/changeset`,
 	};
 	return {
 		maestro,
@@ -306,7 +307,8 @@ export function fakeMaestro(
  * A landing that logs each step, and fails at the step named `failAt` with `output` until it is healed. `changed` holds
  * the paths main changed since any spec's base, and `compared` each `from..to` asked. `conflicting` maps a PR head to
  * its conflicts with `main`, whose merge is `merged-<head>`. `behind` holds the PR heads that `main` is no ancestor of,
- * which `rebase` re-creates as `rebased-<head>`, but for those in `rebasing`, whose commits conflict there.
+ * which `rebase` re-creates as `rebased-<head>`, but for those in `rebasing`, whose commits conflict there. `restack`
+ * re-creates a head as `restacked-<head>`, but for those in `refused`, whose changeset maps to no commit of the PR.
  */
 export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
@@ -320,6 +322,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	> = {};
 	const behind = new Set<string>();
 	const rebasing = new Set<string>();
+	const refused = new Set<string>();
 	/** The revisions the repository does not have. */
 	const unknown = new Set<string>();
 	/** The shared trace of each forge head read, the fetch and each start, in order. */
@@ -349,6 +352,13 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			return rebasing.has(commit)
 				? "conflicted"
 				: { commit: `rebased-${commit}` };
+		},
+		restack: async (dir, head, onto, changeset) => {
+			step(
+				"restack",
+				`restack ${head} onto ${onto} from ${changeset} in ${dir}`,
+			);
+			return refused.has(head) ? "refused" : { commit: `restacked-${head}` };
 		},
 		behind: async (head) => behind.has(head),
 		mergeBase: async (head) => `fork-${head}`,
@@ -383,6 +393,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		unknown,
 		behind,
 		rebasing,
+		refused,
 		changed,
 		compared,
 		conflicting,

@@ -25,8 +25,8 @@ import {
 	listConcerts,
 	masterclassTour,
 	type Slots,
+	startRange,
 	startSlice,
-	startStackReview,
 	startTriage,
 	tourOf,
 } from "./concerts";
@@ -53,7 +53,13 @@ import {
 	snapshot,
 	stateOf,
 } from "./pick";
-import { awaitsLanding, land, rebase, retitleBatch } from "./publish";
+import {
+	awaitsLanding,
+	land,
+	rebase,
+	republish,
+	retitleBatch,
+} from "./publish";
 import {
 	ATTEMPTS,
 	askOf,
@@ -71,6 +77,7 @@ import {
 	type Option,
 	parseTriage,
 	questionOf,
+	type Restack,
 	relabelled,
 	repliesOf,
 	replyHow,
@@ -613,9 +620,146 @@ async function tipEntry(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return entries.find((e) => e.issue.number === tip);
 }
 
+/** `data` of an epic whose stack review is to run again: it holds neither the review nor its findings. */
+const unreviewed = (data: Data): Data => ({
+	...data,
+	stackReview: undefined,
+	findings: undefined,
+});
+
+/**
+ * Pushes the commits of ok restack `restack` as batch PR `pull`'s, and `"failed"` when the concert did not settle ok,
+ * the PR moved since or its tip is not open. A batch whose stack review ran has the review cleared first, and its PR
+ * drafted, so the stack review reads the restacked commits and no armed PR merges them unseen; both come before the
+ * push, so a tick killed after it leaves the PR held and a tick killed before it redoes the restack. False when it
+ * halted.
+ */
+async function pushRestack(
+	tick: Tick,
+	{ issue, data }: Entry,
+	entries: readonly Entry[],
+	restack: Restack & { concert: string },
+	pull: Pull,
+	split: Split,
+) {
+	const { head, main, concert } = restack;
+	const tip = entries.find(
+		(e) => e.issue.number === tipOf(split, childSectionsOf(pull.body)),
+	);
+	const subject = tip?.data.result?.spec?.subject;
+	const ok =
+		(await tick.maestro.has(concert)) &&
+		(await tick.maestro.result(concert)).status === "ok";
+	if (pull.sha !== head) return "moved";
+	if (!tip || !subject || !ok) return "failed";
+	const done = await republish(tick, tip, pull, subject, concert, {
+		base: main,
+		recreate: async (dir) => {
+			const changes = await tick.maestro.changeset(concert);
+			return changes
+				? tick.landing.restack(dir, head, main, changes)
+				: "refused";
+		},
+		before: async () => {
+			// The epic first, so every partial state leaves the PR drafted; a rerun finishes the clear.
+			if (data.stackReview !== undefined)
+				await writeSpec(
+					tick,
+					issue.number,
+					stateOf(issue) ?? "in-progress",
+					unreviewed(data),
+				);
+			await dropFindings(tick, issue.number, entries, split);
+			await retitleBatch(tick, split);
+		},
+	});
+	if (!done) return false;
+	return typeof done === "object" && "commit" in done ? "pushed" : "failed";
+}
+
+/**
+ * Says on the comment of the review the children of `split` name on `epic` that their unanswered findings are dropped,
+ * then clears them, as a restack's new commits get a new review. The comment goes first: a tick killed between the two
+ * reruns with the findings still held, and the rewrite of the comment is idempotent.
+ */
+async function dropFindings(
+	tick: Tick,
+	epic: number,
+	entries: readonly Entry[],
+	split: Split,
+) {
+	const held = entries.filter(
+		(e) => split.filed.includes(e.issue.number) && e.data.findings,
+	);
+	if (!held.length) return;
+	const outcome =
+		"Dropped: the batch was restacked, and a new stack review reads it.";
+	const comment = (await tick.forge.comments(epic)).find((c) =>
+		c.body.startsWith(`### Stack review · \`${held[0]?.data.findings}\``),
+	);
+	if (comment) {
+		const lines = comment.body.trimEnd().split("\n");
+		await tick.forge.editComment(
+			comment.id,
+			[...lines.slice(0, -1), outcome, ""].join("\n"),
+		);
+	}
+	for (const { issue, data } of held)
+		await writeSpec(tick, issue.number, stateOf(issue) ?? "in-review", {
+			...data,
+			findings: undefined,
+		});
+	tick.say(
+		`#${epic}'s unanswered stack review findings were dropped by its restack`,
+	);
+}
+
+/**
+ * Routes the settle of the restack `id` of epic `entry`'s batch PR (factory.md, Routing a settle): an ok one is pushed
+ * as the PR's commits, any other leaves the PR waiting for a rebase by hand. Either way this head and `main` are not
+ * restacked again. False when it halted.
+ */
+async function settleRestack(
+	tick: Tick,
+	entry: Entry,
+	entries: readonly Entry[],
+	restack: Restack,
+	id: string,
+) {
+	if (tick.concerts.find((c) => c.id === id)?.status === "running") return true;
+	const { issue, data } = entry;
+	const split = splitOfEpic(entry);
+	const pull = split && pullOf(await tick.forge.pulls(), issue.number, split);
+	const done =
+		split && pull
+			? await pushRestack(
+					tick,
+					entry,
+					entries,
+					{ ...restack, concert: id },
+					pull,
+					split,
+				)
+			: "failed";
+	if (done === false) return false;
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
+		...(done === "pushed" ? unreviewed(data) : data),
+		restack: { head: restack.head, main: restack.main },
+	});
+	if (pull && done === "failed") waitsForHand(tick, pull);
+	if (done === "pushed")
+		tick.say(
+			`#${issue.number}'s batch PR conflicted with main, restacked as its commits in a line`,
+		);
+	return true;
+}
+
 /** Routes one issue's newest concert the tick has not routed yet, or its parked one; false when it halted. */
 async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (entry.data.parked) return unpark(tick, entry, entry.data.parked);
+	const { restack } = entry.data;
+	if (restack?.concert)
+		return settleRestack(tick, entry, entries, restack, restack.concert);
 	const concert = unrouted(tick, entry);
 	if (!concert) return true;
 	if (isStackReview(concert))
@@ -933,8 +1077,7 @@ async function recorded(
 /**
  * What PR `pull` asks of its `entry`'s encore: the reviews above `review` and its conflict with `main`. A split's PR
  * belongs to its tip, the last child it holds, whose commit is its head, while that child is in review. Undefined when
- * `entry` is another child, when no build can be told the conflict, or when a split's PR conflicts, for a rebase by
- * hand.
+ * `entry` is another child, when no build can be told the conflict, or when a split's PR conflicts, for a restack.
  */
 async function askedOf(
 	tick: Tick,
@@ -946,10 +1089,8 @@ async function askedOf(
 		return undefined;
 	const conflicts = await conflictsOf(tick, pull);
 	if (conflicts && "untold" in conflicts) return undefined;
-	if (conflicts && split) {
-		waitsForHand(tick, pull);
-		return undefined;
-	}
+	// A split's PR that conflicts is restacked by the rebase step.
+	if (conflicts && split) return undefined;
 	const reviews = requested(
 		await tick.forge.reviews(pull.number, data.review ?? 0),
 		data,
@@ -1046,31 +1187,35 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 		if (!idle(tick, entry.issue)) continue;
 		const pull = await reviewDue(tick, entry);
 		if (!pull) continue;
-		const base = await tick.landing.mergeBase(pull.sha, tick.main);
-		await reviewEpic(tick, entry, base, pull.sha);
+		await reviewEpic(tick, entry, pull.sha);
 		return false;
 	}
 	return true;
 }
 
 /**
- * Performs the stack review of epic `entry` over the commits from `base` to `head`, and records it; halts on a refusal.
+ * What a concert over the commits of epic `entry`'s batch PR at `head` takes: its request, the epic's ask and children,
+ * and its `base`, where the PR forked from the tick's `main`.
  */
-async function reviewEpic(
-	tick: Tick,
-	{ issue, data }: Entry,
-	base: string,
-	head: string,
-) {
-	const id = await startStackReview(tick, issue, {
-		request: reviewRequest(
-			issue,
-			data.result?.children ?? [],
-			data.filed ?? [],
-		),
-		base,
-		head,
-	});
+const rangeOf = async (tick: Tick, { issue, data }: Entry, head: string) => ({
+	request: reviewRequest(issue, data.result?.children ?? [], data.filed ?? []),
+	base: await tick.landing.mergeBase(head, tick.main),
+	head,
+});
+
+/**
+ * Performs the stack review of epic `entry` over the commits of its batch PR up to `head`, and records it; halts on a
+ * refusal.
+ */
+async function reviewEpic(tick: Tick, entry: Entry, head: string) {
+	const { issue, data } = entry;
+	const range = await rangeOf(tick, entry, head);
+	const id = await startRange(
+		tick,
+		issue,
+		{ ...range, cut: range.base },
+		"review",
+	);
 	if (id === undefined) return;
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
@@ -1393,8 +1538,73 @@ async function behindPull(
 }
 
 /**
+ * Restacks batch PR `pull` of `split`, whose commits conflict with `main`, in a restack concert on its epic's tour
+ * (factory.md, Rules, Build: Restack). It says the PR waits for a rebase by hand when this head and `main` were restacked already, and waits quietly for the code slot, and for a restack in flight.
+ * False when it started the concert or halted, so the tick ends.
+ */
+async function restackBatch(
+	tick: Tick,
+	entries: readonly Entry[],
+	pull: Pull,
+	split: Split,
+) {
+	const epic = entries.find((e) => e.issue.number === split.epic);
+	const tried = epic?.data.restack;
+	const again = tried?.head === pull.sha && tried.main === tick.main;
+	if (!epic || again) {
+		if (!tried?.concert) waitsForHand(tick, pull);
+		return undefined;
+	}
+	if (busySlots(tick.concerts).code) return undefined;
+	const { issue, data } = epic;
+	const range = await rangeOf(tick, epic, pull.sha);
+	const id = await startRange(
+		tick,
+		issue,
+		{ ...range, cut: tick.main },
+		"restack",
+	);
+	if (id === undefined) return false;
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
+		...data,
+		restack: { head: pull.sha, main: tick.main, concert: id },
+	});
+	tick.say(`restacking PR #${pull.number} of #${issue.number}: concert ${id}`);
+	return false;
+}
+
+/**
+ * Rebases the PR of in-review `entry` that fell behind `main` without a conflict, where an encore would start nothing
+ * for it, and restacks a batch PR that conflicts. Whether the tick goes on; undefined when it did nothing for `entry`.
+ */
+async function rebaseEntry(
+	tick: Tick,
+	entries: readonly Entry[],
+	entry: Entry,
+	pulls: readonly Pull[],
+) {
+	const split = await splitOf(tick, entry.issue);
+	const pull = await behindPull(tick, entry, pulls, split);
+	const subject = entry.data.result?.spec?.subject;
+	const { concert } = entry.data;
+	if (!pull || !subject || !concert) return undefined;
+	const merged = await tick.landing.conflicts(pull.sha, tick.main);
+	// A conflict no build can be told is said by the encore step, and a lone PR's goes to its encore.
+	if (merged)
+		return split && !("untold" in merged)
+			? restackBatch(tick, entries, pull, split)
+			: undefined;
+	if (await revision(tick, entry, pulls, split)) return undefined;
+	const rebased = await rebase(tick, entry, pull, subject, concert, split);
+	if (rebased !== "conflicted") return rebased;
+	if (split) return restackBatch(tick, entries, pull, split);
+	waitsForHand(tick, pull);
+	return undefined;
+}
+
+/**
  * Rebases the PR of the oldest in-review ticket whose PR to `main` fell behind it without a conflict, where an encore
- * would start nothing for it (factory.md, Rules, Build: Behind main); true unless it halted.
+ * would start nothing for it (factory.md, Rules, Build: Behind main, Restack); true unless it halted or started a restack.
  */
 async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	const reviewed = entries
@@ -1403,18 +1613,8 @@ async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	if (!reviewed.length) return true;
 	const pulls = await tick.forge.pulls();
 	for (const entry of reviewed) {
-		const split = await splitOf(tick, entry.issue);
-		const pull = await behindPull(tick, entry, pulls, split);
-		const subject = entry.data.result?.spec?.subject;
-		const { concert } = entry.data;
-		if (!pull || !subject || !concert) continue;
-		if (
-			(await tick.landing.conflicts(pull.sha, tick.main)) ||
-			(await revision(tick, entry, pulls, split))
-		)
-			continue;
-		const rebased = await rebase(tick, entry, pull, subject, concert, split);
-		if (rebased !== "conflicted") return rebased;
+		const goesOn = await rebaseEntry(tick, entries, entry, pulls);
+		if (goesOn !== undefined) return goesOn;
 	}
 	return true;
 }
