@@ -15,9 +15,9 @@
 	],
 	"packageRules": [
 		{
-			"description": "Every Biome pin moves in one update",
-			"matchPackageNames": ["@biomejs/biome"],
-			"groupName": "biome"
+			"description": "Every update but a harness bump lands in one PR; a harness bump needs its fixtures re-recorded, so it keeps its own",
+			"matchDepNames": ["!pi", "!claude", "!agy"],
+			"groupName": "dependencies"
 		},
 		{
 			"description": "A harness bump changes what the adapters parse, which CI cannot check without credentials",
