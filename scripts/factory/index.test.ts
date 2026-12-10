@@ -3728,8 +3728,9 @@ describe("two slots in a tick", () => {
 describe("a publish", () => {
 	const LANDED = "d".repeat(40);
 	/** In-progress #7 whose slice `s1` landed as `LANDED`, with no publish concert yet. */
-	const landed = () =>
+	const landed = (revisionBase?: string) =>
 		specced(7, "in-progress", {
+			revisionBase,
 			slice: "s1",
 			concert: "s1",
 			publish: { commit: LANDED, build: "s1" },
@@ -3800,6 +3801,40 @@ describe("a publish", () => {
 		expect(bare.opened).toHaveLength(1);
 		expect(stateOf(bare.find(7))).toBe("in-review");
 		expect(bare.writes.some((w) => w.startsWith("file"))).toBe(false);
+	});
+
+	const REASON = "**P1:** not measured\n\nA tiny change runs no proof.";
+	test.each([
+		[
+			"a fresh build measured tiny starts no publish and opens its PR",
+			undefined,
+			"tiny",
+			0,
+			1,
+		],
+		[
+			"a fresh build measured small starts a publish and opens no PR",
+			undefined,
+			"small",
+			1,
+			0,
+		],
+		[
+			"a revision measured tiny starts a publish and opens no PR",
+			"e".repeat(40),
+			"tiny",
+			1,
+			0,
+		],
+	])("%s", async (_, base, tier, starts, opened) => {
+		const t = setup([landed(base)], [sliceConcert("s1", 7)], {}, undefined, {
+			reports: { s1: { ...NO_REPORT, built: files, tier } },
+		});
+		await t.run();
+		expect(t.starts).toHaveLength(starts);
+		expect(t.opened).toHaveLength(opened);
+		// The PR of a build with no publish says why its claim is unmeasured.
+		expect(t.opened.some((p) => p.body.includes(REASON))).toBe(opened === 1);
 	});
 
 	test("a landing is not repeated while its publish waits for the second slot", async () => {

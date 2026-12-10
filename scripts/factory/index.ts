@@ -1737,7 +1737,8 @@ async function rebaseBehind(tick: Tick, entries: Entry[]) {
 /**
  * Starts the publish of the oldest idle in-progress ticket whose slice landed and has no publish yet, written from the
  * files its build left (factory.md, Rules, Landing and PRs); true when it started none. A build that left none, as one
- * started before publishes were concerts did, opens the PR from its own report with no publish.
+ * started before publishes were concerts did, and a fresh build whose review measured `tiny`, opens the PR from its own
+ * report with no publish.
  */
 async function publishDue(tick: Tick, entries: Entry[]) {
 	const due = entries
@@ -1751,8 +1752,9 @@ async function publishDue(tick: Tick, entries: Entry[]) {
 	const { publish, result } = due?.data ?? {};
 	if (!due || !publish || !result) return true;
 	const { issue, data } = due;
-	const { built } = await tick.maestro.report(publish.build);
-	if (!built) {
+	const { built, tier } = await tick.maestro.report(publish.build);
+	// A revision's review measures only the revision's lines, so only a fresh build's tier tells the PR's size.
+	if (!built || (tier === "tiny" && !data.revisionBase)) {
 		await settlePublish(tick, due, publish);
 		return false;
 	}

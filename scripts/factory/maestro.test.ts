@@ -97,7 +97,7 @@ esac
 case "$1 $2" in
 	"ls --status") echo '[{"id":"r1","status":"running","pack":"slice","composition":"slice","tour":"v1.i1"},{"id":"r2","status":"running","pack":"triage","composition":"triage","tour":"v2.i3"}]' ;;
 	"ls --tour") [ "$6" = "--composition" ] && by="-$7"; echo '[{"id":"l'"$5$by"'","status":"ok","pack":"slice","composition":"slice","tour":"'"$3"'.i1","startedAt":10,"settledAt":25}]' ;;
-	"wait c2") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"draft":true,"delivered":2,"touched":["a.ts"],"notice":{"path":"notice.md"},"pr":{"path":"pr.md"},"seen":{"path":"seen"},"changeset":{"path":"c-added"}}}' ;;
+	"wait c2") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"draft":true,"delivered":2,"touched":["a.ts"],"tier":"tiny","notice":{"path":"notice.md"},"pr":{"path":"pr.md"},"seen":{"path":"seen"},"changeset":{"path":"c-added"}}}' ;;
 	"wait c4") echo '{"status":"rejected","artifacts":"${dir}","outputs":{"review":{"path":"review.md"},"upheld":[{"id":"F1","lens":"spec","where":"a.ts:3","issue":"A seam breaks","cites":"R1"}]}}' ;;
 	"wait c6") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"spec":{"path":"spec.md"},"review":{"path":"review.md"},"brief":{"summary":"s","gaps":["g"]}}}' ;;
 	"wait ca") echo '{"status":"ok","artifacts":"${dir}","outputs":{"upheld":{"path":"upheld.md"},"spec":{"path":"spec.md"},"review":{"path":"empty.md"}}}' ;;
@@ -159,6 +159,7 @@ test("reads a concert's report: each agent's obstacles, lessons and well-formed 
 		upheld: "- F1, a.ts:3: too wide",
 		draft: true,
 		delivered: 2,
+		tier: "tiny",
 		notice: "Draft: x",
 		pr: "## Summary\n\nx",
 		seen: join(dir, "seen"),

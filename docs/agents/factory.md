@@ -212,7 +212,8 @@ flowchart TD
 3. Rules, Build: Blocked.
 4. `just check` failed on the slice merged onto a moved `main`: an encore, no attempt spent (Rules, Build: Encore;
    Landing and PRs: Landing).
-5. The ticket stays `in-progress` until the publish settles (Rules, Landing and PRs: PRs).
+5. The ticket stays `in-progress` until the publish settles (Rules, Landing and PRs: PRs). A fresh tiny build has no
+   publish: its PR opens from the build's report.
 
 A stack review (Rules, Build: Stack review):
 
@@ -368,7 +369,8 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   what no lane can reach, it names up to two hand runs in By hand instead, which no prover runs.
   `.maestro/triage/prompts/planner.md` owns what makes a claim.
   - With claims, the publish composes a `prover` and a `proved` check, tolerated as `seen` and `guarded` are. The prover
-    works on a fork of the landed commit's lane, so `.proof/` never enters the changeset.
+    works on a fork of the landed commit's lane, so `.proof/` never enters the changeset. A tiny build has no publish,
+    so its claims go unmeasured and the PR says so.
   - It writes `.proof/prove.sh`. The `base` file of the changeset attached to it names the base commit, from which it
     builds a base tree to test the script on.
   - `proved` runs `sh .proof/prove.sh <base tree> <lane> <out>` by shell lines of its own, none from the lane's
@@ -569,6 +571,9 @@ flowchart TD
     it. A publish started before a tick was cut is found on the ticket's tour by its commit, and routed.
   - A build that left no files to write from opens the PR from its own report, with no publish. A slice started before
     publishes were concerts leaves none.
+  - A fresh build whose last review measured `tiny` ([classics README](../../packs/classics/README.md)) gets no publish
+    either: its PR carries the tick's body from data. Each of the spec's claims reads `not measured`, with the reason
+    that a tiny change runs no proof. A revision always publishes, since its review measures only its own lines.
   - The slice hands its publish the files it left: its `spec`, its `upheld` findings as Markdown and its last review,
     when one ruled. It hands the builder's brief too.
   - The tick adds the spec's claims as `--claims` and the planner's contract as `--contract`.

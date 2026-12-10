@@ -249,11 +249,14 @@ test.each([
 		expect(from(edges, "result", "review")).toEqual([
 			{ node: "fix_until_clean/fixes", port: "review" },
 		]);
+		expect(from(edges, "result", "tier")).toEqual([
+			{ node: "fix_until_clean/fixes", port: "tier" },
+		]);
 		expect(from(edges, "result", "spec")).toEqual([
 			{ node: "build/spec", port: "file" },
 		]);
 		const out = nodes.find((n) => n.id === "result")?.out ?? {};
-		for (const name of ["delivered", "review", "spec", "brief"])
+		for (const name of ["delivered", "review", "tier", "spec", "brief"])
 			expect(out).toHaveProperty(name);
 		for (const name of ["pr", "seen", "guards", "proof"])
 			expect(out).not.toHaveProperty(name);
@@ -528,7 +531,7 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 });
 
 test.each(["low", "medium", "high"])(
-	"a stub perform under --preset %s --preset stub settles ok",
+	"a stub perform under --preset %s --preset stub settles ok and leaves the tier its review measured",
 	async (risk) => {
 		const args = await slice("perform", risk, "stub");
 		const ran = await call(
@@ -545,7 +548,10 @@ test.each(["low", "medium", "high"])(
 			],
 			mkdtempSync(join(scratch, "data-")),
 		);
-		expect(JSON.parse(ran.out).status).toBe("ok");
+		const result = JSON.parse(ran.out);
+		// The gate's one-line change is tiny; only high's floor lifts its review.
+		expect(result.outputs.tier).toBe(risk === "high" ? "large" : "tiny");
+		expect(result.status).toBe("ok");
 	},
 );
 

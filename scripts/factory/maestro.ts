@@ -71,6 +71,8 @@ export type Report = {
 	notice?: string;
 	/** How many lenses the slice's last review delivered. */
 	delivered?: number;
+	/** The tier the slice's last review measured, when its result names one. */
+	tier?: string;
 	/** The PR body the publish's writer wrote. */
 	pr?: string;
 	/** The directory of transcript pictures and diffs the publish drew, when the concert has one. */
@@ -352,6 +354,12 @@ function deliveredOf(doc: unknown) {
 		: undefined;
 }
 
+/** The `tier` output of a `wait <concert> --json` document, when it has one. */
+function tierOf(doc: unknown) {
+	const tier = outputOf(doc, "tier");
+	return typeof tier === "string" ? tier : undefined;
+}
+
 /** The `touched` output of a `wait <concert> --json` document, when it has one. */
 function touchedOf(doc: unknown) {
 	const touched = outputOf(doc, "touched");
@@ -579,6 +587,7 @@ export function maestro(bin = "maestro"): Maestro {
 				upheld,
 				draft: draftOf(result, upheld),
 				delivered: deliveredOf(result),
+				tier: tierOf(result),
 				notice: outputText(result, "notice") || undefined,
 				pr: prOf(result),
 				seen: outputPath(result, "seen"),

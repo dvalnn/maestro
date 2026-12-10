@@ -389,6 +389,18 @@ function proofOf(dir: string): Proof {
 	return { results, scripts };
 }
 
+/** A fresh tiny build's PR opens with no publish: each claim says so, where a failed publish leaves it plain. */
+function tinyProof({ result, publish, revisionBase }: Data, { tier }: Report) {
+	if (tier !== "tiny" || revisionBase || publish?.concert) return undefined;
+	const results = Object.fromEntries(
+		(result?.spec?.proof ?? []).map((_, i) => [
+			i + 1,
+			{ notMeasured: "A tiny change runs no proof." },
+		]),
+	);
+	return { results, scripts: [] };
+}
+
 /**
  * The PR text of `issue`'s slice, with its `report`, the build's merged with its publish's, and the `spend` of its
  * concerts (factory.md, Rules, Landing and PRs: PRs).
@@ -413,7 +425,7 @@ function pullText(
 		reviewers: report.reviewers,
 		touched: report.touched,
 		guards: report.guards ? guardsOf(report.guards) : undefined,
-		proof: report.proof ? proofOf(report.proof) : undefined,
+		proof: report.proof ? proofOf(report.proof) : tinyProof(data, report),
 	};
 	return {
 		title: result.spec.subject,

@@ -92,8 +92,9 @@ const noticeLines = (upheld: number, held: string[], unreviewed: boolean) => [
 
 /**
  * The changeset, the last round's upheld findings as `upheld.md`, whether the PR is a draft with its notice, the
- * `delivered` count, the last `review`, as `review` is when none was given, and the `spec` and `brief` the publish
- * reads, when the changeset holds a patch; at tiny the review holds the held findings, with no criteria. `touched`
+ * `delivered` count, the last review's `tier`, the last `review`, as `review` is when none was given, and the `spec`
+ * and `brief` the publish reads, when the changeset holds a patch; at tiny the review holds the held findings, with no
+ * criteria. `touched`
  * holds each path the patches touch, those of the PR `revised` included, sorted.
  * A rejection when the changeset holds no patch, so the slice settles `rejected`.
  * - `draft` is true when the last review's `delivered` is 0, findings remain upheld, or the patches, or those
@@ -107,6 +108,7 @@ export function requirePatch(
 		upheld,
 		delivered,
 		review,
+		tier,
 		spec,
 		brief,
 	}: {
@@ -115,6 +117,7 @@ export function requirePatch(
 		upheld: Held[];
 		delivered: number;
 		review?: ArtifactRef;
+		tier?: string;
 		spec: ArtifactRef;
 		brief?: ValueOf<typeof Brief>;
 	},
@@ -147,6 +150,7 @@ export function requirePatch(
 		notice,
 		delivered,
 		review: review ?? unruled,
+		...(tier && { tier }),
 		touched,
 		...(brief && { brief }),
 	};
@@ -188,7 +192,7 @@ export const slice = composition(
 		const reviewed = use(fixUntilClean, built, {
 			params: { grounds: JUDGED },
 		});
-		const { brief, review } = reviewed.out;
+		const { brief, review, tier } = reviewed.out;
 		const changes = changeset(reviewed.out.lane, {
 			label: "changes",
 			tolerate: "rejected",
@@ -200,6 +204,7 @@ export const slice = composition(
 				upheld: reviewed.out.upheld,
 				delivered: reviewed.out.delivered,
 				review,
+				tier,
 				spec: built.spec,
 				brief,
 			},
@@ -212,6 +217,7 @@ export const slice = composition(
 				delivered: Int(),
 				review: Markdown(),
 				touched: List(Text()),
+				...(tier && { tier: Text() }),
 				...(brief && { brief: Brief }),
 			},
 			label: "result",
