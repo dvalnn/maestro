@@ -72,6 +72,27 @@ describe("text forms", () => {
 		expect(listing(warned)).not.toContain(": m");
 	});
 
+	test("listing: aligns node columns by terminal cells", async () => {
+		const wide = await plan("minimal");
+		wide.ir.nodes = [
+			{ id: "猫", kind: "fake.task" },
+			{ id: "abc", kind: "fake.task" },
+		];
+		wide.ir.result.node = "猫";
+		wide.bounds.instances = { exact: 2 };
+		wide.bounds.nodes = { 猫: { exact: 1 }, abc: { exact: 1 } };
+		expect(listing(wide)).toBe(
+			[
+				"minimal: 2 node instances",
+				"nodes:",
+				"  猫   fake.task  1",
+				"  abc  fake.task  1",
+				"bounds:",
+				"  instances  2",
+			].join("\n"),
+		);
+	});
+
 	test("listing: each node's count and expansions, then bounds", async () => {
 		expect(listing(await plan("minimal"))).toBe(
 			[

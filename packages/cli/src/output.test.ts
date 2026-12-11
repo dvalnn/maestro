@@ -1,7 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import type { Diagnostic } from "@maestro/ir";
 import type { Deps } from "./command";
-import { diagnosedExit, EXIT, jsonOf, paint, table, wrapping } from "./output";
+import {
+	diagnosedExit,
+	EXIT,
+	jsonOf,
+	laidOut,
+	paint,
+	table,
+	wrapping,
+} from "./output";
 
 // Seam: the one-document JSON text the shared formatter returns for the command's stdout.
 const formatJson: (value: unknown, deps: Deps) => string = jsonOf;
@@ -81,6 +89,17 @@ test("a table leaves no trailing padding for empty terminal headers and cells", 
 		["a", paint("dim", "", true)],
 	];
 	expect(table(rows, true)).toBe("\u001b[1mname\u001b[22m\na");
+});
+
+test("a table keeps wide and colored cells aligned", () => {
+	const rows = [
+		["name", "value"],
+		["\u001b[2m猫\u001b[22m", "one"],
+		["abc", "two"],
+	];
+	const text = "name  value\n\u001b[2m猫\u001b[22m    one\nabc   two";
+	expect(table(rows)).toBe(text);
+	expect(laidOut(rows)).toEqual({ text, cut: false });
 });
 
 describe("table fit", () => {

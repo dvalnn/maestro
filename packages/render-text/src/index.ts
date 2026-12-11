@@ -11,7 +11,7 @@ import {
 	type Plan,
 	type Severity,
 } from "@maestro/ir";
-import { styled } from "./live";
+import { padCells, styled } from "./live";
 import { label, START, STOP } from "./mermaid";
 
 export { flow } from "./flow";
@@ -57,16 +57,27 @@ export function summary(plan: Plan, color = false): string {
 const instance = (graph: GraphIndex, node: string, path: string) =>
 	graph.instanceName({ node, expansion: path });
 
-/** Aligns rows of cells into columns two spaces apart, each line indented by two. */
-function table(rows: readonly string[][]): string[] {
+/**
+ * `rows` aligned into columns two spaces apart, one line per row without trailing spaces. A cell's width is in terminal
+ * cells and leaves out its color codes.
+ */
+export function columns(rows: readonly (readonly string[])[]): string[] {
 	const widths = rows.reduce<number[]>(
-		(w, row) => row.map((cell, i) => Math.max(w[i] ?? 0, cell.length)),
+		(w, row) =>
+			row.map((cell, i) => Math.max(w[i] ?? 0, Bun.stringWidth(cell))),
 		[],
 	);
 	return rows.map((row) =>
-		`  ${row.map((cell, i) => cell.padEnd(widths[i] ?? 0)).join("  ")}`.trimEnd(),
+		row
+			.map((cell, i) => padCells(cell, widths[i] ?? 0))
+			.join("  ")
+			.trimEnd(),
 	);
 }
+
+/** `columns(rows)` with each line indented by two. */
+const table = (rows: readonly string[][]): string[] =>
+	columns(rows).map((line) => `  ${line}`.trimEnd());
 
 /** Each node's instance count, then a line per expanded group instance. */
 function nodeLines(plan: Plan, graph: GraphIndex): string[] {

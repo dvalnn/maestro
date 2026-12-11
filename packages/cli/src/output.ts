@@ -26,12 +26,12 @@ import {
 	tokensOf,
 	withoutKeys,
 } from "@maestro/ir";
+import { columns } from "@maestro/render-text";
 import {
 	type Changes,
 	closingBlock,
 	cutTo,
 	hintLine,
-	padCells,
 	shellArg,
 	shortIds,
 	styled,
@@ -311,21 +311,12 @@ export function laidOut(
 	const widths = widthsOf(cells);
 	const width = Math.max(0, ...cells.map((row) => row.length));
 	const wrapAt = wrapAtOf(widths, width, fit);
-	const text = cells
-		.flatMap((row, r) =>
-			linesOf(row, width, wrapAt).map((line) =>
-				line
-					.map((cell, i) =>
-						padCells(
-							bold && r === 0 ? paint("bold", cell, true) : cell,
-							widths[i] ?? 0,
-						),
-					)
-					.join(COLUMN_GAP)
-					.trimEnd(),
-			),
-		)
-		.join("\n");
+	const lines = cells.flatMap((row, r) =>
+		linesOf(row, width, wrapAt).map((line) =>
+			bold && r === 0 ? line.map((cell) => paint("bold", cell, true)) : line,
+		),
+	);
+	const text = columns(lines).join("\n");
 	return { text, cut };
 }
 
