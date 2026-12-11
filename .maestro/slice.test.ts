@@ -466,9 +466,11 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 		delivered = 1,
 		revised?: string,
 	) => {
-		writeFileSync(join(dir, "0001.patch"), patch);
+		const mail = (diffs: string) =>
+			`From ${"a".repeat(40)} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n---\n${diffs}-- \n2.43.0\n`;
+		writeFileSync(join(dir, "0001.patch"), mail(patch));
 		const earlier = mkdtempSync(join(scratch, "revised-"));
-		if (revised) writeFileSync(join(earlier, "0001.patch"), revised);
+		if (revised) writeFileSync(join(earlier, "0001.patch"), mail(revised));
 		const none = { path: "n", contentHash: "sha256:9" };
 		const out = requirePatch(
 			{
@@ -489,16 +491,16 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 			readFileSync(join(ctx, "notice.md"), "utf8"),
 		];
 	};
-	const touching = (path: string) => `diff --git a/${path} b/${path}\n`;
+	const touching = (path: string) =>
+		`diff --git a/${path} b/${path}\nold mode 100644\nnew mode 100755\n`;
 	expect(run(touching("docs/rulings.md"), [])).toEqual([
 		true,
 		"Draft: this change edits `docs/rulings.md`, which the owner holds.\n",
 	]);
 	const quoted =
-		'diff --git "a/docs/adr/\\303\\251.md" "b/docs/adr/\\303\\251.md"\n';
-	expect(run(quoted, [])[1]).toBe(
-		"Draft: this change edits `docs/adr/\\303\\251.md`, which the owner holds.\n",
-	);
+		'diff --git "a/docs/adr/\\303\\251.md" "b/docs/adr/\\303\\251.md"\nold mode 100644\nnew mode 100755\n';
+	expect(run(quoted, [])[1]).toContain("`docs/adr/é.md`");
+	expect(touched).toEqual(["docs/adr/é.md"]);
 	expect(
 		run(
 			touching("src/b.ts") + touching("src/a.ts"),
@@ -510,6 +512,12 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 		"Draft: this change edits `docs/rulings.md`, which the owner holds.\n",
 	);
 	expect(touched).toEqual(["docs/rulings.md", "src/a.ts", "src/b.ts"]);
+	const rename =
+		"diff --git a/docs/adr/0001.md b/archive/0001.md\nsimilarity index 100%\nrename from docs/adr/0001.md\nrename to archive/0001.md\n";
+	expect(run(rename, [])[0]).toBe(true);
+	expect(touched).toEqual(["archive/0001.md", "docs/adr/0001.md"]);
+	expect(run(touching("src/a.ts"), [], 1, rename)[0]).toBe(true);
+	expect(touched).toEqual(["archive/0001.md", "docs/adr/0001.md", "src/a.ts"]);
 	expect(run(touching("src/a.ts"), [], 0)).toEqual([
 		true,
 		"Draft: no lens delivered a review of this change.\n",

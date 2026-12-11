@@ -383,7 +383,7 @@ export type Section = {
 /**
  * A tiered review's tier, the checklist of each half and its seats, from its changeset.
  * - `lines` is the added plus removed lines inside the hunks of the `*.patch` files, over paths matching no `ignore` glob.
- *   A renamed file's new path counts no line and is still a touched path.
+ *   A rename's old path counts no line and is still a touched path; its hunks count against the new path.
  * - `tier` is the first of tiny, small, medium and large whose threshold `lines` does not pass, else xlarge, raised to
  *   `floor`.
  * - `sections` are the names of each section, half by half in the order given, that has no `globs` or whose globs match

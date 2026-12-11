@@ -10,8 +10,10 @@ const MESSAGE_END = "\n---\n";
 const SIGNATURE = /\n-- \n[^\n]*\n*$/;
 const DIFF_START = /^diff --git /m;
 const HUNK_START = /^@@.*$/m;
-const PLAIN_PATH = /^(?:\+\+\+ b\/|--- a\/|rename to )(.+?)\t?$/;
-const QUOTED_PATH = /^(?:\+\+\+ "b\/|--- "a\/|rename to ")(.+)"\t?$/;
+const PLAIN_PATH = /^(?:\+\+\+ b\/|--- a\/|rename (?:from|to) )(.+?)\t?$/;
+const QUOTED_PATH = /^(?:\+\+\+ "b\/|--- "a\/|rename (?:from|to) ")(.+)"\t?$/;
+const SAME_QUOTED = /^"a\/(.+)" "b\/\1"$/;
+const SAME_PLAIN = /^a\/(.+) b\/\1$/;
 const ESCAPES: Record<string, number> = {
 	a: 7,
 	b: 8,
@@ -34,29 +36,42 @@ function unquote(quoted: string): string {
 	return Buffer.from(bytes).toString("utf8");
 }
 
-/** The path a `+++ b/`, `--- a/` or `rename to` header line names, unquoted; undefined for any other line. */
+/** The path a `+++ b/`, `--- a/`, `rename from` or `rename to` header line names, unquoted; undefined for any other line. */
 function pathOf(line: string): string | undefined {
 	const quoted = QUOTED_PATH.exec(line)?.[1];
 	return quoted === undefined ? PLAIN_PATH.exec(line)?.[1] : unquote(quoted);
 }
 
-/** The path one file's diff names and the lines its hunks add and remove; undefined for a diff naming no path. */
-function countFile(file: string): [string, Changed] | undefined {
+/** The path a header naming one path twice, as a mode change, an empty new file and a binary file do, names. */
+function sameBothSides(header: string): string | undefined {
+	const first = header.split("\n")[0] ?? "";
+	const quoted = SAME_QUOTED.exec(first)?.[1];
+	if (quoted !== undefined) return unquote(quoted);
+	const plain = SAME_PLAIN.exec(first)?.[1];
+	return plain === undefined || plain.length < 1 ? undefined : plain;
+}
+
+/**
+ * The paths one file's diff touches, each with the lines its hunks add and remove: the new path holds them all, any
+ * other path, a rename's old one among them, counts 0.
+ */
+function countFile(file: string): [string, Changed][] {
 	const [header = "", ...hunks] = file.split(HUNK_START);
-	const path = header
-		.split("\n")
-		.reduce<string | undefined>(
-			(found, line) => pathOf(line) ?? found,
-			undefined,
-		);
-	if (path === undefined) return undefined;
+	const named = header.split("\n").flatMap((line) => pathOf(line) ?? []);
+	// A rename's header names both paths already, so the same-side header is a fallback only.
+	const same = named.length ? undefined : sameBothSides(header);
+	const path = named.at(-1) ?? same;
+	if (path === undefined) return [];
 	const lines = hunks.join("\n").split("\n");
+	const counts = {
+		added: lines.filter((line) => line.startsWith("+")).length,
+		removed: lines.filter((line) => line.startsWith("-")).length,
+	};
+	const others = new Set([...named, ...(same === undefined ? [] : [same])]);
+	others.delete(path);
 	return [
-		path,
-		{
-			added: lines.filter((line) => line.startsWith("+")).length,
-			removed: lines.filter((line) => line.startsWith("-")).length,
-		},
+		[path, counts],
+		...[...others].map((p): [string, Changed] => [p, { added: 0, removed: 0 }]),
 	];
 }
 
@@ -70,14 +85,13 @@ function countPatch(patch: string, lines: Map<string, Changed>) {
 		if (end < 0) continue;
 		const diffs = mail.slice(end).replace(SIGNATURE, "");
 		for (const file of diffs.split(DIFF_START).slice(1)) {
-			const counted = countFile(file);
-			if (!counted) continue;
-			const [path, { added, removed }] = counted;
-			const before = lines.get(path) ?? { added: 0, removed: 0 };
-			lines.set(path, {
-				added: before.added + added,
-				removed: before.removed + removed,
-			});
+			for (const [path, { added, removed }] of countFile(file)) {
+				const before = lines.get(path) ?? { added: 0, removed: 0 };
+				lines.set(path, {
+					added: before.added + added,
+					removed: before.removed + removed,
+				});
+			}
 		}
 	}
 }

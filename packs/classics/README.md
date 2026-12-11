@@ -18,7 +18,8 @@ as `profiles.classics/<name>.runtime`.
 
 A consumer takes the layer it needs. It can perform an entry, `use` a pattern in its own composition, or call a move or
 seat among its own nodes. The exports are in `src/index.ts`. `@maestro/classics/code` exports the code-node functions
-alone. `linesOf` counts the lines a changeset adds and removes per path; it is exported from `src/index.ts`.
+alone. `linesOf` counts the lines a changeset adds and removes per path, a path touched without a hunk or as a rename's
+old path counting 0. It is exported from `src/index.ts`.
 
 ## Entries
 
@@ -91,11 +92,11 @@ lens rules on none. The consolidator reads each lens's checklist under its name.
 reads the sections picked.
 
 `tiered_review` runs one `changeset` of the change through a selector, `tieredOf`, which counts the lines changed
-outside the `ignore` globs, a renamed file's new path counting none, and picks the tier: `tiny` up to `tiny` lines,
-`small` up to `small`, `medium` up to `medium`, `large` up to `large`, `xlarge` above; `floor` raises it. The tier seats
-its lenses, each a `parMap` of at most one: `lens` at tiny and small, `deep-lens` at medium, `top-lens` at large,
-`top-lens` and `cross-lens` at xlarge. Beside each of `lens`, `deep-lens` and `top-lens` sits its standards lens on the
-same profile: `lens-standards`, `deep-lens-standards` and `top-lens-standards`. The selector splits the checklist in two
+outside the `ignore` globs, a rename's old path counting none, and picks the tier: `tiny` up to `tiny` lines, `small` up
+to `small`, `medium` up to `medium`, `large` up to `large`, `xlarge` above; `floor` raises it. The tier seats its
+lenses, each a `parMap` of at most one: `lens` at tiny and small, `deep-lens` at medium, `top-lens` at large, `top-lens`
+and `cross-lens` at xlarge. Beside each of `lens`, `deep-lens` and `top-lens` sits its standards lens on the same
+profile: `lens-standards`, `deep-lens-standards` and `top-lens-standards`. The selector splits the checklist in two
 halves. The behaviour lenses, `cross-lens` among them, rule on `correctness` and `spec` always, then `tests`. The
 standards lenses rule on `design`, `smells`, `docs` and `agent-doc`, and on any coding standards the shared profile
 carries.
@@ -106,12 +107,13 @@ has `review` holding the findings that stand and a `verdict` of no criteria. The
 else the consolidator's, else the lens's. A `tier` output names the tier the change measured; `fix_until_clean` gives
 the last review's.
 
-A section joins the checklist for the paths of its diffs that hold a hunk or a rename (a copy, a mode-only change and a
-binary diff select nothing), each item numbered so a finding cites `<section> <n>`. A change that picks no standards
-section seats no standards lens. Both lenses read the shared profile's instructions, so their findings may overlap.
-Above `tiny`, one consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no
-behaviour lens delivered a review: a standards lens alone never counts. `earlier` is the previous round's `Upheld`,
-which each lens reads. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
+A section with no globs always joins the checklist. Any other joins when its globs match a path its diffs touch outside
+`ignore`. That includes a mode-only change, an empty new file, a binary diff and a rename's old path; a copy is not
+detected. Each item is numbered so a finding cites `<section> <n>`. A change that picks no standards section seats no
+standards lens. Both lenses read the shared profile's instructions, so their findings may overlap. Above `tiny`, one
+consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no behaviour lens
+delivered a review: a standards lens alone never counts. `earlier` is the previous round's `Upheld`, which each lens
+reads. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
 
 `build` takes the request as `spec`, so only a composition `use`s it. It returns the `lane`, the builder's `session`, a
 `spec` of the request, then the tester's map and the builder's overrules when `testFirst`, and the `brief`: the four

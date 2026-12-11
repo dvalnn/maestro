@@ -1,9 +1,10 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
 	Brief,
 	buildChange,
 	fixUntilClean,
+	linesOf,
 	type Upheld,
 } from "@maestro/classics";
 import { changeset, commits } from "@maestro/host-repo-sdk";
@@ -56,19 +57,9 @@ function upheldMarkdown(upheld: Held[]): string {
 
 /** The paths the owner holds: a change to one opens its PR as a draft. */
 const HELD_PATHS = ["docs/rulings.md", "docs/adr/"];
-// git quotes a path with non-ASCII bytes; the held prefixes are ASCII, so the raw quoted text is matched as it is.
-const DIFF_HEADER = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/gm;
 
 const patchesOf = (dir: string) =>
 	readdirSync(dir).filter((f) => f.endsWith(PATCH_EXT));
-
-/** The paths the patches in the changeset at `dir` touch, a rename's both. */
-const touchedIn = (dir: string, patches: string[]) =>
-	patches.flatMap((f) =>
-		[...readFileSync(join(dir, f), "utf8").matchAll(DIFF_HEADER)].flatMap(
-			([, from, to]) => [from, to] as string[],
-		),
-	);
 
 const isHeld = (path: string) =>
 	HELD_PATHS.some((h) => (h.endsWith("/") ? path.startsWith(h) : path === h));
@@ -129,8 +120,8 @@ export function requirePatch(
 	const revisedDir = revised && ctx.path(revised);
 	const touched = [
 		...new Set([
-			...touchedIn(dir, patches),
-			...(revisedDir ? touchedIn(revisedDir, patchesOf(revisedDir)) : []),
+			...linesOf(dir).keys(),
+			...(revisedDir ? linesOf(revisedDir).keys() : []),
 		]),
 	].sort();
 	const held = touched.filter(isHeld);
