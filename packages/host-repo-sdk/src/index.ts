@@ -441,18 +441,18 @@ export function apply(
 	});
 }
 
-/** What the repo host gives a code node as `env.repo` when it has a target. */
-export type RepoEnv = {
+/** What the repo host gives a code node as `env.repo` when it has a target. The host froze it: copy a list to sort it. */
+export type RepoEnv = Readonly<{
 	/** The target repository's path. */
 	target: string;
 	base: string | null;
 	/** Directories to check out, or sparse-checkout patterns; `null` when unset. */
-	sparse: string[] | { patterns: string[] } | null;
+	sparse: readonly string[] | Readonly<{ patterns: readonly string[] }> | null;
 	/** The commit `base` names; `null` when unresolved. */
 	revision: string | null;
 	/** A digest over the files of every profile the roots hold. */
 	profiles: string;
-};
+}>;
 
 const isStrings = (v: unknown): v is string[] =>
 	Array.isArray(v) && v.every((x) => typeof x === "string");

@@ -435,8 +435,14 @@ test("repoEnv refuses a field of the wrong type and names it", () => {
 		revision: null,
 		profiles: "sha256:0",
 	};
-	const bad = { base: 7, sparse: [1], revision: 7, profiles: 7 };
-	const refused = Object.entries(bad).map(([field, value]) => {
+	const bad: [string, unknown][] = [
+		["base", 7],
+		["sparse", [1]],
+		["sparse", { patterns: [1] }],
+		["revision", 7],
+		["profiles", 7],
+	];
+	const refused = bad.map(([field, value]) => {
 		try {
 			repoEnv(codeContext({ repo: { ...good, [field]: value } }));
 			return `${field}: accepted`;
@@ -446,7 +452,7 @@ test("repoEnv refuses a field of the wrong type and names it", () => {
 				: `${field}: unnamed`;
 		}
 	});
-	expect(refused).toEqual(Object.keys(bad));
+	expect(refused).toEqual(bad.map(([field]) => field));
 });
 
 test("the SDK's report schema is the host's", () => {
