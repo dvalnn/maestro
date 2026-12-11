@@ -111,8 +111,9 @@ Priority: **Must** is required. **Should** is wanted and may slip. **May** is op
 - **CORE-18 (Should).** Config is layered and validated per namespace per [Configuration](#configuration-cfg), and the
   composed config reports the layer each value came from.
 - **CORE-19 (Must).** A node instance carries named additive numbers (metrics). The engine sums each name per concert
-  and exposes the totals to the CLI. It attaches no meaning to a name (D-23), except the token sum `limits.tokens`
-  bounds. The host half of the totals arrives with HOST-07.
+  and exposes the totals to the CLI. It attaches no meaning to a name (D-23), except the weighted token total
+  `limits.tokens` bounds ([architecture: Record and events](architecture.md#10-record-and-events)). The host half of the
+  totals arrives with HOST-07.
 - **CORE-20 (Must).** An `approval` node holds its concert until an operator rules `ok` or `rejected`
   ([ADR 0021](adr/0021-a-concert-holds-at-an-approval-node.md)). The held instance stays `running` and emits an
   `awaiting` event. The record store holds each request and its ruling. The first ruling wins, and it counts only for

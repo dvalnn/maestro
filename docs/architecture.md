@@ -442,7 +442,24 @@ no coordination beyond lane isolation. It holds:
   it, so `wait` ends and resume can continue. Only `kill` checks that a live process is maestro, so a pid another
   program reused keeps the concert `running` until `kill` settles it.
 - **Metrics** are named additive numbers per node instance. The engine sums each name per concert and attaches no
-  meaning to a name, except the token sum `limits.tokens` bounds. v1 reports token counts only.
+  meaning to a name, except the token total `limits.tokens` bounds. v1 reports token counts only. The record keeps each
+  count as the harness reported it.
+- **Token total.** `tokensOf` in `@maestro/ir` weighs each token metric by its price relative to fresh input, with one
+  set of weights for every model. It sums them, then rounds to the nearest whole token. The agent and concert caps, the
+  `--json` `tokens` field and the `tok` and `tokens` columns all read this total. A concert's total weighs its summed
+  metrics, so it rounds once.
+
+  | Metric               | Weight | Meaning                                             |
+  | -------------------- | ------ | --------------------------------------------------- |
+  | `tokens_in`          | 1      | fresh input, without cache reads or writes          |
+  | `tokens_out`         | 5      | output, reasoning included                          |
+  | `tokens_cache_write` | 1.25   | input written to the cache                          |
+  | `tokens_cache_read`  | 0.1    | input read from the cache                           |
+  | `tokens_reasoning`   | 0      | the reasoning part of `tokens_out`, already counted |
+
+  Another `tokens_*` metric weighs 0, so a new kind of token needs a weight on purpose. The weights follow the
+  providers' current prices and change only by hand.
+
 - **Events** are append-only, keyed by node id and expansion path, with the instance's state, timestamps, outcome and
   host enrichment. They are the single source for `watch` and renderers.
 - **Scratch.** An instance's scratch directory is removed when it settles, except a failed code node's, which is kept

@@ -312,8 +312,8 @@ describe("frame", () => {
 				.slice(3, -1);
 		expect(show(loop.slice(0, 6), {})).toEqual([
 			"▸ ○ topics    parMap     pending                    0/3 items",
-			"▾ ● refine    scope      running  1m04s  15.5k tok  refine-until-done · 1 running · 2 ok",
-			"  ▾ ● loop    loop       running  1m04s  15.5k tok  ⟲ 2/2   1✓ 2●",
+			"▾ ● refine    scope      running  1m04s  29.5k tok  refine-until-done · 1 running · 2 ok",
+			"  ▾ ● loop    loop       running  1m04s  29.5k tok  ⟲ 2/2   1✓ 2●",
 			"      ○ step  fake.task  pending",
 			"      ● done  code       running  1m03s",
 		]);
@@ -322,7 +322,7 @@ describe("frame", () => {
 				concert: { ...VIEW.concert, status: "failed", settledAt: START + 60 },
 			}).slice(2),
 		).toEqual([
-			"  ▾ ! loop    loop       failed       0.0s  15.5k tok  ⟲ 2/2   1✓ 2!",
+			"  ▾ ! loop    loop       failed       0.0s  29.5k tok  ⟲ 2/2   1✓ 2!",
 			"      – step  fake.task  not reached",
 			"      ! done  code       failed       0.0s             boom",
 		]);
@@ -696,7 +696,7 @@ describe("agentText", () => {
 	const ACTOR = "pi · claude-haiku-5.5 · medium";
 
 	test.each([
-		[ACTOR, { tokens_in: 12_000, tokens_out: 3_500 }, `${ACTOR}  15.5k tok`],
+		[ACTOR, { tokens_in: 12_000, tokens_out: 3_500 }, `${ACTOR}  29.5k tok`],
 		[ACTOR, { tokens_in: 1_200_000, cost: 5 }, `${ACTOR}  1.2M tok`],
 		[ACTOR, { tokens_in: 999_990 }, `${ACTOR}  1.0M tok`],
 		[ACTOR, {}, ACTOR],
@@ -708,7 +708,7 @@ describe("agentText", () => {
 				tokens_cache_read: 25,
 				tokens_reasoning: 40,
 			},
-			`${ACTOR}  175 tok`,
+			`${ACTOR}  353 tok`,
 		],
 		[undefined, { tokens_in: 5 }, ""],
 	])("shows %j with %j as %j", (actor, metrics, text) => {

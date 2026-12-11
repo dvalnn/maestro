@@ -92,18 +92,27 @@ const validateShape = validator().compile(irSchema);
 
 const [MAJOR, MINOR] = IR_VERSION.split(".").map(Number) as [number, number];
 
-/** The prefix of the metrics that count tokens. */
-const TOKEN_METRIC = "tokens_";
-/** A subset of the output tokens, so a total leaves it out. */
-const REASONING_METRIC = "tokens_reasoning";
+/**
+ * Each token metric's weight, as its price relative to fresh input, from the providers' prices.
+ * A `tokens_*` metric not named here counts 0, so a new kind needs a weight on purpose.
+ */
+const TOKEN_WEIGHTS: ReadonlyMap<string, number> = new Map([
+	["tokens_in", 1],
+	["tokens_out", 5],
+	["tokens_cache_write", 1.25],
+	["tokens_cache_read", 0.1],
+	// A subset of tokens_out, which already counts it.
+	["tokens_reasoning", 0],
+]);
 
-/** The sum of the token metrics of `metrics`, but reasoning tokens, which output tokens already count. */
+/** The token metrics of `metrics` weighed by relative spend, summed, then rounded to the nearest whole token. */
 export const tokensOf = (metrics: Readonly<Record<string, number>>) =>
-	Object.entries(metrics)
-		.filter(
-			([name]) => name.startsWith(TOKEN_METRIC) && name !== REASONING_METRIC,
-		)
-		.reduce((sum, [, value]) => sum + value, 0);
+	Math.round(
+		Object.entries(metrics).reduce(
+			(sum, [name, value]) => sum + (TOKEN_WEIGHTS.get(name) ?? 0) * value,
+			0,
+		),
+	);
 
 const THOUSAND = 1_000;
 const MILLION = 1_000_000;

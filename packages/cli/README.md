@@ -207,9 +207,9 @@ concert that matches the filters, with no hint, and refuses `--limit` beside it.
 
 - **Spend.** An agent instance has an agent column, `<harness> · <model> · <effort>  <total> tok`, in `ls <concert>` and
   `watch`: the model without its provider (`github-copilot/claude-haiku-5.5` shows as `claude-haiku-5.5`), the effort
-  only when the profile sets `thinking`, and the total as `999`, `15.5k` or `1.2M`, left out when 0. The total sums the
-  instance's `tokens_*` metrics but `tokens_reasoning`, which output tokens already count. A running agent shows them
-  from the `agent` progress event it emits when it starts, then its latest note.
+  only when the profile sets `thinking`, and the total as `999`, `15.5k` or `1.2M`, left out when 0. The total is the
+  instance's weighted token total, as [architecture: Record and events](../../docs/architecture.md#10-record-and-events)
+  sets out. A running agent shows them from the `agent` progress event it emits when it starts, then its latest note.
 - **Concert list.** A `time` column after `status`, and a `tokens` column with the concert's total, `-` when it has
   none. The `disk` column shows the size the record holds, measured as the concert settled, and `-` for a running
   concert or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
@@ -535,10 +535,10 @@ in the [host-repo README](../host-repo/README.md#configuration). A pack is opera
 executes what `packs` lists, and every directory under `$XDG_DATA_HOME/maestro/packs/`, with the user's own permissions.
 
 Past a `limits` value the concert is cancelled as `kill` cancels it, and settles `failed` naming the limit, such as
-`passed limits.tokens (2000000): 2104331 tokens`. The token sum is checked as each node instance settles, so a long
+`passed limits.tokens (2000000): 2104331 tokens`. The token total is checked as each node instance settles, so a long
 agent is bounded mid-run by its profile's own `limits`. A resume reads them from the snapshot, its own `-c` on top.
-`timeout` restarts at each attempt, while the token sum counts earlier attempts, so a resume already past `tokens` fails
-at its next settled instance unless `-c` raises it.
+`timeout` restarts at each attempt, while the token total counts earlier attempts, so a resume already past `tokens`
+fails at its next settled instance unless `-c` raises it.
 
 A relative `packs`, `target.repo` or other path key is relative to the workspace root, the directory that holds
 `.maestro/`, in the workspace file, a workspace preset and a `-c`, and to the user config directory in the user file and

@@ -75,14 +75,6 @@ export const declared = BASELINE.declared;
 /** agy reports no window and takes no compaction point. */
 const CONTEXT_SUPPORT: ContextSupport = { compactions: false, compact: false };
 
-/** agy usage keys and the metric each is summed into. */
-const USAGE_METRICS = {
-	input_tokens: METRIC.tokensIn,
-	output_tokens: METRIC.tokensOut,
-	thinking_tokens: METRIC.tokensReasoning,
-	cache_read_tokens: METRIC.tokensCacheRead,
-} as const;
-
 export type AntigravityOptions = {
 	/** The agy executable. Defaults to `agy` on PATH, looked through a mise shim. */
 	bin?: string;
@@ -186,11 +178,18 @@ function agyArgv(bin: string, req: HarnessRequest): string[] {
 const userLine = (prompt: string) =>
 	`${JSON.stringify({ event: "user", message: { content: prompt } })}\n`;
 
-/** An agent response's usage, which covers that one model call; a `result`'s usage sums the whole conversation. */
+/**
+ * An agent response's usage, which covers that one model call; a `result`'s usage sums the whole conversation.
+ * agy counts thinking apart from output, so `tokens_out` adds it in and `tokens_reasoning` keeps it as the subset.
+ */
 function usageEvents(usage: JsonObject): HarnessEvent[] {
-	const metrics: Metrics = {};
-	for (const [key, metric] of Object.entries(USAGE_METRICS))
-		metrics[metric] = finite(usage[key]);
+	const thinking = finite(usage.thinking_tokens);
+	const metrics: Metrics = {
+		[METRIC.tokensIn]: finite(usage.input_tokens),
+		[METRIC.tokensOut]: finite(usage.output_tokens) + thinking,
+		[METRIC.tokensReasoning]: thinking,
+		[METRIC.tokensCacheRead]: finite(usage.cache_read_tokens),
+	};
 	return [
 		{ kind: "usage", metrics },
 		{

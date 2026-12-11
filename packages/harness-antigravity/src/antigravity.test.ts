@@ -377,6 +377,7 @@ describe("stand-in agy", () => {
 		});
 	});
 
+	// Seam: the adapter's streamed usage and final metrics for a recorded agy run.
 	test("a tool run reports each tool as it starts under agy's name, its result size and error when done, paired by conversation and step, and its responses' usage adds up to agy's own total", async () => {
 		const run = antigravityHarness(standIn(fixture("tool"))).run(request("x"));
 		const seen = await drain(run.events);
@@ -412,13 +413,22 @@ describe("stand-in agy", () => {
 			},
 		]);
 		expect(JSON.stringify(seen)).not.toContain("hello from the lane");
-		// The recorded result's usage: 8391 in, 226 out, 111 thinking.
+		expect(seen).toContainEqual({
+			kind: "usage",
+			metrics: {
+				tokens_in: 1893,
+				tokens_out: 179,
+				tokens_reasoning: 71,
+				tokens_cache_read: 0,
+			},
+		});
+		// The recorded result reports 226 output tokens and 111 thinking tokens separately.
 		expect(await run.result).toEqual({
 			outcome: "ok",
 			reply: "ok\n",
 			metrics: {
 				tokens_in: 8391,
-				tokens_out: 226,
+				tokens_out: 337,
 				tokens_reasoning: 111,
 				tokens_cache_read: 0,
 			},

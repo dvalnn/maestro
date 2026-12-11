@@ -62,6 +62,7 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 	return seen;
 }
 
+// Seam: the adapter's usage, context events and final metrics from pi's stream.
 describe("stand-in pi", () => {
 	test("the recorded 1.9.1 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
 		const req = request("write hello.txt");
@@ -71,7 +72,15 @@ describe("stand-in pi", () => {
 			'{"type":"compaction_end","aborted":true}',
 			'{"type":"compaction_end","aborted":false,"errorMessage":"summary failed"}',
 		];
-		const lines = fixture();
+		// Pi's usage reports fresh input, cache reads and cache writes separately.
+		const lines = fixture().map((line) =>
+			line.startsWith('{"type":"message_end"')
+				? line.replace(
+						'"input":2324,"output":30,"cacheRead":0,"cacheWrite":0,"totalTokens":2354',
+						'"input":124,"output":30,"cacheRead":2100,"cacheWrite":100,"totalTokens":2354',
+					)
+				: line,
+		);
 		const recorded = lines.find((l) => l.includes('"tool_execution_end"'));
 		if (recorded === undefined) throw new Error("no tool_execution_end line");
 		// Synthetic: the recorded run has no failed tool.
@@ -88,10 +97,10 @@ describe("stand-in pi", () => {
 			outcome: "ok",
 			reply: "done",
 			metrics: {
-				tokens_in: 4504,
+				tokens_in: 2304,
 				tokens_out: 149,
-				tokens_cache_read: 0,
-				tokens_cache_write: 0,
+				tokens_cache_read: 2100,
+				tokens_cache_write: 100,
 				tokens_reasoning: 70,
 			},
 		});

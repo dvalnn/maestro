@@ -1202,7 +1202,7 @@ test("a cancelled host instance whose execute never settles is abandoned, and th
 	]);
 });
 
-const TOKENS_SPENT = 3;
+const TOKENS_SPENT = 6;
 /** How long a spawned concert's `limits.timeout` would hold its process, in milliseconds. */
 const HELD_MS = 30_000;
 /** How long a spawned concert's process may take to exit once it settles, in milliseconds. */
@@ -1210,9 +1210,10 @@ const EXIT_WITHIN_MS = 10_000;
 const spending: HostNodeResult = {
 	outcome: "ok",
 	outputs: {},
-	metrics: { tokens_input: TOKENS_SPENT - 1, tokens_output: 1 },
+	metrics: { tokens_out: 1, tokens_cache_read: 6 },
 };
 
+// Seam: the concert's settled outcome and record under a concert cap.
 test("an instance settling past limits.tokens cancels its running siblings, and the concert settles failed naming the limit", async () => {
 	const sibling = Promise.withResolvers<void>();
 	const host = fakeHost({
@@ -1305,7 +1306,7 @@ test("a resume counts the tokens of earlier attempts towards limits.tokens", asy
 	});
 	expect(await resumed.done).toEqual({
 		outcome: "failed",
-		reason: `passed limits.tokens (${TOKENS_SPENT + 1}): ${2 * TOKENS_SPENT} tokens`,
+		reason: `passed limits.tokens (${TOKENS_SPENT + 1}): 11 tokens`,
 	});
 	expect(recorded(open(), failed.id).limits).toEqual({
 		tokens: TOKENS_SPENT + 1,

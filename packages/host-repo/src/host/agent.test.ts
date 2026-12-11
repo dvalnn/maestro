@@ -896,18 +896,19 @@ describe("agent limits", () => {
 	const partialOf = (instances: { enrichment?: Record<string, unknown> }[]) =>
 		String(instances[0]?.enrichment?.partial);
 
+	// Seam: the repo host's settled outcome and reason under a profile cap.
 	test("a reply after a passed token limit fails and resume reruns the agent with its partial kept", async () => {
 		const config = configOf(toyTarget());
 		const { host, requests } = stubHost(() =>
 			requests.length === 1
-				? [edit, OK, { emit: { type: "settled" } }, usage(100)]
+				? [edit, OK, { emit: { type: "settled" } }, usage(46)]
 				: [OK],
 		);
 		const ir = lone(host, { tokens: 50 });
 		const first = await performed(host, ir, config);
 		expect(first.result).toMatchObject({
 			outcome: "failed",
-			reason: carrying("token limit of 50", "101 spent"),
+			reason: carrying("token limit of 50", "51 spent"),
 		});
 		expect(first.instances[0]?.status).toBe("failed");
 		const partial = partialOf(first.instances);
@@ -947,7 +948,7 @@ describe("agent limits", () => {
 		]);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: carrying("token limit of 50", "101 spent"),
+			reason: carrying("token limit of 50", "105 spent"),
 		});
 		const patches = readdirSync(partialOf(instances))
 			.filter((f) => f.endsWith(".patch"))
@@ -975,7 +976,7 @@ describe("agent limits", () => {
 		expect(requests).toHaveLength(2);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: carrying("token limit of 50", "62 spent"),
+			reason: carrying("token limit of 50", "70 spent"),
 		});
 	});
 
@@ -986,7 +987,7 @@ describe("agent limits", () => {
 		expect(requests).toHaveLength(2);
 		expect(result).toMatchObject({
 			outcome: "failed",
-			reason: carrying("token limit of 50", "62 spent"),
+			reason: carrying("token limit of 50", "70 spent"),
 		});
 	});
 
@@ -1421,14 +1422,14 @@ go`);
 			"a token limit passed over two sessions",
 			"handoff-limited",
 			{ first: [usage(30), full(), hang], next: [usage(30), hang] },
-			carrying("token limit of 50", "62 spent"),
+			carrying("token limit of 50", "70 spent"),
 			3,
 		],
 		[
 			"a token limit passed by the call that fills the context",
 			"handoff-limited",
 			{ first: [usage(60), full(), hang] },
-			carrying("token limit of 50", "61 spent"),
+			carrying("token limit of 50", "65 spent"),
 			1,
 		],
 		[

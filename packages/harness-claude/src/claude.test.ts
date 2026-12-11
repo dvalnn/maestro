@@ -71,6 +71,7 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 const read = (req: HarnessRequest, file: string) =>
 	readFileSync(join(req.outbox, file), "utf8");
 
+// Seam: the adapter's usage, context events and final metrics from Claude's stream.
 describe("stand-in claude", () => {
 	test("the recorded 2.1.345 run is read into tools, usage, prompt sizes, its model's window and a reply", async () => {
 		const req = request("write hello.txt");
@@ -81,7 +82,7 @@ describe("stand-in claude", () => {
 		const first = lines.findIndex((l) => l.includes('"type":"assistant"'));
 		// A second content block of the same message, which claude streams with that message's usage again.
 		const block = JSON.parse(lines[first] as string);
-		block.message.content = [{ type: "text", text: "on it" }];
+		block.message.content = [{ type: "thinking", thinking: "List first." }];
 		lines.splice(first + 1, 0, JSON.stringify(block));
 		// A side model beside the one system/init named, whose window is not the run's.
 		const last = lines.findIndex((l) => l.includes('"type":"result"'));

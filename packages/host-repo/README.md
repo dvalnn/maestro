@@ -472,14 +472,18 @@ and the layer behind each value. `maestro agent probe` is under Harness adapters
 
 A profile takes optional `limits`, none by default; config tunes them per field.
 
-| Limit     | Value                                                                                          |
-| --------- | ---------------------------------------------------------------------------------------------- |
-| `timeout` | a duration or whole milliseconds, wall clock from the first turn's start, retry waits included |
-| `tokens`  | a whole number of at least 1, the running total of the harness's usage events                  |
+| Limit     | Value                                                                                                   |
+| --------- | ------------------------------------------------------------------------------------------------------- |
+| `timeout` | a duration or whole milliseconds, wall clock from the first turn's start, retry waits included          |
+| `tokens`  | a whole number of at least 1, the running weighted token total[^weighted] of the harness's usage events |
 
 Both cover every turn, correction, handoff turn, compaction and retry of the instance. A bad value is refused at
 compose. Passing one cancels the agent and ends it `failed` with a reason naming the limit, such as
 `passed its timeout of 45m`, its partial kept as for any failed agent.
+
+[^weighted]:
+    Each kind of token weighed by its relative price, as
+    [architecture: Record and events](../../docs/architecture.md#10-record-and-events) sets out.
 
 ### Prompts
 
@@ -663,6 +667,9 @@ drives the harness as a sandboxed subprocess over its JSON event stream (D-20, A
 confined by bubblewrap.
 
 - Events: text, thinking, tool calls, usage, and each tool result as a size only, never its text.
+- Usage keeps one meaning per metric across adapters. `tokens_in` is fresh input alone, `tokens_out` includes reasoning,
+  and the context an agent uses is its whole prompt with each cached token counted once. agy counts thinking apart from
+  output, so its adapter adds it into `tokens_out`.
 - Secrets the sandbox is given are masked in the harness's output before the adapter parses it. They are Claude's token
   and the credential values in pi's `auth.json` and agy's token file.
 - Claude's harness reads its token from `CLAUDE_CODE_OAUTH_TOKEN`, as [INSTALL](../../INSTALL.md#1-requirements) sets

@@ -3943,7 +3943,7 @@ describe("the record", () => {
 			title: "small listing",
 			encoreOf: previous,
 			metrics: { tokens_in: 12, tokens_out: 3, cost: 7 },
-			tokens: 15,
+			tokens: 27,
 			notes: { Lessons: 1 },
 		});
 		expect(doc.instances.map((row: { name: string }) => row.name)).toEqual([
@@ -3979,7 +3979,7 @@ describe("the record", () => {
 			startedAt: expect.any(Number),
 			settledAt: expect.any(Number),
 			elapsedMs: expect.any(Number),
-			tokens: 15,
+			tokens: 27,
 			notes,
 		});
 		const code = doc.instances.find(
@@ -4868,6 +4868,7 @@ export const differingReasons = composition(
 		});
 	});
 
+	// Seam: spend totals and raw metrics in CLI JSON and the human-readable ls columns.
 	test("spend: ls and ls <concert> show the agent and its tokens, ls the concert's total, and the --json documents the metrics and their total", async () => {
 		const w = await world();
 		const agent = {
@@ -4890,37 +4891,37 @@ export const differingReasons = composition(
 			hosts: [host],
 		});
 		const metrics = { cost: 7, tokens_in: 12_000, tokens_out: 3_500 };
-		expect(json(spent)).toMatchObject({ metrics, tokens: 15_500 });
+		expect(json(spent)).toMatchObject({ metrics, tokens: 29_500 });
 		const id = json(spent).id;
 		const bare = idOf(
 			await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
 		);
 		expect(json(await w.call(["wait", id, "--json"]))).toMatchObject({
 			metrics,
-			tokens: 15_500,
+			tokens: 29_500,
 		});
-		expect((await w.call(["wait", id])).err).toMatch(/ · 15\.5k tok$/m);
+		expect((await w.call(["wait", id])).err).toMatch(/ · 29\.5k tok$/m);
 		expect((await w.call(["wait", bare])).err).not.toMatch(/ · [\d.]+k? tok$/m);
 		const row = json(await w.call(["ls", "--json"])).find(
 			(r: { id: string }) => r.id === id,
 		);
-		expect(row).toMatchObject({ tokens: 15_500 });
+		expect(row).toMatchObject({ tokens: 29_500 });
 		expect(row.elapsedMs).toBe(row.settledAt - row.startedAt);
 		const single = json(await w.call(["ls", id, "--json"]));
-		expect(single).toMatchObject({ metrics, tokens: 15_500 });
+		expect(single).toMatchObject({ metrics, tokens: 29_500 });
 		expect(single.elapsedMs).toBe(row.elapsedMs);
 		const listed = (await w.call(["ls"])).out.split("\n");
 		expect(listed[0]).toMatch(
 			/^id +status +time +title +tour +workspace +composition +tokens +disk$/,
 		);
 		expect(listed.find((l) => l.startsWith(shortOf(id)))).toMatch(
-			/ok .* 15\.5k +/,
+			/ok .* 29\.5k +/,
 		);
 		expect(listed.find((l) => l.startsWith(shortOf(bare)))).toMatch(
 			/ok +\S+ +- +/,
 		);
 		expect((await w.call(["ls", id], { hosts: [host] })).out).toContain(
-			"pi · claude-haiku-5.5 · medium  15.5k tok",
+			"pi · claude-haiku-5.5 · medium  29.5k tok",
 		);
 	});
 

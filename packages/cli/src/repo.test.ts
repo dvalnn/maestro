@@ -564,7 +564,7 @@ export const listing = composition("listing", { examples: [{}] }, () => {
 		harness: "stub",
 		model: "none",
 		profile: "smoke",
-		tokens: 15,
+		tokens: 27,
 		metrics: { tokens_in: 12, tokens_out: 3 },
 		report: { summary: "stub" },
 		inputs: { prompt: "inspect the artifact" },

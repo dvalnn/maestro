@@ -12,7 +12,30 @@ import fanoutFaninLoop from "../fixtures/fanout-fanin-loop.json";
 import guards from "../fixtures/guards-and-escalation.json";
 import { carrying } from "../fixtures/matchers";
 import minimal from "../fixtures/minimal.json";
-import { IR_VERSION, irSchema, MAX_TIMEOUT, parseIr } from "./index";
+import { IR_VERSION, irSchema, MAX_TIMEOUT, parseIr, tokensOf } from "./index";
+
+// Seam: the token total returned for reported metrics.
+test("token totals weigh named metrics by relative spend and ignore unpriced metrics", () => {
+	expect([
+		tokensOf({ tokens_in: 20 }),
+		tokensOf({ tokens_out: 20 }),
+		tokensOf({ tokens_cache_write: 20 }),
+		tokensOf({ tokens_cache_read: 20 }),
+		tokensOf({ tokens_out: 20, tokens_reasoning: 15, tokens_future: 30 }),
+		tokensOf({
+			tokens_cache_read: 6_970_000,
+			tokens_cache_write: 32_000,
+			tokens_out: 7_800,
+		}),
+	]).toEqual([20, 100, 25, 2, 100, 776_000]);
+});
+
+test("a weighted token total rounds to the nearest whole token after summing", () => {
+	expect([
+		tokensOf({ tokens_cache_read: 4 }),
+		tokensOf({ tokens_cache_write: 1, tokens_cache_read: 3 }),
+	]).toEqual([0, 2]);
+});
 
 const fixturesDir = `${import.meta.dir}/../fixtures`;
 

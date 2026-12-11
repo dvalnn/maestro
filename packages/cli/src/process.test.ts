@@ -803,7 +803,7 @@ export const work = composition("work", { examples: [{}] }, () => {
 
 	test("limits a -c sets reach the concert and its record, and a resume reads them as the config stands", async () => {
 		const w = await world();
-		const spent = { tokens_input: 11 };
+		const spent = { tokens_in: 1, tokens_out: 2 };
 		const host = hostOf(ECHO, {
 			steps: { first: [{ ...FIRST, metrics: spent }], "echo/echo": [ECHO] },
 		});

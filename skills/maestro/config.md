@@ -34,7 +34,7 @@ packs: [~/packs/mine] # a pack outside the packs directory
 caps:
   repo.agent: 12 # compose refuses a plan that may start more than 12 agents: a spend guard
 
-# limits: { timeout: 2h, tokens: 2000000 } # the whole concert's ceiling, not a profile's: past one it settles failed
+# limits: { timeout: 2h, tokens: 2000000 } # the whole concert's ceiling, not a profile's: past one it settles failed; tokens weigh output 5, cache reads 0.1
 
 sandbox:
   readOnly: [vendor/python, ~/docs] # bound read-only into every agent and check
