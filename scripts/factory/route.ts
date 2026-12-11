@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { validator } from "@maestro/ir";
 import type { Comment } from "../../.maestro/forge";
 import { isJson, type Json } from "../../.maestro/json";
@@ -1548,7 +1547,7 @@ const TITLE_MAX = 80;
  */
 export function fingerprintLine(text: string) {
 	const folded = text.toLowerCase().replace(/\s+/g, " ").trim();
-	const hex = createHash("sha256").update(folded).digest("hex");
+	const hex = new Bun.CryptoHasher("sha256").update(folded).digest("hex");
 	return `<!-- factory-fingerprint ${hex.slice(0, FINGERPRINT_HEX)} -->`;
 }
 

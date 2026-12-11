@@ -1,5 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import {
 	existsSync,
 	lstatSync,
@@ -58,7 +57,7 @@ test("a 300 KB prompt reaches the stub intact", async () => {
 		data: {
 			type: "prompt",
 			bytes: 300 * 1024,
-			sha256: createHash("sha256").update(prompt).digest("hex"),
+			sha256: new Bun.CryptoHasher("sha256").update(prompt).digest("hex"),
 		},
 	});
 });

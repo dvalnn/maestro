@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { parseIr, type WorkerRef } from "./index";
 
@@ -31,7 +30,7 @@ test.each(refs)(
 	"%s names a module whose hash is its codeHash",
 	async (_name, ref) => {
 		const bytes = await Bun.file(`${fixturesDir}/${ref.module}`).bytes();
-		const hash = createHash("sha256").update(bytes).digest("hex");
+		const hash = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 		expect(ref.codeHash).toBe(`sha256:${hash}`);
 
 		const exports = await import(`${fixturesDir}/${ref.module}`);

@@ -1,5 +1,4 @@
 import { expect, spyOn, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ArtifactRef, CodeContext } from "@maestro/sdk";
@@ -839,7 +838,7 @@ test("verifyRelease rejects an asset the release serves with another hash than S
 	expect(reason).toContain("v0.0.2");
 	expect(reason).toContain("maestro-linux-x64.gz");
 	expect(reason).toContain(
-		createHash("sha256").update("tampered").digest("hex"),
+		new Bun.CryptoHasher("sha256").update("tampered").digest("hex"),
 	);
 });
 

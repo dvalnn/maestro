@@ -16,8 +16,7 @@
 		"@maestro/host-repo-sdk": "workspace:*",
 		"@maestro/ir": "workspace:*",
 		"@maestro/render-text": "workspace:*",
-		"@maestro/sdk": "workspace:*",
-		"yaml": "2.9.1"
+		"@maestro/sdk": "workspace:*"
 	},
 	"devDependencies": {
 		"@maestro/testkit": "workspace:*",

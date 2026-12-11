@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fill, panel } from "@maestro/classics";
@@ -374,7 +373,7 @@ export async function verifyRelease(
 		? readFileSync(join(dir, name))
 		: await served(forgeOf(ctx), `v${version}`, name);
 	if (!bytes) return reject(`the release v${version} has no asset ${name}`);
-	const got = createHash("sha256").update(bytes).digest("hex");
+	const got = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 	if (got !== hash)
 		return reject(
 			`the release v${version} serves ${name} with sha256 ${got}, not ${hash} as SHA256SUMS holds\nReplace the asset, then resume`,
