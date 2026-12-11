@@ -635,7 +635,7 @@ export function lift(
 		throw fail(
 			"SCOPE.duplicate",
 			`id '${id}' is used more than once, by the same ${name} twice`,
-			`Reuse the Ref the first ${name} returned`,
+			`Reuse the Ref that the first '${name}' returned`,
 			id,
 		);
 	const node = stdlib(name, inputs, { value }, { ...opts, derived });

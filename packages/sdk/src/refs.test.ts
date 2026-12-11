@@ -333,7 +333,7 @@ describe("lift ids", () => {
 	});
 
 	test.each([
-		["the same lift twice", "a", ["Reuse the Ref"]],
+		["the same lift twice", "a", ["'or'"]],
 		["a different lift", "b", ["'x_text_or'", "label"]],
 	])("taken by %s fail with SCOPE.duplicate", (_name, second, needles) => {
 		const error = diagnose(() =>
