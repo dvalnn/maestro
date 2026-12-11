@@ -44,9 +44,9 @@ describe("a spec body", () => {
 
 	test("parses every section into the spec, at any heading level, and rates its risk from Touches", () => {
 		const extra = [
-			"#### Proof\n\n- **P1** greet.sh greets Ada.",
+			"#### Proof\n\n- **P1** greet.sh greets Ada\n  by name.",
 			"### By hand\n\n- **H1** Run `sh greet.sh Ada`. It shows: Hello, Ada",
-			"## Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh",
+			"## Decisions\n\n- **Name source**\n  - The first argument\n    supplied by the caller\n  - In greet.sh",
 			"# Left out\n\n- **Flags**\n  - No --loud flag",
 		].join("\n\n");
 		const found = specOfBody(
@@ -64,12 +64,15 @@ describe("a spec body", () => {
 					what: "Greet the first argument.",
 					subject: "feat(cli): greet by name",
 					requirements: [REQUIREMENT],
-					proof: ["greet.sh greets Ada."],
+					proof: ["greet.sh greets Ada by name."],
 					byHand: [{ run: "Run `sh greet.sh Ada`", shows: "Hello, Ada" }],
 					decisions: [
 						{
 							lead: "Name source",
-							points: ["The first argument", "In greet.sh"],
+							points: [
+								"The first argument supplied by the caller",
+								"In greet.sh",
+							],
 						},
 					],
 					excluded: [{ lead: "Flags", points: ["No --loud flag"] }],
@@ -82,6 +85,11 @@ describe("a spec body", () => {
 		["no Subject line", body({ subject: "" }), "There is no Subject line"],
 		["no Requirements", body({ reqs: "" }), "There is no Requirements list."],
 		["no Touches", body({ touches: "" }), "There is no Touches list."],
+		[
+			"a repeated Requirements heading",
+			body({ extra: `## Requirements\n\n- ${REQUIREMENT}` }),
+			"Requirements",
+		],
 		[
 			"a requirement off the EARS shape",
 			body({ reqs: "## Requirements\n\n- Greeting is nice." }),

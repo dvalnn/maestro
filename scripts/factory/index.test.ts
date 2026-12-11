@@ -3946,13 +3946,13 @@ describe("two slots in a tick", () => {
 
 describe("a publish", () => {
 	const LANDED = "d".repeat(40);
-	/** In-progress #7 whose slice `s1` landed as `LANDED`, with no publish concert yet. */
-	const landed = (revisionBase?: string) =>
+	/** In-progress #7 whose slice `s1` landed as `LANDED`, with an optional started publish. */
+	const landed = (revisionBase?: string, concert?: string) =>
 		specced(7, "in-progress", {
 			revisionBase,
 			slice: "s1",
 			concert: "s1",
-			publish: { commit: LANDED, build: "s1" },
+			publish: { commit: LANDED, build: "s1", concert },
 			result: {
 				...ready,
 				contract: "the --json flag",
@@ -4054,6 +4054,33 @@ describe("a publish", () => {
 		expect(t.opened).toHaveLength(opened);
 		// The PR of a build with no publish says why its claim is unmeasured.
 		expect(t.opened.some((p) => p.body.includes(REASON))).toBe(opened === 1);
+	});
+
+	test("a tiny revision with no build files opens its PR without a tiny-proof reason", async () => {
+		const t = setup(
+			[landed("e".repeat(40))],
+			[sliceConcert("s1", 7)],
+			{},
+			undefined,
+			{ reports: { s1: { ...NO_REPORT, built: undefined, tier: "tiny" } } },
+		);
+		await t.run();
+		expect(t.starts).toEqual([]);
+		expect(t.opened).toHaveLength(1);
+		expect(t.opened[0]?.body).not.toContain("A tiny change runs no proof.");
+	});
+
+	test("a fresh tiny build whose started publish fails opens its PR without a tiny-proof reason", async () => {
+		const t = setup(
+			[landed(undefined, "started")],
+			[sliceConcert("s1", 7)],
+			{},
+			undefined,
+			{ reports: { s1: { ...NO_REPORT, built: files, tier: "tiny" } } },
+		);
+		await t.published(7, {}, "failed");
+		expect(t.opened).toHaveLength(1);
+		expect(t.opened[0]?.body).not.toContain("A tiny change runs no proof.");
 	});
 
 	test("a landing is not repeated while its publish waits for the second slot", async () => {
@@ -4883,24 +4910,43 @@ describe("a split's children", () => {
 	);
 
 	test.each([
-		["the batch head", "sha9", 0],
-		["another commit", "old", 1],
-	])(
-		"lands on the batch head, checking the merge only when cut at %s",
-		async (_, cut, checks) => {
-			const t = setup(
-				[epicOf([5, 7]), landed(5), child(7, "in-progress", { slice: "s7" })],
-				[tour[0] as Concert, { ...sliceConcert("s7", 7), base: cut }],
-				{ s7: { status: "ok", outputs: {} } },
-			);
-			t.pulls.push(batchPull());
-			await t.run();
-			expect(t.steps).toContain(
-				"open factory-i7 at /cache/maestro-factory/i7 on sha9",
-			);
-			expect(t.checks).toHaveLength(checks);
-		},
-	);
+		[
+			"cut at the batch head lands without checking the merge",
+			"sha9",
+			true,
+			"in-progress",
+			[`push abc123 as maestro-tm/i9 from ${CACHED}`],
+		],
+		[
+			"cut at another commit checks the merge and does not land when rejected",
+			"old",
+			false,
+			"ready-for-agent",
+			[],
+		],
+	] satisfies [
+		string,
+		string,
+		boolean,
+		"in-progress" | "ready-for-agent",
+		string[],
+	][])("a batch child %s", async (_, cut, lands, state, pushes) => {
+		const t = setup(
+			[epicOf([5, 7]), landed(5), child(7, "in-progress", { slice: "s7" })],
+			[tour[0] as Concert, { ...sliceConcert("s7", 7), base: cut }],
+			{ s7: { status: "ok", outputs: {} } },
+		);
+		t.pulls.push(batchPull());
+		t.settleCheck({ status: "rejected", tail: "CHECK_FAILED_TAIL" });
+		t.options.routeOnly = !lands;
+		await t.run();
+		expect(t.steps).toContain(
+			"open factory-i7 at /cache/maestro-factory/i7 on sha9",
+		);
+		expect(stateOf(t.find(7))).toBe(state);
+		if (lands) await t.published(7);
+		expect(t.writes.filter((w) => w.startsWith("push"))).toEqual(pushes);
+	});
 
 	test("a revision rewrites its own section and keeps the others, a closed sibling holding no draft", async () => {
 		const t = setup(

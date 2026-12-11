@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { FIGURES as PLANNED } from "../../.maestro/triage/schemas";
-import { childBody } from "../../.maestro/triage/spec-body";
 import type { Guards } from "../guards";
 import {
 	askOf,
@@ -547,13 +546,20 @@ test("a spec stored without decisions or exclusions reads them as empty, renders
 	expect(dataOf(shown)).toEqual(data);
 });
 
-/** The fold under a child's numbered line: its spec, indented into the list item. */
-const fold = (c: typeof CHILD) => [
+const fold = [
 	"   <details><summary>Spec</summary>",
 	"",
-	...childBody(c)
-		.split("\n")
-		.map((l) => (l ? `   ${l}` : l)),
+	"   greet.sh reads no name yet.",
+	"",
+	"   Subject: `feat(cli): parse the name`",
+	"",
+	"   #### Requirements",
+	"",
+	"   - When greet.sh is given a name, greet.sh shall read it.",
+	"",
+	"   #### Touches",
+	"",
+	"   - `packages/cli/src/a.ts`",
 	"",
 	"   </details>",
 ];
@@ -570,10 +576,10 @@ test("a split's spec comment draws its children's order, quotes in a title as en
 			"",
 			'1. Say "hi"',
 			"",
-			...fold(CHILD),
+			...fold,
 			"2. Two (after 1)",
 			"",
-			...fold(CHILD),
+			...fold,
 			"",
 			"```mermaid",
 			"flowchart LR",

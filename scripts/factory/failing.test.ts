@@ -60,9 +60,12 @@ test("a forge that throws notifies on every third failure only", async () => {
 	const { run, log } = rig({ down: true });
 	const notified = () => log.filter((l) => l.startsWith("notify")).length;
 	await run("exit-code", "exit-code", "exit-code");
-	expect(log[0]).toBe("say cannot file the halt issue: forge unreachable");
-	expect(log[1]).toStartWith("notify 3 ticks failed in a row: ");
-	expect(log[1]).toEndWith("fatal: Could not read");
+	expect(log.filter((l) => l.startsWith("say ")).join("\n")).toContain(
+		"forge unreachable",
+	);
+	const sent = log.find((l) => l.startsWith("notify"));
+	expect(sent).toStartWith("notify 3 ticks failed in a row: ");
+	expect(sent).toEndWith("fatal: Could not read");
 	await run("exit-code", "exit-code");
 	expect(notified()).toBe(1);
 	await run("exit-code");

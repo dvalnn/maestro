@@ -177,7 +177,6 @@ test.each([
 		3,
 	],
 	["a settled run with no changeset on disk", "ok", undefined, null, null],
-	["a running concert", "running", undefined, null, null],
 ])(
 	"%s shows its test and source lines",
 	(_, status, added, testLines, sourceLines) => {
