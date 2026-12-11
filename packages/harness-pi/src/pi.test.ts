@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { declared, piHarness } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/1.8.0");
+const FIXTURES = join(import.meta.dir, "../fixtures/1.9.1");
 const dirs: string[] = [];
 const tmp = (name: string) => {
 	const d = mkdtempSync(join(tmpdir(), `pi-${name}-`));
@@ -63,7 +63,7 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 }
 
 describe("stand-in pi", () => {
-	test("the recorded 1.8.0 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
+	test("the recorded 1.9.1 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
 		const req = request("write hello.txt");
 		const unknown = '{"type":"future_event","extra":{"a":1}}';
 		const compactions = [
@@ -88,11 +88,11 @@ describe("stand-in pi", () => {
 			outcome: "ok",
 			reply: "done",
 			metrics: {
-				tokens_in: 4366,
-				tokens_out: 150,
+				tokens_in: 4504,
+				tokens_out: 149,
 				tokens_cache_read: 0,
 				tokens_cache_write: 0,
-				tokens_reasoning: 71,
+				tokens_reasoning: 70,
 			},
 		});
 		expect(seen.filter((e) => e.kind === "raw")).toHaveLength(1);
@@ -113,8 +113,8 @@ describe("stand-in pi", () => {
 		expect(
 			seen.filter((e) => e.kind === "context" || e.kind === "compaction"),
 		).toEqual([
-			{ kind: "context", used: 2111 },
-			{ kind: "context", used: 2255 },
+			{ kind: "context", used: 2180 },
+			{ kind: "context", used: 2324 },
 			{ kind: "compaction" },
 		]);
 		expect(seen.at(-1)).toEqual({
@@ -547,7 +547,7 @@ describe("stand-in pi", () => {
 		expect(said.map((e) => e.kind)).toEqual(["thinking", "thinking", "text"]);
 		expect(said.at(-2)).toEqual({
 			kind: "thinking",
-			text: 'Good, the file has been written successfully. Now I need to reply with exactly "done".',
+			text: "Good, the file has been written successfully. Now I need to reply with exactly: done",
 		});
 	});
 
