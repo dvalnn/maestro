@@ -234,10 +234,12 @@ export function parseTriage(value: unknown): Triage {
 		if (label !== undefined && !q.options.some((o) => o.label === label))
 			throw new Error(`recommend names ${label}, which is no option`);
 	}
-	triage.children?.forEach((c, i) => {
-		if (c.dependsOn.some((d) => d >= i))
-			throw new Error(`child ${i} depends on itself or a later child`);
-	});
+	// A needs-info split asks about its order, so its children may break it.
+	if (triage.verdict !== "needs-info")
+		triage.children?.forEach((c, i) => {
+			if (c.dependsOn.some((d) => d >= i))
+				throw new Error(`child ${i} depends on itself or a later child`);
+		});
 	return triage;
 }
 
@@ -578,6 +580,7 @@ function tourMove(state: State, data: Data, waiting: readonly number[]) {
 function allows(t: Transition, { parked, result }: Data) {
 	if (t.event === "apply") return parked !== undefined;
 	if (t.from !== "needs-info" || t.to !== "ready-for-agent") return true;
+	if (result?.children !== undefined) return true;
 	return result?.spec !== undefined && result.verdict !== "needs-info";
 }
 
@@ -605,6 +608,15 @@ const turnHow = (moves: readonly Option[], login: string) =>
 		? `${LABEL_HOW} Where it follows a reply, first reply \`@${login} …\` with the answer or a redirect.`
 		: "Take the choice on the forge.";
 
+/** The turn of `t` as `data` leaves it: a needs-info split's move to `ready-for-agent` files the children the comment shows. */
+const turnOf = ({ from, to, turn }: Transition, data: Data): Option =>
+	from === "needs-info" && to === "ready-for-agent" && data.result?.children
+		? {
+				label: "ready-for-agent",
+				text: "file the split's children as shown, without answering the questions.",
+			}
+		: (turn as Option);
+
 /**
  * Whose turn it is in `state`: the owner's moves `data` leaves open as bullets after a rule, closed by how to take
  * one, answered by mentioning `login`; else one bold line of the tick's move, a queued build waiting on the open
@@ -618,7 +630,7 @@ function turnLines(
 ) {
 	const moves = TRANSITIONS.filter(
 		(t) => t.from === state && t.actor === "owner" && allows(t, data),
-	).flatMap((t) => (t.turn ? [t.turn] : []));
+	).flatMap((t) => (t.turn ? [turnOf(t, data)] : []));
 	if (!moves.length)
 		return [`**Tour manager's turn · ${tourMove(state, data, waiting)}**`, ""];
 	return maintainerLines(waitsOn(state, data), moves, turnHow(moves, login));

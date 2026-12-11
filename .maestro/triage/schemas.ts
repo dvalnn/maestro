@@ -345,7 +345,9 @@ export const Triage = shape(
 		needs("split", "children"),
 		needs("duplicate", "duplicateOf"),
 		...onlyOn(VERDICTS, "duplicate", "duplicateOf"),
-		...onlyOn(VERDICTS, "split", "children"),
+		...VERDICTS.filter((v) => v !== "split" && v !== "needs-info").map((v) =>
+			omits(v, "children"),
+		),
 		ASKS,
 	],
 );

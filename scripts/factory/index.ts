@@ -304,6 +304,8 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 		version: (data.version ?? 0) + 1,
 		specBase: concert.base,
 		approved: undefined,
+		// A new result is a new split, so the children the last one filed do not carry over.
+		filed: undefined,
 	};
 	if (reapproved)
 		await ask(
@@ -866,23 +868,31 @@ async function route(tick: Tick, entries: Entry[]) {
 const scopeOf = (label: string) => label.split("/")[0];
 
 /**
- * Files child `child` of `epic` unless `entries` hold it, else gives it any label scope it lacks; returns its number.
+ * The number of child `child` of `epic`: the issue `recorded` for its position, else an open issue of `entries` with its
+ * title and `Part of` line that no earlier child holds (`taken`), else a new one. Gives a reused open issue any label
+ * scope it lacks.
  */
 async function fileChild(
 	{ forge }: Tick,
 	epic: Issue,
 	child: Child,
 	entries: Entry[],
+	recorded: number | undefined,
+	taken: readonly number[],
 ) {
 	const head = partOf(epic.number);
 	const kinds = epic.labels.filter(
 		(l) => l.startsWith("kind/") && l !== "kind/epic",
 	);
 	const labels = ["state/ready-for-agent", ...kinds];
-	const open = entries.find(
-		({ issue }) =>
-			issue.title === child.title && firstLine(issue.body) === head,
+	const open = entries.find(({ issue }) =>
+		recorded === undefined
+			? issue.title === child.title &&
+				firstLine(issue.body) === head &&
+				!taken.includes(issue.number)
+			: issue.number === recorded,
 	)?.issue;
+	if (recorded !== undefined && !open) return recorded;
 	if (!open)
 		return forge.file({
 			title: child.title,
@@ -898,14 +908,32 @@ async function fileChild(
 	return open.number;
 }
 
-/** Files approved split `epic`'s children with their dependencies, then moves it to `in-progress`. */
+/**
+ * Files approved split `epic`'s children with their dependencies, then moves it to `in-progress`. Each child's issue is
+ * recorded in the epic's data as it is filed, and a recorded child is not filed again.
+ */
 async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
+	const recorded = data.filed ?? [];
 	const filed: number[] = [];
-	for (const child of data.result?.children ?? []) {
-		const number = await fileChild(tick, issue, child, entries);
-		for (const blocker of child.dependsOn.map((d) => filed[d]))
-			if (blocker !== undefined) await tick.forge.depend(number, blocker);
+	for (const [i, child] of (data.result?.children ?? []).entries()) {
+		const taken = [...recorded, ...filed];
+		const number = await fileChild(
+			tick,
+			issue,
+			child,
+			entries,
+			recorded[i],
+			taken,
+		);
 		filed.push(number);
+		if (recorded[i] === undefined)
+			await writeSpec(tick, issue.number, "ready-for-agent", {
+				...data,
+				filed: [...filed, ...recorded.slice(filed.length)],
+			});
+		// An approved split may name a forward or self dependency, which no earlier child's issue can meet.
+		for (const blocker of child.dependsOn.filter((d) => d < i))
+			await tick.forge.depend(number, filed[blocker] as number);
 	}
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,

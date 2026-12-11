@@ -300,10 +300,11 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
 - **Answers.** Any verdict that asks the owner a question goes to `needs-info`, whatever its risk, never to
   `needs-approval`. The owner answers by replying in a comment that mentions `@<login>`, such as
   `@maestro-tm Q1: no, ok results only`, then moving the ticket to `needs-triage` (to `ready-for-agent` to continue a
-  blocked build). A waiting spec in `needs-approval` is answered or redirected the same way. A reply is final: a
-  re-triage does not ask again what it settled, and rules `direct` when it leaves the change small and clear and the
-  issue reports no broken behaviour, unless the last spec is not a brief: the tick then passes `--respec`, and a
-  `direct` ruling goes to the planner to revise that spec.
+  blocked build). A needs-info split shows its children, and `ready-for-agent` files them as shown. A waiting spec in
+  `needs-approval` is answered or redirected the same way. A reply is final: a re-triage does not ask again what it
+  settled, and rules `direct` when it leaves the change small and clear and the issue reports no broken behaviour,
+  unless the last spec is not a brief: the tick then passes `--respec`, and a `direct` ruling goes to the planner to
+  revise that spec.
 - **Feeding comments.** A triage, first or encore, considers each comment but the spec comment whose id is above `read`,
   in id order. It is fed as `--issue` the ask, then on an encore the spec under the heading
   `The spec the last triage proposed`, then only these:
@@ -321,6 +322,10 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   returns each child as fields: title, context, Subject, EARS requirements, touches and `dependsOn`. Before the owner
   sees the split, code checks each requirement as the spec's, each touch as a path inside the repo, and the Subject's
   shape.
+- **Split checks and filing.** Code checks the final split, the revision when there is one. A fault left in it is asked
+  of the owner, with the children shown. The tick records each child's issue in `filed` as it files it. A retry reuses
+  the issue at a child's position, open or closed, and finds only an unrecorded child by title and `Part of #N` among
+  the open issues.
 - **Duplicates and related issues.** A duplicate is closed at once as `state/duplicate` with a back-reference, when its
   original is open or closed as completed; an original that does not exist, or is closed as `state/wontfix` or
   `state/duplicate`, tracks nothing, so the ticket goes to `needs-info` with a question. A related issue gets
@@ -850,7 +855,7 @@ positions a later tick resumes from. A line the tick cannot read halts the tour 
 | `approved`     | The spec version a stale bounce took off ready        | a stale bounce                                                                 | a routed triage                                                                     |
 | `result`       | That triage's output; a string is a question's ask    | a routed triage                                                                | the owner moving the ticket in its triage                                           |
 | `pending`      | A result whose labels are not yet applied             | a routed triage                                                                | the labels applied                                                                  |
-| `filed`        | An approved split's children                          | the split's approval                                                           | not cleared                                                                         |
+| `filed`        | An approved split's children                          | each child's filing, in order                                                  | a routed triage                                                                     |
 | `slice`        | The slice concert the last build started              | a build                                                                        | not cleared                                                                         |
 | `publish`      | A landed slice's commit, build and publish concert    | a landing, a publish start                                                     | the publish settle, a build, a failure                                              |
 | `attempts`     | The slices spent, rejected or left with findings      | a rejected slice, upheld findings                                              | not cleared                                                                         |

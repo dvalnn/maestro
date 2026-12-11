@@ -1072,7 +1072,7 @@ const outputs: [string, Type<unknown>, object, boolean][] = [
 			`a ${triage.verdict} triage with children`,
 			Triage,
 			{ ...triage, children },
-			false,
+			triage.verdict === "needs-info",
 		]),
 ];
 

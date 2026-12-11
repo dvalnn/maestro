@@ -48,11 +48,14 @@ function scopeGaps(touches: string[]): string[] {
 /**
  * The question for each gap of `proposal`:
  * - a ready one's missing or outside paths;
- * - a split's child that depends on one not before it.
+ * - a split's child that depends on one not before it, or breaks the spec its ticket is built from.
  */
 function gapsOf(proposal: Proposal): string[] {
 	if (proposal.verdict === "split")
-		return (proposal.children ?? []).flatMap(orderGaps);
+		return (proposal.children ?? []).flatMap((c, i) => [
+			...orderGaps(c, i),
+			...childFindings(c, i + 1),
+		]);
 	if (proposal.verdict !== "ready-for-agent") return [];
 	return scopeGaps(proposal.touches);
 }
@@ -75,7 +78,7 @@ const askAlone = (ask: string): Question => ({ ask, options: [], context: [] });
 
 /**
  * The triage of a planner's `proposal`, asking the owner its gaps, its own questions and `unrun`. A ready proposal's
- * spec stays in the result whatever the verdict, for a re-triage to continue and the owner to approve.
+ * spec stays in the result whatever the verdict, for a re-triage to continue and the owner to approve; a split's children stay for the owner to see.
  */
 function proposed(proposal: Proposal, unrun: string[]): Triage {
 	const { touches, spec, children, related } = proposal;
@@ -98,7 +101,7 @@ function proposed(proposal: Proposal, unrun: string[]): Triage {
 					...spec,
 				},
 			}),
-		...(verdict === "split" && { children }),
+		...(children && { children }),
 		...relatedOf(related),
 		...(contract && { contract }),
 		...(proposal.kept && spec && !questions.length && { kept: true }),

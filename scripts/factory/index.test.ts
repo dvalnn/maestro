@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import type { Comment, Pull, Review } from "../../.maestro/forge";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
-import { childBody } from "../../.maestro/triage/spec-body";
+import { childBody, readSpec } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
 import { HALT, lock, milestoneOf, type Options, tick } from "./index";
 import type { Fix } from "./land";
@@ -440,6 +440,53 @@ describe("a tick", () => {
 		},
 	);
 
+	test("shows a split's children and their specs while asking the owner", async () => {
+		const split = [
+			{ ...CHILD, title: "First", what: "First context.", subject: "oops" },
+			{ ...CHILD, title: "Second", what: "Second context.", dependsOn: [0] },
+		];
+		const triage = {
+			...base,
+			verdict: "needs-info",
+			risk: "medium",
+			children: split,
+			questions: [{ ask: "Fix the first child?", options: [], context: [] }],
+		};
+		const t = setup(
+			[issue(7, "needs-triage")],
+			[triageConcert("c1", 7)],
+			settled(triage),
+		);
+		let error: unknown;
+		try {
+			await t.run();
+		} catch (caught) {
+			error = caught;
+		}
+		expect(error).toBeUndefined();
+		expect(t.find(7).labels).toContain("state/needs-info");
+		const visible =
+			(specAt(t.find(7))?.body ?? "").split("<!-- maestro-tm-data")[0] ?? "";
+		const missing = split.flatMap((c) =>
+			[c.title, c.what, c.subject, ...c.requirements, ...c.touches].filter(
+				(text) => !visible.includes(text),
+			),
+		);
+		expect(missing).toEqual([]);
+		expect(questionsAt(t.find(7))).toHaveLength(1);
+		const epic = t.find(7);
+		epic.labels = epic.labels.map((label) =>
+			label === "state/needs-info" ? "state/ready-for-agent" : label,
+		);
+		await t.run();
+		expect(dataAt(epic).filed).toEqual([100, 101]);
+		expect(readSpec(t.find(100).body).spec).toMatchObject({
+			what: "First context.",
+			subject: "oops",
+		});
+		expect(readSpec(t.find(101).body).spec.what).toBe("Second context.");
+	});
+
 	test("routes what waits after the last question and before the closing rule", async () => {
 		const triage = {
 			...base,
@@ -597,6 +644,178 @@ describe("a tick", () => {
 		expect(dataAt(t.find(7))).toMatchObject({
 			filed: [50, 100],
 		});
+	});
+
+	test.each([false, true])(
+		"retries a split with a recorded child that is closed: %s",
+		async (closed) => {
+			const same = [
+				{ ...CHILD, title: "Same", what: "First spec." },
+				{ ...CHILD, title: "Same", what: "Second spec.", dependsOn: [0] },
+			];
+			const result: Triage = {
+				...base,
+				verdict: "split",
+				risk: "medium",
+				children: same,
+			};
+			const first = issue(50, "ready-for-agent", undefined, "Same");
+			first.body = `Part of #7\n\n${childBody(same[0] as typeof CHILD)}`;
+			if (closed) {
+				first.open = false;
+				first.closed = 1;
+			}
+			const t = setup([
+				issue(7, "ready-for-agent", { result, filed: [50] }),
+				first,
+			]);
+			await t.run();
+			expect(dataAt(t.find(7)).filed).toEqual([50, 100]);
+			expect(readSpec(t.find(100).body).spec.what).toBe("Second spec.");
+			expect(t.blocking[100]).toEqual([50]);
+			expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
+		},
+	);
+
+	test("records each filed child before the next filing can be cut", async () => {
+		const result: Triage = {
+			...base,
+			verdict: "split",
+			risk: "medium",
+			children,
+		};
+		const t = setup(
+			[issue(7, "ready-for-agent", { result })],
+			[],
+			{},
+			"file #101",
+		);
+		await expect(t.run()).rejects.toThrow("cut at file #101");
+		expect(dataAt(t.find(7)).filed).toEqual([100]);
+		await t.run();
+		expect(dataAt(t.find(7)).filed).toEqual([100, 101]);
+		expect(t.blocking[101]).toEqual([100]);
+		expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(2);
+	});
+
+	test("recovers an unrecorded child without reusing a recorded sibling of the same title", async () => {
+		const same = [
+			{ ...CHILD, title: "Same", what: "First spec." },
+			{ ...CHILD, title: "Same", what: "Second spec.", dependsOn: [0] },
+			{ ...CHILD, title: "Same", what: "Third spec.", dependsOn: [0, 1] },
+		];
+		const result: Triage = {
+			...base,
+			verdict: "split",
+			risk: "medium",
+			children: same,
+		};
+		const first = issue(50, "ready-for-agent", undefined, "Same");
+		first.body = `Part of #7\n\n${childBody(same[0] as typeof CHILD)}`;
+		const second = issue(51, "ready-for-agent", undefined, "Same");
+		second.body = `Part of #7\n\n${childBody(same[1] as typeof CHILD)}`;
+		const t = setup([
+			issue(7, "ready-for-agent", { result, filed: [50] }),
+			first,
+			second,
+		]);
+		await t.run();
+		expect(dataAt(t.find(7)).filed).toEqual([50, 51, 100]);
+		expect(readSpec(t.find(100).body).spec.what).toBe("Third spec.");
+		expect(t.blocking[51]).toEqual([50]);
+		expect(t.blocking[100]).toEqual([50, 51]);
+		expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
+	});
+
+	test("records a filed child before its dependency is set", async () => {
+		const result: Triage = {
+			...base,
+			verdict: "split",
+			risk: "medium",
+			children,
+		};
+		const t = setup(
+			[issue(7, "ready-for-agent", { result })],
+			[],
+			{},
+			"depend",
+		);
+		await expect(t.run()).rejects.toThrow("cut at depend");
+		expect(dataAt(t.find(7)).filed).toEqual([100, 101]);
+		const second = t.find(101);
+		second.open = false;
+		second.closed = 1;
+		await t.run();
+		expect(dataAt(t.find(7)).filed).toEqual([100, 101]);
+		expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(2);
+	});
+
+	test("labels a recorded open child that lacks its labels", async () => {
+		const result: Triage = {
+			...base,
+			verdict: "split",
+			risk: "medium",
+			children,
+		};
+		const first = issue(50, "ready-for-agent", undefined, "Parse the name");
+		first.labels = ["state/ready-for-agent"];
+		const t = setup([
+			issue(7, "ready-for-agent", { result, filed: [50] }),
+			first,
+		]);
+		await t.run();
+		expect(t.find(50).labels).toContain("kind/enhancement");
+	});
+
+	test("a re-triage drops the children the last split filed", async () => {
+		const result: Triage = {
+			...base,
+			verdict: "split",
+			risk: "medium",
+			children: [children[0] as typeof CHILD],
+		};
+		const t = setup(
+			[
+				issue(7, "needs-triage", { result: ready, filed: [50] }),
+				issue(50, "ready-for-agent"),
+			],
+			[triageConcert("c1", 7)],
+			settled(result),
+		);
+		await t.run();
+		expect(dataAt(t.find(7)).filed).toBeUndefined();
+	});
+
+	test("a needs-info split with an order gap shows its children, and ready-for-agent files it without the forward dependency", async () => {
+		const gap = [
+			{ ...CHILD, title: "First", dependsOn: [0] },
+			{ ...CHILD, title: "Second", dependsOn: [0] },
+		];
+		const triage = {
+			...base,
+			verdict: "needs-info",
+			risk: "medium",
+			children: gap,
+			questions: [
+				{ ask: "Which child does the first need?", options: [], context: [] },
+			],
+		};
+		const t = setup(
+			[issue(7, "needs-triage")],
+			[triageConcert("c1", 7)],
+			settled(triage),
+		);
+		await t.run();
+		expect(t.find(7).labels).toContain("state/needs-info");
+		expect(specAt(t.find(7))?.body).toContain("**`ready-for-agent`**");
+		const epic = t.find(7);
+		epic.labels = epic.labels.map((l) =>
+			l === "state/needs-info" ? "state/ready-for-agent" : l,
+		);
+		await t.run();
+		expect(dataAt(epic).filed).toEqual([100, 101]);
+		expect(t.blocking[100]).toBeUndefined();
+		expect(t.blocking[101]).toEqual([100]);
 	});
 
 	test("closes an in-progress epic once its last filed child closes", async () => {

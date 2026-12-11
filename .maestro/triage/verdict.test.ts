@@ -239,6 +239,10 @@ const overrides: [string, Proposal, Triage][] = [
 		{
 			verdict: "needs-info",
 			...medium,
+			children: [
+				{ ...child, title: "a", dependsOn: [1] },
+				{ ...child, title: "b", dependsOn: [1] },
+			],
 			questions: [
 				askAlone(
 					'Child 1 ("a") depends on 2, which is not an earlier child: which child does it need?',
@@ -323,6 +327,25 @@ test("settle takes the planner's revision over its first plan, asking the owner 
 		questions: [claiming],
 	});
 	expect(triage.spec).toEqual({ touches: ready.touches, ...revised.spec });
+});
+
+test("settle asks the owner every child finding of the revised split", () => {
+	const revised: Proposal = {
+		...unspecified,
+		verdict: "split",
+		children: [
+			{ ...child, title: "First", subject: "oops" },
+			{ ...child, title: "Second", touches: ["../outside.ts"] },
+		],
+	};
+	const revision: Settled<Proposal>[] = [{ outcome: "ok", value: revised }];
+	const { triage } = settle(planned(ready, findings, revision));
+	expect(triage.verdict).toBe("needs-info");
+	expect(triage.questions.map((q) => q.ask)).toEqual([
+		expect.stringContaining("`oops`"),
+		expect.stringContaining("`../outside.ts`"),
+	]);
+	expect(triage.children).toEqual(revised.children);
 });
 
 test("settle carries a kept spec, but not one it asks the owner about", () => {
