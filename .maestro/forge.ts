@@ -159,7 +159,6 @@ export type Forge = {
 	closeMilestone(id: number): Promise<void>;
 };
 
-/** Sends one HTTP request; the forge's seam for tests. */
 /**
  * The SSH key `MAESTRO_TM_SIGNING_KEY` names in `env`, or none when it is unset.
  * @throws Error naming the variable and the path when it names a file that does not exist.

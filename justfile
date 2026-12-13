@@ -19,12 +19,13 @@ ci: check
       exit 1
     fi
 
-# apply Biome's safe lint fixes and import sorting without formatting, lower the Plain English baseline, then check the domain words, prompt imports and Plain English limits,
+# apply Biome's safe lint fixes and import sorting without formatting, lower the Plain English baseline, then check the domain words, stacked doc comments, prompt imports and Plain English limits,
 # that no echo of a variable is left in a #!/bin/sh script (print it with printf '%s\n'),
 # and that no git conflict marker of a merge onto main is left in (factory.md, Rules, Build: Encore)
 lint:
     bunx biome check --write --formatter-enabled=false --error-on-warnings .
     bun scripts/domain-words.ts
+    bun scripts/doc-comments.ts
     bun scripts/prompt-imports.ts
     bun scripts/plain-english.ts --update
     bun scripts/plain-english.ts

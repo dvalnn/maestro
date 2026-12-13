@@ -177,10 +177,14 @@ test("a footnote's prose is counted after its marker", async () => {
 
 const script = resolve(import.meta.dir, "plain-english.ts");
 
-/** A tracked checkout holding the script, a baseline and `files`. */
+/** A tracked checkout holding the script and its helper, a baseline and `files`. */
 function checkout(baseline: string, files: Record<string, string>) {
 	return repo({
 		"scripts/plain-english.ts": readFileSync(script, "utf8"),
+		"scripts/tracked-files.ts": readFileSync(
+			resolve(import.meta.dir, "tracked-files.ts"),
+			"utf8",
+		),
 		"scripts/plain-english-baseline.json": baseline,
 		...files,
 	});
@@ -216,6 +220,18 @@ function commitCheckout(dir: string) {
 	);
 	expect(result.exitCode).toBe(0);
 }
+
+test("a tracked file that cannot be reached fails the scan with exit 2 and no stack trace", async () => {
+	const dir = checkout("{}", { "docs/a.md": "Short.\n" });
+	// A file where the directory was makes the tracked path unreachable, not missing.
+	rmSync(join(dir, "docs"), { recursive: true });
+	writeFileSync(join(dir, "docs"), "");
+	const result = await cli(dir);
+	expect(result.code).toBe(2);
+	expect(result.err).toContain("docs/a.md");
+	expect(result.err.trim().split("\n").length).toBeGreaterThan(1);
+	expect(result.err).not.toContain("    at ");
+});
 
 test("a non-object baseline is refused and names the baseline file", async () => {
 	for (const baseline of ["[1]", "null", '"text"', "1", "true"]) {

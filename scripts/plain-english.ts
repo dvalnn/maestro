@@ -1,7 +1,8 @@
-import { existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { trackedFiles } from "./tracked-files";
 
 const EXIT_FOUND = 1;
+const EXIT_FAILED = 2;
 const MAX_WORDS = 25;
 const MAX_SENTENCES = 6;
 const BASELINE = "scripts/plain-english-baseline.json";
@@ -168,23 +169,10 @@ export function findings(source: string): Finding[] {
 	return found.sort((a, b) => a.line - b.line);
 }
 
-/** The tracked Markdown files of the git checkout at `root`, by repo-relative path. */
-function tracked(root: string) {
-	const result = Bun.spawnSync(["git", "ls-files", "-z", "--", "*.md"], {
-		cwd: root,
-	});
-	if (result.exitCode !== 0)
-		throw new Error(`git ls-files failed in ${root}: ${result.stderr}`);
-	return result.stdout
-		.toString()
-		.split("\0")
-		.filter((f) => f && existsSync(resolve(root, f)));
-}
-
 /** The findings of each tracked Markdown file under `root` that has any, by repo-relative path. */
 export async function scan(root: string): Promise<Record<string, Finding[]>> {
 	const out: Record<string, Finding[]> = {};
-	for (const file of tracked(root).sort()) {
+	for (const file of trackedFiles(root, "*.md").sort()) {
 		const found = findings(await Bun.file(resolve(root, file)).text());
 		if (found.length) out[file] = found;
 	}
@@ -302,22 +290,29 @@ if (import.meta.main) {
 		);
 		process.exit(EXIT_FOUND);
 	}
-	if (process.argv.includes("--update")) {
-		await Bun.write(path, formatBaseline(await lowered(root, baseline)));
-	} else {
-		const { over, under } = await check(root, baseline);
-		for (const { file, count, baseline: limit } of under)
-			console.log(
-				`${file}: count ${count} is below its baseline ${limit}; run bun scripts/plain-english.ts --update`,
-			);
-		const files = Object.keys(over);
-		if (files.length) {
-			console.error(
-				`docs prose over the Plain English limits (.maestro/prompts/_plain.md), above the baseline:\n${files
-					.flatMap((f) => report(root, f, over[f] as Finding[]))
-					.join("\n")}\nShorten the prose; --update only lowers the baseline`,
-			);
-			process.exit(EXIT_FOUND);
+	try {
+		if (process.argv.includes("--update")) {
+			await Bun.write(path, formatBaseline(await lowered(root, baseline)));
+		} else {
+			const { over, under } = await check(root, baseline);
+			for (const { file, count, baseline: limit } of under)
+				console.log(
+					`${file}: count ${count} is below its baseline ${limit}; run bun scripts/plain-english.ts --update`,
+				);
+			const files = Object.keys(over);
+			if (files.length) {
+				console.error(
+					`docs prose over the Plain English limits (.maestro/prompts/_plain.md), above the baseline:\n${files
+						.flatMap((f) => report(root, f, over[f] as Finding[]))
+						.join("\n")}\nShorten the prose; --update only lowers the baseline`,
+				);
+				process.exit(EXIT_FOUND);
+			}
 		}
+	} catch (e) {
+		console.error(
+			`${(e as Error).message}\nRun it in a git checkout, and make the path named reachable, readable and writable`,
+		);
+		process.exit(EXIT_FAILED);
 	}
 }

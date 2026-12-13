@@ -701,7 +701,6 @@ function settleRow(
 	);
 }
 
-/** Settles a `running` concert whose process is gone, with its running instances. A second call does nothing. */
 /**
  * Keeps `bytes` as the disk concert `id` holds.
  * @throws Error when the record holds no concert `id`.

@@ -2023,7 +2023,6 @@ async function heldConcert(
 	return { dir, concert, record, request };
 }
 
-/** What `write` throws, `undefined` when it throws nothing. */
 /** A pattern a message matches when it carries every one of `words`, in any order. */
 const carries = (...words: string[]) =>
 	new RegExp(words.map((word) => `(?=[\\s\\S]*${word})`).join(""));
