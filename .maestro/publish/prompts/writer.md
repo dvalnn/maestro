@@ -36,8 +36,9 @@ The spec picks the form:
 - **Direct**, any other spec, such as one opening with `#### Brief` or a hand brief opening with `Slice:`. No spec gate
   ran, so the body shows the calls the builder made.
 
-When `review` is attached, the Requirements fold takes met and not met from it, and **Built** answers no part as done
-that it found unmet. Without it, the fold takes them from the patches' tests.
+When `review` is attached, the Requirements fold takes met and not met from it. **Built** answers no part as done that
+it found unmet: that part reads `Not met: <the requirement>. <what the review found>.`, on a line of its own, in place
+of what holds. Without `review`, the fold takes met and not met from the patches' tests.
 
 A `## map` or `## overrules` section does not pick the form; Evidence and Requirements apply it.
 
@@ -56,7 +57,7 @@ Specced:
 
 <!-- evidence: P1 -->
 
-<each further part the same, in Asked's order>
+<each further part the same, in Asked's order, as a paragraph with no label of its own>
 
 **Your call:** <only when a drift needs the owner to choose: the drift, with its file:line, then the question. One per
 paragraph>
@@ -85,11 +86,13 @@ go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the 
 
 ## Verdict
 
-- **Built** answers each part of Asked, one outcome it names, its "so that" included. Say in two sentences at most what
-  now holds for that part. Then show it: a placed marker, a test by file and case, or the code that meets it. List
-  nothing the change kept or left alone, unless a part of Asked is that it stays. A part nothing measured reads
-  `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. When the spec's By hand has a
-  run for the part, and only then, the why is `No lane can reach it; run it by hand:`, then its marker.
+- **Built** answers each part of Asked under one `**Built:**` label, each further part a paragraph of its own. It
+  answers one outcome each part names, its "so that" included. Say in two sentences at most what now holds for that
+  part. Then show it: a placed marker, a test by file and case, or the code that meets it. List nothing the change kept
+  or left alone, unless a part of Asked is that it stays.
+- A part nothing measured reads `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own.
+  When the spec's By hand has a run for the part, and only then, the why is `No lane can reach it; run it by hand:`,
+  then its marker.
 - Never drop a part nobody measured, nor answer it with evidence that shows something less. Built gives no requirement
   count: the Requirements fold's summary does.
 - **Your call** is a drift the owner must choose on. Examples: a requirement met otherwise than written, a decision
