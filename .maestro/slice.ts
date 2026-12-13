@@ -5,6 +5,7 @@ import {
 	buildChange,
 	fixUntilClean,
 	linesOf,
+	type Owed,
 	type Upheld,
 } from "@maestro/classics";
 import { changeset, commits } from "@maestro/host-repo-sdk";
@@ -33,6 +34,9 @@ const NOTHING_CHANGED = "the slice changed nothing";
 
 /** A finding a round upheld. */
 type Held = ValueOf<typeof Upheld>;
+
+/** A finding held for the owner. */
+type Owner = ValueOf<typeof Owed>;
 
 const NO_FINDINGS = "None.";
 
@@ -66,12 +70,22 @@ const isHeld = (path: string) =>
 
 const NO_REVIEW_NOTICE = "Draft: no lens delivered a review of this change.";
 
-/** The draft notice's line for each reason `upheld`, `held` or an `unreviewed` change gives, none when none does. */
-const noticeLines = (upheld: number, held: string[], unreviewed: boolean) => [
+/** The draft notice's line for each reason `upheld`, `owner`, `held` or an `unreviewed` change gives, none when none does. */
+const noticeLines = (
+	upheld: number,
+	owner: Owner[],
+	held: string[],
+	unreviewed: boolean,
+) => [
 	...(unreviewed ? [NO_REVIEW_NOTICE] : []),
 	...(upheld
 		? [
 				`Draft: ${upheld} ${upheld === 1 ? "finding remains" : "findings remain"} upheld after the last fix round; see Findings.`,
+			]
+		: []),
+	...(owner.length
+		? [
+				`Draft: the owner must rule on ${owner.map((o) => `${o.finding} (${o.needs})`).join("; ")}.`,
 			]
 		: []),
 	...(held.length
@@ -88,7 +102,7 @@ const noticeLines = (upheld: number, held: string[], unreviewed: boolean) => [
  * criteria. `touched`
  * holds each path the patches touch, those of the PR `revised` included, sorted.
  * A rejection when the changeset holds no patch, so the slice settles `rejected`.
- * - `draft` is true when the last review's `delivered` is 0, findings remain upheld, or the patches, or those
+ * - `draft` is true when the last review's `delivered` is 0, findings remain upheld or need the `owner`, or the patches, or those
  *   of the PR `revised`, touch `docs/rulings.md` or `docs/adr/`.
  * - `notice` holds a line per reason, empty when `draft` is false.
  */
@@ -97,6 +111,7 @@ export function requirePatch(
 		changeset,
 		revised,
 		upheld,
+		owner,
 		delivered,
 		review,
 		tier,
@@ -106,6 +121,7 @@ export function requirePatch(
 		changeset: ArtifactRef;
 		revised?: ArtifactRef;
 		upheld: Held[];
+		owner: Owner[];
 		delivered: number;
 		review?: ArtifactRef;
 		tier?: string;
@@ -125,7 +141,7 @@ export function requirePatch(
 		]),
 	].sort();
 	const held = touched.filter(isHeld);
-	const lines = noticeLines(upheld.length, held, delivered === 0);
+	const lines = noticeLines(upheld.length, owner, held, delivered === 0);
 	const file = join(ctx.scratch, "upheld.md");
 	writeFileSync(file, upheldMarkdown(upheld));
 	const notice = join(ctx.scratch, "notice.md");
@@ -193,6 +209,7 @@ export const slice = composition(
 				changeset: changes,
 				revised: revises ? prPatches(revises) : undefined,
 				upheld: reviewed.out.upheld,
+				owner: reviewed.out.owner,
 				delivered: reviewed.out.delivered,
 				review,
 				tier,

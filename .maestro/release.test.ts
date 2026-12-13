@@ -389,6 +389,7 @@ const UPHELD = {
 		criteria: [],
 		upholds: ["correctness/F1"],
 		duplicates: [],
+		declines: [],
 	},
 };
 

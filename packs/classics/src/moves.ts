@@ -32,7 +32,10 @@ import SKEPTIC_GROUNDS from "./prompts/skeptic-grounds.md" with {
 import { builder, consolidator, skeptic } from "./seats";
 import {
 	Brief,
+	type Excused,
 	type Findings,
+	FixAnswers,
+	type Owed,
 	Tally,
 	TIERS,
 	type Tier,
@@ -86,7 +89,7 @@ export function challenge(
 	});
 }
 
-/** A builder fixing the findings `round` upheld, in a lane extending its lane and continuing its session. */
+/** A builder fixing the findings `round` upheld, in a lane extending its lane and continuing its session; it replies with its `answers`, one per finding. */
 export function fix(
 	round: { lane: Ref<string>; session: Ref<string>; upheld: Held },
 	spec: Ref<ArtifactRef>,
@@ -99,6 +102,7 @@ export function fix(
 		session: round.session,
 		checks,
 		relay: { upheld: round.upheld },
+		reply: { answers: FixAnswers },
 		attachments: {
 			spec: { artifact: spec, hint: "for what the change must do" },
 		},
@@ -118,11 +122,17 @@ const attachmentsOf = (patches: Ref<ArtifactRef>, spec: Ref<ArtifactRef>) => ({
 export type Reads = {
 	/** The lane version under review. */
 	change: Ref<string>;
-	/** The previous round's findings, which a lens reads. */
+	/** The previous round's findings, which the lenses and the consolidator read and the tally keys on. */
 	earlier?: Held;
+	/** The fix seat's answers to the `earlier` findings, which the lenses and the consolidator read and the tally keys on. */
+	answers?: Ref<ValueOf<typeof FixAnswers>>;
+	/** The findings an earlier round's tally held for the owner, which the lenses and the consolidator read and the tally carries forward. */
+	owed?: Ref<ValueOf<typeof Owed>[]>;
+	/** The declines an earlier round's consolidator accepted, which the lenses and the consolidator read and the tally carries forward. */
+	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
 	attached: { patches: Attachment; spec: Attachment };
-	/** What a lens reads beside its lane: the `earlier` findings and the `brief`, when given. */
+	/** What a lens reads beside its lane: the `earlier` findings, the `answers`, the `owed`, the `excused` and the `brief`, when given. */
 	relay: Relays;
 	/** What every review seat reads beside its lane: the `brief`, when given. */
 	common: Relays;
@@ -133,17 +143,23 @@ export function reviewReads(review: {
 	change: Ref<string>;
 	spec: Ref<ArtifactRef>;
 	earlier?: Held;
+	answers?: Ref<ValueOf<typeof FixAnswers>>;
+	owed?: Ref<ValueOf<typeof Owed>[]>;
+	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
 }): Reads {
-	const { change, spec, earlier, brief } = review;
+	const { change, spec, earlier, answers, owed, excused, brief } = review;
 	const patches = changeset(change, { label: "patches" }).out.changeset;
 	const common: Relays = brief ? { builder: brief } : {};
 	return {
 		change,
 		earlier,
+		answers,
+		owed,
+		excused,
 		brief,
 		attached: attachmentsOf(patches, spec),
-		relay: { upheld: earlier, ...common },
+		relay: { upheld: earlier, answers, owed, excused, ...common },
 		common,
 	};
 }
@@ -193,7 +209,8 @@ export function tally(
 		tier?: Ref<Tier>;
 	},
 ) {
-	const { change, earlier, brief, attached, common } = reads;
+	const { change, earlier, answers, owed, excused, brief, attached, common } =
+		reads;
 	const { label = "upheld" } = settles;
 	const uncounted = Object.keys(groups).filter(
 		(g) => groups[g]?.counts === false,
@@ -211,6 +228,8 @@ export function tally(
 			patches: attached.patches.artifact,
 			spec: attached.spec.artifact,
 			upheld: earlier,
+			owed,
+			excused,
 			builder: brief,
 			groups: Object.keys(groups),
 			...(uncounted.length && { uncounted }),
@@ -235,6 +254,10 @@ export function tally(
 				held: held.out.held,
 				verdict,
 				ruled,
+				earlier,
+				answers,
+				owed,
+				excused,
 				lensed: settles.lensed,
 				tier: settles.tier,
 				brief,
@@ -261,6 +284,10 @@ export function tally(
 			relay: {
 				findings: held.out.held,
 				unreviewed: held.out.unreviewed,
+				upheld: earlier,
+				answers,
+				owed,
+				excused,
 				...common,
 				checklist: settles.checklist,
 			},

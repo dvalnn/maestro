@@ -42,6 +42,9 @@ import { challenge, fix, reviewReads, tally } from "./moves";
 import { task } from "./prompt";
 import AGAIN from "./prompts/again.md" with { type: "text" };
 import CHECKLIST from "./prompts/checklist.md" with { type: "text" };
+import CONSOLIDATOR_AGAIN from "./prompts/consolidator-again.md" with {
+	type: "text",
+};
 import GATED from "./prompts/gated.md" with { type: "text" };
 import TIERED_STANDARDS from "./prompts/tiered-standards.md" with {
 	type: "text",
@@ -598,10 +601,19 @@ describe("panel", () => {
 		}));
 		expect(relays(ir, "panel/lenses/lens")).toEqual(["upheld", "builder"]);
 		expect(table(ir)).toContain(prompt);
+		const rules = (i: Ir) =>
+			(
+				i.nodes.find((n) => n.id === "panel/consolidator") as unknown as {
+					literals: { prompt: string };
+				}
+			).literals.prompt;
+		expect(rules(bare)).not.toContain(CONSOLIDATOR_AGAIN);
+		expect(rules(ir).startsWith(CONSOLIDATOR_AGAIN)).toBe(true);
 		expect(relays(ir, "panel/lenses/skeptic")).toEqual(["findings", "builder"]);
 		expect(relays(ir, "panel/consolidator")).toEqual([
 			"findings",
 			"unreviewed",
+			"upheld",
 			"builder",
 		]);
 	});
@@ -1007,7 +1019,7 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		);
 	});
 
-	test("loops while the review's tally is not ok, up to maxFixes, each round gating then reviewing", async () => {
+	test("loops while the tally is fixable, up to maxFixes, each round gating then reviewing", async () => {
 		const { out, code } = await maestro(["compose", file, "--json"]);
 		expect(code).toBe(0);
 		const { plan } = JSON.parse(out);
@@ -1017,7 +1029,7 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 			kind: "loop",
 			cardinality: { upTo: 3 },
 			tolerate: "rejected",
-			test: { port: { node: "fix_until_clean/fixes/fixes_not" } },
+			test: { port: { node: "fix_until_clean/fixes", port: "fixable" } },
 		});
 		// The last review's tier comes through the loop's result.
 		expect(Object.keys(node("fix_until_clean/fixes").out)).toContain("tier");
@@ -1034,15 +1046,47 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 				)
 				?.config.relay?.map((r: { name: string }) => r.name);
 		expect(lens("")).toEqual(["builder"]);
-		expect(lens("fixes/")).toEqual(["upheld", "builder"]);
-		expect(
-			edges.filter(
-				(e: { to: { node: string; port?: string } }) =>
-					e.to.node === "fix_until_clean/fixes/tiered_review/lens/lens" &&
-					e.to.port === "upheld",
-			),
-		).toMatchObject([
-			{ from: { node: "fix_until_clean/fixes", port: "upheld" } },
+		expect(lens("fixes/")).toEqual([
+			"upheld",
+			"answers",
+			"owed",
+			"excused",
+			"builder",
+		]);
+		const consolidator = (round: string) =>
+			nodes
+				.find(
+					(n: { id: string }) =>
+						n.id ===
+						`fix_until_clean/${round}tiered_review/consolidate/consolidator`,
+				)
+				?.config.relay?.map((r: { name: string }) => r.name);
+		expect(consolidator("")).not.toContain("upheld");
+		expect(consolidator("fixes/")).toEqual(
+			expect.arrayContaining(["upheld", "answers", "owed", "excused"]),
+		);
+		/** The nodes and ports that feed `port` of the `tiered_review` seats `to`, in the step's round. */
+		const feeding = (to: string, port: string) =>
+			edges
+				.filter(
+					(e: { to: { node: string; port?: string } }) =>
+						e.to.node === `fix_until_clean/fixes/tiered_review/${to}` &&
+						e.to.port === port,
+				)
+				.map((e: { from: { node: string; port: string } }) => e.from);
+		for (const seat of ["lens/lens", "consolidate/consolidator"])
+			for (const [port, from] of [
+				["upheld", "upheld"],
+				["owed", "owner"],
+				["excused", "excused"],
+			] as const)
+				expect(feeding(seat, port)).toMatchObject([
+					{ node: "fix_until_clean/fixes", port: from },
+				]);
+		expect(feeding("consolidate/consolidator", "answers")).toHaveLength(1);
+		// The held node numbers ids past every earlier key, owed ones included.
+		expect(feeding("heldOf", "owed")).toMatchObject([
+			{ node: "fix_until_clean/fixes", port: "owner" },
 		]);
 	});
 
@@ -1089,6 +1133,18 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		const ran = await fixes(Object.fromEntries(rounds));
 		expect(ran.code).toBe(3);
 		expect(ran.fixes).toHaveLength(3);
+	});
+
+	test("stops after the round whose fix answers out-of-reach to the only finding upheld", async () => {
+		const ran = await fixes({
+			"fix_until_clean/tiered_review/lens/lens/findings.json": [{ ...F1 }],
+			"fix_until_clean/tiered_review/lens/lens/verdict": "rejected F1",
+			"fix_until_clean/fixes/fix/answers.json": [
+				{ finding: "lens/F1", answer: "out-of-reach", why: "needs a ruling" },
+			],
+		});
+		expect(ran.code).toBe(3);
+		expect(ran.fixes).toHaveLength(1);
 	});
 });
 
@@ -1363,14 +1419,19 @@ describe("specOf", () => {
 test("resultOf rejects with the changeset and the upheld findings while any is upheld or no lens delivered", () => {
 	const changeset = { path: "out", hash: "h" } as never;
 	const upheld = [{ ...F1, lens: "correctness" }];
-	expect<unknown>(resultOf({ changeset, upheld: [], delivered: 1 })).toEqual({
-		changeset,
-		upheld: [],
-	});
-	expect<unknown>(resultOf({ changeset, upheld, delivered: 1 })).toEqual(
-		reject("1 upheld: correctness/F1", { changeset, upheld }),
-	);
-	expect<unknown>(resultOf({ changeset, upheld: [], delivered: 0 })).toEqual(
+	const owner = [{ finding: "spec/F2", needs: "the owner's ruling" }];
+	expect<unknown>(
+		resultOf({ changeset, upheld: [], owner: [], delivered: 1 }),
+	).toEqual({ changeset, upheld: [] });
+	expect<unknown>(
+		resultOf({ changeset, upheld, owner: [], delivered: 1 }),
+	).toEqual(reject("1 upheld: correctness/F1", { changeset, upheld }));
+	expect<unknown>(
+		resultOf({ changeset, upheld: [], owner, delivered: 1 }),
+	).toEqual(reject("needs the owner: spec/F2", { changeset, upheld: [] }));
+	expect<unknown>(
+		resultOf({ changeset, upheld: [], owner: [], delivered: 0 }),
+	).toEqual(
 		reject("no lens that counts delivered a review", { changeset, upheld: [] }),
 	);
 });
@@ -1392,9 +1453,18 @@ describe("heldOf", () => {
 		known?: string[];
 	};
 	/** `heldOf` over `groups`, in the order given, those in `uncounted` not counting toward `delivered`. */
-	const held = (groups: Record<string, Group>, uncounted?: string[]) =>
+	const held = (
+		groups: Record<string, Group>,
+		uncounted?: string[],
+		upheld?: Parameters<typeof heldOf>[0]["upheld"],
+		owed?: Parameters<typeof heldOf>[0]["owed"],
+		excused?: Parameters<typeof heldOf>[0]["excused"],
+	) =>
 		heldOf({
 			...reads,
+			...(upheld && { upheld }),
+			...(owed && { owed }),
+			...(excused && { excused }),
 			groups: Object.keys(groups),
 			...(uncounted && { uncounted }),
 			...Object.fromEntries(
@@ -1416,6 +1486,47 @@ describe("heldOf", () => {
 			"correctness/F3",
 		]);
 		expect(kept.every((f) => f.why === undefined)).toBe(true);
+	});
+
+	test("prefixes each id with its round, one past the highest earlier id's, a plain id being round 1", () => {
+		const lenses = (
+			upheld?: { id: string }[],
+			owed: string[] = [],
+			excused: string[] = [],
+		) =>
+			idsOf(
+				held(
+					{
+						lenses: {
+							results: [
+								ok({
+									lens: { findings: found },
+									skeptic: { rulings: rulings("F2") },
+								}),
+								rejected({ findings: [F1] }),
+							],
+							names: ["correctness", "spec"],
+						},
+					},
+					undefined,
+					upheld?.map((f) => ({ ...F1, ...f, lens: "correctness" })),
+					owed.map((finding) => ({ finding, needs: "a ruling" })),
+					excused.map((finding) => ({ finding, why: "the spec says so" })),
+				).held,
+			);
+		expect(lenses()).toEqual(["correctness/F2", "spec/F1"]);
+		for (const [earlier, owed, excused, round] of [
+			[[], [], [], 2],
+			[[{ id: "F1" }], [], [], 2],
+			[[{ id: "F1" }, { id: "R2-F3" }], [], [], 3],
+			// An owed or excused key from round 2 keeps round 3's ids apart from it.
+			[[{ id: "F1" }], ["correctness/R2-F1"], [], 3],
+			[[{ id: "F1" }], [], ["correctness/R2-F1"], 3],
+		] as const)
+			expect(lenses([...earlier], [...owed], [...excused])).toEqual([
+				`correctness/R${round}-F2`,
+				`spec/R${round}-F1`,
+			]);
 	});
 
 	test("holds the findings its skeptic's rulings hold, each with that why", () => {
@@ -1500,6 +1611,7 @@ describe("tallyOf", () => {
 		criteria: [],
 		upholds,
 		duplicates: [],
+		declines: [],
 	});
 	const ctx = () => ({ scratch: mkdtempSync(join(root, "tally-")) }) as never;
 
@@ -1508,11 +1620,17 @@ describe("tallyOf", () => {
 			reject("3 upheld: correctness/F1, correctness/F2, correctness/F3", {
 				...carried,
 				upheld: heldAll,
+				owner: [],
+				excused: [],
+				fixable: true,
 			}),
 		);
 		expect(tallyOf({ ...carried, held: [] }, ctx())).toEqual({
 			...carried,
 			upheld: [],
+			owner: [],
+			excused: [],
+			fixable: false,
 		});
 	});
 
@@ -1552,6 +1670,7 @@ describe("tallyOf", () => {
 						],
 						upholds: upholds.map((id) => `correctness/${id}`),
 						duplicates: [],
+						declines: [],
 					},
 				},
 				ctx(),
@@ -1571,6 +1690,7 @@ describe("tallyOf", () => {
 			criteria: [{ id: "C1", met: true, evidence: "tests pass", shownBy: [] }],
 			upholds: [],
 			duplicates: [],
+			declines: [],
 		};
 		expect(
 			tallyOf({ ...carried, held: heldAll, verdict: ruling }, ctx()),
@@ -1654,6 +1774,7 @@ describe("tallyOf", () => {
 				{ finding: "standards/F7", of: "correctness/F2" },
 				{ finding: "spec/F9", of: "correctness/F2" },
 			],
+			declines: [],
 		};
 		const out = tallyOf(
 			{
@@ -1725,6 +1846,7 @@ describe("tallyOf", () => {
 					criteria: [{ id: "C1", met: true, evidence: "ok", shownBy: [] }],
 					upholds: [],
 					duplicates: [],
+					declines: [],
 				},
 			},
 			ctx(),
@@ -1741,6 +1863,9 @@ describe("tallyOf", () => {
 				review: expect.any(String),
 				verdict: verdict(),
 				delivered: 0,
+				owner: [],
+				excused: [],
+				fixable: true,
 			}),
 		);
 		expect(tallyOf({ ...clean, delivered: 1 }, ctx())).toMatchObject({
@@ -1755,10 +1880,210 @@ describe("tallyOf", () => {
 			...carried,
 			upheld: [],
 			brief,
+			owner: [],
+			excused: [],
+			fixable: false,
 		});
 		expect(tallyOf({ ...carried, held: heldAll, brief }, ctx())).toMatchObject({
 			outcome: "rejected",
 			outputs: { brief },
+		});
+	});
+
+	const earlierOf = (...ids: string[]) =>
+		ids.map((id) => ({ ...F1, id, lens: "correctness" }));
+	const answer = (finding: string, kind: string, why: string) => ({
+		finding,
+		answer: kind as "fixed",
+		why,
+	});
+	const decline = (finding: string, accepted: boolean, why: string) => ({
+		finding,
+		accepted,
+		why,
+	});
+	type Settled = {
+		outcome: string;
+		reason: string;
+		outputs: {
+			review: string;
+			upheld: { id: string; lens: string }[];
+			owner: { finding: string }[];
+			excused: { finding: string; why: string }[];
+			fixable: boolean;
+		};
+	};
+	const itemOf = (key: string, why?: string) => [
+		`- **${key}** at \`${F1.where}\`: ${F1.issue}`,
+		`  - Cites: ${F1.cites}`,
+		...(why ? [`  - Why: ${why}`] : []),
+	];
+
+	test("rules on declines of earlier findings: an accepted one drops no new finding, a rejected one upholds the earlier finding once, with or without a re-raise, and an answer to no earlier finding is ignored", () => {
+		const out = tallyOf(
+			{
+				...carried,
+				earlier: earlierOf("F1", "F2", "F3", "F5", "F6", "F7", "F8"),
+				// Round 2: F2's and F1's re-raises number from F1 again.
+				held: earlierOf("R2-F1", "R2-F2", "R2-F3"),
+				owed: [{ finding: "correctness/F7", needs: "a tool the run lacks" }],
+				excused: [
+					{ finding: "correctness/F0", why: "an earlier round" },
+					{ finding: "correctness/F1", why: "an earlier round" },
+				],
+				answers: [
+					answer("correctness/F1", "declined", "the spec says so"),
+					answer("correctness/F2", "declined", "weak"),
+					answer("correctness/F3", "out-of-reach", "the owner's ruling"),
+					answer("correctness/F5", "fixed", "renamed"),
+					answer("correctness/F6", "declined", "no such line"),
+					answer("correctness/F8", "declined", "the code shows it"),
+					answer("correctness/F7", "out-of-reach", "a tool the run lacks"),
+					answer("correctness/F3", "out-of-reach", "asked twice"),
+					answer("correctness/F2", "out-of-reach", "declined first"),
+					answer("F1", "out-of-reach", "names no lens"),
+					answer("spec/F9", "declined", "the spec forbids it"),
+				],
+				verdict: {
+					criteria: [],
+					upholds: ["correctness/R2-F1", "correctness/R2-F2"],
+					duplicates: [{ finding: "correctness/R2-F2", of: "correctness/F2" }],
+					declines: [
+						decline("correctness/F1", true, "the spec line holds"),
+						decline("correctness/F2", false, "the line does not cover it"),
+						decline("correctness/F5", true, "never declined"),
+						decline("correctness/F1", false, "ruled twice"),
+						decline("correctness/F6", false, "cites nothing"),
+						decline("correctness/F8", true, "the code checks out"),
+						decline("spec/F9", true, "the spec forbids it"),
+					],
+				},
+			},
+			ctx(),
+		) as Settled;
+		expect(out.reason).toBe(
+			"3 upheld: correctness/F2, correctness/F6, correctness/R2-F1; needs the owner: correctness/F7, correctness/F3",
+		);
+		expect(out.outputs.upheld.map((f) => f.id)).toEqual(["F2", "F6", "R2-F1"]);
+		expect(out.outputs.fixable).toBe(true);
+		expect(out.outputs.owner.map((o) => o.finding)).toEqual([
+			"correctness/F7",
+			"correctness/F3",
+		]);
+		// The excused given are carried once, and each decline accepted this round joins them.
+		expect(out.outputs.excused).toEqual([
+			{ finding: "correctness/F0", why: "an earlier round" },
+			{ finding: "correctness/F1", why: "an earlier round" },
+			{ finding: "correctness/F8", why: "the code checks out" },
+		]);
+		expect(readFileSync(out.outputs.review, "utf8")).toBe(
+			[
+				"## Upheld",
+				"",
+				...itemOf(
+					"correctness/F2",
+					"Decline rejected: the line does not cover it",
+				),
+				...itemOf("correctness/F6", "Decline rejected: cites nothing"),
+				...itemOf("correctness/R2-F1"),
+				"",
+				"## Declined",
+				"",
+				"- **correctness/F1**: the spec says so",
+				"  - Accepted: the spec line holds",
+				"- **correctness/F2**: weak",
+				"  - Rejected: the line does not cover it",
+				"- **correctness/F6**: no such line",
+				"  - Rejected: cites nothing",
+				"- **correctness/F8**: the code shows it",
+				"  - Accepted: the code checks out",
+				"",
+				"## Duplicates",
+				"",
+				`- **correctness/R2-F2** at \`${F1.where}\`: ${F1.issue}`,
+				"  - Duplicate of: correctness/F2",
+				"",
+				"## Needs the owner",
+				"",
+				"- **correctness/F7**: a tool the run lacks",
+				"- **correctness/F3**: the owner's ruling",
+				"",
+			].join("\n"),
+		);
+	});
+
+	test("a decline no verdict rules on upholds the earlier finding again, with no verdict or one that omits it", () => {
+		const base = {
+			...carried,
+			earlier: earlierOf("F1"),
+			held: [],
+			answers: [answer("correctness/F1", "declined", "the spec says so")],
+		};
+		const omitted = tallyOf({ ...base, verdict: verdict() }, ctx()) as Settled;
+		const bare = tallyOf(base, ctx()) as Settled;
+		for (const out of [omitted, bare])
+			expect(out).toMatchObject({
+				outcome: "rejected",
+				reason: "1 upheld: correctness/F1",
+				outputs: { fixable: true },
+			});
+		expect(readFileSync(omitted.outputs.review, "utf8")).toContain(
+			"  - Rejected: the consolidator ruled nothing on it",
+		);
+		expect(bare.outputs.upheld).toMatchObject([
+			{ why: "Decline rejected: no consolidator ruled on it" },
+		]);
+	});
+
+	test("a new bug numbered as an out-of-reach finding stays upheld and the round fixable; with none new, the loop stops", () => {
+		const base = {
+			...carried,
+			earlier: earlierOf("F1"),
+			answers: [answer("correctness/F1", "out-of-reach", "a ruling")],
+		};
+		const unmet = {
+			id: "C1",
+			met: false,
+			evidence: "no",
+			shownBy: [],
+		};
+		const bug = tallyOf(
+			{
+				...base,
+				held: earlierOf("R2-F1"),
+				verdict: { ...verdict("correctness/R2-F1"), criteria: [unmet] },
+			},
+			ctx(),
+		) as Settled;
+		expect(bug.outputs).toMatchObject({
+			upheld: [
+				{ lens: "correctness", id: "R2-F1" },
+				{ lens: "consolidator", id: "R2-C1" },
+			],
+			owner: [{ finding: "correctness/F1" }],
+			fixable: true,
+		});
+		const stuck = tallyOf({ ...base, held: [], verdict: verdict() }, ctx());
+		expect(stuck).toMatchObject({
+			outcome: "rejected",
+			reason: "needs the owner: correctness/F1",
+			outputs: { upheld: [], fixable: false },
+		});
+		// A criterion the out-of-reach finding shows is not raised as the consolidator's own.
+		const shown = tallyOf(
+			{
+				...base,
+				held: [],
+				verdict: {
+					...verdict(),
+					criteria: [{ ...unmet, shownBy: ["correctness/F1"] }],
+				},
+			},
+			ctx(),
+		);
+		expect(shown).toMatchObject({
+			outcome: "rejected",
+			outputs: { upheld: [], fixable: false },
 		});
 	});
 });
@@ -2197,6 +2522,14 @@ describe("tiered_review", () => {
 			[behaviour, standards].filter((lead) => !lead?.startsWith(AGAIN)),
 		).toEqual([]);
 		expect(relays(again)).toEqual(SEATS.map(() => ["upheld"]));
+		const prompt = (ir: Ir) =>
+			(
+				node(ir, "tiered_review/consolidate/consolidator") as unknown as {
+					literals: { prompt: string };
+				}
+			).literals.prompt;
+		expect(prompt(bare)).not.toContain(CONSOLIDATOR_AGAIN);
+		expect(prompt(again).startsWith(CONSOLIDATOR_AGAIN)).toBe(true);
 	});
 
 	test("gated runs every lens under no checks and ends the selector's behaviour lead with gated.md", () => {
@@ -2363,6 +2696,7 @@ describe("review_change", () => {
 				criteria: [{ id: "C1", met: true, evidence: "ok" }],
 				upholds: [],
 				duplicates: [],
+				declines: [],
 			}),
 		);
 		const ran = await performed(XLARGE, outputs);

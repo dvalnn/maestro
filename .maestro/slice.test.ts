@@ -343,10 +343,13 @@ test("requirePatch returns a changeset that holds a patch, the spec and the brie
 		upheld: Parameters<typeof requirePatch>[0]["upheld"] = [],
 		delivered = 1,
 	) =>
-		requirePatch({ changeset: ref, upheld, delivered, review, spec, brief }, {
-			path: () => dir,
-			scratch: ctx,
-		} as unknown as CodeContext);
+		requirePatch(
+			{ changeset: ref, upheld, owner: [], delivered, review, spec, brief },
+			{
+				path: () => dir,
+				scratch: ctx,
+			} as unknown as CodeContext,
+		);
 	const patched = made("base", "0001.patch");
 	expect(run(patched)).toEqual({
 		changeset: ref,
@@ -366,7 +369,7 @@ test("requirePatch returns a changeset that holds a patch, the spec and the brie
 	});
 	// A review no consolidator ruled leaves an empty file.
 	const unruled = requirePatch(
-		{ changeset: ref, upheld: [], delivered: 1, spec },
+		{ changeset: ref, upheld: [], owner: [], delivered: 1, spec },
 		{ path: () => patched, scratch: ctx } as unknown as CodeContext,
 	);
 	expect(unruled).toMatchObject({ review: join(ctx, "review.md") });
@@ -405,6 +408,7 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 		upheld: Parameters<typeof requirePatch>[0]["upheld"],
 		delivered = 1,
 		revised?: string,
+		owner: Parameters<typeof requirePatch>[0]["owner"] = [],
 	) => {
 		const mail = (diffs: string) =>
 			`From ${"a".repeat(40)} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n---\n${diffs}-- \n2.43.0\n`;
@@ -417,6 +421,7 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 				changeset: { path: "c", contentHash: "sha256:0" },
 				...(revised && { revised: { path: "r", contentHash: "sha256:1" } }),
 				upheld,
+				owner,
 				delivered,
 				spec: none,
 			},
@@ -476,6 +481,16 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 	).toBe(
 		"Draft: 1 finding remains upheld after the last fix round; see Findings.\nDraft: this change edits `docs/adr/0001.md`, which the owner holds.\n",
 	);
+	// An owner-only run leaves no finding upheld and is still a draft.
+	expect(
+		run(touching("src/a.ts"), [], 1, undefined, [
+			{ finding: "lens/F1", needs: "a ruling" },
+			{ finding: "lens/F2", needs: "a tool" },
+		]),
+	).toEqual([
+		true,
+		"Draft: the owner must rule on lens/F1 (a ruling); lens/F2 (a tool).\n",
+	]);
 });
 
 test.each(["low", "medium", "high"])(

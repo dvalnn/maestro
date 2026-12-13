@@ -16,9 +16,12 @@ import { linesOf } from "./patch";
 import { task } from "./prompt";
 import {
 	type Brief,
+	type Owed as Debt,
 	type Findings,
+	type FixAnswers,
 	type Half,
 	type Overrules,
+	type Excused as Pardon,
 	type Tally as Ports,
 	type Rulings,
 	SEAT_TIERS,
@@ -84,6 +87,8 @@ export function briefOf({ report }: { report: Report }): {
 
 type Found = ValueOf<typeof Findings>;
 type Held = ValueOf<typeof Upheld>;
+type Owed = ValueOf<typeof Debt>;
+type Excused = ValueOf<typeof Pardon>;
 
 /** What one member of a review panel delivers: its lens's findings, with its skeptic's rulings when it has a skeptic. */
 export type Member =
@@ -93,13 +98,43 @@ export type Member =
 	  }
 	| { findings: Found };
 
-/** The findings of `member`, each held by `lens` with its skeptic's why, or every one without a why when no skeptic ruled. */
-function heldBy(lens: string, member: Member, ok: boolean): Held[] {
+/**
+ * The id prefix of the round that reviews after `earlier`, the findings the round before upheld: none without
+ * `earlier`, else `R<n>-`, one round past the highest `R<n>-` an earlier id, an `owed` key or an `excused` key carries, a
+ * plain id being round 1.
+ * Lenses number from `F1` each round, so the prefix keeps this round's `<lens>/<id>` apart from every earlier one.
+ */
+const roundPrefix = (
+	earlier?: Held[],
+	owed: Owed[] = [],
+	excused: Excused[] = [],
+) =>
+	earlier === undefined
+		? ""
+		: `R${
+				Math.max(
+					1,
+					...earlier.map((f) => Number(/^R(\d+)-/.exec(f.id)?.[1] ?? 1)),
+					...[...owed, ...excused].map((o) =>
+						Number(/\/R(\d+)-/.exec(o.finding)?.[1] ?? 1),
+					),
+				) + 1
+			}-`;
+
+/** The findings of `member`, each held by `lens` under its id behind `prefix`, with its skeptic's why, or every one without a why when no skeptic ruled. */
+function heldBy(
+	lens: string,
+	member: Member,
+	ok: boolean,
+	prefix: string,
+): Held[] {
 	if (!("lens" in member))
-		return ok ? [] : member.findings.map((f) => ({ ...f, lens }));
+		return ok
+			? []
+			: member.findings.map((f) => ({ ...f, id: prefix + f.id, lens }));
 	return member.lens.findings.flatMap((f) => {
 		const ruling = member.skeptic.rulings.find((r) => r.id === f.id && r.holds);
-		return ruling ? [{ ...f, lens, why: ruling.why }] : [];
+		return ruling ? [{ ...f, id: prefix + f.id, lens, why: ruling.why }] : [];
 	});
 }
 
@@ -121,6 +156,7 @@ type Unreviewed = { lens: string; reason: string };
 function heldIn(
 	results: Settled<Member>[],
 	names: readonly string[],
+	prefix: string,
 	known?: readonly string[],
 ): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
 	const held: Held[] = [];
@@ -135,7 +171,7 @@ function heldIn(
 		}
 		if (result.value !== undefined) {
 			delivered++;
-			held.push(...heldBy(lens, result.value, result.outcome === "ok"));
+			held.push(...heldBy(lens, result.value, result.outcome === "ok", prefix));
 		} else
 			unreviewed.push({
 				lens,
@@ -152,8 +188,10 @@ function heldIn(
  *   names a member may take as `gKnown`.
  * - A member with a skeptic holds the findings its skeptic's rulings hold, each with that `why`; one without holds every
  *   finding, with no `why`, unless its lens settled ok.
- * - A skipped member holds none and counts as delivered. `patches`, `spec`, `upheld` and `builder` are unread, there so
- *   the node does not run while any input its lenses read is unavailable.
+ * - A skipped member holds none and counts as delivered. `patches`, `spec` and `builder` are unread, there so the node
+ *   does not run while any input its lenses read is unavailable.
+ * - `upheld`, the previous round's findings, when given, sets the round with the `owed` and `excused` keys: each finding's id takes
+ *   the prefix `R<n>-` of the round, so its `<lens>/<id>` never equals one of an earlier round.
  * - One that delivered nothing, a failed skeptic included, is `unreviewed` with its reason: its whole lens is.
  * @throws Error when a member is named outside its group's `gKnown`, when given.
  */
@@ -161,6 +199,8 @@ export function heldOf(inputs: {
 	patches: ArtifactRef;
 	spec: ArtifactRef;
 	upheld?: Held[];
+	owed?: Owed[];
+	excused?: Excused[];
 	builder?: ValueOf<typeof Brief>;
 	groups: string[];
 	uncounted?: string[];
@@ -168,11 +208,13 @@ export function heldOf(inputs: {
 	[names: `${string}Names`]: string[];
 	[known: `${string}Known`]: string[];
 }): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
+	const prefix = roundPrefix(inputs.upheld, inputs.owed, inputs.excused);
 	const per = inputs.groups.map((g) => ({
 		group: g,
 		...heldIn(
 			inputs[`${g}Results`] ?? [],
 			inputs[`${g}Names`] ?? [],
+			prefix,
 			inputs[`${g}Known`],
 		),
 	}));
@@ -207,13 +249,33 @@ type Args = {
 	tier?: Tier;
 	brief?: ValueOf<typeof Brief>;
 	delivered: number;
+	/** The findings the previous round upheld, which `answers` and the verdict's declines name. */
+	earlier?: Held[];
+	/** The fix seat's answers to the `earlier` findings; one that names none is ignored. */
+	answers?: Answer[];
+	/** The findings the previous round's tally held for the owner. */
+	owed?: Owed[];
+	/** The declines an earlier round's consolidator accepted, each with its why, which the tally carries forward. */
+	excused?: Excused[];
 };
 
-/** Rejects with `reason`, naming `upheld` by default, and `outputs` as the rejection's outputs. */
+/** The reason a review rejects: the `upheld` findings, then the `owner` ones, each part left out when none. */
+const reasonOf = (upheld: Held[], owner: Owed[]) =>
+	[
+		upheld.length &&
+			`${upheld.length} upheld: ${upheld.map((f) => `${f.lens}/${f.id}`).join(", ")}`,
+		owner.length &&
+			`needs the owner: ${owner.map((o) => o.finding).join(", ")}`,
+	]
+		.filter(Boolean)
+		.join("; ");
+
+/** Rejects with `reason`, naming `upheld` and `owner` by default, and `outputs` as the rejection's outputs. */
 const rejection = <O>(
 	upheld: Held[],
 	outputs: O,
-	reason = `${upheld.length} upheld: ${upheld.map((f) => `${f.lens}/${f.id}`).join(", ")}`,
+	owner: Owed[] = [],
+	reason = reasonOf(upheld, owner),
 ): Required<Rejection<O>> => ({ ...reject(reason, outputs), outputs });
 
 /** The reason a review rejects when no lens that counts delivered one. */
@@ -227,20 +289,52 @@ type Criterion = ValueOf<typeof Verdict>["criteria"][number];
 /** The `<lens>/<id>` of `finding`. */
 const keyOf = (finding: Held) => `${finding.lens}/${finding.id}`;
 
-/** Whether `criterion` names, as showing it, a finding of `kept`, the keys of the held findings upheld. */
-const isShown = (criterion: Criterion, kept: ReadonlySet<string>) =>
-	criterion.shownBy.some((id) => kept.has(id));
+type Answer = ValueOf<typeof FixAnswers>[number];
 
-/** Each criterion of `verdict` ruled not met and shown by no upheld finding, as a finding of the consolidator citing the spec. */
+/** A consolidator's ruling on a decline, with the reason the fix seat gave. */
+type Decline = {
+	finding: string;
+	accepted: boolean;
+	why: string;
+	reason: string;
+};
+
+/** The declines `answers` holds, each with `rulings`' ruling on it, rejected when it has none. */
+const declinesOf = (
+	answers: Answer[],
+	rulings?: ValueOf<typeof Verdict>["declines"],
+): Decline[] =>
+	answers
+		.filter((a) => a.answer === "declined")
+		.map((a) => {
+			const ruling = rulings?.find((d) => d.finding === a.finding);
+			return {
+				finding: a.finding,
+				accepted: ruling?.accepted ?? false,
+				why:
+					ruling?.why ??
+					(rulings
+						? "the consolidator ruled nothing on it"
+						: "no consolidator ruled on it"),
+				reason: a.why,
+			};
+		});
+
+/** Whether `criterion` names, as showing it, a finding of `shows`, the keys of the findings upheld or held for the owner. */
+const isShown = (criterion: Criterion, shows: ReadonlySet<string>) =>
+	criterion.shownBy.some((id) => shows.has(id));
+
+/** Each criterion of `verdict` ruled not met and shown by no upheld finding nor one held for the owner, as a finding of the consolidator citing the spec, its id behind `prefix`. */
 const unmetOf = (
 	verdict: ValueOf<typeof Verdict>,
-	kept: ReadonlySet<string>,
+	shows: ReadonlySet<string>,
+	prefix: string,
 ): Held[] =>
 	verdict.criteria
-		.filter((c) => !c.met && !isShown(c, kept))
+		.filter((c) => !c.met && !isShown(c, shows))
 		.map((c) => ({
 			lens: CONSOLIDATOR,
-			id: c.id,
+			id: prefix + c.id,
 			where: `spec ${c.id}`,
 			issue: c.evidence,
 			cites: `spec ${c.id}`,
@@ -264,26 +358,47 @@ const duplicateItems = (held: Held[], verdict: ValueOf<typeof Verdict>) =>
 			: [];
 	});
 
-/** The review of `verdict` as Markdown: the `upheld` findings, the findings merged into them, the criteria an upheld finding shows, then those it rules met. Empty sections are left out. */
+/** Each of `declines` as a list item: the fixer's reason, then the consolidator's why, as accepted or rejected. */
+const declinedItems = (declines: Decline[]) =>
+	declines.map(
+		(d) =>
+			`- **${d.finding}**: ${d.reason}\n  - ${d.accepted ? "Accepted" : "Rejected"}: ${d.why}`,
+	);
+
+/** Each of `owner` as a list item: what it needs. */
+const ownerItems = (owner: Owed[]) =>
+	owner.map((o) => `- **${o.finding}**: ${o.needs}`);
+
+/** What a review's Markdown is rendered from. */
+type Review = {
+	upheld: Held[];
+	held: Held[];
+	verdict: ValueOf<typeof Verdict>;
+	/** The keys of the findings upheld or held for the owner, which show a criterion. */
+	shows: ReadonlySet<string>;
+	declines: Decline[];
+	owner: Owed[];
+};
+
+/** The review as Markdown: the `upheld` findings, the declines ruled on, the findings merged into upheld ones, the findings that need the owner, the criteria an upheld or owner finding shows, then those it rules met. Empty sections are left out. */
 function reviewOf(
-	upheld: Held[],
-	held: Held[],
-	verdict: ValueOf<typeof Verdict>,
-	kept: ReadonlySet<string>,
+	{ upheld, held, verdict, shows, declines, owner }: Review,
 	ctx: CodeContext,
 ): string {
 	const met = verdict.criteria
 		.filter((c) => c.met)
 		.map((c) => `- **${c.id}**: ${c.evidence}`);
 	const shown = verdict.criteria
-		.filter((c) => !c.met && isShown(c, kept))
+		.filter((c) => !c.met && isShown(c, shows))
 		.map(
 			(c) => `- **${c.id}**: ${c.evidence} (shown by ${c.shownBy.join(", ")})`,
 		);
 	const sections = (
 		[
 			["Upheld", upheldItems(upheld)],
+			["Declined", declinedItems(declines)],
 			["Duplicates", duplicateItems(held, verdict)],
+			["Needs the owner", ownerItems(owner)],
 			["Not met", shown],
 			["Met", met],
 		] as const
@@ -295,11 +410,24 @@ function reviewOf(
 	return file;
 }
 
+/** `owed`, then each of `answers` that is out-of-reach and that it does not already hold. */
+const ownerOf = (owed: Owed[], answers: Answer[]): Owed[] => [
+	...owed,
+	...answers
+		.filter(
+			(a) =>
+				a.answer === "out-of-reach" &&
+				!owed.some((o) => o.finding === a.finding),
+		)
+		.map((a) => ({ finding: a.finding, needs: a.why })),
+];
+
 /** The verdict of a review that rules on no criterion. */
 const NO_CRITERIA: ValueOf<typeof Verdict> = {
 	criteria: [],
 	upholds: [],
 	duplicates: [],
+	declines: [],
 };
 
 /** The verdict and session of a tally: those given, else the consolidator's in `ruled`, else, for the session, the lens's in `lensed`, else empty. */
@@ -316,68 +444,158 @@ function carriedOf(
 	};
 }
 
+/** `tally`, rejected when no lens delivered, or a finding is upheld or needs the `owner`. */
+function settled(
+	tally: Tally,
+	owner: Owed[],
+): Tally | Required<Rejection<Tally>> {
+	const { upheld, delivered } = tally;
+	if (delivered === 0) return rejection(upheld, tally, owner, NO_REVIEW);
+	if (upheld.length || owner.length) return rejection(upheld, tally, owner);
+	return tally;
+}
+
+/** The `earlier` finding of each of `declines` the consolidator rejects: it stands again under its earlier key, its why the rejection's. */
+const revivedOf = (declines: Decline[], earlier: Held[]): Held[] =>
+	declines.flatMap((d) => {
+		const f = earlier.find((e) => keyOf(e) === d.finding);
+		return !d.accepted && f
+			? [{ ...f, why: `Decline rejected: ${d.why}` }]
+			: [];
+	});
+
+/** The `revived` findings, then the `held` findings `verdict` upholds, less those it merges into an upheld one or a revived one. */
+function standingOf(
+	held: Held[],
+	verdict: ValueOf<typeof Verdict>,
+	revived: Held[],
+): Held[] {
+	const revivedKeys = revived.map(keyOf);
+	const merged = (key: string) =>
+		verdict.duplicates.some(
+			(d) =>
+				d.finding === key &&
+				(verdict.upholds.includes(d.of) || revivedKeys.includes(d.of)),
+		);
+	return [
+		...revived,
+		...held.filter((f) => {
+			const key = keyOf(f);
+			return verdict.upholds.includes(key) && !merged(key);
+		}),
+	];
+}
+
 /**
- * The review round's tally: the lane and session it carries, and the findings upheld.
+ * The review round's tally: the lane and session it carries, the findings upheld, and the findings held for the owner.
  * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
  * - With one, those held findings whose `<lens>/<id>` its `upholds` names, less each that `duplicates` merges into an
  *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
- *   rendered from it and the `verdict` itself.
+ *   rendered from it and the `verdict` itself. Its ids take the round's prefix, as the held findings' do.
+ * - A finding is never dropped for its key: the consolidator alone rules on a decline and on a re-raise.
+ * - Each finding `answers` has declined that the verdict rejects or rules nothing on, or that has no verdict, upholds
+ *   the `earlier` finding under its earlier key; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once.
  * - Given `ruled` with no ruling in it, every held finding stands and the `verdict` has no criteria.
+ * - An answer whose `finding` is no key of `earlier` is ignored.
+ * - Each finding is answered once, by the first answer `answers` gives it.
+ * - A revived finding's `why` is the consolidator's reason for rejecting its decline.
+ * - `owner` is `owed` and each finding `answers` gives out-of-reach, once. The `review` lists them under
+ *   `## Needs the owner`, and the declines it rules on under `## Declined`. A criterion an `owner` finding shows is not
+ *   raised as the consolidator's own.
+ * - `excused` is the `excused` given and each decline the verdict accepts, once. Seats are told not to raise or uphold
+ *   them again.
  *
  * The session carried is `session`, else the consolidator's, else the lens's, else empty. The `brief` and `tier` given ride
- * beside them. Rejects, with the tally as its outputs, while a finding is
- * upheld, and, whatever the verdict, when `delivered` is 0.
+ * beside them. `fixable` is true when `delivered` is 0 or a finding is upheld. Rejects, with the tally as its outputs,
+ * while a finding is upheld or needs the owner, and, whatever the verdict, when `delivered` is 0.
  */
 export function tallyOf(
-	{ lane, held, ruled, lensed, tier, brief, delivered, ...given }: Args,
+	{
+		lane,
+		held,
+		ruled,
+		lensed,
+		tier,
+		brief,
+		delivered,
+		earlier,
+		answers = [],
+		owed = [],
+		excused = [],
+		...given
+	}: Args,
 	ctx: CodeContext,
 ): Tally | Required<Rejection<Tally>> {
 	const { verdict, session } = carriedOf(given, ruled, lensed);
-	const merged = (key: string) =>
-		verdict?.duplicates.some(
-			(d) => d.finding === key && verdict.upholds.includes(d.of),
-		);
+	const previous = earlier ?? [];
+	const known = answers.filter(
+		(a, i) =>
+			previous.some((f) => keyOf(f) === a.finding) &&
+			answers.findIndex((o) => o.finding === a.finding) === i,
+	);
+	const declines = declinesOf(known, verdict?.declines);
+	const revived = revivedOf(declines, previous);
 	const stands = verdict
-		? held.filter(
-				(f) => verdict.upholds.includes(keyOf(f)) && !merged(keyOf(f)),
-			)
-		: held;
-	const kept = new Set(stands.map(keyOf));
-	const upheld = verdict ? [...stands, ...unmetOf(verdict, kept)] : held;
+		? standingOf(held, verdict, revived)
+		: [...revived, ...held];
+	const owner = ownerOf(owed, known);
+	const shows = new Set([...stands.map(keyOf), ...owner.map((o) => o.finding)]);
+	const upheld = verdict
+		? [
+				...stands,
+				...unmetOf(verdict, shows, roundPrefix(earlier, owed, excused)),
+			]
+		: stands;
 	const shown = verdict ?? (ruled && NO_CRITERIA);
 	const tally = {
 		lane,
 		session,
 		upheld,
 		...(shown && {
-			review: reviewOf(upheld, held, shown, kept, ctx),
+			review: reviewOf(
+				{ upheld, held, verdict: shown, shows, declines, owner },
+				ctx,
+			),
 			verdict: shown,
 		}),
 		...(brief && { brief }),
 		...(tier && { tier }),
 		delivered,
+		owner,
+		excused: [
+			...excused,
+			...declines
+				.filter(
+					(d) => d.accepted && !excused.some((e) => e.finding === d.finding),
+				)
+				.map((d) => ({ finding: d.finding, why: d.why })),
+		],
+		fixable: delivered === 0 || upheld.length > 0,
 	};
-	if (delivered === 0) return rejection(upheld, tally, NO_REVIEW);
-	if (upheld.length) return rejection(upheld, tally);
-	return tally;
+	return settled(tally, owner);
 }
 
 /**
  * The change's patch series and the findings still upheld on it.
- * Rejects, with both as outputs, while a finding is upheld, and when the last review's `delivered` is 0.
+ * Rejects, with both as outputs, while a finding is upheld or needs the `owner`, and when the last review's `delivered`
+ * is 0.
  */
 export function resultOf({
 	changeset,
 	upheld,
+	owner,
 	delivered,
 }: {
 	changeset: ArtifactRef;
 	upheld: Held[];
+	owner: Owed[];
 	delivered: number;
 }): Result | Required<Rejection<Result>> {
 	const result = { changeset, upheld };
-	if (delivered === 0) return rejection(upheld, result, NO_REVIEW);
-	return upheld.length ? rejection(upheld, result) : result;
+	if (delivered === 0) return rejection(upheld, result, owner, NO_REVIEW);
+	return upheld.length || owner.length
+		? rejection(upheld, result, owner)
+		: result;
 }
 
 /** The agent's `changeset` and its Markdown `reply`, unchanged, as one result. */

@@ -40,7 +40,10 @@ import {
 import {
 	atLeastOne,
 	Brief,
+	Excused,
+	FixAnswers,
 	type Half,
+	Owed,
 	PACK,
 	SEAT_TIERS,
 	SEATS,
@@ -121,6 +124,9 @@ export const tieredReview = composition(
 			spec: Markdown(),
 			session: Optional(Session),
 			earlier: Optional(List(Upheld)),
+			answers: Optional(FixAnswers),
+			owed: Optional(List(Owed)),
+			excused: Optional(List(Excused)),
 			brief: Optional(Brief),
 		},
 		params: {
@@ -159,7 +165,7 @@ export const tieredReview = composition(
 	},
 	(
 		{ tiny, small, medium, large, ignore, floor, grounds, checks, gated },
-		{ change, spec, session, earlier, brief },
+		{ change, spec, session, earlier, answers, owed, excused, brief },
 	) => {
 		if (!(tiny < small && small < medium && medium < large))
 			throw new BuildError({
@@ -168,7 +174,15 @@ export const tieredReview = composition(
 				hint: "Set classics.tiered_review.tiny below small, small below medium and medium below large",
 			});
 		// What every lens reads: the change, its patches and spec, and what it relays.
-		const reads = reviewReads({ change, spec, earlier, brief });
+		const reads = reviewReads({
+			change,
+			spec,
+			earlier,
+			answers,
+			owed,
+			excused,
+			brief,
+		});
 		const { attached, relay } = reads;
 		// The selector reads the patches and returns the tier, the seats it fills and each half's checklist.
 		const lead = lensLead(TIERED, { earlier: earlier !== undefined, gated });
@@ -234,7 +248,11 @@ export const tieredReview = composition(
 				crossLens: seat("crossLens", crossLens),
 			},
 			{
-				consolidator: TASKS.consolidator(false, grounds || undefined),
+				consolidator: TASKS.consolidator(
+					false,
+					grounds || undefined,
+					earlier !== undefined,
+				),
 				session,
 				checklist: selected.out.checklist,
 				consolidators: selected.out.consolidators,

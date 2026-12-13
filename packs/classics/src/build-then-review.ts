@@ -34,6 +34,7 @@ export const buildThenReview = composition(
 					tolerate: "rejected",
 				}).out.changeset,
 				upheld: reviewed.out.upheld,
+				owner: reviewed.out.owner,
 				delivered: reviewed.out.delivered,
 			},
 			out: { changeset: Dir(), upheld: List(Upheld) },

@@ -28,6 +28,9 @@ import TESTS from "./prompts/_tests.md" with { type: "text" };
 import AGAIN from "./prompts/again.md" with { type: "text" };
 import CHECKLIST from "./prompts/checklist.md" with { type: "text" };
 import CONSOLIDATOR from "./prompts/consolidator.md" with { type: "text" };
+import CONSOLIDATOR_AGAIN from "./prompts/consolidator-again.md" with {
+	type: "text",
+};
 import CONSOLIDATOR_GROUNDS from "./prompts/consolidator-grounds.md" with {
 	type: "text",
 };
@@ -98,11 +101,13 @@ export const TASKS = {
 		spec: lensTask(ROLES.spec, LENS_CHECKLISTS.spec),
 		tests: lensTask(ROLES.tests, LENS_CHECKLISTS.tests),
 	},
-	consolidator: (skeptics: boolean, grounds?: string) => {
+	consolidator: (skeptics: boolean, grounds?: string, earlier?: boolean) => {
 		const own = skeptics ? CONSOLIDATOR_SKEPTICS : CONSOLIDATOR;
-		return grounds === undefined
-			? own
-			: task(own, CONSOLIDATOR_GROUNDS, grounds);
+		return task(
+			...(earlier ? [CONSOLIDATOR_AGAIN] : []),
+			own,
+			...(grounds === undefined ? [] : [CONSOLIDATOR_GROUNDS, grounds]),
+		);
 	},
 };
 
@@ -214,7 +219,11 @@ export const panel = composition(
 		const items = names ?? Object.keys(lenses);
 		const settles = consolidate
 			? {
-					consolidator: TASKS.consolidator(skeptics, ground),
+					consolidator: TASKS.consolidator(
+						skeptics,
+						ground,
+						earlier !== undefined,
+					),
 					session,
 					checklist: consolidated,
 				}

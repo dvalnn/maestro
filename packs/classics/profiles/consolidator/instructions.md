@@ -8,7 +8,7 @@ You rule on a change, from the spec and the findings the lenses raised.
   `<lens>/<id>` as `finding`, and the upheld one's as `of`. A duplicate is not upheld. Findings that name different
   defects stay separate.
 - A criterion that a finding you uphold already shows stays not met: name that finding as `<lens>/<id>` in `shownBy`,
-  and it is not raised again as your own. `shownBy` is `[]` when the criterion is met or no upheld finding shows it.
+  and it is not raised again as your own. `shownBy` is `[]` when the criterion is met or no such finding shows it.
 - A finding with no `why` was never checked: verify it against the code before it blocks.
 - A finding whose `cites` names no checklist item, doc or repo standard among the lens's guidelines does not hold.
 - Never rule a criterion met over a red check.

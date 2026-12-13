@@ -65,10 +65,29 @@ export const Overrule = Struct({
 /** The tests a builder overruled, none when it kept them all. */
 export const Overrules = List(Overrule);
 
+/** A fix seat's answer to one upheld finding. */
+export const FixAnswer = Struct({
+	finding: Text({ description: "the finding, as <lens>/<id> under ## upheld" }),
+	answer: Enum(["fixed", "declined", "out-of-reach"]),
+	why: Text({
+		description:
+			"for declined, the reason, such as a spec line the finding contradicts; for out-of-reach, what is needed, such as the owner's ruling or a tool the run lacks; for fixed, what changed",
+	}),
+});
+
+/** A fix seat's answers, one per finding upheld. */
+export const FixAnswers = List(FixAnswer);
+
+/** A finding the fix seat could not act on, and what it needs, held for the owner. */
+export const Owed = Struct({ finding: Text(), needs: Text() });
+
+/** A finding whose decline a consolidator accepted, and its why. */
+export const Excused = Struct({ finding: Text(), why: Text() });
+
 /** A skeptic's ruling on each finding of its lens, by the finding's id. */
 export const Rulings = List(Struct({ id: Text(), holds: Bool(), why: Text() }));
 
-/** A consolidator's ruling: one entry per criterion, the findings it upholds as `<lens>/<id>`, and those it merges. */
+/** A consolidator's ruling: one entry per criterion, the findings it upholds as `<lens>/<id>`, those it merges and its rulings on the fix seat's declines. */
 export const Verdict = Struct({
 	criteria: List(
 		Struct({
@@ -88,6 +107,10 @@ export const Verdict = Struct({
 		description:
 			"each finding that names the same defect at the same place as an upheld one, as <lens>/<id> of it and of the upheld finding it duplicates; [] when none",
 	}),
+	declines: List(Struct({ finding: Text(), accepted: Bool(), why: Text() }), {
+		description:
+			"one entry per finding the fix seat declined, as <lens>/<id>, whether its reason holds and why; [] when none",
+	}),
 });
 
 /** A finding a review held, with its lens and the skeptic's `why`, absent when no skeptic ruled on it. */
@@ -105,14 +128,19 @@ export const Upheld = Json<
 });
 
 /**
- * The ports a review settles to: the lane and the builder's session it carries, the findings upheld, and `delivered`,
- * how many lenses delivered a review.
+ * The ports a review settles to: the lane and the builder's session it carries, the findings upheld, `delivered`, how
+ * many lenses delivered a review, `owner`, every finding a fix seat answered out-of-reach in this round or an earlier
+ * one, `excused`, every decline a consolidator accepted in this round or an earlier one, with its why, and
+ * `fixable`, whether a fix round can still act: no lens delivered, or a finding is upheld.
  */
 export const Tally = {
 	lane: Lane,
 	session: Session,
 	upheld: List(Upheld),
 	delivered: Int(),
+	owner: List(Owed),
+	excused: List(Excused),
+	fixable: Bool(),
 };
 
 const Entry = { question: Text(), answer: Text() };

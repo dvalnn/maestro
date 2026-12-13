@@ -4,13 +4,12 @@ import {
 	composition,
 	loop,
 	Markdown,
-	not,
 	Optional,
 	Text,
 	use,
 } from "@maestro/sdk";
 import { briefOf } from "./code";
-import { fix, type Held } from "./moves";
+import { fix, type Reads } from "./moves";
 import { repairUntilGreen } from "./repair";
 import { tieredReview } from "./tiered-review";
 import { atLeastOne, Brief, PACK } from "./types";
@@ -24,7 +23,7 @@ export const fixUntilClean = composition(
 	"fix_until_clean",
 	{
 		pack: PACK,
-		doc: "Repair a lane until the target's checks pass, then review it by tiered review; while the review upholds findings, fix them in the builder's session and gate and review again, up to maxFixes times. Ends in the last review's Tally.",
+		doc: "Repair a lane until the target's checks pass, then review it by tiered review; while the review upholds findings, fix them in the builder's session and gate and review again, up to maxFixes times, and stop once only findings the fix seat answered out-of-reach remain. Ends in the last review's Tally.",
 		ports: {
 			lane: Lane,
 			session: Session,
@@ -38,12 +37,12 @@ export const fixUntilClean = composition(
 		},
 	},
 	({ maxFixes, checks, grounds }, { lane, session, spec, brief }) => {
-		/** Repair `from` until green, then review it in `carried`. */
+		/** Repair `from` until green, then review it in `carried`, given what the round `before` it settled. */
 		const gateAndReview = (
 			from: typeof lane,
 			carried: typeof session,
 			given: typeof brief,
-			earlier?: Held,
+			before?: Pick<Reads, "earlier" | "answers" | "owed" | "excused">,
 		) => {
 			const green = use(
 				repairUntilGreen,
@@ -55,11 +54,11 @@ export const fixUntilClean = composition(
 			).out.lane;
 			return use(
 				tieredReview,
-				{ change: green, spec, session: carried, earlier, brief: given },
+				{ change: green, spec, session: carried, brief: given, ...before },
 				{ params: { gated: true, ...(grounds !== undefined && { grounds }) } },
 			);
 		};
-		return loop.while((s) => not(s.ok), {
+		return loop.while((s) => s.out.fixable, {
 			init: gateAndReview(lane, session, brief),
 			step: (s) => {
 				const fixed = fix(s.out, spec, { checks });
@@ -68,12 +67,12 @@ export const fixUntilClean = composition(
 					out: { brief: Brief },
 					label: "brief",
 				}).out;
-				return gateAndReview(
-					fixed.out.lane,
-					fixed.out.session,
-					next,
-					s.out.upheld,
-				);
+				return gateAndReview(fixed.out.lane, fixed.out.session, next, {
+					earlier: s.out.upheld,
+					answers: fixed.out.answers,
+					owed: s.out.owner,
+					excused: s.out.excused,
+				});
 			},
 			max: maxFixes,
 			label: "fixes",

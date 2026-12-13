@@ -191,7 +191,7 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 			[
 				replying({
 					report,
-					verdict: { criteria: [], upholds: [], duplicates: [] },
+					verdict: { criteria: [], upholds: [], duplicates: [], declines: [] },
 				}),
 			],
 		],
