@@ -38,6 +38,20 @@ test("a duplicate name takes its worst result, and a file the base's own run nev
 	});
 });
 
+test("a file that no longer loads on the base counts only its tests new by name as unloaded", () => {
+	const t = (name: string) => ({
+		file: "c.test.ts",
+		name,
+		status: "pass" as const,
+	});
+	// The edited file imports what only this tree has, so the base's source runs none of it; its own version ran "old".
+	expect(sorted([t("old"), t("new")], [], [t("old")])).toEqual({
+		red: [],
+		unloaded: [{ file: "c.test.ts", name: "new" }],
+		green: [],
+	});
+});
+
 test("the command sorts the tests of an edited tree against its base commit", async () => {
 	const repo = mkdtempSync(join(tmpdir(), "guards-repo-"));
 	const sh = (...command: string[]) => {

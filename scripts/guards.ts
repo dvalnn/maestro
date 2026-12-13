@@ -9,8 +9,9 @@ import { run, withBaseTree } from "./base-tree";
 export type Test = { file: string; name: string };
 
 /**
- * For the tests that pass on this tree: `red` failed on the base's source, `unloaded` had no result there, and `green`
- * passed there and are new by name, so they guard nothing. A test that passed on both and existed on the base is left out.
+ * For the tests that pass on this tree: `red` failed on the base's source, `unloaded` had no result there and are new by
+ * name, and `green` passed there and are new by name, so they guard nothing. A test that passed on both and existed on
+ * the base is left out, and so is one that existed there in a file that no longer loads on the base.
  */
 export type Guards = { red: Test[]; unloaded: Test[]; green: Test[] };
 
@@ -124,8 +125,8 @@ function statuses(results: Result[]) {
 
 /**
  * Sorts the tests that pass `here` by what the base's source `onBase` and its own tests `own` made of them. A test is
- * green only when its file is in `added`, or `own` ran the file and holds no test of that name; a test that fails in
- * `own` too is no evidence and is left out.
+ * green or unloaded only when it is new: its file is in `added`, or `own` ran the file and holds no test of that name.
+ * A test that fails in `own` too is no evidence and is left out.
  */
 export function sorted(
 	here: Result[],
@@ -144,8 +145,8 @@ export function sorted(
 		const onBaseStatus = base.get(k);
 		if (onBaseStatus === "fail")
 			return was.get(k) === "fail" ? undefined : "red";
-		if (onBaseStatus !== "pass") return "unloaded";
-		return isNew(file, k) ? "green" : undefined;
+		if (!isNew(file, k)) return undefined;
+		return onBaseStatus === "pass" ? "green" : "unloaded";
 	};
 	const guards: Guards = { red: [], unloaded: [], green: [] };
 	for (const [k, status] of now) {

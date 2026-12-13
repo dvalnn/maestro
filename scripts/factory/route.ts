@@ -1074,8 +1074,8 @@ const one = (n: number, singular: string, plural: string) =>
 	n === 1 ? singular : plural;
 
 /**
- * The visible line on the change's new or edited tests: how many fail on the base and pass here, how many do not load
- * there, and the ones that pass on both and are new, which guard nothing, by name up to GUARDS_NAMED. None when the
+ * The visible line on the change's new or edited tests: how many fail on the base and pass here, how many new ones
+ * do not load there, and the ones that pass on both and are new, which guard nothing, by name up to GUARDS_NAMED. None when the
  * check found no test to sort.
  */
 function testsLine({ guards }: Landed) {
@@ -1113,7 +1113,7 @@ function testsRecord(landed: Landed) {
 		`<details><summary>Tests: ${red.length} ${one(red.length, "fails", "fail")} on the base</summary>`,
 		"",
 		...group("Fail on the base and pass here", red),
-		...group("Do not load on the base", unloaded),
+		...group("Do not load on the base, and are new", unloaded),
 		...group("Pass on both, and are new", green),
 		...FOLD_END,
 	];
