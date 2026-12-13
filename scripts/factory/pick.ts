@@ -6,7 +6,7 @@ import {
 	isAsked,
 	lastSpecLines,
 	QUESTION,
-	type Spec,
+	type Triage,
 } from "./route";
 import { INTAKE, STATES, type State } from "./transitions";
 
@@ -79,21 +79,24 @@ const fed = (comment: Comment, login: string) =>
 		: [`## Reply by ${comment.author}`, comment.body];
 
 /**
- * What `--issue` takes: the number, title and ask, the `last` spec a re-triage starts from, then each of `replies`
+ * What `--issue` takes: the number, title and ask, the `last` result a re-triage starts from, then each of `replies`
  * under its heading, `login` being the tick's.
  */
 export const issueText = (
 	issue: Issue,
 	replies: readonly Comment[],
 	login: string,
-	last?: Spec,
+	last?: Triage,
 	approved = false,
+	filed: readonly number[] = [],
 ) =>
 	[
 		`#${issue.number} ${issue.title}`,
 		"",
 		askOf(issue.body),
-		...(last ? ["", ...lastSpecLines(last, approved)] : []),
+		...(last && (last.spec || last.children)
+			? ["", ...lastSpecLines(last, approved, filed)]
+			: []),
 		...replies.flatMap((r) => {
 			const [heading, body] = fed(r, login);
 			return ["", heading, "", body?.trim()];

@@ -453,9 +453,12 @@ const requestedLines = (spec: Spec) => [
 	...section("Touches", touchLines(spec.touches)),
 ];
 
-/** The spec a re-triage starts from, every section open, under its own heading. */
-/** `spec`, the last triage's, under a heading saying whether the owner approved it. */
-export const lastSpecLines = (spec: Spec, approved = false) => [
+/** `result`, the last triage's, under a heading saying whether the owner approved its spec: the spec, then a split's children. */
+export const lastSpecLines = (
+	result: Triage,
+	approved = false,
+	filed: readonly number[] = [],
+) => [
 	...(approved
 		? [
 				"## The spec the owner approved",
@@ -464,7 +467,8 @@ export const lastSpecLines = (spec: Spec, approved = false) => [
 			]
 		: ["## The spec the last triage proposed"]),
 	"",
-	...requestedLines(spec),
+	...(result.spec ? requestedLines(result.spec) : []),
+	...(result.children ? childSpecs(result.children, filed) : []),
 ];
 
 const childLine = (c: Child, i: number, filed: readonly number[]) => {

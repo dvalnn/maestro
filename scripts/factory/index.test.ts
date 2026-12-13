@@ -933,6 +933,75 @@ describe("a tick", () => {
 		expect(t.starts[1]).toContain("--no-respec");
 	});
 
+	test.each([
+		{
+			result: {
+				...base,
+				verdict: "split",
+				risk: "medium",
+				children,
+			} satisfies Triage,
+			filed: undefined,
+			first: "1. Parse the name",
+			second: "2. Greet it (after 1)",
+			lead: "## The spec the last triage proposed",
+			flag: "--no-respec",
+		},
+		{
+			result: {
+				...base,
+				verdict: "split",
+				risk: "medium",
+				children,
+				spec,
+			} satisfies Triage,
+			filed: [50],
+			first: "1. #50 Parse the name",
+			second: "2. Greet it (after 50)",
+			lead: "Greet the first argument.",
+			flag: "--respec",
+		},
+	])(
+		"feeds a re-triage the last split's children",
+		async ({ result, filed, first, second, lead, flag }) => {
+			const retriaged = answeredOnce(
+				issue(8, "needs-triage", {
+					concert: "c0",
+					triage: "c0",
+					result,
+					filed: filed?.slice(),
+				}),
+			);
+			const t = setup([retriaged]);
+			await t.run();
+			const args = t.starts[0] ?? [];
+			const text = argAfter(args, "--issue");
+			const heading = "## The spec the last triage proposed";
+			const fold = [
+				"   <details><summary>Spec</summary>",
+				"",
+				"   greet.sh reads no name yet.",
+				"",
+				"   Subject: `feat(cli): parse the name`",
+				"",
+				"   #### Requirements",
+				"",
+				"   - When greet.sh is given a name, greet.sh shall read it.",
+				"",
+				"   #### Touches",
+				"",
+				"   - `packages/cli/src/a.ts`",
+				"",
+				"   </details>",
+			].join("\n");
+			expect(text.split(heading)).toHaveLength(2);
+			expect(text).toContain(`${first}\n\n${fold}\n${second}\n\n${fold}`);
+			expect(text.indexOf(lead)).toBeGreaterThanOrEqual(text.indexOf(heading));
+			expect(text.indexOf(lead)).toBeLessThan(text.indexOf(first));
+			expect(args).toContain(flag);
+		},
+	);
+
 	test("feeds a re-triage of a brief its brief, not respecced though the brief has requirements", async () => {
 		const brief = { ...ready, spec: { ...spec, brief: true } };
 		const retriaged = issue(8, "needs-triage", {

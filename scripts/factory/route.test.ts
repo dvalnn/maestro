@@ -496,7 +496,7 @@ test("build and re-triage requests leave out the stored spec's Acceptance sectio
 		{ number: 7, title: "Greet", body: "The ask." },
 		parsed.spec,
 	);
-	const last = lastSpecLines(parsed.spec).join("\n");
+	const last = lastSpecLines(parsed).join("\n");
 	for (const text of [request, last]) {
 		expect(text).toContain("#### Requirements\n\n- **R1**");
 		expect(text).toContain("#### Touches\n\n- `a.ts`");

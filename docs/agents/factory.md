@@ -306,7 +306,7 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   unless the last spec is not a brief: the tick then passes `--respec`, and a `direct` ruling goes to the planner to
   revise that spec.
 - **Feeding comments.** A triage, first or encore, considers each comment but the spec comment whose id is above `read`,
-  in id order. It is fed as `--issue` the ask, then on an encore the spec under the heading
+  in id order. It is fed as `--issue` the ask, then on an encore the spec and a split's children under the heading
   `The spec the last triage proposed`, then only these:
   - a question comment, headed `## Question by the tour manager`;
   - any other comment mentioning `@<login>` as a whole word in any case, headed `## Reply by <author>`.

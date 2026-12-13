@@ -1613,13 +1613,14 @@ async function triage(tick: Tick, entries: Entry[]) {
 		await askReply(tick, entry);
 		return true;
 	}
-	const last = data.triage ? data.result?.spec : undefined;
+	const last = data.triage ? data.result : undefined;
 	const text = issueText(
 		entry.issue,
 		considered.filter((c) => isFed(c, tick.login)),
 		tick.login,
 		last,
 		isApproved(data),
+		data.filed,
 	);
 	const [closed, pulls, cited] = await Promise.all([
 		tick.closed(),
@@ -1639,7 +1640,7 @@ async function triage(tick: Tick, entries: Entry[]) {
 	const id = await startTriage(tick, entry.issue, {
 		text,
 		backlog,
-		respec: last !== undefined && !isBrief(last),
+		respec: last?.spec !== undefined && !isBrief(last.spec),
 		...(encore ? { encore } : { sightings }),
 	});
 	if (id === undefined) return false;
