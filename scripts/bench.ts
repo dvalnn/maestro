@@ -20,7 +20,7 @@ const SLICE_FILE = join(import.meta.dir, "../.maestro/slice.ts");
 const WINDOW = 200;
 
 /** The bench's fixed tickets. */
-export const TICKETS = [246, 334, 336, 360, 335, 138];
+export const TICKETS = [1128, 1131, 1118, 1119, 382, 953];
 
 type Row = {
 	arm: string;

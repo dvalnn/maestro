@@ -6,7 +6,7 @@ import { rowOf, TICKETS } from "./bench";
 
 const BENCH = join(root, "scripts/bench.ts");
 const CLI = join(root, "packages/cli/src/maestro.ts");
-const RISKY = 335;
+const RISKY = 382;
 const ARM = "main-abc1234";
 const SETTLE_MS = 100;
 const REPLAY_MS = 60_000;
@@ -91,7 +91,7 @@ test(
 		const origin = JSON.parse(await new Response(first.stdout).text());
 		expect(origin.presets).toEqual(["medium", "stub"]);
 		expect(origin.flags).toContain("target.base=main");
-		expect(origin.params.request).toBe("# #246 ticket");
+		expect(origin.params.request).toBe("# #1128 ticket");
 
 		let rows = await tableRows(env);
 		while (
@@ -115,7 +115,7 @@ test(
 			"source lines",
 			"in",
 		]);
-		expect(table[1]).toMatch(/^main-abc1234\s+#138\s+ok/);
+		expect(table[1]).toMatch(/^main-abc1234\s+#382\s+ok/);
 		expect(cols(table[1] ?? "").slice(8, 10)).toEqual(["0", "1"]);
 	},
 	REPLAY_MS,
@@ -126,7 +126,7 @@ test("start without a recorded file exits 1 naming it, and a bad verb exits 2", 
 	const missing = await bench({}, "start", ARM, empty);
 	expect([missing.code, missing.err]).toEqual([
 		1,
-		expect.stringContaining(join(empty, "246.presets")),
+		expect.stringContaining(join(empty, "1128.presets")),
 	]);
 	expect((await bench({}, "nope")).code).toBe(2);
 	const dotted = await bench({}, "start", "a.b", empty);

@@ -10,15 +10,16 @@ out only with a note in this doc naming the ticket and why.
 
 | Ticket | Risk   | Catalogue rows[^rows] |
 | ------ | ------ | --------------------- |
-| #246   | high   | 2, 3, 11              |
-| #334   | high   | 1, 6                  |
-| #336   | medium | 6, 9                  |
-| #360   | medium | 1, 12                 |
-| #335   | high   | 1, 5, 6               |
-| #138   | high   | 9                     |
+| #1128  | medium | 2, 6                  |
+| #1131  | medium | 2                     |
+| #1118  | medium | 2                     |
+| #1119  | medium |                       |
+| #382   | high   |                       |
+| #953   | high   |                       |
 
-#138 is the closed `kind/bug` ticket, the bug route's replay: its fix is the tour manager's commit `07152fa`, so its
-slice concert exists to record. Its recorded files stay outside the repo.
+The six replaced #246, #334, #336, #360, #335 and #138 in December 2026. Those old requests held the forge's status
+card, and #336's brief lacked its spec. Their bases had also drifted far from `main`'s docs. #1119 is the control: its
+original converged with no fix round.
 
 [^rows]:
     Rows of the factory failure catalogue: 1 test gaps found by mutation, 2 fix rounds that hit the cap unresolved, 3
@@ -41,20 +42,20 @@ A ticket's recorded files, kept in one directory for every arm:
 Record the originals from a ticket's slice concert:
 
 ```sh
-maestro config <concert> --json | jq -r .params.request > 246.md
-maestro config <concert> --json | jq -r '.flags[] | select(startswith("target.base="))' | cut -d= -f2 > 246.base
-maestro config <concert> --json | jq -r '.presets[]' > 246.presets
+maestro config <concert> --json | jq -r .params.request > 1128.md
+maestro config <concert> --json | jq -r '.flags[] | select(startswith("target.base="))' | cut -d= -f2 > 1128.base
+maestro config <concert> --json | jq -r '.presets[]' > 1128.presets
 ```
 
 For a triage change, replay triage on the ticket from the arm's checkout before the slice. The tour keeps it out of the
-table, and the triage's spec then rebuilds `246.md` in the shape of the original request:
+table, and the triage's spec then rebuilds `1128.md` in the shape of the original request:
 
 ```sh
-maestro perform .maestro/triage.ts --issue "$(cat 246.issue.md)" --backlog <backlog.md> --no-respec \
-  --preset triage --tour bench.<arm>.triage --title "bench triage #246 <arm>" -c target.base=$(cat 246.base)
+maestro perform .maestro/triage.ts --issue "$(cat 1128.issue.md)" --backlog <backlog.md> --no-respec \
+  --preset triage --tour bench.<arm>.triage --title "bench triage #1128 <arm>" -c target.base=$(cat 1128.base)
 ```
 
-`246.issue.md` is the ticket's number, title and body, as the first triage was fed.
+`1128.issue.md` is the ticket's number, title and body, as the first triage was fed.
 
 ## Arms
 
