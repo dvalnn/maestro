@@ -105,16 +105,18 @@ function proposed(proposal: Proposal, unrun: string[]): Triage {
 	};
 }
 
-/** The spec of a direct ruling: its brief, marked `brief`. */
+/** The spec of a direct ruling: its brief, marked `brief`, and its claims when it has any. */
 const directSpec = ({
 	files,
 	what = "",
 	requirements = [],
+	proof,
 	subject = "",
 }: Ruling) => ({
 	touches: scopeOf(files).paths,
 	what,
 	requirements,
+	...(proof?.length && { proof }),
 	decisions: [],
 	excluded: [],
 	subject,

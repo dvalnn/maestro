@@ -277,7 +277,7 @@ export const Checked = shape({ findings: List(Text()) }, {});
 export type Checked = ValueOf<typeof Checked>;
 
 /**
- * The triager's ruling: an early verdict, a direct brief of `what`, `requirements` and `subject`, or at
+ * The triager's ruling: an early verdict, a direct brief of `what`, `requirements`, `subject` and any `proof`, or at
  * most `maxGroups` groups of questions for the scouts and the planner.
  */
 export const Ruling = (maxGroups: number) =>
@@ -295,6 +295,7 @@ export const Ruling = (maxGroups: number) =>
 		{
 			what: Text(),
 			requirements: List(Text()),
+			proof: Proof,
 			subject: Text(),
 			duplicateOf: Int(),
 			related: List(Int()),
@@ -307,7 +308,7 @@ export const Ruling = (maxGroups: number) =>
 			needs("direct", "requirements"),
 			needs("direct", "subject"),
 			...onlyOn(RULED, "duplicate", "duplicateOf"),
-			...["what", "requirements", "subject"].flatMap((f) =>
+			...["what", "requirements", "proof", "subject"].flatMap((f) =>
 				onlyOn(RULED, "direct", f),
 			),
 			NARROWS,

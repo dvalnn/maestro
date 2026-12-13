@@ -819,6 +819,7 @@ const rulingsOffDirect = [
 const directFields = [
 	["what", spec.what],
 	["requirements", spec.requirements],
+	["proof", ["P one"]],
 	["subject", spec.subject],
 ] as const;
 

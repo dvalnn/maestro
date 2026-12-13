@@ -5,8 +5,8 @@ number, title and why, or "None.". A closed issue matters when this one builds o
 changed; the snapshot lists those under "Recently closed" by title alone. Read each issue under "Cited" in full: the
 issue or a reply cites it, often as the source of truth.
 
-Then give the `ruling` reply field in exactly this shape, leaving out `what`, `requirements`, `subject`, `duplicateOf`,
-`related` and `ahead` where the verdict does not need them:
+Then give the `ruling` reply field in exactly this shape, leaving out `what`, `requirements`, `proof`, `subject`,
+`duplicateOf`, `related` and `ahead` where the verdict does not need them:
 
 ```json
 {
@@ -16,6 +16,7 @@ Then give the `ruling` reply field in exactly this shape, leaving out `what`, `r
   "questions": [],
   "what": "the change to make",
   "requirements": ["When <trigger>, the <system> shall <response>."],
+  "proof": ["one claim a run on the base and on the change can measure, in a sentence"],
   "subject": "fix(scope): imperative summary",
   "duplicateOf": 12,
   "related": [7],
@@ -51,6 +52,10 @@ the issue's ask now goes against, ask the owner about it.
   holds one behaviour a user or operator can observe in one EARS sentence of at most {maxWords} words, with one `shall`
   and no condition after it, such as `When <trigger>, the <system> shall <response>.` or
   `If <condition>, then the <system> shall <response>.`. Fold the ask's own acceptance into them.
+- `proof`, for `direct`: zero to three claims, one sentence each, that a prover measures on the base and on the change.
+  Turn each check the issue asks the builder to run into a claim, such as coverage that holds. So too a "so that" a run
+  can show. A claim names what differs between the two runs, or what stays the same. It is no requirement restated, and
+  never what the gate shows on every change, such as `just check` passing.
 - `subject`, for `direct`: the commit subject, as `<type>(<scope>): <summary>`.
 - `groups`, for `plan`: at most {maxGroups}, one per line of inquiry, not per file. Put the most decisive first,
   numbered G1 on, each of at most {groupSize} questions. Ask only what changes the plan, and settle yourself what one

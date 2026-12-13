@@ -279,8 +279,8 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
 
 - **Routes.** The triager runs first and rules alone: a duplicate settles there, and it asks the owner, with a
   `needs-info` verdict. A `direct` ticket goes straight to the build on a brief: the triager's `what`, only what the ask
-  leaves open, one to three requirements and `subject`; a `plan` ticket goes on to the scouts, the planner and the spec
-  checker. Either spec is gated by risk as any other.
+  leaves open, one to three requirements, up to three proof claims and `subject`; a `plan` ticket goes on to the scouts,
+  the planner and the spec checker. Either spec is gated by risk as any other.
 - **Bugs.** The triager never rules `direct` on an issue that reports broken behaviour: it plans one, with a diagnose
   group first. That group's scout reproduces the bug and reports the command, its failing output, each file it wrote and
   the cause as `file:line`, or marks the answer `unsure` and names what is missing. The planner then names the command
@@ -365,9 +365,9 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   the tests like any other. The writer reads the map in a direct body's Evidence and a specced body's Requirements fold.
   An encore runs with no tester, `-c classics.build.testFirst=false`, as the change it continues already holds the
   tests: its builder continues the last one's session.
-- **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is. For
-  what no lane can reach, it names up to two hand runs in By hand instead, which no prover runs.
-  `.maestro/triage/prompts/planner.md` owns what makes a claim.
+- **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is. The
+  triager may state them in a direct brief. For what no lane can reach, the planner names up to two hand runs in By hand
+  instead, which no prover runs. `.maestro/triage/prompts/planner.md` and `triager.md` own what makes a claim.
   - With claims, the publish composes a `prover` and a `proved` check, tolerated as `seen` and `guarded` are. The prover
     works on a fork of the landed commit's lane, so `.proof/` never enters the changeset. A tiny build has no publish,
     so its claims go unmeasured and the PR says so.
