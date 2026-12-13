@@ -416,6 +416,7 @@ runtimes and out-of-process workers can follow:
   spawned without it outlives the node.
 - **Logs.** A worker can emit log lines tagged with the node instance, stored in the record. A code function writes one
   with `ctx.log(line)`.
+- **Freeze.** The worker freezes `ctx.env` before it calls the code, and leaves the rest of the context unfrozen.
 - **Isolation.** A worker is operator-trusted and not sandboxed by the core.
 
 The in-process worker cannot stop a running function: a cancelled or timed-out invocation settles at once and its

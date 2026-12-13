@@ -50,10 +50,12 @@ import {
 	MarkdownOut,
 	REPORT,
 	type Replies,
+	type RepoEnv,
 	read,
 	repoEnv,
 	Session,
 	seat,
+	sparseDirs,
 } from "./index";
 
 const dirs: string[] = [];
@@ -420,6 +422,22 @@ test("repoEnv returns the repo host's target and environment fields", () => {
 	expect(
 		repos.map((repo) => repoEnv(codeContext({ repo: structuredClone(repo) }))),
 	).toEqual(repos);
+});
+
+test("sparseDirs narrows a directory list to a readonly list and the rest to patterns", () => {
+	const read = (sparse: RepoEnv["sparse"]) => {
+		if (sparseDirs(sparse)) {
+			// @ts-expect-error the worker froze the list: copy it to sort it
+			void (() => sparse.sort());
+			return [...sparse];
+		}
+		return sparse?.patterns ?? null;
+	};
+	expect([
+		read(Object.freeze(["src", "docs"])),
+		read({ patterns: ["/*"] }),
+		read(null),
+	]).toEqual([["src", "docs"], ["/*"], null]);
 });
 
 test("repoEnv refuses a missing target and names target.repo", () => {

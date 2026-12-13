@@ -441,7 +441,11 @@ export function apply(
 	});
 }
 
-/** What the repo host gives a code node as `env.repo` when it has a target. The host froze it: copy a list to sort it. */
+/**
+ * What the repo host gives a code node as `env.repo` when it has a target. The worker freezes `ctx.env`, this with it,
+ * before it calls the code: copy a list to sort it. Tell `sparse`'s forms apart with `sparseDirs`, since `Array.isArray`
+ * narrows the frozen list to a mutable array.
+ */
 export type RepoEnv = Readonly<{
 	/** The target repository's path. */
 	target: string;
@@ -494,4 +498,11 @@ export function repoEnv(ctx: CodeContext): RepoEnv {
 			`the repo host gave a malformed ${bad.map((n) => `env.repo.${n}`).join(", ")}\nCheck the repo host's version`,
 		);
 	return repo as RepoEnv;
+}
+
+/** Whether `sparse` is a list of directories, rather than sparse-checkout patterns or `null`. */
+export function sparseDirs(
+	sparse: RepoEnv["sparse"],
+): sparse is readonly string[] {
+	return Array.isArray(sparse);
 }

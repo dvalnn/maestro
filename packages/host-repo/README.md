@@ -592,7 +592,9 @@ target:
 
 `env.repo`: a code node sees `target`, `base`, `sparse` (`null` when unset), `revision` (the commit `base` names, `null`
 when unresolved) and `profiles`, a digest over the files of every profile the roots hold. It is empty without a target.
-A code node reads it typed with `repoEnv(ctx)` from `@maestro/host-repo-sdk`, which throws without a target.
+A code node reads it typed with `repoEnv(ctx)` from `@maestro/host-repo-sdk`, which throws without a target. The worker
+freezes it with the rest of `ctx.env` before it calls the code, so copy a `sparse` list to sort it. `sparseDirs(sparse)`
+tells the list from the patterns.
 
 Pre-flight refuses a node that names a profile, harness or check that does not exist, the message listing those that do;
 an agent names only checks config has.
