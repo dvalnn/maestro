@@ -10,8 +10,8 @@ out only with a note in this doc naming the ticket and why.
 
 | Ticket | Risk   | Catalogue rows[^rows] |
 | ------ | ------ | --------------------- |
-| #246   | medium | 2, 3, 11              |
-| #334   | medium | 1, 6                  |
+| #246   | high   | 2, 3, 11              |
+| #334   | high   | 1, 6                  |
 | #336   | medium | 6, 9                  |
 | #360   | medium | 1, 12                 |
 | #335   | high   | 1, 5, 6               |
