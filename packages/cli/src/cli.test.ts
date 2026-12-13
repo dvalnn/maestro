@@ -1646,10 +1646,17 @@ describe("perform", () => {
 						},
 					},
 				);
-				const drawn = live.writes.length;
 				run.at(64_000);
 				progress();
-				await until(() => live.writes.length > drawn);
+				// The live block cuts a narrow line, so the record's wide frame says when only the bash step runs.
+				let record = "";
+				while (!/tool bash[\s\S]*── 1 running ·/.test(record)) {
+					record = (
+						await w.call(["watch", "rrsrssxk", "--frames", "", "--events"])
+					).out;
+					await Bun.sleep(5);
+				}
+				await until(() => wrote(live.writes, "now   ● first   1m0"));
 				const during = screenOf(live.writes);
 				run.at(95_000);
 				live.finish();
