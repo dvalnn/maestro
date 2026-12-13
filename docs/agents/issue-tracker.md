@@ -18,9 +18,9 @@ in `.claude/settings.json`). Never `gh` or `glab`; `fj --help` lists the command
 - **Tour manager.** The ask sits above a `<!-- maestro-tm -->` marker and stops changing; below it the tour manager
   keeps one line linking its spec comment. The owner answers its questions in a reply mentioning `@maestro-tm`, the
   login it acts as; any other comment is not read. Surfaces and rules: `factory.md`.
-- **Milestone.** The release that ships it, named by its version (`v0.1.0`). Only the next release or two have one; an
-  issue with none is icebox, an indefinite deferral. Planned but not ready is a milestone beside `state/needs-triage`.
-  Pre-releases (`-rc.<n>`) have no milestone: they are cuts toward the one that does.
+- **Milestone.** The release that ships it, named by its version (`v0.1.0`). The open milestones are the roadmap, each
+  description its goal; an issue with none is icebox, an indefinite deferral. Planned but not ready is a milestone
+  beside `state/needs-triage`. Pre-releases (`-rc.<n>`) have no milestone: they are cuts toward the one that does.
 - **Closing.** A PR whose body says `Closes #N` closes it when it merges, a tour manager PR included (auto-merge too). A
   change pushed straight to `main` says `Refs: #N`, and its issue is closed with `fj issue close N -w`. A duplicate is
   closed at once with `state/duplicate` and a back-reference. An epic closes when its last child does. Nothing else
