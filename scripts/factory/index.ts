@@ -1587,10 +1587,15 @@ async function closedCited(tick: Tick, issue: number, text: string) {
 const continuable = async (tick: Tick, id: string | undefined) =>
 	id && (await tick.maestro.has(id)) ? id : undefined;
 
+/** Whether the last triage's result proposed a split or a spec that is not a brief, which a re-triage hands to the planner. */
+const proposedMore = (last: Triage | undefined): boolean =>
+	last?.children !== undefined ||
+	(last?.spec !== undefined && !isBrief(last.spec));
+
 /**
  * Starts triage of the first intake issue with no open dependency, pinned ones first, on its ask and the comments since
- * the last triage read that it is fed and the unread sightings, an encore of its last triage when it has one, respecced when that triage gave a spec rather than a
- * brief, then records the newest comment it considered; halts on a refusal. A re-triage with nothing new to feed asks
+ * the last triage read that it is fed and the unread sightings, an encore of its last triage when it has one, respecced when that triage proposed a split or a spec that is
+ * not a brief, then records the newest comment it considered; halts on a refusal. A re-triage with nothing new to feed asks
  * for a reply instead. True only when it started nothing, so a masterclass may follow.
  */
 async function triage(tick: Tick, entries: Entry[]) {
@@ -1640,7 +1645,7 @@ async function triage(tick: Tick, entries: Entry[]) {
 	const id = await startTriage(tick, entry.issue, {
 		text,
 		backlog,
-		respec: last?.spec !== undefined && !isBrief(last.spec),
+		respec: proposedMore(last),
 		...(encore ? { encore } : { sightings }),
 	});
 	if (id === undefined) return false;

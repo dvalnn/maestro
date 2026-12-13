@@ -156,7 +156,7 @@ export function revisable(
 }
 
 const triager = seat("triager");
-/** The classics planner, fresh in an encore: a re-triage hands it the last spec rather than its grown session. */
+/** The classics planner, fresh in an encore: a re-triage hands it the last proposal, a spec or a split's children, rather than its grown session. */
 const planner = seat("planner", {
 	profile: "classics/planner",
 	encore: false,
@@ -200,7 +200,7 @@ export const triage = composition(
 			respec: Bool({
 				default: false,
 				description:
-					"Whether the issue carries a spec rather than a brief, which a direct ruling hands on to the planner to revise",
+					"Whether the last triage proposed a split or a spec that is not a brief, which a direct ruling hands on to the planner to revise",
 			}),
 		},
 		examples: [

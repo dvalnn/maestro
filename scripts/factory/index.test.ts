@@ -945,7 +945,21 @@ describe("a tick", () => {
 			first: "1. Parse the name",
 			second: "2. Greet it (after 1)",
 			lead: "## The spec the last triage proposed",
-			flag: "--no-respec",
+			flag: "--respec",
+		},
+		{
+			result: {
+				...base,
+				verdict: "split",
+				risk: "medium",
+				children,
+				spec: { ...spec, brief: true },
+			} satisfies Triage,
+			filed: undefined,
+			first: "1. Parse the name",
+			second: "2. Greet it (after 1)",
+			lead: "Greet the first argument.",
+			flag: "--respec",
 		},
 		{
 			result: {

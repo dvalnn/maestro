@@ -303,8 +303,8 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   blocked build). A needs-info split shows its children, and `ready-for-agent` files them as shown. A waiting spec in
   `needs-approval` is answered or redirected the same way. A reply is final: a re-triage does not ask again what it
   settled, and rules `direct` when it leaves the change small and clear and the issue reports no broken behaviour,
-  unless the last spec is not a brief: the tick then passes `--respec`, and a `direct` ruling goes to the planner to
-  revise that spec.
+  unless the last triage proposed a split or a spec that is not a brief: the tick then passes `--respec`, and a `direct`
+  ruling goes to the planner to revise that proposal.
 - **Feeding comments.** A triage, first or encore, considers each comment but the spec comment whose id is above `read`,
   in id order. It is fed as `--issue` the ask, then on an encore the spec and a split's children under the heading
   `The spec the last triage proposed`, then only these:

@@ -20,7 +20,7 @@ const outsideRepo = (paths: string[]) =>
 /**
  * Whether each ruling hands the issue on to the scouts and the planner:
  * - `plan`, always;
- * - `direct` on a `respec`, so the planner revises the last spec rather than a brief dropping it.
+ * - `direct` on a `respec`, so the planner revises the last proposal rather than a brief dropping it.
  */
 export const plansOf = (respec: boolean): Record<Ruled, boolean> => ({
 	direct: respec,
@@ -219,7 +219,7 @@ function triageOf(
 /**
  * The triage verdict: the triager's early ruling or the planner's proposal, which it only ever downgrades or gates,
  * never upgrades. A spec check or revision that failed to run is asked of the owner.
- * @param respec whether the issue carries a spec rather than a brief, which a direct ruling hands on to the planner.
+ * @param respec whether the last triage proposed a split or a spec that is not a brief, which a direct ruling hands on to the planner.
  * @throws Error when the issue was handed on and the planner gave no proposal.
  */
 export function settle({
