@@ -1217,10 +1217,17 @@ test("a PR body opens with the proof, one block per claim of the spec with its f
 			results: {
 				1: {
 					result: "Output is 51% smaller.",
+					// Rows 2 and 4 carry notes, one on two lines and one too long, and row 2's label is too long for
+					// its cell. Row 8, past the six shown, has a note too.
 					rows: Array.from({ length: 8 }, (_, i) => ({
-						what: `case ${i + 1}`,
+						what: i === 1 ? "w".repeat(80) : `case ${i + 1}`,
 						before: "2 | 3\nlines",
 						after: "x".repeat(100),
+						...({
+							1: { note: "why\ntwo" },
+							3: { note: "y".repeat(300) },
+							7: { note: "unseen" },
+						}[i] ?? {}),
 					})),
 					ignored: Array.of("2 headers differ", "1 id differs"),
 					notCovered: Array.of("packs of other repositories"),
@@ -1242,10 +1249,15 @@ test("a PR body opens with the proof, one block per claim of the spec with its f
 		"",
 		"| | Before | After |",
 		"| --- | --- | --- |",
-		...Array.from(
-			{ length: 6 },
-			(_, i) => `| case ${i + 1} | 2 \\| 3 lines | ${cut} |`,
-		),
+		...Array.from({ length: 6 }, (_, i) => {
+			const what =
+				[`case 1`, `${"w".repeat(58)}…¹`, "case 3", "case 4²"][i] ??
+				`case ${i + 1}`;
+			return `| ${what} | 2 \\| 3 lines | ${cut} |`;
+		}),
+		"",
+		"1. why two",
+		`2. ${"y".repeat(199)}…`,
 		"",
 		"Ignored, as the change intends: 2 headers differ; 1 id differs.",
 		"",

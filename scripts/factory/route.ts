@@ -888,7 +888,13 @@ export const encoreRequest = (request: string, changes: readonly Change[]) =>
  * A claim's measurement: a sentence, a row per case, the differences the script ignored as the change intends, and what
  * it did not cover.
  */
-export type ProofRow = { what: string; before: string; after: string };
+export type ProofRow = {
+	what: string;
+	before: string;
+	after: string;
+	/** What does not fit in a cell, such as why the row reads as it does: a footnote under the table. */
+	note?: string;
+};
 export type ProofResult =
 	| {
 			result: string;
@@ -1126,6 +1132,7 @@ function testsRecord(landed: Landed) {
 const PROOF_ROWS = 6;
 const CELL_MAX = 60;
 const SENTENCE_MAX = 200;
+const NOTE_MARKS = ["¹", "²", "³", "⁴", "⁵", "⁶"];
 
 /** `text` on one line, cut to `max` characters with an ellipsis. Sandbox text, so no line break or pipe survives. */
 const clipped = (text: string, max: number) => {
@@ -1145,6 +1152,13 @@ function resultBlock(n: number, measured: ProofResult) {
 			clipped(measured.notMeasured, SENTENCE_MAX),
 		];
 	const { result, rows, ignored, notCovered } = measured;
+	const shown = rows.slice(0, PROOF_ROWS);
+	const noted = shown.filter((r) => r.note?.trim());
+	// A noted row's label keeps room for its mark, so the cut never takes the mark.
+	const what = (r: ProofRow) => {
+		const i = noted.indexOf(r);
+		return i < 0 ? r.what : `${clipped(r.what, CELL_MAX - 1)}${NOTE_MARKS[i]}`;
+	};
 	const listed = (lead: string, items: string[]) =>
 		items.length
 			? [
@@ -1159,11 +1173,11 @@ function resultBlock(n: number, measured: ProofResult) {
 					"",
 					"| | Before | After |",
 					"| --- | --- | --- |",
-					...rows
-						.slice(0, PROOF_ROWS)
-						.map((r) => cells(r.what, r.before, r.after)),
+					...shown.map((r) => cells(what(r), r.before, r.after)),
 				]
 			: []),
+		...(noted.length ? [""] : []),
+		...noted.map((r, i) => `${i + 1}. ${clipped(r.note ?? "", SENTENCE_MAX)}`),
 		...listed("Ignored, as the change intends", ignored),
 		...listed("Not covered", notCovered),
 	];

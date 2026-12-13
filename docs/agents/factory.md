@@ -637,7 +637,8 @@ flowchart TD
   draft and interim notice. "What the user sees", when the writer leaves a moved transcript unplaced, and the writer's
   body follow.
   - Per claim, in order, it shows the result sentence in bold. A `Before` and `After` table of up to six rows follows,
-    then one line of what the script ignored as the change intends. A cell is cut at 60 characters.
+    then one line of what the script ignored as the change intends. A cell is cut at 60 characters. A row's note, what
+    does not fit in a cell, shows as a numbered footnote under the table.
   - A `<n>.json` of the wrong shape, or a claim with none, reads `not measured`.
   - The section is the tick's: the writer's 40 lines neither count nor fold it, and the writer never restates its
     numbers.

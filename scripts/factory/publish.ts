@@ -343,7 +343,11 @@ function measurementOf(doc: unknown): ProofResult | undefined {
 	if (!isJson(doc)) return undefined;
 	const { result, rows, ignored = [], notCovered = [] } = doc;
 	const isRow = (r: unknown): r is ProofRow =>
-		isJson(r) && isText(r.what) && isText(r.before) && isText(r.after);
+		isJson(r) &&
+		isText(r.what) &&
+		isText(r.before) &&
+		isText(r.after) &&
+		(r.note === undefined || isText(r.note));
 	// A reason counts only with no rows: a script that measured and then hedged still measured.
 	const unmeasured = !(Array.isArray(rows) && rows.length);
 	if (unmeasured && isText(doc.notMeasured) && doc.notMeasured.trim())

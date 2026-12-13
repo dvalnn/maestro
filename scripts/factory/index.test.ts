@@ -2180,14 +2180,36 @@ describe("a build", () => {
 		},
 	);
 
+	const measured = (extra: object) =>
+		JSON.stringify({
+			result: "size: 51%",
+			rows: [{ what: "a", before: "2 kB", after: "1 kB" }],
+			...extra,
+		});
 	test.each([
-		["a regular result file and the script", "file", true],
-		["a result file of the wrong shape", "shape", false],
+		// A reason beside a row is a hedge: the measurement still shows.
+		[
+			"a regular result file and the script",
+			measured({ notMeasured: "one pack was left out" }),
+			true,
+		],
+		[
+			"a result file of the wrong shape",
+			JSON.stringify({ result: "size: 51%", rows: [{ what: 1 }] }),
+			false,
+		],
+		[
+			"a row whose note is not text",
+			measured({
+				rows: [{ what: "a", before: "2 kB", after: "1 kB", note: 1 }],
+			}),
+			false,
+		],
 		// The sandbox wrote the directory: a link in it is never followed to a file of the host.
-		["a link", "link", false],
+		["a link", undefined, false],
 	])(
 		"with %s in the slice's proof directory, the PR body shows the proof only when the file is read",
-		async (_, kind, shown) => {
+		async (_, content, shown) => {
 			const proof = mkdtempSync(join(tmpdir(), "factory-proof-"));
 			const file = join(proof, "1.json");
 			// A script of the sandbox's own shows; a link in its place never reads the host's file.
@@ -2196,22 +2218,11 @@ describe("a build", () => {
 			const leak = join(mkdtempSync(join(tmpdir(), "factory-host-")), "s");
 			writeFileSync(leak, "secret");
 			symlinkSync(leak, join(proof, "scripts/leak.sh"));
-			if (kind === "link") {
+			if (content === undefined) {
 				const host = join(mkdtempSync(join(tmpdir(), "factory-host-")), "g");
 				writeFileSync(host, "secret");
 				symlinkSync(host, file);
-			} else
-				writeFileSync(
-					file,
-					kind === "shape"
-						? JSON.stringify({ result: "size: 51%", rows: [{ what: 1 }] })
-						: // A reason beside a row is a hedge: the measurement still shows.
-							JSON.stringify({
-								result: "size: 51%",
-								rows: [{ what: "a", before: "2 kB", after: "1 kB" }],
-								notMeasured: "one pack was left out",
-							}),
-				);
+			} else writeFileSync(file, content);
 			const t = setup(
 				[
 					specced(7, "in-progress", {

@@ -17,7 +17,15 @@ For each claim, the script writes `<out>/<n>.json`, with `<n>` the claim's numbe
 ```json
 {
   "result": "Output is 43% to 48% smaller across 6 compositions.",
-  "rows": [{ "what": "build_then_review, --json", "before": "190.0 kB", "after": "99.4 kB, 48% smaller" }],
+  "rows": [
+    { "what": "build_then_review, --json", "before": "190.0 kB", "after": "99.4 kB, 48% smaller" },
+    {
+      "what": "release, --json",
+      "before": "88.1 kB",
+      "after": "88.1 kB",
+      "note": "base's own config, which skips .maestro"
+    }
+  ],
   "ignored": ["2 lines of the header differ"],
   "notCovered": ["compositions outside this repository"],
   "notMeasured": ""
@@ -28,12 +36,14 @@ For each claim, the script writes `<out>/<n>.json`, with `<n>` the claim's numbe
 - `rows` has at most 6 rows. `what` names the case or thing measured in plain words. `before` is what the base did or
   measured, and `after` what the head did or measured.
 - A cell holds one fact in a few words, or one number with its unit, such as `212.9 kB`, `stderr altered` or
-  `identical`. Never put several values in a cell, and never use a name the reader would not know.
+  `identical`. It holds at most 60 characters, and a longer one is cut. Never put several values in a cell, and never
+  use a name the reader would not know.
+- `note` is optional on a row: what does not fit in its cells, such as why the row reads as it does. It shows as a
+  footnote under the table.
 - `ignored` lists each difference the script left out because the change intends it, with its count. Leave it empty when
   there is none. It holds nothing else.
 - `notCovered` lists what the claim reaches and the script did not measure, a few words each. Leave it empty when there
-  is none. It holds nothing else: say why a row reads as it does in that row's `what`, such as
-  `base's own config, which skips .maestro`.
+  is none. It holds nothing else: say why a row reads as it does in that row's `note`.
 - `notMeasured` is only for a claim with no rows: say why in one line. Leave it empty when `rows` has a row.
 
 Rules:
