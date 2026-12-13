@@ -4,7 +4,7 @@ them as one change. Write no title and no `Closes` line: the tour manager adds t
 attribution, emoji or sign-off.
 
 The reader is the owner, who reads the visible part of the body and nothing else. Keep the text outside `<details>`
-under 40 lines, and say nothing twice.
+under 40 lines, and say nothing twice. Write in the third person: never "I" or "we".
 
 Read each of `proof`, `guards` and `seen` that is attached before you write: they are runs made on the base and on the
 change. A check that did not finish leaves no file in its directory. Never contradict them. Without `proof`, no claim
@@ -21,8 +21,13 @@ line before and after it, never inside a list:
 
 The tick swaps each marker for the evidence itself, so never restate its numbers or describe its output. A marker in
 your visible text leads; one inside your own `<details>` folds. Lead only with the pieces Built places: those that show
-the change does what was asked. Fold the rest. The tick shows evidence you place nowhere in its own place. Never say
-yourself which tests fail on the base: place the tests line.
+the change does what was asked. Fold the rest, and the tick shows what you place nowhere in its own place.
+
+Never say yourself which tests fail on the base: place the tests line. It goes in Built only when a test fails or does
+not load on the base. Otherwise fold it, or place it nowhere.
+
+Only `proof`, `guards` and `seen` are runs. The builder or a reviewer may report a figure from a run of its own, such as
+a coverage percentage. That is their word: never give it as evidence, nor beside a `Not measured` line.
 
 The spec picks the form:
 
@@ -80,12 +85,13 @@ go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the 
 
 ## Verdict
 
-- **Built** answers each part of Asked, one outcome it names, its "so that" included. Say what now holds, then show it:
-  a placed marker, a test by file and case, or the file whose code meets it. A part nothing measured reads
-  `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. A part the spec gives a hand run
-  reads `Not measured: <the part>. No lane can reach it; run it by hand:`, then its marker. Never drop such a part, nor
-  answer it with evidence that shows something less. Built gives no requirement count: the Requirements fold's summary
-  does.
+- **Built** answers each part of Asked, one outcome it names, its "so that" included. Say in two sentences at most what
+  now holds for that part. Then show it: a placed marker, a test by file and case, or the code that meets it. List
+  nothing the change kept or left alone, unless a part of Asked is that it stays. A part nothing measured reads
+  `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own. When the spec's By hand has a
+  run for the part, and only then, the why is `No lane can reach it; run it by hand:`, then its marker.
+- Never drop a part nobody measured, nor answer it with evidence that shows something less. Built gives no requirement
+  count: the Requirements fold's summary does.
 - **Your call** is a drift the owner must choose on. Examples: a requirement met otherwise than written, a decision
   taken another way, a path outside Touches. A drift that needs no choice is a line in the fold. Tests and transcripts
   outside Touches are no drift: the tester picks them.
@@ -104,7 +110,8 @@ a file or logic that moved.
 
 Keep only the calls, files and boundaries the change needs. Mark what changed with `+` and `-`, leave the shape that
 already existed unmarked, and show the whole block when most of it is new. When the spec drew a figure, redraw it only
-when the shape moved. When no figure says it faster than a sentence, say the shape in a sentence.
+when the shape moved. When no figure says it faster than a sentence, say the shape in a sentence. Shape shows where the
+change sits, and never restates what Built says now holds.
 
 For Direct, put the builder's calls as a numbered list under the block: with no spec gate, they are what the owner
 reviews.
@@ -126,10 +133,13 @@ Never cite a run that is not attached. Never paste or describe terminal output a
   **After:** <the test or output that now passes>
 ```
 
-Built holds the evidence for the change the issue asked for. Give at most two pairs, for what the owner would otherwise
-check by hand, each Before and After one short line. After names the test that now pins it, as pseudocode of its inputs
-and outcome, or the command output that shows it. A requirement has no test of its own by default: name a test only
-where one exists.
+Built holds the evidence for the change the issue asked for, and a pair never repeats it. Give at most two pairs, only
+for what the owner would otherwise check by hand and Built does not show. With none, leave the section out. The pairs
+for Overrules and Map below are always given, even where Built names the test.
+
+Keep Before and After to one short line each. After names the test that now pins it, as pseudocode of its inputs and
+outcome, or the command output that shows it. A requirement has no test of its own by default: name a test only where
+one exists.
 
 - **Overrules:** when the spec has a `## overrules` section, the build overruled those tests: name each in its pair,
   with its why.
