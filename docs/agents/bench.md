@@ -84,7 +84,8 @@ bun scripts/bench.ts table [--json]
 ```
 
 It prints one row per concert on tour `bench`, the table `maestro ls --tour bench` lists, one row per run, by arm,
-ticket, then start. A concert still running shows `-` under `converged`, and so does one with no tester map.
+ticket, then start. A concert still running shows `-` under `converged`. A concert with no tester map shows `-` under
+`pinned`, `deferred` and `untestable`.
 
 ## Metrics
 
@@ -96,6 +97,7 @@ ticket, then start. A concert still running shows `-` under `converged`, and so 
 | `pinned`, `deferred`         | Requirements the tester pinned with a test, and deferred                                                                                     |
 | `untestable`                 | Requirements the tester marked untestable                                                                                                    |
 | `test lines`, `source lines` | Lines the run's changeset adds to test files and to source files, summed over its commits; `-` while it runs or when no changeset is on disk |
+| `tokens`                     | Input, output and cache tokens weighed by relative price, the total `maestro ls` shows                                                       |
 | `in`, `out`                  | Input and output tokens; reasoning counts in `out`                                                                                           |
 | `cache read`, `cache write`  | Cache read and cache write tokens                                                                                                            |
 | `time`                       | Wall time                                                                                                                                    |

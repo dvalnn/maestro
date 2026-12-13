@@ -113,7 +113,7 @@ test(
 			"untestable",
 			"test lines",
 			"source lines",
-			"in",
+			"tokens",
 		]);
 		expect(table[1]).toMatch(/^main-abc1234\s+#382\s+ok/);
 		expect(cols(table[1] ?? "").slice(8, 10)).toEqual(["0", "1"]);
@@ -167,6 +167,17 @@ test.each([
 		).toBe(converged);
 	},
 );
+
+test("a run's tokens weigh each kind by its relative price", () => {
+	const spend = {
+		...SPEND,
+		input: 10,
+		output: 2,
+		cacheRead: 100,
+		cacheWrite: 4,
+	};
+	expect(rowOf(concertOf("ok"), ["", ARM, "246"], spend).tokens).toBe(35);
+});
 
 test.each([
 	[

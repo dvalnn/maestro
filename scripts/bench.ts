@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { tokensOf } from "@maestro/ir";
 import {
 	type Concert,
 	maestro,
@@ -33,6 +34,7 @@ type Row = {
 	untestable: number | null;
 	testLines: number | null;
 	sourceLines: number | null;
+	tokens: number;
 	input: number;
 	output: number;
 	cacheRead: number;
@@ -136,6 +138,12 @@ export const rowOf = (
 	deferred: report?.tests?.deferred ?? null,
 	untestable: report?.tests?.untestable ?? null,
 	...testAndSourceLinesOf(report?.added),
+	tokens: tokensOf({
+		tokens_in: spend.input,
+		tokens_out: spend.output,
+		tokens_cache_read: spend.cacheRead,
+		tokens_cache_write: spend.cacheWrite,
+	}),
 	input: spend.input,
 	output: spend.output,
 	cacheRead: spend.cacheRead,
@@ -183,6 +191,7 @@ const HEADER = [
 	"untestable",
 	"test lines",
 	"source lines",
+	"tokens",
 	"in",
 	"out",
 	"cache read",
@@ -205,6 +214,7 @@ function render(found: Row[]) {
 			unknown(r.untestable),
 			unknown(r.testLines),
 			unknown(r.sourceLines),
+			shorthand(r.tokens),
 			shorthand(r.input),
 			shorthand(r.output),
 			shorthand(r.cacheRead),
