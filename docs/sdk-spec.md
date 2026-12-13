@@ -197,7 +197,8 @@ A code node is the SDK's answer to "this needs real code". It runs only at perfo
 (ADR 0008).
 
 - **Typed in and out.** Schemas are checked against the function's type at compile time; a return that fails its schema
-  makes the node `failed`.
+  makes the node `failed`. Every output is required: an `Optional` output fails to compile and is `TYPE.ports` at
+  compose. Return a sentinel value where an output has none.
 - **Timeout.** None unless the author sets `timeout`, in milliseconds or as a duration such as `90s`. A node that runs
   past it settles `failed`.
 - **Trusted.** The node reads and writes what its function does. Files it hands on travel by artifact ports, and nothing

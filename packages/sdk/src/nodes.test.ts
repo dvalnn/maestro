@@ -8,6 +8,7 @@ import {
 	lint,
 	merge,
 	miscount,
+	renderOk,
 	stamp,
 	verdict,
 	wantsOtherContext,
@@ -17,11 +18,13 @@ import {
 	approval,
 	assert,
 	Bool,
+	BuildError,
 	code,
 	File,
 	Int,
 	List,
 	literal,
+	Optional,
 	type Rejection,
 	Text,
 } from "./index";
@@ -79,6 +82,39 @@ describe("code", () => {
 		);
 		expect(node.in).not.toHaveProperty("prefix");
 		expect(node.literals).not.toHaveProperty("prefix");
+	});
+
+	test("accepts an input fed by a literal declared with Optional", () => {
+		const ir = buildOf(() =>
+			code(merge, {
+				in: { parts: ["a"], sep: ",", prefix: literal(">", Optional(Text())) },
+				out: { text: Text() },
+			}),
+		);
+		expect(nodeOf(ir, "merge").literals?.prefix).toBe(">");
+	});
+
+	test("refuses an Optional output at compile time and names it at compose", () => {
+		const opts = {
+			in: { plans: [] },
+			out: { text: Text(), nonEmpty: Optional(Bool()) },
+		};
+		let refusal: unknown;
+		try {
+			buildOf(() => {
+				// @ts-expect-error a code node's output cannot be Optional.
+				return code(renderOk, opts);
+			});
+		} catch (error) {
+			refusal = error;
+		}
+		expect(refusal).toBeInstanceOf(BuildError);
+		expect(refusal).toMatchObject({
+			diagnostic: {
+				code: "TYPE.ports",
+				message: expect.stringMatching(/\bnonEmpty\b/u),
+			},
+		});
 	});
 
 	test("has no timeout by default", () => {

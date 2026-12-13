@@ -17,10 +17,11 @@ type SchemaObject = Exclude<JsonSchema, boolean>;
 export type Type<T> = {
 	readonly schema: JsonSchema;
 	readonly optional?: true;
-	readonly __value?: T;
+	// Boxed so that inferring `T` from an optional property keeps an `undefined` it holds.
+	readonly __value?: [T];
 };
 
-export type ValueOf<X> = X extends Type<infer T> ? T : never;
+export type ValueOf<X> = X extends { readonly __value?: [infer T] } ? T : never;
 
 /** Named types, as ports, params and node outputs declare them. */
 export type Types = Record<string, Type<unknown>>;
@@ -112,7 +113,9 @@ export const Markdown = (hints?: ArtifactHints) =>
 	artifact(CORE_TYPES.markdown, {}, hints);
 
 /** `type` as a param that may be absent: no flag or config needs to give it, and the build sees `undefined`. */
-export const Optional = <T>(type: Type<T>): Type<T | undefined> => ({
+export const Optional = <T>(
+	type: Type<T>,
+): Type<T | undefined> & { readonly optional: true } => ({
 	...type,
 	optional: true,
 });

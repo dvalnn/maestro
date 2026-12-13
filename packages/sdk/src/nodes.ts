@@ -86,9 +86,14 @@ export type CodeFunction<I, O extends Types> = (
 	| Rejection<CodeOutputs<O>>
 	| Promise<CodeOutputs<O> | Rejection<CodeOutputs<O>>>;
 
+/** Outputs `O` with each `Optional` port refused, since an output is always given (sdk-spec: Code nodes). */
+export type RequiredOutputs<O extends Types> = O & {
+	[K in keyof O]: O[K] extends { readonly optional: true } ? never : O[K];
+};
+
 export type CodeOptions<I, O extends Types> = Common &
 	(keyof I extends never ? { in?: CodeInputs<I> } : { in: CodeInputs<I> }) & {
-		out?: O;
+		out?: RequiredOutputs<O>;
 		/** How long the node may take before it settles `failed`: milliseconds, or a duration such as `90s`. None by default. */
 		timeout?: number | string;
 	};
@@ -102,6 +107,7 @@ export function code<I, O extends Types = NoOutputs>(
 	opts: CodeOptions<NoInfer<I>, O> = {} as CodeOptions<NoInfer<I>, O>,
 ): Result<O> {
 	const ref = worker(fn);
+	refuseOptionalOutputs(opts.out, opts.label ?? ref.export);
 	return typed(
 		addNode(
 			{
@@ -120,6 +126,17 @@ export function code<I, O extends Types = NoOutputs>(
 			opts,
 		),
 	);
+}
+
+// The IR has no optional output, so an executor refuses a port the function leaves out.
+function refuseOptionalOutputs(out: Types | undefined, label: string): void {
+	const port = Object.keys(out ?? {}).find((k) => out?.[k]?.optional === true);
+	if (port !== undefined)
+		throw fail(
+			"TYPE.ports",
+			`output '${port}' of code node '${label}' is declared Optional, but a code node's outputs are always given`,
+			`Declare '${port}' as a required output and return a sentinel value, such as an empty string, when it has none`,
+		);
 }
 
 /**
