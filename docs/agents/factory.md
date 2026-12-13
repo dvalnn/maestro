@@ -372,9 +372,9 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
   extends the tester's lane with the map relayed into its task, makes the tests pass, and writes a test for a deferred
   requirement or a miss only where CODING_STANDARDS.md "Tests" earns one; it changes a tester's test only where it
   contradicts the spec or the interface it builds, naming that test and why in its `overrules` reply. The review judges
-  the tests like any other. The writer reads the map in a direct body's Evidence and a specced body's Requirements fold.
-  An encore runs with no tester, `-c classics.build.testFirst=false`, as the change it continues already holds the
-  tests: its builder continues the last one's session.
+  the tests like any other. The writer reads the map in the body's Requirements fold. An encore runs with no tester,
+  `-c classics.build.testFirst=false`, as the change it continues already holds the tests: its builder continues the
+  last one's session.
 - **Proof.** The planner states up to three claims in the spec's Proof section, refused as any other shape error is. The
   triager may state them in a direct brief. For what no lane can reach, the planner names up to two hand runs in By hand
   instead, which no prover runs. `.maestro/triage/prompts/planner.md` and `triager.md` own what makes a claim.
@@ -534,8 +534,7 @@ flowchart TD
   Obstacles never block a ticket.
 - **Reports.** A settled slice files no issue for its obstacles or sightings, whatever its outcome: the next masterclass
   reads them beside its lessons and proposes one issue per cause (Rules, Masterclass). Gaps are not filed. The writer
-  lists the builder's in the Requirements fold, or a Gaps fold in a direct body. The reviewer files the ones worth a
-  ticket.
+  lists the builder's in the Requirements fold. The reviewer files the ones worth a ticket.
 
 ### Landing and PRs
 
@@ -610,14 +609,14 @@ flowchart TD
   own and keeps the others. The batch is a draft while a child has yet to land or close, any landing was a draft, or its
   stack review holds it. Once it is not, it is armed when every landed child is low: the owner merges any other. The
   publish's writer writes the body for the owner, in the form `.maestro/publish/prompts/writer.md` gives. It holds a
-  Verdict, a Shape view with the merge line, and the requirements or the builder's gaps folded. The tick shows at most
-  40 visible lines of it and folds the sections past that under "More from the writer". The first section stays even
-  when it alone passes 40. The publish takes the planner's contract as `--contract`, and the writer's merge line names
-  it as the one-way door. Below the body the tick adds a risk line. It adds the contract as the one-way door when the
-  writer's merge line does not call it one-way. Above that line the tick adds a tests line, with no model. The publish's
-  `guarded` step runs `just guards`, which runs the tests the change adds or edits on this tree and on the base's
-  source. The line counts those that fail on the base and pass here, and counts the new ones that do not load on the
-  base. It names the new ones that pass on both, which guard nothing, up to three. A fold lists every test by group.
+  Verdict of Before and After pairs, a Shape view with the merge line, and the requirements folded. The tick shows at
+  most 40 visible lines of it and folds the sections past that under "More from the writer". The first section stays
+  even when it alone passes 40. The publish takes the planner's contract as `--contract`, and the writer's merge line
+  names it as the one-way door. Below the body the tick adds a risk line. It adds the contract as the one-way door when
+  the writer's merge line does not call it one-way. Above that line the tick adds a tests line, with no model. The
+  publish's `guarded` step runs `just guards`, which runs the tests the change adds or edits on this tree and on the
+  base's source. The line counts those that fail on the base and pass here, and counts the new ones that do not load on
+  the base. It names the new ones that pass on both, which guard nothing, up to three. A fold lists every test by group.
   Then come folds it computes from the concert's record. They are the findings left upheld after the last fix round, the
   plan held against the change, the review's agents with their runtime and how each settled, and the spend. The spend is
   a row per slice concert of the ticket's tour, a build or an encore as its record says, then a total. Its tokens are

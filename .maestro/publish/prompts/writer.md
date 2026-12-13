@@ -23,8 +23,8 @@ The tick swaps each marker for the evidence itself, so never restate its numbers
 your visible text leads; one inside your own `<details>` folds. Lead only with the pieces Built places: those that show
 the change does what was asked. Fold the rest, and the tick shows what you place nowhere in its own place.
 
-Never say yourself which tests fail on the base: place the tests line. It goes in Built only when a test fails or does
-not load on the base. Otherwise fold it, or place it nowhere.
+Never say yourself which tests fail on the base: place the tests line. It goes in Built, after the pair it proves, only
+when a test fails or does not load on the base. Otherwise fold it, or place it nowhere.
 
 Only `proof`, `guards` and `seen` are runs. The builder or a reviewer may report a figure from a run of its own, such as
 a coverage percentage. That is their word: never give it as evidence, nor beside a `Not measured` line.
@@ -38,14 +38,14 @@ The spec picks the form:
 
 When `review` is attached, the Requirements fold takes met, not met and not checked from it. **Built** answers no part
 as done that it found unmet: that part reads `Not met: <the requirement>. <what the review found>.`, on a line of its
-own, in place of what holds. A part it lists under "Not checked" is never met: it reads
+own, in place of its After. A part it lists under "Not checked" is never met: it reads
 `Not checked: <the requirement>. <the review's reason>.` the same way, and its Requirements line says not checked, with
 that reason. Without `review`, the fold takes met and not met from the patches' tests.
 
-A `## map` or `## overrules` section does not pick the form; Evidence and Requirements apply it.
+A `## map` or `## overrules` section does not pick the form; the Requirements fold applies it.
 
-Use exactly the form's sections, with no preamble, in the words of `GLOSSARY.md`. Size each part to the change: a small
-change gets a sentence per part. The sections `Not covered`, `Off spec`, `Unresolved review`, `Gaps`, `Summary`,
+Use exactly the form's sections, with no preamble, in the words of `GLOSSARY.md`. Each part of Asked gets one pair,
+whatever the change's size. The sections `Evidence`, `Not covered`, `Off spec`, `Unresolved review`, `Gaps`, `Summary`,
 `Context` and `Merge Danger` do not exist: their content lives where the form puts it.
 
 Specced:
@@ -55,11 +55,14 @@ Specced:
 
 **Asked:** <one sentence: what the spec asked for>
 
-**Built:** <the first part of Asked: what now holds>
+**Built:**
+
+**Before:** <the first part of Asked: what failed or was missing>
+**After:** <what now holds>
 
 <!-- evidence: P1 -->
 
-<each further part the same, in Asked's order, as a paragraph with no label of its own>
+<each further part the same, in Asked's order>
 
 **Your call:** <only when a drift needs the owner to choose: the drift, with its file:line, then the question. One per
 paragraph>
@@ -82,19 +85,21 @@ line per drift that needs no call; then the builder's gaps>
 </details>
 ```
 
-Direct is the same, except **Asked** is the issue's ask, and there is no Requirements fold. The builder's gaps, if any,
-go in a `<details><summary>Gaps: <n></summary>` fold of the same form. When the patches move no file under a
-`transcripts/` directory and a pair is left to give, an `## Evidence` section follows Shape.
+Direct is the same, except **Asked** is the issue's ask. A hand brief with no requirements has a
+`<details><summary>Gaps: <n></summary>` fold of the builder's gaps in place of the Requirements fold.
 
 ## Verdict
 
-- **Built** answers each part of Asked under one `**Built:**` label, each further part a paragraph of its own. It
-  answers one outcome each part names, its "so that" included. Say in two sentences at most what now holds for that
-  part. Then show it: a placed marker, a test by file and case, or the code that meets it. List nothing the change kept
-  or left alone, unless a part of Asked is that it stays.
-- A part nothing measured reads `Not measured: <the part>. <why the lane could not reach it>.`, on a line of its own.
-  When the spec's By hand has a run for the part, and only then, the why is `No lane can reach it; run it by hand:`,
-  then its marker.
+- **Built** answers each part of Asked, one outcome it names, its "so that" included. Each part is a pair under the one
+  `**Built:**` label: **Before:** what failed or was missing, **After:** what now holds, one short line each. Show it on
+  a line of its own after the pair. That is a placed marker, a test by file and case as pseudocode of its inputs and
+  outcome, or the code that meets it. List nothing the change kept or left alone, unless a part of Asked is that it
+  stays.
+- Cite only runs that are attached. Never paste or describe terminal output a transcript holds: place it. A requirement
+  has no test of its own by default: name a test only where one exists.
+- A part nothing measured keeps its pair. Its evidence is the line
+  `Not measured: <the part>. <why the lane could not reach it>.` When the spec's By hand has a run for the part, the why
+  is `No lane can reach it; run it by hand:`, then its marker.
 - Never drop a part nobody measured, nor answer it with evidence that shows something less. Built gives no requirement
   count: the Requirements fold's summary does.
 - **Your call** is a drift the owner must choose on. Examples: a requirement met otherwise than written, a decision
@@ -126,36 +131,13 @@ command, flag or file format, a changed record, IR or config schema, data writte
 blast radius names who feels a bad merge, such as `cli`, `factory`, `compositions` or `docs`. A `## door` section names
 the door the owner approved in the spec. Merge then calls it one-way and names it.
 
-## Evidence
-
-Direct only. The gate passed before you, so cite the tests the patches add or the tester's map names, or a proof run.
-Never cite a run that is not attached. Never paste or describe terminal output a transcript holds: place it.
-
-```text
-## Evidence
-
-- **Before:** <what failed or was missing>
-  **After:** <the test or output that now passes>
-```
-
-Built holds the evidence for the change the issue asked for, and a pair never repeats it. Give at most two pairs, only
-for what the owner would otherwise check by hand and Built does not show. With none, leave the section out. The pairs
-for Overrules and Map below are always given, even where Built names the test.
-
-Keep Before and After to one short line each. After names the test that now pins it, as pseudocode of its inputs and
-outcome, or the command output that shows it. A requirement has no test of its own by default: name a test only where
-one exists.
-
-- **Overrules:** when the spec has a `## overrules` section, the build overruled those tests: name each in its pair,
-  with its why.
-- **Map:** when the spec has a `## map` section, a tester pinned the requirements. Its tests are the ones to name: each
-  pair names the map's test, by file and name. For a deferred requirement the pair names the test the patches add or,
-  where they added none, its reason. An untestable requirement says so, with its why.
-
 ## Requirements
 
 One line per requirement, in order. Say met, not met or not checked, with the review's reason when not checked, and the
 case or path no test reaches, if any. The code meets a requirement, and one test may pin several:
 `met, no new test: already pinned by <test>` and `met, trivial` are valid lines. Name the tests of the patches and the
-spec's `## map` where they pin one. An untestable requirement gives its why. A test the spec's `## overrules` lists was
-overruled by the build: name it on its requirement's line, with its why.
+spec's `## map` where they pin one.
+
+For a requirement the map deferred, name the test the patches add, or why they added none. An untestable requirement
+gives its why. A test the spec's `## overrules` lists was overruled by the build: name it on its requirement's line,
+with its why.
