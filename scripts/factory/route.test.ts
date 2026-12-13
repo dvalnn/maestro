@@ -757,7 +757,7 @@ test("a PR body from the writer keeps its sections up to 40 visible lines and fo
 	});
 	expect(body).toStartWith("## Summary\n\nx\n\n**Risk:** low");
 	expect(body).toContain(
-		"**Risk:** low\n\n<details><summary>Spend: 1m, 10 tokens</summary>",
+		"**Risk:** low\n\n<details><summary>Spend: 1m, 16 tokens</summary>",
 	);
 	expect(body).toEndWith("<br>\n\n</details>\n\nCloses #5 · relates to #7");
 	expect(body).not.toContain("## Evidence");

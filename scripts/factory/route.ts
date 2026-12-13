@@ -1,4 +1,4 @@
-import { validator } from "@maestro/ir";
+import { tokensOf, validator } from "@maestro/ir";
 import type { Comment } from "../../.maestro/forge";
 import { isJson, type Json } from "../../.maestro/json";
 import type { Promotion as Proposal } from "../../.maestro/masterclass";
@@ -966,10 +966,16 @@ export function elapsed(ms: number) {
 		: `${Math.floor(minutes / MINUTES_PER_HOUR)}h${minutes % MINUTES_PER_HOUR}m`;
 }
 
-const tokenTotal = (s: Spend) =>
-	s.input + s.output + s.cacheRead + s.cacheWrite;
 const sum = (rows: readonly Spend[], by: (s: Spend) => number) =>
 	rows.reduce((total, s) => total + by(s), 0);
+/** The token total of `rows`, weighed by price as the record weighs it: their summed kinds, rounded once. */
+export const tokenTotal = (rows: readonly Spend[]) =>
+	tokensOf({
+		tokens_in: sum(rows, (s) => s.input),
+		tokens_out: sum(rows, (s) => s.output),
+		tokens_cache_read: sum(rows, (s) => s.cacheRead),
+		tokens_cache_write: sum(rows, (s) => s.cacheWrite),
+	});
 
 const FINDING = /^- /gm;
 
@@ -1315,7 +1321,7 @@ function spendLines(spend: readonly Spend[]) {
 			row([
 				`\`${s.short}\` ${s.encore ? "encore" : "build"}`,
 				elapsed(s.elapsedMs),
-				shorthand(tokenTotal(s)),
+				shorthand(tokenTotal([s])),
 				shorthand(s.input),
 				`${shorthand(s.cacheRead)} / ${shorthand(s.cacheWrite)}`,
 				shorthand(s.output),
@@ -1324,7 +1330,7 @@ function spendLines(spend: readonly Spend[]) {
 		row([
 			"**Total**",
 			elapsed(sum(spend, (s) => s.elapsedMs)),
-			shorthand(sum(spend, tokenTotal)),
+			shorthand(tokenTotal(spend)),
 			"",
 			"",
 			"",
@@ -1415,7 +1421,7 @@ type Placed = ReturnType<typeof place>;
  */
 function writtenBody(landed: Landed, { text, placed }: Placed) {
 	const { spend } = landed;
-	const total = `${elapsed(sum(spend, (s) => s.elapsedMs))}, ${shorthand(sum(spend, tokenTotal))} tokens`;
+	const total = `${elapsed(sum(spend, (s) => s.elapsedMs))}, ${shorthand(tokenTotal(spend))} tokens`;
 	return [
 		text,
 		"",

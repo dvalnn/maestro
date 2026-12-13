@@ -2061,8 +2061,8 @@ describe("a build", () => {
 				"| Concert | Time | Tokens | In | Cache r/w | Out |",
 				"| ------- | ---- | ------ | -- | --------- | --- |",
 				// The row covers the slice and its publish, whose spend the fake gives the same.
-				"| `s1` build | 24m | 1.91M | 200 | 1.62M / 262k | 28k |",
-				"| **Total** | 24m | 1.91M |  |  |  |",
+				"| `s1` build | 24m | 630k | 200 | 1.62M / 262k | 28k |",
+				"| **Total** | 24m | 630k |  |  |  |",
 				"",
 			].join("\n"),
 		);
@@ -2327,11 +2327,11 @@ describe("a build", () => {
 				.split("\n")
 				.filter((l) => l.includes("build") || l.includes("encore")),
 		).toEqual([
-			"| `s1` build | 12m | 957k | 100 | 812k / 131k | 14k |",
+			"| `s1` build | 12m | 315k | 100 | 812k / 131k | 14k |",
 			// The publish's spend joins the row of the slice it follows.
-			"| `s2` encore | 24m | 1.91M | 200 | 1.62M / 262k | 28k |",
+			"| `s2` encore | 24m | 630k | 200 | 1.62M / 262k | 28k |",
 		]);
-		expect(body).toContain("| **Total** | 36m | 2.87M |");
+		expect(body).toContain("| **Total** | 36m | 945k |");
 	});
 
 	test.each([

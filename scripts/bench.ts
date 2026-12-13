@@ -3,14 +3,13 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { classOf } from "@maestro/classics";
-import { tokensOf } from "@maestro/ir";
 import {
 	type Concert,
 	maestro,
 	type Report,
 	type Spend,
 } from "./factory/maestro";
-import { elapsed, shorthand, unresolvedOf } from "./factory/route";
+import { elapsed, shorthand, tokenTotal, unresolvedOf } from "./factory/route";
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
@@ -138,12 +137,7 @@ export const rowOf = (
 	deferred: report?.tests?.deferred ?? null,
 	untestable: report?.tests?.untestable ?? null,
 	...testAndSourceLinesOf(report?.added),
-	tokens: tokensOf({
-		tokens_in: spend.input,
-		tokens_out: spend.output,
-		tokens_cache_read: spend.cacheRead,
-		tokens_cache_write: spend.cacheWrite,
-	}),
+	tokens: tokenTotal([spend]),
 	input: spend.input,
 	output: spend.output,
 	cacheRead: spend.cacheRead,

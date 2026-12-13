@@ -620,26 +620,26 @@ flowchart TD
   base. It names the new ones that pass on both, which guard nothing, up to three. A fold lists every test by group.
   Then come folds it computes from the concert's record. They are the findings left upheld after the last fix round, the
   plan held against the change, the review's agents with their runtime and how each settled, and the spend. The spend is
-  a row per slice concert of the ticket's tour, a build or an encore as its record says, then a total. `Closes #N` with
-  the `Relates to` links comes last. The plan fold names the paths the spec's `touches` planned that the change left
-  alone, and those it touches unplanned. Tests, the transcripts they write, `test-support.ts` files and files under
-  `fixtures/` are left out of the unplanned: the tester chooses them. A transcript the change moved and the writer did
-  not place shows under "What the user sees", after the proof when the spec has claims. The publish's `seen` step, not
-  the writer, runs `just pictures` in its sandbox, against the commit's parent, which on a revision is the PR's base.
-  The tick attaches each picture, one at a time, and shows the diffs. A picture the forge refuses is left out with its
-  reason and never costs the landing. A writer that fails costs the build nothing: the tick builds the body from its
-  data alone, with the upheld findings folded under `Findings` and no gaps. A PR is a draft, opened with the `WIP: `
-  title prefix, which Forgejo treats as a draft and refuses to merge, when the review left findings upheld, no lens
-  delivered a review, or the change, or an earlier round of the same PR, edits `docs/rulings.md` or `docs/adr/`. The
-  slice's result node decides it and writes the notice that opens the body, a line per reason, which the writer does not
-  write. A draft is never armed. Every publish settle rewrites the title and body of the PR already open on the branch.
-  An encore that clears the draft so drops the prefix. A revision's settle onto a PR already open comments on the PR
-  that it was revised. The comment names the concert and the conflicts it resolved. It asks each official reviewer who
-  requested changes to review again. This comes before the ticket moves to `in-review`, so a tick cut in between shows
-  and answers again. The push comes just before the text, and a tick cut between them rewrites the text on its next run.
-  A push or PR edit that fails halts, naming the landed slice, and keeps the workspace; the next tick pushes again once
-  the halt closes. A tick cut after the push finds the PR by its branch. A split's siblings wait while one child's
-  publish is recorded, queued or running.
+  a row per slice concert of the ticket's tour, a build or an encore as its record says, then a total. Its tokens are
+  weighed by price as `tokensOf` weighs a concert's. `Closes #N` with the `Relates to` links comes last. The plan fold
+  names the paths the spec's `touches` planned that the change left alone, and those it touches unplanned. Tests, the
+  transcripts they write, `test-support.ts` files and files under `fixtures/` are left out of the unplanned: the tester
+  chooses them. A transcript the change moved and the writer did not place shows under "What the user sees", after the
+  proof when the spec has claims. The publish's `seen` step, not the writer, runs `just pictures` in its sandbox,
+  against the commit's parent, which on a revision is the PR's base. The tick attaches each picture, one at a time, and
+  shows the diffs. A picture the forge refuses is left out with its reason and never costs the landing. A writer that
+  fails costs the build nothing: the tick builds the body from its data alone, with the upheld findings folded under
+  `Findings` and no gaps. A PR is a draft, opened with the `WIP: ` title prefix, which Forgejo treats as a draft and
+  refuses to merge, when the review left findings upheld, no lens delivered a review, or the change, or an earlier round
+  of the same PR, edits `docs/rulings.md` or `docs/adr/`. The slice's result node decides it and writes the notice that
+  opens the body, a line per reason, which the writer does not write. A draft is never armed. Every publish settle
+  rewrites the title and body of the PR already open on the branch. An encore that clears the draft so drops the prefix.
+  A revision's settle onto a PR already open comments on the PR that it was revised. The comment names the concert and
+  the conflicts it resolved. It asks each official reviewer who requested changes to review again. This comes before the
+  ticket moves to `in-review`, so a tick cut in between shows and answers again. The push comes just before the text,
+  and a tick cut between them rewrites the text on its next run. A push or PR edit that fails halts, naming the landed
+  slice, and keeps the workspace; the next tick pushes again once the halt closes. A tick cut after the push finds the
+  PR by its branch. A split's siblings wait while one child's publish is recorded, queued or running.
 - **Opened head.** A PR the tick opens must show the commit it pushed. A hand push in between reaches it in an `opened`
   event the tour manager sent, which CI passes unchecked. When the head differs, the tick makes the PR a draft, arms
   nothing and halts. A rewrite of an open PR needs no such check.
