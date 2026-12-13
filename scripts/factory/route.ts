@@ -1057,6 +1057,10 @@ const code = (text: string) => `\`${oneLine(text).replaceAll("`", "'")}\``;
 
 const GUARDS_NAMED = 3;
 
+/** `singular` when `n` is 1, else `plural`. */
+const one = (n: number, singular: string, plural: string) =>
+	n === 1 ? singular : plural;
+
 /**
  * The visible line on the change's new or edited tests: how many fail on the base and pass here, how many do not load
  * there, and the ones that pass on both and are new, which guard nothing, by name up to GUARDS_NAMED. None when the
@@ -1066,13 +1070,11 @@ function testsLine({ guards }: Landed) {
 	if (!guards) return [];
 	const { red, unloaded, green } = guards;
 	if (!red.length && !unloaded.length && !green.length) return [];
-	const one = (n: number, singular: string, plural: string) =>
-		n === 1 ? singular : plural;
 	const named = green.slice(0, GUARDS_NAMED).map((t) => code(t.name));
 	const more = green.length - named.length;
 	const parts = [
 		red.length
-			? `${red.length} new or edited ${one(red.length, "test fails", "tests fail")} on the base and pass here.`
+			? `${red.length} new or edited ${one(red.length, "test fails on the base and passes", "tests fail on the base and pass")} here.`
 			: "No new or edited test fails on the base.",
 		unloaded.length &&
 			`${unloaded.length} ${one(unloaded.length, "does", "do")} not load on the base.`,
@@ -1096,7 +1098,7 @@ function testsRecord(landed: Landed) {
 			: [];
 	const { red, unloaded, green } = landed.guards;
 	return [
-		`<details><summary>Tests: ${red.length} fail on the base</summary>`,
+		`<details><summary>Tests: ${red.length} ${one(red.length, "fails", "fail")} on the base</summary>`,
 		"",
 		...group("Fail on the base and pass here", red),
 		...group("Do not load on the base", unloaded),
@@ -1350,20 +1352,29 @@ function evidenceOf(landed: Landed) {
 }
 
 /**
- * `pr` with the first marker of each piece of `evidence` swapped for it, set apart by blank lines so a table renders,
+ * `pr` with the first marker of each piece of `evidence` swapped for it, set apart by one blank line so a table renders,
  * and the keys placed. A marker naming no evidence, or evidence already placed, stays a comment the forge hides.
  */
 function place(pr: string, evidence: ReadonlyMap<string, string>) {
 	const placed = new Set<string>();
-	const text = pr
-		.split("\n")
-		.map((line) => {
-			const key = EVIDENCE.exec(line.trim())?.[1];
-			const found = key === undefined ? undefined : evidence.get(key);
-			if (key === undefined || found === undefined || placed.has(key))
-				return line;
-			placed.add(key);
-			return `\n${found}\n`;
+	const lines = pr.split("\n");
+	const swaps = lines.map((line) => {
+		const key = EVIDENCE.exec(line.trim())?.[1];
+		const found = key === undefined ? undefined : evidence.get(key);
+		if (key === undefined || found === undefined || placed.has(key))
+			return undefined;
+		placed.add(key);
+		return found;
+	});
+	const blank = (i: number) =>
+		swaps[i] === undefined && (lines[i] ?? "").trim() === "";
+	// One blank line on each side: none added beside a blank line, and none after a block that the next one pads.
+	const text = lines
+		.map((line, i) => {
+			const found = swaps[i];
+			if (found === undefined) return line;
+			const after = blank(i + 1) || swaps[i + 1] !== undefined;
+			return `${blank(i - 1) ? "" : "\n"}${found}${after ? "" : "\n"}`;
 		})
 		.join("\n");
 	return { text, placed };

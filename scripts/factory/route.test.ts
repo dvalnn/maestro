@@ -874,6 +874,11 @@ test("a written PR body says which new or edited tests fail on the base, past th
 	expect(body({ red: [t("r1")], unloaded: [], green: [] }, full)).not.toContain(
 		"More from the writer",
 	);
+	const single = body({ red: [t("r1")], unloaded: [], green: [] });
+	expect(line(single)).toContain(
+		"1 new or edited test fails on the base and passes here.",
+	);
+	expect(single).toContain("<summary>Tests: 1 fails on the base</summary>");
 	const greenOnly = line(body({ red: [], unloaded: [], green: [t("g1")] }));
 	expect(greenOnly).toContain("`g1`");
 	expect(greenOnly).not.toMatch(/\d+ new or edited/);
@@ -1302,7 +1307,7 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	const body = pullBody({
 		...landed,
 		pr: [
-			// 34 visible lines, then 6: the writer's own 40 fit the cap; with P3's three lines placed they would not.
+			// 33 visible lines, then 6: the writer's own 39 fit the cap; with P3's three lines placed they would not.
 			"## Verdict",
 			"",
 			...Array.from({ length: 28 }, (_, i) => `line ${i}`),
@@ -1312,7 +1317,6 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 			"<!-- evidence: seen help -->",
 			"",
 			"<!-- evidence: P3 -->",
-			"",
 			"<!-- evidence: H1 -->",
 			"",
 			"## Shape",
@@ -1340,8 +1344,9 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	expect(at("line 27")).toBeLessThan(at("**Tests:**"));
 	expect(at("**Tests:**")).toBeLessThan(at("![help]"));
 	expect(at("![help]")).toBeLessThan(at("**P3: Three.**"));
-	// Set apart by blank lines, so a block right under the writer's text still renders.
+	// Set apart by one blank line, so a block right under the writer's text still renders.
 	expect(body).toContain("<summary>Requirements</summary>\n\n**P2: Two.**\n");
+	expect(body).not.toContain("\n\n\n");
 	// Each once: the tick adds no tests line of its own, and the Proof and seen sections hold only what was left.
 	expect(body.split("**Tests:**").length).toBe(2);
 	expect(body.split("**P2: Two.**").length).toBe(2);
