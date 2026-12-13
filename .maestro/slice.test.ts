@@ -47,50 +47,6 @@ const granular = ["lint", "types", "test", "fmt"].flatMap((name) => [
 	`target.checks.${name}={run: "true", hint: ${name}}`,
 ]);
 
-type Runtime = [string, string, string];
-const LENSES: Record<string, Runtime> = {
-	"classics/lens": ["claude", "claude-haiku-5-5", "medium"],
-	"classics/deep-lens": ["claude", "claude-sonnet-5-5", "medium"],
-	"classics/top-lens": ["claude", "claude-opus-5-5", "medium"],
-	"classics/cross-lens": ["pi", "github-copilot/gpt-6.2-sol", "medium"],
-};
-
-/** The runtime of each profile a risk preset seats, as `.maestro/presets/<risk>.yaml` and the config set it. */
-const seated: [string, Record<string, Runtime>][] = [
-	[
-		"low",
-		{
-			...LENSES,
-			"classics/lens": ["pi", "github-copilot/gpt-6-luna", "medium"],
-			"classics/deep-lens": ["pi", "github-copilot/gpt-6.1-terra", "medium"],
-			"classics/builder": ["claude", "claude-haiku-5-5", "medium"],
-			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
-		},
-	],
-	[
-		"medium",
-		{
-			...LENSES,
-			"classics/lens": ["pi", "github-copilot/gpt-6-luna", "high"],
-			"classics/deep-lens": ["pi", "github-copilot/gpt-6.1-terra", "high"],
-			"classics/builder": ["claude", "claude-sonnet-5-5", "medium"],
-			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
-			"classics/tester": ["pi", "github-copilot/gpt-6.1-terra", "medium"],
-		},
-	],
-	[
-		"high",
-		{
-			...LENSES,
-			"classics/top-lens": ["claude", "claude-opus-5-5", "high"],
-			"classics/cross-lens": ["pi", "github-copilot/gpt-6.2-sol", "high"],
-			"classics/builder": ["claude", "claude-opus-5-5", "medium"],
-			"classics/consolidator": ["claude", "claude-sonnet-5-5", "high"],
-			"classics/tester": ["pi", "github-copilot/gpt-6.2-sol", "medium"],
-		},
-	],
-];
-
 /** The arguments that run `verb` on `.maestro/slice.ts` under the `presets`, with the packed classics. */
 const slice = async (verb: string, ...presets: string[]) => [
 	verb,
@@ -110,7 +66,6 @@ type Node = {
 		check?: string;
 		attachments?: Record<string, unknown>;
 	};
-	literals?: { floor?: string };
 	out?: Record<string, unknown>;
 };
 type Edge = {
@@ -155,16 +110,10 @@ const from = (edges: Edge[], node: string, port: string) =>
 		.filter((e) => e.to.node === node && e.to.port === port)
 		.map((e) => e.from);
 
-test.each(seated)(
-	"under --preset %s, each agent runs its profile's runtime, and only the agents that write the lane may run the project's checks",
-	async (risk, runtimes) => {
+test.each(["low", "medium", "high"])(
+	"under --preset %s, only the agents that write the lane may run the project's checks",
+	async (risk) => {
 		const { nodes, agents } = await composed([risk]);
-		expect(agents.map((a) => [a.harness, a.model, a.thinking])).toEqual(
-			agents.map((a) => runtimes[a.profile] ?? []),
-		);
-		expect(new Set(agents.map((a) => a.profile))).toEqual(
-			new Set(Object.keys(runtimes)),
-		);
 		expect(
 			agents.map(
 				(a) => nodes.find((n) => n.id === a.node)?.config.checks ?? [],
@@ -182,16 +131,12 @@ test.each(seated)(
 	},
 );
 
-test.each([
-	["low", false, undefined],
-	["medium", true, undefined],
-	["high", true, "large"],
-])(
-	"under --preset %s, a tester is composed: %s, the build extends its lane, and the lenses read the build's spec; the review's floor is %s",
-	async (risk, tested, floor) => {
+test.each(["low", "medium", "high"])(
+	"under --preset %s, the build extends a tester's lane when one sits, and the lenses read the build's spec",
+	async (risk) => {
 		const { nodes, edges } = await composed([risk]);
 		const ids = nodes.map((n) => n.id);
-		expect(ids.includes("build/tester")).toBe(tested);
+		const tested = ids.includes("build/tester");
 		const buildLane = tested ? [{ node: "build/tester", port: "lane" }] : [];
 		expect(from(edges, "build/build", "lane")).toEqual(buildLane);
 		expect(ids).toContain("build/build");
@@ -200,11 +145,6 @@ test.each([
 		expect(lenses.length).toBeGreaterThan(0);
 		expect(lenses.map((id) => from(edges, id, "spec"))).toEqual(
 			lenses.map(() => spec),
-		);
-		const tiered = nodes.filter((n) => n.id.endsWith("/tieredOf"));
-		expect(tiered.length).toBeGreaterThan(0);
-		expect(tiered.map((n) => n.literals?.floor)).toEqual(
-			tiered.map(() => floor),
 		);
 	},
 );

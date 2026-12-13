@@ -141,3 +141,5 @@ The rule of what a test must earn, for all code:
 - A test covers this project's code. It never re-tests a third-party tool or its config. It never varies inputs the code
   under test does not branch on. A fake returns fixed replies at a system boundary; it never re-implements a module this
   project owns.
+- A test never restates config. The value a config file or preset sets, such as a seat's model or a flag, is no
+  behaviour. A test pins what the code does with a value, never which value the file holds.

@@ -360,10 +360,10 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
     and label `ready-for-agent`, or label `needs-triage`. The tick checks it again only once the owner moves it.
   - A ticket with a spec comment, and a `needs-triage` one, take their usual path.
   - The tick builds the body as written, so label `ready-for-agent` only on a body you wrote or reviewed.
-- **Tests first.** At medium and high risk, a `tester` on another model family first writes the tests that pin the
-  spec's requirements at its public seam where a user or operator would see one break and no existing test covers it,
-  mapping each requirement to its test (one test may serve several), with what that test misses, or marking it deferred
-  or untestable. A change to wiring, config or prompts only pins nothing: its requirements are untestable. The builder
+- **Tests first.** At high risk, a `tester` on another model family first writes the tests that pin the spec's
+  requirements at its public seam where a user or operator would see one break and no existing test covers it, mapping
+  each requirement to its test (one test may serve several), with what that test misses, or marking it deferred or
+  untestable. A change to wiring, config or prompts only pins nothing: its requirements are untestable. The builder
   extends the tester's lane with the map relayed into its task, makes the tests pass, and writes a test for a deferred
   requirement or a miss only where CODING_STANDARDS.md "Tests" earns one; it changes a tester's test only where it
   contradicts the spec or the interface it builds, naming that test and why in its `overrules` reply. The review judges
