@@ -68,7 +68,7 @@ export const Overrules = List(Overrule);
 /** A skeptic's ruling on each finding of its lens, by the finding's id. */
 export const Rulings = List(Struct({ id: Text(), holds: Bool(), why: Text() }));
 
-/** A consolidator's ruling: one entry per criterion, and the findings it upholds as `<lens>/<id>`. */
+/** A consolidator's ruling: one entry per criterion, the findings it upholds as `<lens>/<id>`, and those it merges. */
 export const Verdict = Struct({
 	criteria: List(
 		Struct({
@@ -83,6 +83,10 @@ export const Verdict = Struct({
 	),
 	upholds: List(Text(), {
 		description: "<lens>/<id> of each finding upheld",
+	}),
+	duplicates: List(Struct({ finding: Text(), of: Text() }), {
+		description:
+			"each finding that names the same defect at the same place as an upheld one, as <lens>/<id> of it and of the upheld finding it duplicates; [] when none",
 	}),
 });
 

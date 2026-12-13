@@ -1496,7 +1496,11 @@ describe("heldOf", () => {
 describe("tallyOf", () => {
 	const carried = { lane: "c.gate", session: "c.build", delivered: 1 };
 	const heldAll = found.map((f) => ({ ...f, lens: "correctness" }));
-	const verdict = (...upholds: string[]) => ({ criteria: [], upholds });
+	const verdict = (...upholds: string[]) => ({
+		criteria: [],
+		upholds,
+		duplicates: [],
+	});
 	const ctx = () => ({ scratch: mkdtempSync(join(root, "tally-")) }) as never;
 
 	test("upholds every held finding when there is no verdict, and rejects naming them", () => {
@@ -1547,6 +1551,7 @@ describe("tallyOf", () => {
 							},
 						],
 						upholds: upholds.map((id) => `correctness/${id}`),
+						duplicates: [],
 					},
 				},
 				ctx(),
@@ -1565,6 +1570,7 @@ describe("tallyOf", () => {
 		const ruling = {
 			criteria: [{ id: "C1", met: true, evidence: "tests pass", shownBy: [] }],
 			upholds: [],
+			duplicates: [],
 		};
 		expect(
 			tallyOf({ ...carried, held: heldAll, verdict: ruling }, ctx()),
@@ -1637,8 +1643,18 @@ describe("tallyOf", () => {
 				shownBy: ["correctness/F1"],
 			},
 		];
-		const held = [{ ...F2, lens: "correctness", why: "reproduced" }];
-		const ruling = { criteria, upholds: ["correctness/F2"] };
+		const held = [
+			{ ...F2, lens: "correctness", why: "reproduced" },
+			{ ...F2, id: "F7", lens: "standards" },
+		];
+		const ruling = {
+			criteria,
+			upholds: ["correctness/F2", "standards/F7"],
+			duplicates: [
+				{ finding: "standards/F7", of: "correctness/F2" },
+				{ finding: "spec/F9", of: "correctness/F2" },
+			],
+		};
 		const out = tallyOf(
 			{
 				...carried,
@@ -1680,6 +1696,11 @@ describe("tallyOf", () => {
 				"- **consolidator/C4** at `spec C4`: exit code wrong",
 				"  - Cites: spec C4",
 				"",
+				"## Duplicates",
+				"",
+				`- **standards/F7** at \`${F2.where}\`: ${F2.issue}`,
+				"  - Duplicate of: correctness/F2",
+				"",
 				"## Not met",
 				"",
 				"- **C3**: F2 breaks it (shown by correctness/F2)",
@@ -1703,6 +1724,7 @@ describe("tallyOf", () => {
 				verdict: {
 					criteria: [{ id: "C1", met: true, evidence: "ok", shownBy: [] }],
 					upholds: [],
+					duplicates: [],
 				},
 			},
 			ctx(),
@@ -2328,6 +2350,7 @@ describe("review_change", () => {
 			JSON.stringify({
 				criteria: [{ id: "C1", met: true, evidence: "ok" }],
 				upholds: [],
+				duplicates: [],
 			}),
 		);
 		const ran = await performed(XLARGE, outputs);

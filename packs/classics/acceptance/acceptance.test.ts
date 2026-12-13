@@ -188,7 +188,12 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 		["panel/lenses[tests]/lens", []],
 		[
 			"panel/consolidator",
-			[replying({ report, verdict: { criteria: [], upholds: [] } })],
+			[
+				replying({
+					report,
+					verdict: { criteria: [], upholds: [], duplicates: [] },
+				}),
+			],
 		],
 	];
 	const rulings = replying({

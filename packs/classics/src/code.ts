@@ -253,9 +253,21 @@ const upheldItems = (upheld: Held[]): string[] =>
 			`- **${f.lens}/${f.id}** at \`${f.where}\`: ${f.issue}\n  - Cites: ${f.cites}${f.why ? `\n  - Why: ${f.why}` : ""}`,
 	);
 
-/** The review of `verdict` as Markdown: the `upheld` findings, the criteria an upheld finding shows, then those it rules met. Empty sections are left out. */
+/** Each of `held` that `verdict` merges into an upheld finding, as a list item: its issue at its `where`, and the finding it duplicates. */
+const duplicateItems = (held: Held[], verdict: ValueOf<typeof Verdict>) =>
+	verdict.duplicates.flatMap(({ finding, of }) => {
+		const f = held.find((h) => keyOf(h) === finding);
+		return f
+			? [
+					`- **${finding}** at \`${f.where}\`: ${f.issue}\n  - Duplicate of: ${of}`,
+				]
+			: [];
+	});
+
+/** The review of `verdict` as Markdown: the `upheld` findings, the findings merged into them, the criteria an upheld finding shows, then those it rules met. Empty sections are left out. */
 function reviewOf(
 	upheld: Held[],
+	held: Held[],
 	verdict: ValueOf<typeof Verdict>,
 	kept: ReadonlySet<string>,
 	ctx: CodeContext,
@@ -271,6 +283,7 @@ function reviewOf(
 	const sections = (
 		[
 			["Upheld", upheldItems(upheld)],
+			["Duplicates", duplicateItems(held, verdict)],
 			["Not met", shown],
 			["Met", met],
 		] as const
@@ -283,7 +296,11 @@ function reviewOf(
 }
 
 /** The verdict of a review that rules on no criterion. */
-const NO_CRITERIA: ValueOf<typeof Verdict> = { criteria: [], upholds: [] };
+const NO_CRITERIA: ValueOf<typeof Verdict> = {
+	criteria: [],
+	upholds: [],
+	duplicates: [],
+};
 
 /** The verdict and session of a tally: those given, else the consolidator's in `ruled`, else, for the session, the lens's in `lensed`, else empty. */
 function carriedOf(
@@ -302,8 +319,9 @@ function carriedOf(
 /**
  * The review round's tally: the lane and session it carries, and the findings upheld.
  * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
- * - With one, those held findings whose `<lens>/<id>` its `upholds` names, then each criterion it rules not met that no
- *   upheld finding it names in `shownBy` shows,, a `review` rendered from it and the `verdict` itself.
+ * - With one, those held findings whose `<lens>/<id>` its `upholds` names, less each that `duplicates` merges into an
+ *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
+ *   rendered from it and the `verdict` itself.
  * - Given `ruled` with no ruling in it, every held finding stands and the `verdict` has no criteria.
  *
  * The session carried is `session`, else the consolidator's, else the lens's, else empty. The `brief` and `tier` given ride
@@ -315,8 +333,14 @@ export function tallyOf(
 	ctx: CodeContext,
 ): Tally | Required<Rejection<Tally>> {
 	const { verdict, session } = carriedOf(given, ruled, lensed);
+	const merged = (key: string) =>
+		verdict?.duplicates.some(
+			(d) => d.finding === key && verdict.upholds.includes(d.of),
+		);
 	const stands = verdict
-		? held.filter((f) => verdict.upholds.includes(keyOf(f)))
+		? held.filter(
+				(f) => verdict.upholds.includes(keyOf(f)) && !merged(keyOf(f)),
+			)
 		: held;
 	const kept = new Set(stands.map(keyOf));
 	const upheld = verdict ? [...stands, ...unmetOf(verdict, kept)] : held;
@@ -326,7 +350,7 @@ export function tallyOf(
 		session,
 		upheld,
 		...(shown && {
-			review: reviewOf(upheld, shown, kept, ctx),
+			review: reviewOf(upheld, held, shown, kept, ctx),
 			verdict: shown,
 		}),
 		...(brief && { brief }),
