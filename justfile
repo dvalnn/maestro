@@ -1,6 +1,10 @@
 # the tests run in parallel, on TEST_WORKERS workers when set: CI's smaller runners time out subprocess tests under more
 parallel := if env("TEST_WORKERS", "") == "" { "--parallel" } else { "--parallel=" + env("TEST_WORKERS") }
 
+# list the recipes
+default:
+    @just --list
+
 # format, fix lints, typecheck, test, in that order
 check: fmt lint types test
 
