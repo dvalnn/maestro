@@ -137,7 +137,7 @@ export const tieredReview = composition(
 			grounds: Text({
 				default: "",
 				description:
-					"The rules a finding must cite, held by the consolidator; no seat reads them at tiny",
+					"The rules a finding must cite, held by the lenses and the consolidator; a tiny change's lens reads them too",
 			}),
 			checks: List(Text(), {
 				default: [],
@@ -172,7 +172,7 @@ export const tieredReview = composition(
 				floor,
 				sections: SECTIONS,
 				leads: { behaviour: lead, standards: task(lead, STANDARDS) },
-				close: CHECKLIST,
+				close: grounds ? task(CHECKLIST, grounds) : CHECKLIST,
 			},
 			out: {
 				lines: Int(),

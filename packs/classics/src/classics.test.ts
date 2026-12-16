@@ -2090,6 +2090,18 @@ describe("tiered_review", () => {
 			}
 		).literals.leads;
 
+	test("grounds close the checklist every lens is given, and an empty one leaves it as it was", () => {
+		const close = (ir: Ir) =>
+			(
+				node(ir, "tiered_review/tieredOf") as unknown as {
+					literals: { close: string };
+				}
+			).literals.close;
+		expect(close(tieredIr({ grounds: "THE GROUNDS" }))).toMatch(/THE GROUNDS$/);
+		expect(close(tieredIr({ grounds: "" }))).not.toContain("THE GROUNDS");
+		expect(close(tieredIr({ grounds: "" }))).toBe(close(tieredIr()));
+	});
+
 	test("each standards lens rules on the standards checklist, whose lead adds the standards prompt, and is left out of the delivered count", () => {
 		const ir = tieredIr();
 		const taskPort = (name: string) =>
