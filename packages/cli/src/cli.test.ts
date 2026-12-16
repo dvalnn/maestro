@@ -1394,6 +1394,21 @@ const wrote = (writes: readonly string[], text: string) =>
 	stripVTControlCharacters(writes.join("\n")).includes(text);
 
 /**
+ * Whether the latest `now` line in `writes` names `first` and shows no `+<n> running` tag, or is cut with `…` before it
+ * could hold one. Matched by its start, not a time, since the clock differs per run.
+ */
+function nowShowsFirstAlone(writes: readonly string[]): boolean {
+	const lines = [
+		...stripVTControlCharacters(writes.join("\n")).matchAll(
+			/now {3}● first[^\n]*/g,
+		),
+	];
+	const line = lines.at(-1)?.[0];
+	if (line === undefined) return false;
+	return !/\+\d+ running/.test(line) || line.trimEnd().endsWith("…");
+}
+
+/**
  * Runs `args` on a stderr terminal with a concert whose first step waits for `finish`, once it has started and, unless
  * `block` is false, the live block shows it running.
  */
@@ -1443,7 +1458,7 @@ async function held(
 		stderr: (text) => writes.push(text),
 	});
 	await Promise.race([started.promise, running]);
-	if (block) await until(() => wrote(writes, "now   ● first"));
+	if (block) await until(() => nowShowsFirstAlone(writes));
 	return { host, writes, running, finish: () => step.resolve(ECHO) };
 }
 
