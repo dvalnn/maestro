@@ -12,9 +12,21 @@ const inner = composition("inner", { examples: [{}] }, () => {
 
 export const fan = composition("fan", { examples: [{}] }, () => {
 	const innerLane = use(inner, {});
+	const set = iter.parMap(
+		["x", "y"],
+		() =>
+			changeset(check(fresh(), { run: "echo set > a.txt" }).out.lane, {
+				label: "set",
+			}),
+		{ onError: "stop" },
+	);
 	loop.doWhile((result) => not(result.ok), {
-		// A data edge from inner, so the loop starts after innerSet settles and nestedSet settles last.
-		init: check(fork(innerLane), { run: "true" }, { label: "start" }),
+		// Edges from inner and from set, so the loop starts after innerSet and set settle and nestedSet settles last.
+		init: check(
+			fork(innerLane),
+			{ run: "true" },
+			{ label: "start", when: set.ok },
+		),
 		step: () => {
 			iter.parMap(
 				["lens", "risk"],
@@ -29,12 +41,5 @@ export const fan = composition("fan", { examples: [{}] }, () => {
 		max: 1,
 		label: "rounds",
 	});
-	return iter.parMap(
-		["x", "y"],
-		() =>
-			changeset(check(fresh(), { run: "echo set > a.txt" }).out.lane, {
-				label: "set",
-			}),
-		{ onError: "stop" },
-	);
+	return set;
 });
