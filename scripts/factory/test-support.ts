@@ -86,6 +86,7 @@ export function fakeForge(
 			if (!issue) throw new Error(`forge: 404 from GET /issues/${n}: {}`);
 			return issue;
 		},
+		findIssue: async (n) => issues.find((i) => i.number === n),
 		open: async () => issues.filter((i) => i.open),
 		closed: async () => [
 			...closed,

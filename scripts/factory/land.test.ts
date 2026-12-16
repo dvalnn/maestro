@@ -75,6 +75,21 @@ test("a described commit carries the account as author and committer, unsigned w
 	expect(who(dir, described)).toBe(`${WHO}|unsigned`);
 });
 
+test("a described commit and a rebase read their commit ids whole while the jj config colours always", async () => {
+	const { dir, top } = repository();
+	jj(dir, "config", "set", "--repo", "ui.color", "always");
+	jj(dir, "new", "main");
+	jj(dir, "commit", "-m", "moved");
+	jj(dir, "bookmark", "set", "main", "-r", "@-");
+	const lands = landing(dir, account);
+	const work = join(mkdtempSync(join(tmpdir(), "factory-color-")), "ws");
+	await lands.open(work, "ws", "main");
+	const rebased = await lands.rebase(work, top, "main");
+	if (rebased === "conflicted") throw new Error("the range conflicted");
+	expect(rebased.commit).toMatch(/^[0-9a-f]{40}$/);
+	expect(await lands.describe(work, "feat: x")).toMatch(/^[0-9a-f]{40}$/);
+});
+
 test("a described commit leaves git a clean checkout, which maestro cs apply accepts, and writes after it squash into it", async () => {
 	const { dir } = repository();
 	const lands = landing(dir, account);
@@ -263,12 +278,12 @@ test("behind tells a head main is no ancestor of, mergeBase where they forked, a
 /**
  * The patches of a restack's changeset in a fresh directory: `feat` adds `b`, then `fix` adds `c` and a plain `e`, `c`
  * with conflict markers unless `markers` is false, that a resolver patch clears by writing the files of `resolved`,
- * unless it is `false`. With `signed` false the patches carry no signature. With `first`, `b` has markers too, which a resolver patch of `feat` clears. Each is a git commit
+ * unless it is `false`. With `dash`, `c` ends in a `- ` line the resolver removes. With `signed` false the patches carry no signature. With `first`, `b` has markers too, which a resolver patch of `feat` clears. Each is a git commit
  * named as its lane version is, so format-patch writes its subject as the real one is.
  */
 function restackChangeset(
 	resolved: Record<string, string> | false = { c: "c\n" },
-	{ markers = true, first = false, signed = true } = {},
+	{ markers = true, first = false, signed = true, dash = false } = {},
 ) {
 	const git = mkdtempSync(join(tmpdir(), "factory-patches-"));
 	const run = (...args: string[]) => {
@@ -306,7 +321,9 @@ function restackChangeset(
 		// A long subject is folded onto a continuation line, which is where `/apply` then ends.
 		[
 			{
-				c: markers ? "<<<<<<< a\nc\n=======\n>>>>>>> b\n" : "c\n",
+				c: markers
+					? `<<<<<<< a\nc\n=======\n>>>>>>> b\n${dash ? "- \n" : ""}`
+					: "c\n",
 				e: "e\n",
 			},
 			`${"long-".repeat(15)}run.fold[1]/step/apply`,
@@ -434,18 +451,24 @@ test("restack re-creates each commit past main from the changeset's patches, a r
 		seen.push([fixed.fix.small, fixed.fix.files]);
 		await lands.close(dir, "fix");
 	}
-	for (const signed of [true, false]) {
+	// An unsigned patch ending in a removed `- ` line ends in `-- `, which is no signature.
+	for (const options of [
+		{},
+		{ signed: false },
+		{ signed: false, dash: true },
+	]) {
 		const dir = join(mkdtempSync(join(tmpdir(), "factory-restack-")), "ws");
 		await lands.open(dir, "fix", moved);
 		const fixed = await lands.restack(
 			dir,
 			top,
 			moved,
-			restackChangeset({ c: "c\n" }, { signed }),
+			restackChangeset({ c: "c\n" }, options),
 			1,
 		);
 		if (fixed === "refused") throw new Error("the patches did not map");
 		expect(fixed.fix.diff).toContain("-=======\n");
+		expect(fixed.fix.diff.endsWith("-- \n")).toBe("dash" in options);
 		await lands.close(dir, "fix");
 	}
 	expect(seen).toEqual([

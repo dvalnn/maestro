@@ -4242,6 +4242,30 @@ describe("a publish", () => {
 		expect(dataAt(t.find(7)).publish).toBeUndefined();
 	});
 
+	test("charges the attempt for a publish with no concert a tick cut after the in-review move left", async () => {
+		const t = setup(
+			[
+				specced(7, "in-review", {
+					slice: "s1",
+					concert: "s1",
+					attempts: 0,
+					publish: { commit: LANDED, build: "s1" },
+				}),
+			],
+			[sliceConcert("s1", 7)],
+			{},
+			undefined,
+			{
+				reports: {
+					s1: { ...NO_REPORT, upheld: "- F1, a.ts:3: too wide" },
+				},
+			},
+		);
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["encore s1"]);
+		expect(dataAt(t.find(7)).attempts).toBe(1);
+	});
+
 	test("opens the PR from the build's report, with no halt, when maestro refuses the publish", async () => {
 		const t = setup([landed()], [sliceConcert("s1", 7)], {}, undefined, {
 			reports: {

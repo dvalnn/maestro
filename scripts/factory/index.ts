@@ -577,7 +577,7 @@ function reviewHalt(result: Result) {
 
 /**
  * Routes stack review `id` of epic `entry` (factory.md, Routing a settle): an ok one is recorded, and the sync frees
- * and arms its batch PR, a rejected one some lens delivered routes its findings, any other halts and runs again once the
+ * and arms its batch PR, unless the PR's head moved during the review, which clears the review to run again; a rejected one some lens delivered routes its findings, any other halts and runs again once the
  * halt closes. Returns false when it halted.
  */
 async function settleReview(
@@ -861,7 +861,13 @@ async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 			(c) => isPublish(c) && c.base === publish?.commit,
 		)?.id;
 	// A publish left behind by a ticket the owner moved is no one's to route.
-	if (publish && started && PUBLISHING.includes(stateOf(entry.issue)))
+	// An `in-review` ticket still holds its publish only when a tick was cut after it moved the ticket, whether or not a publish concert ran.
+	const state = stateOf(entry.issue);
+	if (
+		publish &&
+		PUBLISHING.includes(state) &&
+		(started || state === "in-review")
+	)
 		return settlePublish(tick, entry, { ...publish, concert: started });
 	const concert = unrouted(tick, entry);
 	if (!concert) return true;
@@ -1608,20 +1614,12 @@ async function askReply(tick: Tick, { issue, data }: Entry) {
 	);
 }
 
-/** How the forge answers for an issue number it does not have. */
-const MISSING = /^forge: 404 /;
-
 /** The closed issues `text` cites but `issue`; a number the forge does not have is skipped. */
 async function closedCited(tick: Tick, issue: number, text: string) {
 	const cited = await Promise.all(
 		citedIn(text)
 			.filter((n) => n !== issue)
-			.map((n) =>
-				tick.forge.issue(n).catch((error: unknown) => {
-					if (MISSING.test(message(error))) return undefined;
-					throw error;
-				}),
-			),
+			.map((n) => tick.forge.findIssue(n)),
 	);
 	return cited.filter((i): i is Issue => i?.closed !== undefined);
 }

@@ -121,6 +121,23 @@ test("a release read the forge refuses otherwise than 404 throws", async () => {
 	await expect(read).rejects.toThrow("/releases/tags/v1.0.0");
 });
 
+test("an issue the forge does not have is none, other failures throw, and one it has is read", async () => {
+	const missing = recording(() => [404, { message: "not found" }]);
+	await withShims(async () => {
+		expect(await forge(signedIn, missing.send).findIssue(9)).toBeUndefined();
+	});
+	const found = recording(() => [
+		200,
+		{ number: 9, title: "t", state: "open" },
+	]);
+	await withShims(async () => {
+		expect((await forge(signedIn, found.send).findIssue(9))?.number).toBe(9);
+	});
+	const broken = recording(() => [500, { message: "broken" }]);
+	const read = withShims(() => forge(signedIn, broken.send).findIssue(9));
+	await expect(read).rejects.toThrow("500");
+});
+
 test("creating a release posts its tag, the commit to tag, the body and the pre-release flag", async () => {
 	const { calls, send } = recording(() => [201, { id: 4 }]);
 	const created = await withShims(() =>

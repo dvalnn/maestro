@@ -14,6 +14,16 @@ const PAGE = 50;
 const ARMED = /^forge: 409 from .*already scheduled/is;
 /** How the forge answers a read of something it does not have. */
 const MISSING = /^forge: 404 from /;
+
+/** What `read` gives, or undefined when the forge answers 404; any other failure throws. */
+async function orMissing<T>(read: () => Promise<T>): Promise<T | undefined> {
+	try {
+		return await read();
+	} catch (error) {
+		if (error instanceof Error && MISSING.test(error.message)) return;
+		throw error;
+	}
+}
 const MERGE_STYLE = "fast-forward-only";
 
 export type Issue = {
@@ -100,6 +110,8 @@ export type Forge = {
 	/** The id of the milestone titled `title`, if there is one. */
 	milestone(title: string): Promise<number | undefined>;
 	issue(number: number): Promise<Issue>;
+	/** Issue `number`, or undefined when the forge has none. */
+	findIssue(number: number): Promise<Issue | undefined>;
 	open(query: IssueQuery): Promise<Issue[]>;
 	/** The `count` most recently updated closed issues. */
 	closed(count: number): Promise<Issue[]>;
@@ -526,6 +538,10 @@ export function forge(
 		},
 		issue: async (number) =>
 			issueOf(object(await api("GET", `/issues/${number}`), "issue")),
+		findIssue: async (number) =>
+			orMissing(async () =>
+				issueOf(object(await api("GET", `/issues/${number}`), "issue")),
+			),
 		open: async ({ milestone, label }) =>
 			(
 				await all(api, "/issues", {
@@ -643,14 +659,10 @@ export function forge(
 			const found = object(await api("GET", `/branches/${branch}`), "branch");
 			return text(object(found.commit, "commit"), "id");
 		},
-		release: async (tag) => {
-			try {
-				return releaseOf(await api("GET", `/releases/tags/${tag}`));
-			} catch (error) {
-				if (error instanceof Error && MISSING.test(error.message)) return;
-				throw error;
-			}
-		},
+		release: async (tag) =>
+			orMissing(async () =>
+				releaseOf(await api("GET", `/releases/tags/${tag}`)),
+			),
 		createRelease: async ({ tag, target, body, prerelease }) =>
 			releaseOf(
 				await api("POST", "/releases", {

@@ -198,10 +198,11 @@ async function changedIn(patch: string) {
 
 /** The diff of format-patch `text`, without its mail header and, when it has one, its signature. */
 function diffOf(text: string) {
-	const signed = text.lastIndexOf("\n-- \n");
+	// A signature is the last `-- ` line with only a version line, which starts with a digit, after it; an earlier one is a removed `- ` line.
+	const signed = /\n-- \n\d[^\n]*\n*$/.exec(text)?.index;
 	return text.slice(
 		text.search(/^diff --git /m),
-		signed < 0 ? undefined : signed + 1,
+		signed === undefined ? undefined : signed + 1,
 	);
 }
 
@@ -237,8 +238,16 @@ async function fixOf(
 /** The jj fileset naming exactly the file at root-relative `path`. */
 const rootFile = (path: string) => `root-file:${JSON.stringify(path)}`;
 
+/** Pins colour off on every jj command, so a template read does not depend on the operator's `ui.color`. */
+const NO_COLOR = ["--color", "never"];
+
 /** The stdout, the `tail` of the output and the exit code of `command` in `cwd`. */
-async function capture(cwd: string, command: string[]) {
+async function capture(cwd: string, [program, ...args]: string[]) {
+	const command = [
+		program ?? "",
+		...(program === "jj" ? NO_COLOR : []),
+		...args,
+	];
 	const child = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
 	const [out, err, code] = await Promise.all([
 		new Response(child.stdout).text(),
@@ -365,14 +374,6 @@ export function landing(
 				template,
 			])
 		).trim();
-	/** The revset of the copies in `made`, each `[, original, copy]`, whose original the account authored; a commit someone else pushed keeps its author. */
-	const authored = async (dir: string, made: RegExpExecArray[]) => {
-		const own: string[] = [];
-		for (const [, old = "", copy = ""] of made)
-			if ((await show(dir, old, "author.email()")) === account.email)
-				own.push(copy);
-		return own.join(" | ");
-	};
 	/** The commit ids of `range` in the workspace at `dir`, oldest first. */
 	const commitsOf = async (dir: string, range: string) =>
 		(
@@ -491,30 +492,27 @@ export function landing(
 			return claim(dir, "@-");
 		},
 		rebase: async (dir, head, onto) => {
-			// jj reports each copy on stderr, oldest first: `Duplicated <commit> as <change> <commit> <subject>`.
-			const copy = await capture(dir, [
+			// The copies land between `onto` and this workspace's `@`, so `onto..@-` names them whatever other workspaces do.
+			await run(dir, ["jj", ...as, "new", onto]);
+			await run(dir, [
 				"jj",
 				...as,
 				"duplicate",
 				"-r",
 				`${onto}..${head}`,
-				"--onto",
-				onto,
+				"--insert-before",
+				"@",
 			]);
-			const made = [...copy.err.matchAll(/Duplicated (\w+) as (\w+)/g)];
-			if (copy.code !== 0 || !made.length)
-				throw new Error(`jj duplicate exited ${copy.code}:\n${copy.tail}`);
-			const copies = made.map((m) => m[2]).join(" | ");
+			const copies = `${onto}..@-`;
 			if (await show(dir, `conflicts() & (${copies})`, "commit_id"))
 				return "conflicted";
-			const own = await authored(dir, made);
-			if (own)
+			// A copy keeps its original's author, so the account's own copies are the ones it authors.
+			const own = `${copies} & author_email(exact:${JSON.stringify(account.email)})`;
+			if (await show(dir, own, "commit_id"))
 				await run(dir, ["jj", ...as, "metaedit", "--update-author", "-r", own]);
 			// `signing.behavior="own"` leaves a copy that keeps another author unsigned, which signed `main` refuses.
 			if (signingKey) await run(dir, ["jj", ...as, "sign", "-r", copies]);
-			const commit = await show(dir, `heads(${copies})`, "commit_id");
-			await run(dir, ["jj", ...as, "new", commit]);
-			return { commit };
+			return { commit: await show(dir, "@-", "commit_id") };
 		},
 		restack: async (dir, head, onto, changeset, rejected) => {
 			const groups = patchGroups(changeset);
