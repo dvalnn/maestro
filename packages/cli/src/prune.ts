@@ -66,7 +66,7 @@ const PRUNE_OPTIONS = {
 } as const satisfies Options;
 
 /** A concert that stays, and why. */
-type Failure = { id: string; reason: string };
+type Failure = { id: string; reason: string; fix: boolean };
 
 const FILTER_FLAGS = [
 	"before",
@@ -187,27 +187,30 @@ async function diskOf(
 	return bytes;
 }
 
-/** What a concert that prune refuses is told to do instead. */
-const CLEANUP =
-	"Clean it up with scripts/prune-old-concerts.sh from the v0.3.0 maestro skill";
-
 /**
  * Releases what each host holds for `row`, under its recorded config.
- * @returns why the concert stays, if it does: its snapshot does not read or compose, or a host cannot release it.
+ * @returns why the concert stays, if it does: its snapshot does not read or compose, or a host cannot release it. Only
+ * the host's failure is one the user can fix and prune again.
  */
 async function released(
 	{ session, store }: Stored,
 	row: ConcertRecord,
-): Promise<string | undefined> {
+): Promise<Pick<Failure, "reason" | "fix"> | undefined> {
 	const opened = openRecorded(session, store, row);
 	if (opened.kind !== "composes")
-		return `${"problem" in opened ? opened.problem : messageOf(opened.error)}\n${CLEANUP}`;
+		return {
+			reason: "problem" in opened ? opened.problem : messageOf(opened.error),
+			fix: false,
+		};
 	const setup = await setupsOf(session, opened);
 	for (const host of session.deps.hosts) {
 		try {
 			await host.resources?.release(row.id, setup(host));
 		} catch (error) {
-			return `host '${host.name}' could not release it: ${messageOf(error)}`;
+			return {
+				reason: `host '${host.name}' could not release it: ${messageOf(error)}`,
+				fix: true,
+			};
 		}
 	}
 	return undefined;
@@ -225,10 +228,14 @@ async function pruneOne(
 	const { session, store } = stored;
 	const row = store.find(concert);
 	if (row?.status === "running")
-		return { id: concert, reason: `it is running in process ${row.pid}` };
+		return {
+			id: concert,
+			reason: `it is running in process ${row.pid}`,
+			fix: true,
+		};
 	if (row) {
-		const reason = await released(stored, row);
-		if (reason !== undefined) return { id: concert, reason };
+		const kept = await released(stored, row);
+		if (kept) return { id: concert, ...kept };
 		store.remove(concert);
 	}
 	await rm(join(session.files.concerts, concert), {
@@ -276,17 +283,25 @@ async function pruneAll(
 }
 
 function report({ session: { deps }, json }: Stored, outcome: Outcome) {
-	if (json) return deps.stdout(jsonOf(outcome, deps));
+	if (json)
+		return deps.stdout(
+			jsonOf(
+				{
+					...outcome,
+					failures: outcome.failures.map(({ id, reason }) => ({ id, reason })),
+				},
+				deps,
+			),
+		);
 	for (const id of outcome.pruned) deps.stdout(id);
 	deps.stderr(
 		`pruned ${outcome.pruned.length}, freed ${formatBytes(outcome.freed)}`,
 	);
 	for (const f of outcome.failures)
 		deps.stderr(
-			// A reason of several lines already ends in its own fix.
-			f.reason.includes("\n")
-				? `concert ${f.id} kept: ${f.reason}`
-				: `concert ${f.id} kept: ${f.reason}\nFix that, then prune it again`,
+			f.fix
+				? `concert ${f.id} kept: ${f.reason}\nFix that, then prune it again`
+				: `concert ${f.id} kept: ${f.reason}`,
 		);
 }
 

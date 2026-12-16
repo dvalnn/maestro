@@ -1,0 +1,17 @@
+## maestro prune, a host cannot release the concert
+───────────────────────────────────────────────────────────────────────────────┐
+pruned 0, freed 0 B
+concert 01a154df-b99f-7ad8-8887-8772f0ceca8e kept: host 'fake' could not release it: cannot prune
+Check x, then retry
+Fix that, then prune it again
+
+## maestro prune, the concert's config snapshot is missing
+───────────────────────────────────────────────────────────────────────────────┐
+pruned 0, freed 0 B
+concert 01a154df-b99f-7ad8-8887-8772f0ceca8e kept: concert rrsrssxk predates config snapshots, so its config is not known
+
+## maestro prune, the concert's config snapshot no longer composes
+───────────────────────────────────────────────────────────────────────────────┐
+pruned 0, freed 0 B
+concert 01a154df-b99f-73be-85a0-a093bd8d72a8 kept: !delete on 'retired.missing', which nothing beneath sets
+Set that key, or !delete it, with -c on a resume or encore of concert upzpzqwo, or perform its composition anew

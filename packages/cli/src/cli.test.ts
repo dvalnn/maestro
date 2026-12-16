@@ -5352,21 +5352,6 @@ describe("prune", () => {
 		expect(seen).toEqual([{ mode: { tag: "recorded" } }]);
 	});
 
-	test("a refused snapshot names the v0.3.0 cleanup script", async () => {
-		const w = await world();
-		const id = idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
-		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
-		for (const snapshot of [null, "["]) {
-			db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", [snapshot, id]);
-			const refused = await w.call(["prune", id, "--yes"], {
-				hosts: [hostOf()],
-			});
-			expect(refused.code).not.toBe(0);
-			expect(refused.err).toContain("v0.3.0 maestro skill");
-		}
-		db.close();
-	});
-
 	test("--before takes the settled concerts older than it, narrowed by --tour", async () => {
 		const w = await world();
 		const perform = async (tour: string) =>
@@ -5480,18 +5465,63 @@ describe("prune", () => {
 		expect(await ids(w)).toEqual([id]);
 	});
 
-	test("a release failure that ends in its own fix gets no second one", async () => {
-		const w = await world();
-		const host = hostOf(ECHO, {
-			release: () =>
-				Promise.reject(new Error("cannot prune\nCheck x, then retry")),
+	// Transcript: what prune prints on stderr for a concert it keeps.
+	test("tells the user to fix a host's release failure, and a refused snapshot is left without that line", async () => {
+		await fixed(async () => {
+			const w = await world();
+			const host = hostOf(ECHO, {
+				release: () =>
+					Promise.reject(new Error("cannot prune\nCheck x, then retry")),
+			});
+			const id = idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
+			const released = await w.call(["prune", id, "--yes"], { hosts: [host] });
+			const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			db.run("UPDATE concerts SET snapshot = NULL WHERE id = ?", [id]);
+			db.close();
+			const refused = await w.call(["prune", id, "--yes"], { hosts: [host] });
+			expect(refused.code).not.toBe(0);
+			const stale = await world();
+			const former: Host = {
+				...hostOf(),
+				config: { retired: { type: "object" } },
+				deferred: [["retired"]],
+			};
+			await Bun.write(
+				join(stale.cwd, ".maestro/config.yaml"),
+				`packs: [${stale.pack}]\nretired:\n  missing: !delete\n`,
+			);
+			const old = idOf(
+				await stale.call(["perform", ...GREET], { hosts: [former] }),
+			);
+			await Bun.write(
+				join(stale.cwd, ".maestro/config.yaml"),
+				`packs: [${stale.pack}]\n`,
+			);
+			const unfit = await stale.call(["prune", old, "--yes"], {
+				hosts: [hostOf()],
+			});
+			expect(unfit.code).not.toBe(0);
+			await transcript(
+				new URL("./transcripts/prune-kept.txt", import.meta.url),
+				[
+					{
+						name: "maestro prune, a host cannot release the concert",
+						columns: 80,
+						shown: released.err,
+					},
+					{
+						name: "maestro prune, the concert's config snapshot is missing",
+						columns: 80,
+						shown: refused.err,
+					},
+					{
+						name: "maestro prune, the concert's config snapshot no longer composes",
+						columns: 80,
+						shown: unfit.err,
+					},
+				],
+			);
 		});
-		const id = idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
-		const pruned = await w.call(["prune", id, "--yes"], { hosts: [host] });
-		expect(pruned.err).toContain(
-			"could not release it: cannot prune\nCheck x, then retry",
-		);
-		expect(pruned.err).not.toContain("Fix that");
 	});
 });
 
