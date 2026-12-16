@@ -157,13 +157,14 @@ const parallelFlag = (args: string[]) =>
 
 /**
  * Runs `just test` with a stub `nproc` on a copy of the justfile that reads `load` in place of /proc/loadavg,
- * or a missing file when `load` is undefined.
+ * or a missing file when `load` is undefined; `runnable` is the fourth field's runnable count.
  */
-function runWithLoad(nproc: number, load?: string) {
+function runWithLoad(nproc: number, load?: string, runnable = 1) {
 	const dir = mkdtempSync(join(tmpdir(), "justfile-load-"));
 	dirs.push(dir);
 	const file = join(dir, "loadavg");
-	if (load !== undefined) writeFileSync(file, `${load} 0.50 0.40 1/100 42\n`);
+	if (load !== undefined)
+		writeFileSync(file, `${load} 0.50 0.40 ${runnable}/100 42\n`);
 	const justfile = join(dir, "justfile");
 	writeFileSync(
 		justfile,
@@ -183,6 +184,12 @@ test("just test runs bun on TEST_WORKERS workers when it is set", () => {
 test("just test sizes the workers to nproc minus the whole one-minute load, at least 2", () => {
 	expect(parallelFlag(runWithLoad(16, "5.90").bunArgs)).toBe("--parallel=11");
 	expect(parallelFlag(runWithLoad(16, "193.20").bunArgs)).toBe("--parallel=2");
+});
+
+test("just test sizes the workers to nproc minus the runnable count when it exceeds the load", () => {
+	expect(parallelFlag(runWithLoad(16, "5.90", 12).bunArgs)).toBe(
+		"--parallel=4",
+	);
 });
 
 test("just test runs a bare --parallel without a load file", () => {

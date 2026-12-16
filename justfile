@@ -1,5 +1,5 @@
-# the tests run in parallel, on TEST_WORKERS workers when set, else on nproc minus the one-minute load average (at least 2), else bun's default
-parallel := if env("TEST_WORKERS", "") != "" { "--parallel=" + env("TEST_WORKERS") } else { `[ -r /proc/loadavg ] || { echo --parallel; exit 0; }; load=$(cut -d. -f1 /proc/loadavg); n=$(( $(nproc) - load )); [ "$n" -ge 2 ] || n=2; echo "--parallel=$n"` }
+# the tests run in parallel, on TEST_WORKERS workers when set, else on nproc minus the larger of the runnable task count and the one-minute load average (at least 2), else bun's default
+parallel := if env("TEST_WORKERS", "") != "" { "--parallel=" + env("TEST_WORKERS") } else { `[ -r /proc/loadavg ] || { echo --parallel; exit 0; }; load=$(cut -d. -f1 /proc/loadavg); running=$(cut -d' ' -f4 /proc/loadavg | cut -d/ -f1); [ "$running" -gt "$load" ] && load=$running; n=$(( $(nproc) - load )); [ "$n" -ge 2 ] || n=2; echo "--parallel=$n"` }
 
 # list the recipes
 default:
