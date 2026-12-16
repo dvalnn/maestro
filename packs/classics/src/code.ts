@@ -278,24 +278,47 @@ type Args = {
 	excused?: Excused[];
 };
 
-/** The reason a review rejects: the `upheld` findings, then the `owner` ones, each part left out when none. */
+/** The count of each class among `upheld`, as `2 persists, 1 declined`; an unclassed finding is left out. */
+const classCounts = (upheld: Held[]) => {
+	const counts = new Map<string, number>();
+	for (const { class: c } of upheld)
+		if (c) counts.set(c, (counts.get(c) ?? 0) + 1);
+	return [...counts].map(([c, n]) => `${n} ${c}`).join(", ");
+};
+
+/** The upheld count and its class counts: `3 upheld (2 persists, 1 new on fix)`, without the parentheses when none is classed. */
+const upheldCount = (upheld: Held[]) => {
+	const classes = classCounts(upheld);
+	return `${upheld.length} upheld${classes && ` (${classes})`}`;
+};
+
+/** The reason a review rejects: the upheld count with its classes and the `upheld` ids, then the count of `owner` findings and their ids; the ids of a part left out when none. */
 const reasonOf = (upheld: Held[], owner: Owed[]) =>
 	[
-		upheld.length &&
-			`${upheld.length} upheld: ${upheld.map((f) => f.id).join(", ")}`,
+		upheld.length
+			? `${upheldCount(upheld)}: ${upheld.map((f) => f.id).join(", ")}`
+			: upheldCount(upheld),
 		owner.length &&
-			`needs the owner: ${owner.map((o) => o.finding).join(", ")}`,
+			`${owner.length} need the owner: ${owner.map((o) => o.finding).join(", ")}`,
 	]
 		.filter(Boolean)
 		.join("; ");
 
-/** Rejects with `reason`, naming `upheld` and `owner` by default, and `outputs` as the rejection's outputs. */
+/** Rejects naming `upheld` and `owner`, then `NO_REVIEW` when no lens `delivered`, with `outputs` as the rejection's outputs. */
 const rejection = <O>(
 	upheld: Held[],
 	outputs: O,
-	owner: Owed[] = [],
-	reason = reasonOf(upheld, owner),
-): Required<Rejection<O>> => ({ ...reject(reason, outputs), outputs });
+	owner: Owed[],
+	delivered: number,
+): Required<Rejection<O>> => {
+	const reason = [
+		upheld.length || owner.length ? reasonOf(upheld, owner) : "",
+		delivered === 0 ? NO_REVIEW : "",
+	]
+		.filter(Boolean)
+		.join("; ");
+	return { ...reject(reason, outputs), outputs };
+};
 
 /** The reason a review rejects when no lens that counts delivered one. */
 const NO_REVIEW = "no lens that counts delivered a review";
@@ -356,11 +379,23 @@ const unmetOf = (
 			cites: `spec ${c.id}`,
 		}));
 
+/** `f` with the class `upholding` gives it, and the earlier finding a persisting one raises again; on `round` 1 it is new on the original code, there being no earlier finding. */
+const classed = (
+	f: Held,
+	upholding: ValueOf<typeof Verdict>["upholds"][number],
+	round: number,
+): Held =>
+	round === 1
+		? { ...f, class: "new on original" }
+		: upholding.class === "persists"
+			? { ...f, class: upholding.class, raises: upholding.raises }
+			: { ...f, class: upholding.class };
+
 /** Each of `upheld` as a list item: its issue at its `where`, then its cites and why. */
 const upheldItems = (upheld: Held[]): string[] =>
 	upheld.map(
 		(f) =>
-			`- **${f.id}** at \`${f.where}\`: ${f.issue}\n  - Cites: ${f.cites}${f.why ? `\n  - Why: ${f.why}` : ""}`,
+			`- **${f.id}** at \`${f.where}\`: ${f.issue}${f.class ? `\n  - Class: ${f.class}${f.class === "persists" ? `, raises ${f.raises}` : ""}` : ""}\n  - Cites: ${f.cites}${f.why ? `\n  - Why: ${f.why}` : ""}`,
 	);
 
 /** Each of `held` that `verdict` merges into an upheld finding, as a list item: its issue at its `where`, and the finding it duplicates. */
@@ -481,18 +516,30 @@ function settled(
 	owner: Owed[],
 ): Tally | Required<Rejection<Tally>> {
 	const { upheld, delivered } = tally;
-	if (delivered === 0) return rejection(upheld, tally, owner, NO_REVIEW);
-	if (upheld.length || owner.length) return rejection(upheld, tally, owner);
-	return tally;
+	return delivered === 0 || upheld.length || owner.length
+		? rejection(upheld, tally, owner, delivered)
+		: tally;
 }
 
 /** The `earlier` finding of each of `declines` the consolidator rejects: it stands again under its earlier id, its why the rejection's. */
 const revivedOf = (declines: Decline[], earlier: Held[]): Held[] =>
 	declines.flatMap((d) => {
 		const f = earlier.find((e) => e.id === d.finding);
-		return !d.accepted && f
-			? [{ ...f, why: `Decline rejected: ${d.why}` }]
-			: [];
+		if (d.accepted || !f) return [];
+		const {
+			class: _class,
+			raises: _raises,
+			...finding
+		} = f as Held & {
+			raises?: string;
+		};
+		return [
+			{
+				...finding,
+				class: "declined" as const,
+				why: `Decline rejected: ${d.why}`,
+			},
+		];
 	});
 
 /** The `revived` findings, then the `held` findings `verdict` upholds, less those it merges into an upheld one or a revived one. */
@@ -500,17 +547,22 @@ function standingOf(
 	held: Held[],
 	verdict: ValueOf<typeof Verdict>,
 	revived: Held[],
+	round: number,
 ): Held[] {
 	const revivedIds = revived.map((f) => f.id);
+	const upholds = verdict.upholds.map((u) => u.id);
 	const merged = (id: string) =>
 		verdict.duplicates.some(
 			(d) =>
 				d.finding === id &&
-				(verdict.upholds.includes(d.of) || revivedIds.includes(d.of)),
+				(upholds.includes(d.of) || revivedIds.includes(d.of)),
 		);
 	return [
 		...revived,
-		...held.filter((f) => verdict.upholds.includes(f.id) && !merged(f.id)),
+		...held.flatMap((f) => {
+			const upholding = verdict.upholds.find((u) => u.id === f.id);
+			return upholding && !merged(f.id) ? [classed(f, upholding, round)] : [];
+		}),
 	];
 }
 
@@ -518,7 +570,7 @@ function standingOf(
  * The review round's tally: the lane and session it carries, the findings upheld, and the findings held for the owner.
  * - `round` is one past `earlierRound`, 1 without it. Every finding is named by its concert id.
  * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
- * - With one, those held findings whose id its `upholds` names, less each that `duplicates` merges into an
+ * - With one, those held findings whose id its `upholds` names, each with its class, less each that `duplicates` merges into an
  *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
  *   rendered from it, the `verdict` itself and the criteria it rules not checked as `unchecked`, which never reject. A criterion's finding is the consolidator's, under its concert id in `round`.
  * - A finding is never dropped for its id: the consolidator alone rules on a decline and on a re-raise.
@@ -565,15 +617,15 @@ export function tallyOf(
 	);
 	const declines = declinesOf(known, verdict?.declines);
 	const revived = revivedOf(declines, previous);
+	const round = roundAfter(earlierRound);
 	const stands = verdict
-		? standingOf(held, verdict, revived)
+		? standingOf(held, verdict, revived, round)
 		: [...revived, ...held];
 	const owner = ownerOf(owed, known);
 	const shows = new Set([
 		...stands.map((f) => f.id),
 		...owner.map((o) => o.finding),
 	]);
-	const round = roundAfter(earlierRound);
 	const upheld = verdict
 		? [...stands, ...unmetOf(verdict, shows, round)]
 		: stands;
@@ -625,9 +677,8 @@ export function resultOf({
 	delivered: number;
 }): Result | Required<Rejection<Result>> {
 	const result = { changeset, upheld };
-	if (delivered === 0) return rejection(upheld, result, owner, NO_REVIEW);
-	return upheld.length || owner.length
-		? rejection(upheld, result, owner)
+	return delivered === 0 || upheld.length || owner.length
+		? rejection(upheld, result, owner, delivered)
 		: result;
 }
 

@@ -387,7 +387,7 @@ const UPHELD = {
 	],
 	"panel/consolidator/verdict.json": {
 		criteria: [],
-		upholds: ["correctness/F1"],
+		upholds: [{ id: "correctness/F1", class: "new on original" }],
 		duplicates: [],
 		declines: [],
 	},

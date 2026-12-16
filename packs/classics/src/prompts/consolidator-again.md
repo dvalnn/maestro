@@ -10,3 +10,7 @@ and none of this round's equals an earlier one.
 - A decline you reject stands as the earlier finding, upheld again. List each re-raise of it in `duplicates`, with the
   earlier `id` as `of`, and not in `upholds`.
 - `shownBy` may also name an `## owed` finding or one answered out-of-reach.
+- Give each finding you uphold a `class`. Read the diff to choose:
+  - `persists`: it raises again a finding under `## upheld`. Name that finding's `id` as `raises`.
+  - `new on fix`: the builder's fix introduced it.
+  - `new on original`: it was in the code before the fix, whether or not the fix edited that line.

@@ -25,6 +25,7 @@ import {
 	use,
 } from "@maestro/sdk";
 import { buildIr } from "@maestro/testkit";
+import { transcript } from "@maestro/transcript";
 import { pack } from "../../../scripts/pack";
 import { BASE, git, PROFILES, profilesOn, setup } from "../acceptance/setup";
 import {
@@ -1520,7 +1521,17 @@ test("resultOf rejects with the changeset and the upheld findings while any is u
 	).toEqual(reject("1 upheld: correctness/F1", { changeset, upheld }));
 	expect<unknown>(
 		resultOf({ changeset, upheld: [], owner, delivered: 1 }),
-	).toEqual(reject("needs the owner: spec/F2", { changeset, upheld: [] }));
+	).toEqual(
+		reject("0 upheld; 1 need the owner: spec/F2", { changeset, upheld: [] }),
+	);
+	expect<unknown>(
+		resultOf({ changeset, upheld, owner: [], delivered: 0 }),
+	).toEqual(
+		reject("1 upheld: correctness/F1; no lens that counts delivered a review", {
+			changeset,
+			upheld,
+		}),
+	);
 	expect<unknown>(
 		resultOf({ changeset, upheld: [], owner: [], delivered: 0 }),
 	).toEqual(
@@ -1706,7 +1717,7 @@ describe("tallyOf", () => {
 	}));
 	const verdict = (...upholds: string[]) => ({
 		criteria: [],
-		upholds,
+		upholds: upholds.map((id) => ({ id, class: "new on fix" as const })),
 		duplicates: [],
 		declines: [],
 	});
@@ -1778,7 +1789,10 @@ describe("tallyOf", () => {
 								shownBy: shownBy.map((id) => `correctness/${id}`),
 							},
 						],
-						upholds: upholds.map((id) => `correctness/${id}`),
+						upholds: upholds.map((id) => ({
+							id: `correctness/${id}`,
+							class: "new on fix" as const,
+						})),
 						duplicates: [],
 						declines: [],
 					},
@@ -1891,7 +1905,14 @@ describe("tallyOf", () => {
 		];
 		const ruling = {
 			criteria,
-			upholds: ["correctness/F2", "standards/F7"],
+			upholds: [
+				{
+					id: "correctness/F2",
+					class: "persists" as const,
+					raises: "correctness/F1",
+				},
+				{ id: "standards/F7", class: "new on fix" as const },
+			],
 			duplicates: [
 				{ finding: "standards/F7", of: "correctness/F2" },
 				{ finding: "spec/F9", of: "correctness/F2" },
@@ -1911,7 +1932,7 @@ describe("tallyOf", () => {
 			verdict: ruling,
 			unchecked: [],
 			upheld: [
-				held[0],
+				{ ...held[0], class: "new on original" },
 				{
 					lens: "consolidator",
 					id: "consolidator/C1",
@@ -1933,6 +1954,7 @@ describe("tallyOf", () => {
 				"## Upheld",
 				"",
 				`- **correctness/F2** at \`${F2.where}\`: ${F2.issue}`,
+				"  - Class: new on original",
 				`  - Cites: ${F2.cites}`,
 				"  - Why: reproduced",
 				"- **consolidator/C1** at `spec C1`: --json prints nothing",
@@ -2041,8 +2063,9 @@ describe("tallyOf", () => {
 			fixable: boolean;
 		};
 	};
-	const itemOf = (key: string, why?: string) => [
+	const itemOf = (key: string, why?: string, cls = "declined") => [
 		`- **${key}** at \`${F1.where}\`: ${F1.issue}`,
+		`  - Class: ${cls}`,
 		`  - Cites: ${F1.cites}`,
 		...(why ? [`  - Why: ${why}`] : []),
 	];
@@ -2075,7 +2098,10 @@ describe("tallyOf", () => {
 				],
 				verdict: {
 					criteria: [],
-					upholds: ["correctness/R2-F1", "correctness/R2-F2"],
+					upholds: [
+						{ id: "correctness/R2-F1", class: "new on fix" },
+						{ id: "correctness/R2-F2", class: "new on fix" },
+					],
 					duplicates: [{ finding: "correctness/R2-F2", of: "correctness/F2" }],
 					declines: [
 						decline("correctness/F1", true, "the spec line holds"),
@@ -2091,7 +2117,7 @@ describe("tallyOf", () => {
 			ctx(),
 		) as Settled;
 		expect(out.reason).toBe(
-			"3 upheld: correctness/F2, correctness/F6, correctness/R2-F1; needs the owner: correctness/F7, correctness/F3",
+			"3 upheld (2 declined, 1 new on fix): correctness/F2, correctness/F6, correctness/R2-F1; 2 need the owner: correctness/F7, correctness/F3",
 		);
 		expect(out.outputs.upheld.map((f) => f.id)).toEqual([
 			"correctness/F2",
@@ -2118,7 +2144,7 @@ describe("tallyOf", () => {
 					"Decline rejected: the line does not cover it",
 				),
 				...itemOf("correctness/F6", "Decline rejected: cites nothing"),
-				...itemOf("correctness/R2-F1"),
+				...itemOf("correctness/R2-F1", undefined, "new on fix"),
 				"",
 				"## Declined",
 				"",
@@ -2157,7 +2183,7 @@ describe("tallyOf", () => {
 		for (const out of [omitted, bare])
 			expect(out).toMatchObject({
 				outcome: "rejected",
-				reason: "1 upheld: correctness/F1",
+				reason: "1 upheld (1 declined): correctness/F1",
 				outputs: { fixable: true },
 			});
 		expect(readFileSync(omitted.outputs.review, "utf8")).toContain(
@@ -2166,6 +2192,77 @@ describe("tallyOf", () => {
 		expect(bare.outputs.upheld).toMatchObject([
 			{ why: "Decline rejected: no consolidator ruled on it" },
 		]);
+	});
+
+	test("a first-round verdict's classes all become new on original, and a revived persisting finding keeps no raises", () => {
+		const [f1] = earlierOf("F1") as [ReturnType<typeof earlierOf>[number]];
+		const first = tallyOf(
+			{
+				...carried,
+				held: [f1],
+				verdict: {
+					...verdict(),
+					upholds: [
+						{
+							id: "correctness/F1",
+							class: "persists" as const,
+							raises: "correctness/F0",
+						},
+					],
+				},
+			},
+			ctx(),
+		) as Settled;
+		expect(first.outputs.upheld).toMatchObject([
+			{ id: "correctness/F1", class: "new on original" },
+		]);
+		expect(first.outputs.upheld[0]).not.toHaveProperty("raises");
+		const again = tallyOf(
+			{
+				...carried,
+				earlier: [f1],
+				earlierRound: 1,
+				held: earlierOf("R2-F1"),
+				verdict: {
+					...verdict(),
+					upholds: [
+						{
+							id: "correctness/R2-F1",
+							class: "persists" as const,
+							raises: "correctness/F1",
+						},
+					],
+				},
+			},
+			ctx(),
+		) as Settled;
+		expect(again.outputs.upheld).toMatchObject([
+			{ class: "persists", raises: "correctness/F1" },
+		]);
+		expect(readFileSync(again.outputs.review, "utf8")).toContain(
+			"  - Class: persists, raises correctness/F1",
+		);
+		const revived = tallyOf(
+			{
+				...carried,
+				earlier: [
+					{
+						...f1,
+						class: "persists" as const,
+						raises: "correctness/F0",
+					},
+				],
+				earlierRound: 1,
+				held: [],
+				answers: [answer("correctness/F1", "declined", "no")],
+				verdict: verdict(),
+			},
+			ctx(),
+		) as Settled;
+		expect(revived.outputs.upheld).toEqual([
+			expect.objectContaining({ id: "correctness/F1", class: "declined" }),
+		]);
+		expect(revived.outputs.upheld[0]).not.toHaveProperty("raises");
 	});
 
 	test("a new bug numbered as an out-of-reach finding stays upheld and the round fixable; with none new, the loop stops", () => {
@@ -2200,7 +2297,7 @@ describe("tallyOf", () => {
 		const stuck = tallyOf({ ...base, held: [], verdict: verdict() }, ctx());
 		expect(stuck).toMatchObject({
 			outcome: "rejected",
-			reason: "needs the owner: correctness/F1",
+			reason: "0 upheld; 1 need the owner: correctness/F1",
 			outputs: { upheld: [], fixable: false },
 		});
 		// A criterion the out-of-reach finding shows is not raised as the consolidator's own.
@@ -3105,13 +3202,23 @@ describe("recipes", () => {
 			],
 			"again/consolidator/verdict.json": {
 				criteria: [],
-				upholds: ["correctness/R3-F1"],
+				upholds: [{ id: "correctness/R3-F1", class: "new on fix" }],
 				duplicates: [],
 				declines: [],
 			},
 		});
-		expect(rows(ran.ls, "again/upheld")[0]).toContain(
-			"1 upheld: correctness/R3-F1",
+		const shownRows = ran.ls
+			.split("\n")
+			.filter((l, i) => i === 0 || /\/upheld /.test(l));
+		await transcript(
+			new URL("./transcripts/fix-ladder-reasons.txt", import.meta.url),
+			[
+				{
+					name: "piped maestro ls of a fix_ladder concert, the rows of each round's upheld node",
+					columns: Math.max(...shownRows.map((l) => l.length)) + 1,
+					shown: shownRows.join("\n"),
+				},
+			],
 		);
 		const prompt = await maestro([
 			"art",

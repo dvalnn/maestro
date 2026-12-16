@@ -7,6 +7,7 @@ import {
 	List,
 	Struct,
 	Text,
+	type Type,
 	type ValueOf,
 } from "@maestro/sdk";
 
@@ -93,7 +94,20 @@ export const Rulings = List(
 	}),
 );
 
-/** A consolidator's ruling: one entry per criterion in one `state`, the findings it upholds by id, those it merges and its rulings on the fix seat's declines. */
+const Persisting = Struct({
+	id: Text(),
+	class: Enum(["persists"]),
+	raises: Text({
+		description:
+			"the concert id of the earlier round's finding it raises again",
+	}),
+});
+const Fresh = Struct({
+	id: Text(),
+	class: Enum(["new on fix", "new on original"]),
+});
+
+/** A consolidator's ruling: one entry per criterion in one `state`, the findings it upholds by id, each in one class, those it merges and its rulings on the fix seat's declines. */
 export const Verdict = Struct({
 	criteria: List(
 		Struct({
@@ -109,9 +123,12 @@ export const Verdict = Struct({
 			}),
 		}),
 	),
-	upholds: List(Text(), {
-		description: "the id of each finding upheld",
-	}),
+	upholds: List(
+		Json<ValueOf<typeof Persisting> | ValueOf<typeof Fresh>>(
+			{ oneOf: [Persisting.schema, Fresh.schema] },
+			{ description: "each finding upheld, by id, with its class" },
+		),
+	),
 	duplicates: List(Struct({ finding: Text(), of: Text() }), {
 		description:
 			"each finding that names the same defect at the same place as an upheld one, as its id and the id of the upheld finding it duplicates; [] when none",
@@ -125,21 +142,45 @@ export const Verdict = Struct({
 /** The criteria a verdict rules not checked, by id with the evidence of why; none when it judged them all. */
 export const Unchecked = List(Struct({ id: Text(), evidence: Text() }));
 
-/**
- * A finding a review held, under its concert id, `<lens>/<id>` with `id` behind the round's `R<n>-` from round 2 on,
- * with its lens and the skeptic's `why`, absent when no skeptic ruled on it.
- */
-export const Upheld = Json<
-	ValueOf<typeof Finding> & { lens: string; why?: string }
->({
+const HELD = { ...FINDING, lens: Text(), why: Text() };
+const heldSchema = (
+	extra: Record<string, Type<unknown>>,
+	required: string[],
+) => ({
 	type: "object",
 	properties: Object.fromEntries(
-		Object.entries({ ...FINDING, lens: Text(), why: Text() }).map(
-			([name, type]) => [name, type.schema],
-		),
+		Object.entries({ ...HELD, ...extra }).map(([name, type]) => [
+			name,
+			type.schema,
+		]),
 	),
-	required: [...Object.keys(FINDING), "lens"],
+	required: [...Object.keys(FINDING), "lens", ...required],
 	additionalProperties: false,
+});
+
+/**
+ * A finding a review held, under its concert id, `<lens>/<id>` with `id` behind the round's `R<n>-` from round 2 on,
+ * with its lens and the skeptic's `why`, absent when no skeptic ruled on it. `class` is absent when no verdict classed
+ * it, and `raises`, the earlier finding a `persists` one raises again, goes with `persists` alone. `declined` is an
+ * earlier finding a rejected decline upholds again.
+ */
+export const Upheld = Json<
+	ValueOf<typeof Finding> & { lens: string; why?: string } & (
+			| { class?: undefined }
+			| { class: "new on fix" | "new on original" | "declined" }
+			| { class: "persists"; raises: string }
+		)
+>({
+	oneOf: [
+		heldSchema({}, []),
+		heldSchema({ class: Enum(["new on fix", "new on original", "declined"]) }, [
+			"class",
+		]),
+		heldSchema({ class: Enum(["persists"]), raises: Text() }, [
+			"class",
+			"raises",
+		]),
+	],
 });
 
 /**
