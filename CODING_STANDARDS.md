@@ -39,7 +39,8 @@ format, ownership or lifetime, security assumption, or a pointer to a decision (
 ## Docs
 
 A behaviour change updates, in the same change, each doc that states the old behaviour. The topic's home in
-`docs/README.md` comes first, such as a package README.
+`docs/README.md` comes first, such as a package README. A shipped skill under `skills/` that restates the changed fact,
+such as a pack's list of exports, is such a doc.
 
 ## User-facing output
 
