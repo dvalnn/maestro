@@ -74,8 +74,8 @@ paragraph>
 
 <details><summary>Requirements: <n> of <m> met</summary>
 
-<one line per requirement, in order: met or not, and the case no test reaches, if any; then one line per drift that
-needs no call; then the builder's gaps>
+<one line per requirement, in order: met, not met or not checked, and the case no test reaches, if any; then one
+line per drift that needs no call; then the builder's gaps>
 
 <br>
 
@@ -154,7 +154,8 @@ one exists.
 
 ## Requirements
 
-One line per requirement, in order. Say met or not, and the case or path no test reaches, if any. The code meets a
-requirement, and one test may pin several: `met, no new test: already pinned by <test>` and `met, trivial` are valid
-lines. Name the tests of the patches and the spec's `## map` where they pin one. An untestable requirement gives its
-why. A test the spec's `## overrules` lists was overruled by the build: name it on its requirement's line, with its why.
+One line per requirement, in order. Say met, not met or not checked, with the review's reason when not checked, and the
+case or path no test reaches, if any. The code meets a requirement, and one test may pin several:
+`met, no new test: already pinned by <test>` and `met, trivial` are valid lines. Name the tests of the patches and the
+spec's `## map` where they pin one. An untestable requirement gives its why. A test the spec's `## overrules` lists was
+overruled by the build: name it on its requirement's line, with its why.
