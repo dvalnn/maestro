@@ -30,6 +30,7 @@ import {
 	type TestMap,
 	TIERS,
 	type Tier,
+	type Unchecked,
 	type Upheld,
 	type Verdict,
 } from "./types";
@@ -232,6 +233,7 @@ type Result = { changeset: ArtifactRef; upheld: Held[] };
 type Tally = CodeOutputs<typeof Ports> & {
 	review?: string;
 	verdict?: ValueOf<typeof Verdict>;
+	unchecked?: ValueOf<typeof Unchecked>;
 	brief?: ValueOf<typeof Brief>;
 	tier?: Tier;
 };
@@ -331,7 +333,7 @@ const unmetOf = (
 	prefix: string,
 ): Held[] =>
 	verdict.criteria
-		.filter((c) => !c.met && !isShown(c, shows))
+		.filter((c) => c.state === "not met" && !isShown(c, shows))
 		.map((c) => ({
 			lens: CONSOLIDATOR,
 			id: prefix + c.id,
@@ -380,16 +382,22 @@ type Review = {
 	owner: Owed[];
 };
 
-/** The review as Markdown: the `upheld` findings, the declines ruled on, the findings merged into upheld ones, the findings that need the owner, the criteria an upheld or owner finding shows, then those it rules met. Empty sections are left out. */
+/** Each criterion of `verdict` in `state`, as a list item of its id and evidence. */
+const criterionItems = (
+	verdict: ValueOf<typeof Verdict>,
+	state: Criterion["state"],
+) =>
+	verdict.criteria
+		.filter((c) => c.state === state)
+		.map((c) => `- **${c.id}**: ${c.evidence}`);
+
+/** The review as Markdown: the `upheld` findings, the declines ruled on, the findings merged into upheld ones, the findings that need the owner, the criteria an upheld or owner finding shows, those it could not check, then those it rules met. Empty sections are left out. */
 function reviewOf(
 	{ upheld, held, verdict, shows, declines, owner }: Review,
 	ctx: CodeContext,
 ): string {
-	const met = verdict.criteria
-		.filter((c) => c.met)
-		.map((c) => `- **${c.id}**: ${c.evidence}`);
 	const shown = verdict.criteria
-		.filter((c) => !c.met && isShown(c, shows))
+		.filter((c) => c.state === "not met" && isShown(c, shows))
 		.map(
 			(c) => `- **${c.id}**: ${c.evidence} (shown by ${c.shownBy.join(", ")})`,
 		);
@@ -400,7 +408,8 @@ function reviewOf(
 			["Duplicates", duplicateItems(held, verdict)],
 			["Needs the owner", ownerItems(owner)],
 			["Not met", shown],
-			["Met", met],
+			["Not checked", criterionItems(verdict, "not checked")],
+			["Met", criterionItems(verdict, "met")],
 		] as const
 	).flatMap(([title, items]) =>
 		items.length ? [`## ${title}\n\n${items.join("\n")}`] : [],
@@ -421,6 +430,14 @@ const ownerOf = (owed: Owed[], answers: Answer[]): Owed[] => [
 		)
 		.map((a) => ({ finding: a.finding, needs: a.why })),
 ];
+
+/** Each criterion of `verdict` ruled not checked, by its id and evidence. */
+const uncheckedOf = (
+	verdict: ValueOf<typeof Verdict>,
+): ValueOf<typeof Unchecked> =>
+	verdict.criteria
+		.filter((c) => c.state === "not checked")
+		.map(({ id, evidence }) => ({ id, evidence }));
 
 /** The verdict of a review that rules on no criterion. */
 const NO_CRITERIA: ValueOf<typeof Verdict> = {
@@ -491,11 +508,11 @@ function standingOf(
  * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
  * - With one, those held findings whose `<lens>/<id>` its `upholds` names, less each that `duplicates` merges into an
  *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
- *   rendered from it and the `verdict` itself. Its ids take the round's prefix, as the held findings' do.
+ *   rendered from it, the `verdict` itself and the criteria it rules not checked as `unchecked`, which never reject. Its ids take the round's prefix, as the held findings' do.
  * - A finding is never dropped for its key: the consolidator alone rules on a decline and on a re-raise.
  * - Each finding `answers` has declined that the verdict rejects or rules nothing on, or that has no verdict, upholds
  *   the `earlier` finding under its earlier key; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once.
- * - Given `ruled` with no ruling in it, every held finding stands and the `verdict` has no criteria.
+ * - Given `ruled` with no ruling in it, every held finding stands, the `verdict` has no criteria and `unchecked` is empty.
  * - An answer whose `finding` is no key of `earlier` is ignored.
  * - Each finding is answered once, by the first answer `answers` gives it.
  * - A revived finding's `why` is the consolidator's reason for rejecting its decline.
@@ -557,6 +574,7 @@ export function tallyOf(
 				ctx,
 			),
 			verdict: shown,
+			unchecked: uncheckedOf(shown),
 		}),
 		...(brief && { brief }),
 		...(tier && { tier }),

@@ -87,16 +87,19 @@ export const Excused = Struct({ finding: Text(), why: Text() });
 /** A skeptic's ruling on each finding of its lens, by the finding's id. */
 export const Rulings = List(Struct({ id: Text(), holds: Bool(), why: Text() }));
 
-/** A consolidator's ruling: one entry per criterion, the findings it upholds as `<lens>/<id>`, those it merges and its rulings on the fix seat's declines. */
+/** A consolidator's ruling: one entry per criterion in one `state`, the findings it upholds as `<lens>/<id>`, those it merges and its rulings on the fix seat's declines. */
 export const Verdict = Struct({
 	criteria: List(
 		Struct({
 			id: Text(),
-			met: Bool(),
-			evidence: Text(),
+			state: Enum(["met", "not met", "not checked"]),
+			evidence: Text({
+				description:
+					"what shows the ruling; for not checked, why the criterion could not be judged",
+			}),
 			shownBy: List(Text(), {
 				description:
-					"the upheld findings that already show this failure, as <lens>/<id>; [] when the criterion is met or no upheld finding shows it",
+					"the upheld findings that already show this failure, as <lens>/<id>; [] unless the criterion is not met and an upheld finding shows it",
 			}),
 		}),
 	),
@@ -112,6 +115,9 @@ export const Verdict = Struct({
 			"one entry per finding the fix seat declined, as <lens>/<id>, whether its reason holds and why; [] when none",
 	}),
 });
+
+/** The criteria a verdict rules not checked, by id with the evidence of why; none when it judged them all. */
+export const Unchecked = List(Struct({ id: Text(), evidence: Text() }));
 
 /** A finding a review held, with its lens and the skeptic's `why`, absent when no skeptic ruled on it. */
 export const Upheld = Json<

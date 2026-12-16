@@ -36,9 +36,11 @@ The spec picks the form:
 - **Direct**, any other spec, such as one opening with `#### Brief` or a hand brief opening with `Slice:`. No spec gate
   ran, so the body shows the calls the builder made.
 
-When `review` is attached, the Requirements fold takes met and not met from it. **Built** answers no part as done that
-it found unmet: that part reads `Not met: <the requirement>. <what the review found>.`, on a line of its own, in place
-of what holds. Without `review`, the fold takes met and not met from the patches' tests.
+When `review` is attached, the Requirements fold takes met, not met and not checked from it. **Built** answers no part
+as done that it found unmet: that part reads `Not met: <the requirement>. <what the review found>.`, on a line of its
+own, in place of what holds. A part it lists under "Not checked" is never met: it reads
+`Not checked: <the requirement>. <the review's reason>.` the same way, and its Requirements line says not checked, with
+that reason. Without `review`, the fold takes met and not met from the patches' tests.
 
 A `## map` or `## overrules` section does not pick the form; Evidence and Requirements apply it.
 

@@ -39,6 +39,7 @@ import {
 	Tally,
 	TIERS,
 	type Tier,
+	Unchecked,
 	Upheld,
 	Verdict,
 } from "./types";
@@ -189,10 +190,10 @@ type Settles =
  * - The held node waits on every input the lenses read, and counts the members that delivered, outside groups that do
  *   not count, so a review whose lenses were all skipped, or none of those counted delivered, rejects.
  * - With a `consolidator`, a consolidator ruling on the held findings, which reads the `checklist` when given, and a
- *   `review` rendered from its verdict, then a tally of those it upholds; without, every held finding stands.
+ *   `review` rendered from its verdict and the criteria it could not check as `unchecked`, then a tally of those it upholds; without, every held finding stands.
  * - The session carried is `session`, else the consolidator's.
  * - With `consolidators`, the consolidator rules once per item of that list and not at all when it is empty, then every
- *   held finding stands, with a `review` of the held findings and a `verdict` of no criteria. The session is, in turn,
+ *   held finding stands, with a `review` of the held findings, a `verdict` of no criteria and an empty `unchecked`. The session is, in turn,
  *   `session`, the consolidator's, the first of `lensed`, the lenses' results.
  * - A `tier` given is passed on.
  *
@@ -265,7 +266,11 @@ export function tally(
 			},
 			out: {
 				...Tally,
-				...((verdict || ruled) && { review: Markdown(), verdict: Verdict }),
+				...((verdict || ruled) && {
+					review: Markdown(),
+					verdict: Verdict,
+					unchecked: Unchecked,
+				}),
 				...(brief && { brief: Brief }),
 				...(settles.tier && { tier: Enum(TIERS) }),
 			},

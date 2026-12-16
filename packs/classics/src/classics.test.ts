@@ -1663,7 +1663,7 @@ describe("tallyOf", () => {
 						criteria: [
 							{
 								id: "C1",
-								met: false,
+								state: "not met" as const,
 								evidence: "unmet",
 								shownBy: shownBy.map((id) => `correctness/${id}`),
 							},
@@ -1687,7 +1687,14 @@ describe("tallyOf", () => {
 			tallyOf({ ...carried, held: heldAll, verdict: verdict() }, ctx()),
 		).toMatchObject({ ...carried, upheld: [] });
 		const ruling = {
-			criteria: [{ id: "C1", met: true, evidence: "tests pass", shownBy: [] }],
+			criteria: [
+				{
+					id: "C1",
+					state: "met" as const,
+					evidence: "tests pass",
+					shownBy: [],
+				},
+			],
 			upholds: [],
 			duplicates: [],
 			declines: [],
@@ -1745,20 +1752,25 @@ describe("tallyOf", () => {
 		const criteria = [
 			{
 				id: "C1",
-				met: false,
+				state: "not met" as const,
 				evidence: "--json prints nothing",
 				shownBy: [],
 			},
-			{ id: "C2", met: true, evidence: "a.test.ts passes", shownBy: [] },
+			{
+				id: "C2",
+				state: "met" as const,
+				evidence: "a.test.ts passes",
+				shownBy: [],
+			},
 			{
 				id: "C3",
-				met: false,
+				state: "not met" as const,
 				evidence: "F2 breaks it",
 				shownBy: ["correctness/F2"],
 			},
 			{
 				id: "C4",
-				met: false,
+				state: "not met" as const,
 				evidence: "exit code wrong",
 				shownBy: ["correctness/F1"],
 			},
@@ -1787,6 +1799,7 @@ describe("tallyOf", () => {
 		expect(out.outcome).toBe("rejected");
 		expect(out.outputs).toMatchObject({
 			verdict: ruling,
+			unchecked: [],
 			upheld: [
 				held[0],
 				{
@@ -1843,7 +1856,9 @@ describe("tallyOf", () => {
 				...carried,
 				held: [],
 				verdict: {
-					criteria: [{ id: "C1", met: true, evidence: "ok", shownBy: [] }],
+					criteria: [
+						{ id: "C1", state: "met" as const, evidence: "ok", shownBy: [] },
+					],
 					upholds: [],
 					duplicates: [],
 					declines: [],
@@ -1862,6 +1877,7 @@ describe("tallyOf", () => {
 				upheld: [],
 				review: expect.any(String),
 				verdict: verdict(),
+				unchecked: [],
 				delivered: 0,
 				owner: [],
 				excused: [],
@@ -2043,7 +2059,7 @@ describe("tallyOf", () => {
 		};
 		const unmet = {
 			id: "C1",
-			met: false,
+			state: "not met" as const,
 			evidence: "no",
 			shownBy: [],
 		};
@@ -2577,6 +2593,17 @@ describe("review_change", () => {
 		"classics.tiered_review.large=4",
 	];
 
+	function consolidatorVerdict(criteria: readonly unknown[]) {
+		const outputs = mkdtempSync(join(root, "outputs-"));
+		const seat = join(outputs, "tiered_review/consolidate/consolidator");
+		mkdirSync(seat, { recursive: true });
+		writeFileSync(
+			join(seat, "verdict.json"),
+			JSON.stringify({ criteria, upholds: [], duplicates: [], declines: [] }),
+		);
+		return outputs;
+	}
+
 	/** Performs `review_change` on the stub harness, with `outputs` scripting what its agents deliver. */
 	async function performed(flags: string[], outputs?: string) {
 		await stubPreset();
@@ -2657,6 +2684,10 @@ describe("review_change", () => {
 			(await maestro(["ls", held.id, "tiered_review/upheld", "--json"])).out,
 		);
 		expect(tally.outputs.session).toMatch(/tiered_review\/lens\[lens\]\/lens$/);
+		expect(tally.outputs).toMatchObject({
+			verdict: { criteria: [] },
+			unchecked: [],
+		});
 	});
 
 	test("an xlarge commit runs top-lens and cross-lens on the same task", async () => {
@@ -2685,21 +2716,78 @@ describe("review_change", () => {
 		expect(await prompt("cross-lens")).toBe(top);
 	});
 
-	test("a consolidator verdict whose criterion lacks shownBy is refused at the boundary", async () => {
-		const outputs = mkdtempSync(join(root, "outputs-"));
-		mkdirSync(join(outputs, "tiered_review/consolidate/consolidator"), {
-			recursive: true,
+	test("a review carries unchecked criteria without rejecting or listing them as met", async () => {
+		const criteria = [
+			{ id: "C1", state: "met", evidence: "tests pass", shownBy: [] },
+			{
+				id: "C2",
+				state: "not checked",
+				evidence: "The deployment log was unavailable",
+				shownBy: [],
+			},
+		];
+		const clean = await performed(XLARGE, consolidatorVerdict(criteria));
+		expect(clean.code).toBe(0);
+		const instance = "tiered_review/upheld";
+		const tally = await maestro(["ls", clean.id, instance, "--json"]);
+		expect(tally.code).toBe(0);
+		expect(JSON.parse(tally.out).outputs).toMatchObject({
+			upheld: [],
+			verdict: { criteria },
+			unchecked: [{ id: "C2", evidence: "The deployment log was unavailable" }],
 		});
-		writeFileSync(
-			join(outputs, "tiered_review/consolidate/consolidator/verdict.json"),
-			JSON.stringify({
-				criteria: [{ id: "C1", met: true, evidence: "ok" }],
-				upholds: [],
-				duplicates: [],
-				declines: [],
-			}),
+		const review = await maestro([
+			"art",
+			"show",
+			clean.id,
+			instance,
+			"review.md",
+		]);
+		expect(review.code).toBe(0);
+		const sections = review.out.split(/^#{1,6} +(.+)$/m);
+		const unchecked = sections.indexOf("Not checked");
+		const met = sections.indexOf("Met");
+		expect(unchecked).toBeGreaterThan(0);
+		expect(met).toBeGreaterThan(unchecked);
+		expect(sections[unchecked + 1]).toMatch(/\bC2\b/);
+		expect(sections[met + 1]).toMatch(/\bC1\b/);
+		expect(sections[met + 1]).not.toMatch(/\bC2\b/);
+	});
+
+	test("a review refuses boolean met and unknown criterion states", async () => {
+		const criterion = { id: "C1", evidence: "ok", shownBy: [] };
+		const invalid = [
+			{ met: true },
+			{ state: "unknown" },
+			{ state: "met", met: true },
+		];
+		const refused = [];
+		for (const fields of invalid) {
+			const ran = await performed(
+				XLARGE,
+				consolidatorVerdict([{ ...criterion, ...fields }]),
+			);
+			refused.push({
+				fields,
+				code: ran.code,
+				failed:
+					/^tiered_review\/consolidate\[consolidator\]\/consolidator +failed/m.test(
+						ran.ls,
+					),
+			});
+		}
+		expect(refused).toEqual([
+			{ fields: { met: true }, code: 1, failed: true },
+			{ fields: { state: "unknown" }, code: 1, failed: true },
+			{ fields: { state: "met", met: true }, code: 1, failed: true },
+		]);
+	});
+
+	test("a consolidator verdict whose criterion lacks shownBy is refused at the boundary", async () => {
+		const ran = await performed(
+			XLARGE,
+			consolidatorVerdict([{ id: "C1", met: true, evidence: "ok" }]),
 		);
-		const ran = await performed(XLARGE, outputs);
 		expect(ran.code).toBe(1);
 		expect(ran.ls).toMatch(
 			/^tiered_review\/consolidate\[consolidator\]\/consolidator +failed/m,
