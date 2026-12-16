@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
 import minimal from "../fixtures/minimal.json";
-import { IR_VERSION, type Ir, parseIr, shareSchemas } from "./index";
+import { type Ir, parseIr, shareSchemas } from "./index";
 
 const fixturesDir = `${import.meta.dir}/../fixtures`;
 
@@ -16,9 +15,16 @@ const loaded = (value: unknown): Ir => {
 const withOut = (out: Record<string, unknown>) =>
 	loaded({ ...minimal, nodes: [{ ...minimal.nodes[0], out }] });
 
-test.each(readdirSync(fixturesDir).filter((f) => f.endsWith(".json")))(
-	"golden fixture %s shared loads back as itself at the current version, every group kind's ports included",
-	async (file) => {
+test.each([
+	["approval.json", "1.4"],
+	["fanout-fanin-loop.json", "1.3"],
+	["guards-and-escalation.json", "1.3"],
+	["minimal.json", "1.3"],
+	["nested-groups.json", "1.3"],
+	["ship.json", "1.3"],
+])(
+	"golden fixture %s shares and loads back as IR %s, every group kind's ports included",
+	async (file, irVersion) => {
 		const ir = loaded(await Bun.file(`${fixturesDir}/${file}`).json());
 		const shared = shareSchemas(ir);
 		const ports = [
@@ -31,7 +37,8 @@ test.each(readdirSync(fixturesDir).filter((f) => f.endsWith(".json")))(
 		].flatMap((map) => Object.values(map ?? {}));
 		expect(ports.length).toBeGreaterThan(0);
 		expect(ports.filter((port) => typeof port !== "string")).toEqual([]);
-		expect(loaded(shared)).toEqual({ ...ir, irVersion: IR_VERSION });
+		expect<string>(shared.irVersion).toBe(irVersion);
+		expect(loaded(shared)).toEqual({ ...ir, irVersion });
 	},
 );
 
@@ -103,11 +110,6 @@ test("a port that is neither a schema nor a key is refused by shape", () => {
 		code: "IR.schema",
 		path: "/nodes/0/out/text",
 	});
-});
-
-test("an IR of an older version shares as the current version", () => {
-	const older = { ...withOut({ text: { type: "string" } }), irVersion: "1.2" };
-	expect(shareSchemas(older).irVersion).toBe(IR_VERSION);
 });
 
 test("a key that names an inherited property, not a table entry, is refused", () => {

@@ -127,7 +127,8 @@ inline schema, so a key cannot be mistaken for one. A port may also hold its sch
 - `parseIr` replaces each key with its entry and drops the table, so a shared-form IR and its inline twin load as one
   IR. A key the table does not hold is an `IR.ref` error at its port, naming the key.
 - `shareSchemas(ir)` writes the shared form: every port names a key, and schemas with equal canonical JSON share one
-  entry. The keys are the writer's choice and not part of the format, and the same IR gets the same keys.
+  entry. The keys are the writer's choice and not part of the format, and the same IR gets the same keys. It keeps the
+  IR's own `irVersion`, raised to 1.3 when older, so the shared IR means what the IR meant.
 - Schemas inside a host node's opaque `config` stay where they are.
 
 The rationale is in [ADR 0020](../../docs/adr/0020-port-schemas-are-named-once-in-the-ir.md).

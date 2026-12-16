@@ -1,5 +1,5 @@
 import { canonicalJson } from "./canonical-json";
-import { IR_VERSION, irError } from "./graph";
+import { irError } from "./graph";
 import { escapeSegment } from "./maestro-type";
 import type {
 	Diagnostic,
@@ -28,12 +28,17 @@ export type IrDocument = Omit<Ir, "nodes" | "scopes"> & {
 
 /**
  * IR in the shared form: every port names its schema's key, and the table holds each distinct schema once. It declares
- * the current version, since a reader before 1.3 refuses a table only by its version.
+ * its IR's own version, raised to `TABLE_VERSION` at least, since IR before it refuses the table.
  */
-export type SharedIr = IrDocument & {
-	irVersion: typeof IR_VERSION;
-	schemas: Record<string, JsonSchema>;
-};
+export type SharedIr = IrDocument & { schemas: Record<string, JsonSchema> };
+
+/** The IR version that added the `schemas` table. */
+const TABLE_VERSION = "1.3";
+const TABLE_MINOR = 3;
+
+/** `irVersion`, a parsed IR's, raised to `TABLE_VERSION` when older. The minor compares as a number, so 1.10 is later. */
+const sharedVersion = (irVersion: string) =>
+	Number(irVersion.split(".")[1]) >= TABLE_MINOR ? irVersion : TABLE_VERSION;
 
 const PORT_MAPS = ["in", "out", "inner"] as const;
 
@@ -59,8 +64,8 @@ const mapPorts = (
 
 /**
  * `ir` in the shared form: each port of a node, of a group's inner ports and of a scope names a key in `schemas`, and
- * schemas with equal canonical JSON share one entry. The same IR gives the same keys. It declares `IR_VERSION`, whatever
- * version `ir` had.
+ * schemas with equal canonical JSON share one entry. The same IR gives the same keys. It keeps `ir`'s version, raised to
+ * 1.3 when older, so the shared IR means what `ir` meant.
  */
 export function shareSchemas(ir: Ir): SharedIr {
 	const keys = new Map<string, string>();
@@ -81,7 +86,8 @@ export function shareSchemas(ir: Ir): SharedIr {
 		...scope,
 		ports: mapPorts(scope.ports, keyOf),
 	}));
-	return { ...ir, irVersion: IR_VERSION, nodes, scopes, schemas } as SharedIr;
+	const irVersion = sharedVersion(ir.irVersion);
+	return { ...ir, irVersion, nodes, scopes, schemas } as SharedIr;
 }
 
 /**
