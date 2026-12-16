@@ -32,7 +32,7 @@ import {
 	startTriage,
 	tourOf,
 } from "./concerts";
-import { HALT, halt, message, openHalt } from "./halt";
+import { HALT, halt, openHalt } from "./halt";
 import { type Conflicts, type Fix, landing } from "./land";
 import {
 	type Concert,
@@ -101,6 +101,7 @@ import {
 	VERDICT_STATE,
 } from "./route";
 import { specOfBody } from "./spec-body";
+import { message } from "./text";
 import {
 	ask,
 	BASE,
@@ -1826,9 +1827,8 @@ const stepsFor = (busy: Slots) => [
 export async function tick(deps: Deps, options: Options): Promise<void> {
 	requireSlug(options.milestone);
 	if (!deps.lock()) return deps.say("another tick holds the lock");
-	const halted = await openHalt(deps.forge);
-	if (halted !== undefined)
-		return deps.say(`halted: close #${halted} to resume`);
+	if (await openHalt(deps.forge))
+		return deps.say(`halted: close the open ${HALT} issue to resume`);
 	const milestoneId = await deps.forge.milestone(options.milestone);
 	if (milestoneId === undefined)
 		throw new Error(

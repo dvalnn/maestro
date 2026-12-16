@@ -187,6 +187,19 @@ test.each([
 		2,
 		3,
 	],
+	[
+		"a settled run whose changeset adds Python, a transcript and a generated file",
+		"ok",
+		{
+			"a.py": 5,
+			"x/transcripts/t.json": 7,
+			"src/x.generated.ts": 9,
+			"src/x.generated.test.ts": 4,
+			"a_test.go": 1,
+		},
+		1,
+		5,
+	],
 	["a settled run with no changeset on disk", "ok", undefined, null, null],
 ])(
 	"%s shows its test and source lines",

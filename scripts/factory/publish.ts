@@ -13,7 +13,7 @@ import {
 import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
 import { isPublish, isSlice, startLandingCheck, tourOf } from "./concerts";
-import { halt, message } from "./halt";
+import { halt } from "./halt";
 import type { Concert, Report, Spend } from "./maestro";
 import { riskOf, stateOf } from "./pick";
 import {
@@ -32,6 +32,7 @@ import {
 	specCommentOf,
 	unresolvedOf,
 } from "./route";
+import { message } from "./text";
 import {
 	BASE,
 	branchOf,

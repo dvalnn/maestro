@@ -2,7 +2,6 @@
 // (factory.md, Rules, Masterclass).
 import { join } from "node:path";
 import { isMasterclass, isSlice, isTriage, startMasterclass } from "./concerts";
-import { message } from "./halt";
 import type { Concert, Report, Result, Sighting } from "./maestro";
 import { snapshot } from "./pick";
 import {
@@ -11,6 +10,7 @@ import {
 	proposalIssue,
 	proposalLine,
 } from "./route";
+import { message } from "./text";
 import { CLOSED, type Entry, type Tick } from "./tick";
 
 const MASTERCLASS_LABEL = "maestro-tm:masterclass";

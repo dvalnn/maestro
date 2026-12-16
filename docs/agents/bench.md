@@ -89,18 +89,23 @@ ticket, then start. A concert still running shows `-` under `converged`. A conce
 
 ## Metrics
 
-| Column                       | Meaning                                                                                                                                      |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `arm`, `ticket`, `status`    | The arm, the ticket and how the concert settled                                                                                              |
-| `fixes`                      | Fix rounds the run took                                                                                                                      |
-| `converged`                  | The run's last review delivered and upheld nothing                                                                                           |
-| `pinned`, `deferred`         | Requirements the tester pinned with a test, and deferred                                                                                     |
-| `untestable`                 | Requirements the tester marked untestable                                                                                                    |
-| `test lines`, `source lines` | Lines the run's changeset adds to test files and to source files, summed over its commits; `-` while it runs or when no changeset is on disk |
-| `tokens`                     | Input, output and cache tokens weighed by relative price, the total `maestro ls` shows                                                       |
-| `in`, `out`                  | Input and output tokens; reasoning counts in `out`                                                                                           |
-| `cache read`, `cache write`  | Cache read and cache write tokens                                                                                                            |
-| `time`                       | Wall time                                                                                                                                    |
+| Column                       | Meaning                                                                                                                                                |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `arm`, `ticket`, `status`    | The arm, the ticket and how the concert settled                                                                                                        |
+| `fixes`                      | Fix rounds the run took                                                                                                                                |
+| `converged`                  | The run's last review delivered and upheld nothing                                                                                                     |
+| `pinned`, `deferred`         | Requirements the tester pinned with a test, and deferred                                                                                               |
+| `untestable`                 | Requirements the tester marked untestable                                                                                                              |
+| `test lines`, `source lines` | Lines the run's changeset adds to test files and to source files[^classes], summed over its commits; `-` while it runs or when no changeset is on disk |
+| `tokens`                     | Input, output and cache tokens weighed by relative price, the total `maestro ls` shows                                                                 |
+| `in`, `out`                  | Input and output tokens; reasoning counts in `out`                                                                                                     |
+| `cache read`, `cache write`  | Cache read and cache write tokens                                                                                                                      |
+| `time`                       | Wall time                                                                                                                                              |
+
+[^classes]:
+    The review selector's classes, by `classOf` in `@maestro/classics`. A path the default ignore globs match counts in
+    neither column. A test glob wins over a source glob. A path matching neither, such as a `.txt` transcript or a
+    `.json` fixture, counts in neither. A code fixture counts by its file type.
 
 ### Not in the table yet
 

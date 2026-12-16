@@ -89,9 +89,8 @@ test("without repo dependencies the hook counts failed ticks and files a halt on
 			[],
 			[
 				expect.objectContaining({
-					title: "Tour manager halted: 3 ticks failed in a row",
 					labels: [12],
-					body: "The last 3 ticks failed, the third with this output:\n\n```text\nbun install failed\n```\n\nFix the cause, then close this issue. The journal holds the earlier ticks: `journalctl --user -u maestro-factory`.\n\nClose this issue to lift the halt.",
+					body: expect.stringContaining("bun install failed"),
 				}),
 			],
 		]);

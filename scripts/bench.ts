@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { classOf } from "@maestro/classics";
 import { tokensOf } from "@maestro/ir";
 import {
 	type Concert,
@@ -9,7 +10,7 @@ import {
 	type Report,
 	type Spend,
 } from "./factory/maestro";
-import { elapsed, isTest, shorthand, unresolvedOf } from "./factory/route";
+import { elapsed, shorthand, unresolvedOf } from "./factory/route";
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
@@ -108,16 +109,15 @@ async function start(
 const convergedOf = (c: Concert, report: Report) =>
 	c.status === "ok" && !unresolvedOf(report.upheld) && report.delivered !== 0;
 
-const SOURCE = /\.(?:[cm]?[jt]sx?|sh)$/;
-
 /** The lines added to test files and to source files among `added`, null for both when there is no changeset. */
 function testAndSourceLinesOf(added?: Record<string, number>) {
 	if (!added) return { testLines: null, sourceLines: null };
 	let testLines = 0;
 	let sourceLines = 0;
 	for (const [path, n] of Object.entries(added)) {
-		if (isTest(path)) testLines += n;
-		else if (SOURCE.test(path)) sourceLines += n;
+		const kind = classOf(path);
+		if (kind === "test") testLines += n;
+		else if (kind === "source") sourceLines += n;
 	}
 	return { testLines, sourceLines };
 }

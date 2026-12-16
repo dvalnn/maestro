@@ -9,7 +9,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { forge, loadEnvFile, type Send } from "../../.maestro/forge";
-import { type Halting, halt, message, openHalt } from "./halt";
+import { type Halting, halt, openHalt } from "./halt";
+import { message } from "./text";
 
 export const NOTIFY_KEY = "MAESTRO_TM_NOTIFY_URL";
 /** The failed tick in a row that alerts, once until a success resets the count. */
@@ -127,7 +128,7 @@ if (import.meta.main) {
 			{
 				count: countIn(dir),
 				journal: () => journalOf(INVOCATION_ID),
-				halted: async () => (await openHalt(deps.forge)) !== undefined,
+				halted: () => openHalt(deps.forge),
 				halt: (title, detail) =>
 					halt(
 						deps,

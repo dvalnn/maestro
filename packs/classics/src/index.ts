@@ -41,7 +41,7 @@ export {
 } from "./seats";
 export { agentTask } from "./task";
 export { buildChange, testFirst } from "./test-first";
-export { reviewChange, tieredReview } from "./tiered-review";
+export { classOf, reviewChange, tieredReview } from "./tiered-review";
 export {
 	Answers,
 	atLeastOne,

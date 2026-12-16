@@ -391,7 +391,7 @@ export function answerOf({
 	return { changeset, reply };
 }
 
-const matchesAny = (globs: readonly string[], path: string) =>
+export const matchesAny = (globs: readonly string[], path: string) =>
 	globs.some((g) => new Bun.Glob(g).match(path));
 
 /** A checklist section's `text` under `### <name>`. */

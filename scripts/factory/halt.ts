@@ -2,6 +2,7 @@
 // or through a module it loads, so the failing-ticks hook counts and files even when the repo's dependencies are not
 // installed.
 import type { Forge } from "../../.maestro/forge";
+import { fenced } from "./text";
 
 export const HALT = "maestro-tm:halt";
 
@@ -10,20 +11,10 @@ export type Halting = {
 	say: (line: string) => void;
 };
 
-export const message = (error: unknown) =>
-	error instanceof Error ? error.message : String(error);
-
-/** `text` in a code block of `language` whose fence no backtick run inside it can close. */
-export const fenced = (text: string, language = "text") => {
-	const runs = [...text.matchAll(/`+/g)].map((m) => m[0].length + 1);
-	const fence = "`".repeat(Math.max(3, ...runs));
-	return `${fence}${language}\n${text}\n${fence}`;
-};
-
-/** The number of an open halt issue, undefined when none is open. */
+/** Whether a halt issue is open. */
 export async function openHalt(forge: Halting["forge"]) {
 	const halts = await forge.open({ label: HALT });
-	return halts.find((i) => i.labels.includes(HALT))?.number;
+	return halts.some((i) => i.labels.includes(HALT));
 }
 
 /** Files the halt issue: `lead`, then `detail` verbatim in a code block, then what to do next. */

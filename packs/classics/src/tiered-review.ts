@@ -13,7 +13,7 @@ import {
 	type Type,
 	use,
 } from "@maestro/sdk";
-import { type Section, tieredOf } from "./code";
+import { matchesAny, type Section, tieredOf } from "./code";
 import { requestOf, reviewReads, tally } from "./moves";
 import { task } from "./prompt";
 import CHECKLIST from "./prompts/checklist.md" with { type: "text" };
@@ -50,6 +50,7 @@ import {
 } from "./types";
 
 const SOURCE = ["**/*.{ts,tsx,js,jsx,mjs,cjs,py,go,rs,sh}"];
+const TESTS = ["**/*.test.*", "**/*_test.*", "**/test/**", "**/tests/**"];
 
 /** The checklist sections, by the half of the review that rules on them, each with the paths that pull it in, none for always. */
 export const SECTIONS = {
@@ -57,7 +58,7 @@ export const SECTIONS = {
 		correctness: { text: CHECKLISTS.correctness },
 		spec: { text: CHECKLISTS.spec },
 		tests: {
-			globs: ["**/*.test.*", "**/*_test.*", "**/test/**", "**/tests/**"],
+			globs: TESTS,
 			text: CHECKLISTS.tests,
 		},
 	},
@@ -81,6 +82,16 @@ const IGNORE = [
 	"**/*.generated.*",
 	"**/*.min.*",
 ];
+
+/**
+ * The class of a changed `path` as the selector reads it by default: none when an ignore glob matches, else a test
+ * when a test glob matches, else source when a source glob matches, else none.
+ */
+export function classOf(path: string): "test" | "source" | undefined {
+	if (matchesAny(IGNORE, path)) return undefined;
+	if (matchesAny(TESTS, path)) return "test";
+	return matchesAny(SOURCE, path) ? "source" : undefined;
+}
 
 /** The selector's output of each seat: its own name when it sits, else nothing. */
 const SEAT_LISTS = Object.fromEntries(

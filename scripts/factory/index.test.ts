@@ -1255,13 +1255,7 @@ describe("a tick", () => {
 
 	const idle: [string, boolean, Stored[], string, string][] = [
 		["a held lock", false, [], "ok", "another tick holds the lock"],
-		[
-			"a halt",
-			true,
-			[{ ...issue(5, "none"), labels: [HALT] }],
-			"ok",
-			"halted: close #5 ",
-		],
+		["a halt", true, [{ ...issue(5, "none"), labels: [HALT] }], "ok", "halted"],
 	];
 	test.each(idle)(
 		"does nothing on %s",

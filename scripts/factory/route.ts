@@ -14,8 +14,8 @@ import {
 } from "../../.maestro/triage/schemas";
 import { childBody } from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
-import { fenced } from "./halt";
 import type { Reviewer, Spend } from "./maestro";
+import { fenced } from "./text";
 import {
 	INTAKE,
 	STATES,
