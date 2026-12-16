@@ -2654,6 +2654,30 @@ describe("a build", () => {
 		expect(stateOf(t.find(7))).toBe("in-review");
 	});
 
+	test("holds a PR it opened on a head it did not push as a draft, unarmed, and halts, then the retry pushes its commit and drops the draft", async () => {
+		const t = setup(
+			[specced(7, "in-progress", { slice: "s1" })],
+			[sliceConcert("s1", 7)],
+			{ s1: { status: "ok", outputs: {} } },
+		);
+		await t.run();
+		const pulls = t.forge.pulls;
+		t.forge.pulls = async () =>
+			(await pulls()).map((p) =>
+				p.head === "maestro-tm/i7" ? { ...p, sha: "by-hand" } : p,
+			);
+		await t.published(7);
+		expect(t.writes).toContain("rewrite #30: WIP: feat: greet by name");
+		expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
+		expect(t.writes.filter((w) => w.startsWith("file"))).toHaveLength(1);
+		expect(stateOf(t.find(7))).toBe("in-progress");
+		t.forge.pulls = pulls;
+		t.find(100).open = false;
+		await t.run();
+		expect(t.writes).toContain("rewrite #30: feat: greet by name");
+		expect(stateOf(t.find(7))).toBe("in-review");
+	});
+
 	test("warns and carries on when the landed workspace will not close", async () => {
 		const landing = fakeLanding(
 			"close",

@@ -13,8 +13,9 @@ jobs:
       BUN_INSTALL_CACHE_DIR: /ci-cache/maestro/bun
       TEST_WORKERS: 2
       # The tour manager's PRs passed these checks already, in the slice's gate or the landing's check on main. Their
-      # job runs no step, so the required check reports green.
-      CHECKED: ${{ github.event.pull_request.user.login == 'maestro-tm' }}
+      # job runs no step, so the required check reports green. A head pushed by anyone else, which names the pusher as
+      # the event's sender, runs every step.
+      CHECKED: ${{ github.event.pull_request.user.login == 'maestro-tm' && github.event.sender.login == 'maestro-tm' }}
     steps:
       - if: env.CHECKED != 'true'
         name: Install bubblewrap, python3, ssh-keygen and sqlite3

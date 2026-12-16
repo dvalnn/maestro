@@ -477,10 +477,37 @@ async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 }
 
 /**
+ * Whether the PR `number`, which the tick just opened, carries the `commit` it pushed. When it does not, a hand push
+ * reached the PR in the `opened` event the tour manager sent, which the check workflow passes unchecked: the PR becomes
+ * a draft, which the forge refuses to merge, and the tick halts. The retry pushes `commit` again and rewrites the title.
+ */
+async function holdsPushed(
+	tick: Tick,
+	{ issue }: Entry,
+	number: number,
+	commit: string,
+	title: string,
+	body: string,
+) {
+	const head = (await tick.forge.pulls()).find((p) => p.number === number)?.sha;
+	if (head === commit) return true;
+	await tick.forge.editPull(number, titled(title, true), body);
+	await halt(
+		tick,
+		`PR #${number} of #${issue.number} holds a head the tick did not push`,
+		`The tick pushed \`${commit}\` for #${issue.number} and opened PR #${number}, but the PR's head is \`${head}\`. The forge's check passed that head without running a step.`,
+		`PR #${number} is a draft and unarmed.`,
+		"Look at the PR's head first: closing this issue lets the next tick push the landed commit to it again and rewrite its title.",
+	);
+	return false;
+}
+
+/**
  * Pushes `commit` of slice `id` from `dir` as `entry`'s branch and opens or rewrites its PR, a draft when `draft`,
  * shows the transcripts it moved in its body, answers its reviewers when it revised the PR, then arms a low one unless
  * it is a draft. A child of `split` lands as its section of the split's PR, which is armed when every child on it is low
- * and nothing holds it a draft. Returns its number.
+ * and nothing holds it a draft. Returns its number, or undefined when it halted on a PR it opened whose head is not
+ * `commit`.
  */
 async function publish(
 	tick: Tick,
@@ -509,11 +536,18 @@ async function publish(
 				landed: [entry.issue.number],
 			};
 	const title = titled(shown.title, shown.draft);
+	const body = shown.body(pull.body);
 	const { number, opened } = await openPull(
 		tick.forge,
-		{ ...pull, title, body: shown.body(pull.body) },
+		{ ...pull, title, body },
 		open,
 	);
+	if (
+		opened &&
+		!(await holdsPushed(tick, entry, number, commit, title, body))
+	) {
+		return undefined;
+	}
 	// The pictures are attached to the PR, so its body shows them once it exists.
 	const moved = seen ? await attachMoved(tick.forge, seen.dir, number) : [];
 	if (seen && moved.length)

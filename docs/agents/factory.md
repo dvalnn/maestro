@@ -265,6 +265,8 @@ flowchart TD
   - a landing that fails, a conflict no build can be told included, a failed `just check` not: a fresh workspace redoes
     it;
   - an encore with nothing changed, which is refused;
+  - a PR the tick just opened whose head is not the commit it pushed, after a hand push in between. The PR becomes a
+    draft and stays unarmed. Once the halt closes, the retry pushes the landed commit again and rewrites the title;
   - a spec comment's data line the tick cannot read;
   - the third failed tick in a row with no halt open. The unit's `ExecStopPost` counts, so a failure before the tick
     runs, such as its fetch or its install, counts too: the hook loads no package. A success resets the count. While
@@ -563,8 +565,9 @@ flowchart TD
     for an encore (Build: Encore, Check on main). Its attempts are kept. The tail of the check's logs, else the settle's
     reason, shows under Last failure.
   - A slice cut at the landing base and a revision run no check: the slice's gate ran the same checks in its lane. The
-    forge's CI passes the tour manager's PRs without running a step. Only the landing check, a rebase (Build: Behind
-    main) and a restack (Build: Restack) check a PR against the `main` it lands on.
+    forge's CI passes a PR the tour manager authored, on an event it sent, without a step. A head pushed by hand runs
+    every check. Only the landing check, a rebase (Build: Behind main) and a restack (Build: Restack) check a PR against
+    the `main` it lands on.
 - **Landing conflict.** A fresh slice whose `maestro cs apply` exits 3 is no failure. The tick commits it on its own
   `target.base` and merges that onto `main`, as Build: Encore, Conflict does for a PR. The merge becomes `revisionBase`.
   The ticket moves to `ready-for-agent` and spends no attempt. Its encore is fed `## Conflict with main` and lands
@@ -626,6 +629,9 @@ flowchart TD
   A push or PR edit that fails halts, naming the landed slice, and keeps the workspace; the next tick pushes again once
   the halt closes. A tick cut after the push finds the PR by its branch. A split's siblings wait while one child's
   publish is recorded, queued or running.
+- **Opened head.** A PR the tick opens must show the commit it pushed. A hand push in between reaches it in an `opened`
+  event the tour manager sent, which CI passes unchecked. When the head differs, the tick makes the PR a draft, arms
+  nothing and halts. A rewrite of an open PR needs no such check.
 - **Placed evidence.** The writer places evidence where it serves the reader, by a marker line per piece.
   `<!-- evidence: P<n> -->` places a claim's result, `<!-- evidence: H<n> -->` a hand run as a task item,
   `<!-- evidence: tests -->` the tests line and `<!-- evidence: seen <name> -->` a moved transcript. The tick swaps each
