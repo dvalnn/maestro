@@ -1,5 +1,5 @@
-# the tests run in parallel, on TEST_WORKERS workers when set: CI's smaller runners time out subprocess tests under more
-parallel := if env("TEST_WORKERS", "") == "" { "--parallel" } else { "--parallel=" + env("TEST_WORKERS") }
+# the tests run in parallel, on TEST_WORKERS workers when set, else on nproc minus the one-minute load average (at least 2), else bun's default
+parallel := if env("TEST_WORKERS", "") != "" { "--parallel=" + env("TEST_WORKERS") } else { `[ -r /proc/loadavg ] || { echo --parallel; exit 0; }; load=$(cut -d. -f1 /proc/loadavg); n=$(( $(nproc) - load )); [ "$n" -ge 2 ] || n=2; echo "--parallel=$n"` }
 
 # list the recipes
 default:

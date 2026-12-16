@@ -29,20 +29,49 @@ done
 
 /** Runs `just test ...args` against the repository's `justfile` with a stub `bun` recording its arguments. */
 function runJustTest(...args: string[]) {
+	return runJustTestWith({}, ...args);
+}
+
+/** Like `runJustTest`, with `env` added, another `justfile` and a stub `nproc` printing `nproc` when given. */
+function runJustTestWith(
+	{
+		env = {},
+		nproc,
+		justfile = join(ROOT, "justfile"),
+	}: { env?: Record<string, string>; nproc?: number; justfile?: string },
+	...args: string[]
+) {
 	const dir = mkdtempSync(join(tmpdir(), "justfile-test-"));
 	dirs.push(dir);
 	const bin = join(dir, "bin");
 	mkdirSync(bin);
 	writeFileSync(join(bin, "bun"), STUB_BUN, { mode: 0o755 });
+	if (nproc !== undefined)
+		writeFileSync(join(bin, "nproc"), `#!/bin/sh\necho ${nproc}\n`, {
+			mode: 0o755,
+		});
 	const log = join(dir, "bun.args");
-	const ran = Bun.spawnSync(["just", "test", ...args], {
-		cwd: ROOT,
-		env: {
-			...process.env,
-			PATH: `${bin}:${process.env.PATH ?? ""}`,
-			BUN_ARGS_FILE: log,
+	const ran = Bun.spawnSync(
+		[
+			"just",
+			"--justfile",
+			justfile,
+			"--working-directory",
+			ROOT,
+			"test",
+			...args,
+		],
+		{
+			cwd: ROOT,
+			env: {
+				...process.env,
+				PATH: `${bin}:${process.env.PATH ?? ""}`,
+				TEST_WORKERS: "",
+				BUN_ARGS_FILE: log,
+				...env,
+			},
 		},
-	});
+	);
 	const raw = existsSync(log) ? readFileSync(log, "utf8") : "";
 	const bunArgs = raw.endsWith("\0") ? raw.slice(0, -1).split("\0") : [];
 	return {
@@ -121,6 +150,43 @@ test("just test runs the default targets without a pattern flag when given no ar
 	expect(ran.bunArgs).toEqual(expect.arrayContaining(["./", "./.maestro"]));
 	expect(ran.bunArgs).not.toContain("-t");
 	expect(ran.bunArgs).not.toContain("--test-name-pattern");
+});
+
+const parallelFlag = (args: string[]) =>
+	args.find((arg) => arg.startsWith("--parallel"));
+
+/**
+ * Runs `just test` with a stub `nproc` on a copy of the justfile that reads `load` in place of /proc/loadavg,
+ * or a missing file when `load` is undefined.
+ */
+function runWithLoad(nproc: number, load?: string) {
+	const dir = mkdtempSync(join(tmpdir(), "justfile-load-"));
+	dirs.push(dir);
+	const file = join(dir, "loadavg");
+	if (load !== undefined) writeFileSync(file, `${load} 0.50 0.40 1/100 42\n`);
+	const justfile = join(dir, "justfile");
+	writeFileSync(
+		justfile,
+		readFileSync(join(ROOT, "justfile"), "utf8").replaceAll(
+			"/proc/loadavg",
+			file,
+		),
+	);
+	return runJustTestWith({ nproc, justfile });
+}
+
+test("just test runs bun on TEST_WORKERS workers when it is set", () => {
+	const ran = runJustTestWith({ env: { TEST_WORKERS: "3" }, nproc: 64 });
+	expect(parallelFlag(ran.bunArgs)).toBe("--parallel=3");
+});
+
+test("just test sizes the workers to nproc minus the whole one-minute load, at least 2", () => {
+	expect(parallelFlag(runWithLoad(16, "5.90").bunArgs)).toBe("--parallel=11");
+	expect(parallelFlag(runWithLoad(16, "193.20").bunArgs)).toBe("--parallel=2");
+});
+
+test("just test runs a bare --parallel without a load file", () => {
+	expect(parallelFlag(runWithLoad(16).bunArgs)).toBe("--parallel");
 });
 
 const RULE_A = `language js
