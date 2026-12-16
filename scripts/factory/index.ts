@@ -605,6 +605,15 @@ async function settleReview(
 		);
 		return false;
 	}
+	if (result.status === "ok" && (await headMoved(tick, entry))) {
+		// A publish replaced the head while the review ran, so it passed commits it did not read.
+		await writeSpec(tick, issue.number, state, {
+			...unreviewed(data),
+			concert: id,
+		});
+		tick.say(`#${issue.number}'s batch PR moved during stack review ${id}`);
+		return true;
+	}
 	const rejected = result.status === "rejected";
 	if (rejected)
 		await routeFindings(tick, issue, id, await tipEntry(tick, entry, entries));
@@ -627,10 +636,19 @@ async function tipEntry(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return entries.find((e) => e.issue.number === tip);
 }
 
+/** Whether epic `entry`'s open batch PR has a head other than the one its stack review read. */
+async function headMoved(tick: Tick, entry: Entry) {
+	const split = splitOfEpic(entry);
+	const pull =
+		split && pullOf(await tick.forge.pulls(), entry.issue.number, split);
+	return !!pull && pull.sha !== entry.data.reviewHead;
+}
+
 /** `data` of an epic whose stack review is to run again: it holds neither the review nor its findings. */
 const unreviewed = (data: Data): Data => ({
 	...data,
 	stackReview: undefined,
+	reviewHead: undefined,
 	findings: undefined,
 });
 
@@ -1337,7 +1355,7 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
 		const pull = await reviewDue(tick, entry);
-		if (!pull) continue;
+		if (!pull || publishing(entries, splitOfEpic(entry))) continue;
 		await reviewEpic(tick, entry, pull.sha);
 		return false;
 	}
@@ -1379,6 +1397,7 @@ async function reviewEpic(tick: Tick, entry: Entry, head: string) {
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
 		stackReview: id,
+		reviewHead: head,
 		restack: restack && { ...restack, fixed: undefined },
 	});
 	tick.say(`reviewing #${issue.number}'s stack: concert ${id}`);

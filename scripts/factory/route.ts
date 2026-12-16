@@ -98,7 +98,7 @@ export type Publish = { commit: string; build: string; concert?: string };
  * a fresh slice's on landing, and `conflicted` the paths that merge conflicted in. `conflict` is what the encore of a
  * fresh slice that conflicted on landing is told, until it lands. `checked` is the tail of the `just check` that failed
  * on a fresh slice's merge onto `main`, which that encore is told. Once fed it is empty, which still marks a ticket with no PR, until it lands. On an epic, `stackReview` is the stack review it
- * started; on its child, `findings` is the stack review whose
+ * started and `reviewHead` the batch PR head it reads; on its child, `findings` is the stack review whose
  * findings an encore has yet to be fed, and on its epic a rejected review not yet answered. On an epic, `restack` is the
  * last restack of its batch PR. `unresolved` marks a landed slice whose review left findings upheld, which an
  * encore has yet to be fed. `publish` is a landed slice whose PR the tick has yet to open: its commit, its build concert
@@ -125,6 +125,7 @@ export type Data = {
 	conflict?: LandingConflict;
 	checked?: string;
 	stackReview?: string;
+	reviewHead?: string;
 	findings?: string;
 	restack?: Restack;
 	publish?: Publish;
@@ -349,6 +350,7 @@ export function dataOf(comment: string): Data {
 		),
 		checked: optional(data, "checked", isString, "a string"),
 		stackReview: optional(data, "stackReview", isString, "a concert id"),
+		reviewHead: optional(data, "reviewHead", isString, "a commit"),
 		findings: optional(data, "findings", isString, "a concert id"),
 		restack: optional(data, "restack", isRestack, "a restack"),
 		publish: optional(data, "publish", isPublish, "a publish"),

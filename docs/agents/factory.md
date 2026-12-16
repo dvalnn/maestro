@@ -507,6 +507,8 @@ flowchart TD
     runs on the epic's tour and title, with `--preset high`, then the tick's own `--preset`s,
     `--revs <base>..<PR head>`, `base` being the PR's merge-base with the tick's `main`, `-c target.base=<base>`, and a
     `--request` of the epic's ask and children, naming their commits by `Refs: #N`.
+  - It does not start while a child of the split has a recorded publish. The epic's spec comment records the PR head it
+    reads as `reviewHead`. An `ok` review whose PR head differs from it runs again instead of clearing the batch.
   - The batch PR stays a draft while the review is due, running, or rejected and its tip's encore has yet to land.
   - An `ok` review drops the prefix and arms the PR when every landed child is low; the owner merges any other.
   - A `rejected` one posts its review on the epic as a stack review comment and feeds it to the tip's next encore, as a

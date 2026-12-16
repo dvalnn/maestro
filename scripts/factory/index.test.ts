@@ -5165,6 +5165,7 @@ describe("a stack review", () => {
 		expect(argAfter(args, "--revs")).toBe("fork-sha9..sha9");
 		expect(argAfter(args, "-c")).toBe("target.base=fork-sha9");
 		expect(dataAt(t.find(9)).stackReview).toBe("started");
+		expect(dataAt(t.find(9)).reviewHead).toBe("sha9");
 		expect(specAt(t.find(9))?.body).toContain(
 			"**Tour manager's turn · stack review `started` running**",
 		);
@@ -5202,15 +5203,35 @@ describe("a stack review", () => {
 		expect(reviewsOf(t)).toEqual([]);
 	});
 
-	test("runs once across a tick cut before it recorded the review it started", async () => {
+	test("runs again across a tick cut before it recorded the head the review it started read, arming nothing unseen", async () => {
 		const t = epicWith("in-review", {}, {}, "edit comment");
 		await expect(t.run()).rejects.toThrow("cut at edit comment");
 		t.concerts.unshift(reviewConcert("started"));
 		t.results.started = { status: "ok", outputs: {} };
 		await t.run();
 		await t.run();
-		expect(reviewsOf(t)).toHaveLength(1);
+		expect(reviewsOf(t)).toHaveLength(2);
 		expect(merging(t.writes)).toEqual(["arm #31"]);
+	});
+
+	test("an ok review of a head the batch PR has since left runs again instead of clearing the batch", async () => {
+		const t = epicWith("in-review", { stackReview: "r1", reviewHead: "sha8" });
+		t.concerts.push(reviewConcert("r1"));
+		t.results.r1 = { status: "ok", outputs: {} };
+		await t.run();
+		expect(rewrites(t)).toEqual([]);
+		expect(reviewsOf(t)).toHaveLength(1);
+		expect(dataAt(t.find(9)).reviewHead).toBe("sha9");
+	});
+
+	test("does not start while a child of the split has a publish recorded", async () => {
+		const t = epicWith(
+			"in-progress",
+			{},
+			{ publish: { commit: "abc123", build: "s1" } },
+		);
+		await t.run();
+		expect(reviewsOf(t)).toHaveLength(0);
 	});
 
 	/** The epic's batch PR, which `epicWith` holds as #31. */
@@ -5258,7 +5279,10 @@ describe("a stack review", () => {
 	])(
 		"an ok review drops the draft prefix and arms the PR when %s",
 		async (_, medium, want) => {
-			const t = epicWith("in-review", { stackReview: "r1" });
+			const t = epicWith("in-review", {
+				stackReview: "r1",
+				reviewHead: "sha9",
+			});
 			if (medium) atMedium(t.find(7));
 			t.concerts.push(reviewConcert("r1"));
 			t.results.r1 = { status: "ok", outputs: {} };
@@ -5269,7 +5293,7 @@ describe("a stack review", () => {
 	);
 
 	test("an ok review leaves the PR a draft while a landing of it was one", async () => {
-		const t = epicWith("in-review", { stackReview: "r1" });
+		const t = epicWith("in-review", { stackReview: "r1", reviewHead: "sha9" });
 		const pull = batch(t);
 		if (pull) pull.body = pull.body.replace("#7 -->", "#7 draft -->");
 		t.concerts.push(reviewConcert("r1"));

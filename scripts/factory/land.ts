@@ -196,6 +196,15 @@ async function changedIn(patch: string) {
 		});
 }
 
+/** The diff of format-patch `text`, without its mail header and, when it has one, its signature. */
+function diffOf(text: string) {
+	const signed = text.lastIndexOf("\n-- \n");
+	return text.slice(
+		text.search(/^diff --git /m),
+		signed < 0 ? undefined : signed + 1,
+	);
+}
+
 /** The `Fix` of the resolver patches in `groups`, as `patchGroups` makes them, of a restack with `rejected` apply steps. */
 async function fixOf(
 	groups: readonly string[][],
@@ -209,13 +218,7 @@ async function fixOf(
 		const marked = markedFiles(apply ? readFileSync(apply, "utf8") : "");
 		for (const patch of resolvers) {
 			const text = readFileSync(patch, "utf8");
-			// The diff, without format-patch's mail header and signature.
-			diffs.push(
-				text.slice(
-					text.search(/^diff --git /m),
-					text.lastIndexOf("\n-- \n") + 1,
-				),
-			);
+			diffs.push(diffOf(text));
 			for (const [path, count] of await changedIn(patch)) {
 				lines += count;
 				files.add(path);

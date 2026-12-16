@@ -263,12 +263,12 @@ test("behind tells a head main is no ancestor of, mergeBase where they forked, a
 /**
  * The patches of a restack's changeset in a fresh directory: `feat` adds `b`, then `fix` adds `c` and a plain `e`, `c`
  * with conflict markers unless `markers` is false, that a resolver patch clears by writing the files of `resolved`,
- * unless it is `false`. With `first`, `b` has markers too, which a resolver patch of `feat` clears. Each is a git commit
+ * unless it is `false`. With `signed` false the patches carry no signature. With `first`, `b` has markers too, which a resolver patch of `feat` clears. Each is a git commit
  * named as its lane version is, so format-patch writes its subject as the real one is.
  */
 function restackChangeset(
 	resolved: Record<string, string> | false = { c: "c\n" },
-	{ markers = true, first = false } = {},
+	{ markers = true, first = false, signed = true } = {},
 ) {
 	const git = mkdtempSync(join(tmpdir(), "factory-patches-"));
 	const run = (...args: string[]) => {
@@ -327,7 +327,14 @@ function restackChangeset(
 		run("commit", "-qm", version);
 	}
 	const dir = mkdtempSync(join(tmpdir(), "factory-changeset-"));
-	run("format-patch", "-q", "-o", dir, "main");
+	run(
+		"format-patch",
+		"-q",
+		...(signed ? [] : ["--no-signature"]),
+		"-o",
+		dir,
+		"main",
+	);
 	return dir;
 }
 
@@ -425,6 +432,20 @@ test("restack re-creates each commit past main from the changeset's patches, a r
 		);
 		if (fixed === "refused") throw new Error("the patches did not map");
 		seen.push([fixed.fix.small, fixed.fix.files]);
+		await lands.close(dir, "fix");
+	}
+	for (const signed of [true, false]) {
+		const dir = join(mkdtempSync(join(tmpdir(), "factory-restack-")), "ws");
+		await lands.open(dir, "fix", moved);
+		const fixed = await lands.restack(
+			dir,
+			top,
+			moved,
+			restackChangeset({ c: "c\n" }, { signed }),
+			1,
+		);
+		if (fixed === "refused") throw new Error("the patches did not map");
+		expect(fixed.fix.diff).toContain("-=======\n");
 		await lands.close(dir, "fix");
 	}
 	expect(seen).toEqual([
