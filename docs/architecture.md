@@ -221,8 +221,12 @@ The outcomes are `ok`, `rejected`, `failed` and `skipped`:
 - A declared output an upstream did not produce, as when it rejected without outputs, is never a crash. A data read of
   it skips the reader, with that upstream as its cause, and a condition (a guard, a `cond` or a loop test) reading it
   reads not true. `failed` stays for crashes and broken contracts.
+- Under IR 1.5 and later, a skip delivered as `Settled` names its cause. It is `upstream` for an unavailable input,
+  `guard` for its own false guard, `cancelled` for a halt by a sibling, and `no-items` for an empty group. A group
+  skipped through a member takes that member's cause. The order of skips, the reason and the result rule stay as they
+  were ([Outcomes and Settled](../packages/ir/README.md#outcomes-and-settled)).
 
-Refs: CORE-04, ADR 0006.
+Refs: CORE-04, ADR 0006, ADR 0023.
 
 ### Groups
 

@@ -73,6 +73,8 @@ export {
 	OUTCOMES,
 	type Outcome,
 	type Settled,
+	SKIP_CAUSES,
+	type SkipCause,
 	settledSchema,
 	worstOutcome,
 } from "./outcome";

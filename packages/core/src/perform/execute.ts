@@ -51,8 +51,11 @@ type Call = {
 	cancel(): Promise<void>;
 };
 
+/** How an executed instance settled: it never skips, as only the executor skips one. */
+export type Executed = Exclude<Settling, { outcome: "skipped" }>;
+
 /** An `assert` settles `ok` on a true `cond`, else with its `onFail` outcome and its message. */
-export const asserted = (node: AssertNode, inputs: Inputs): Settling =>
+export const asserted = (node: AssertNode, inputs: Inputs): Executed =>
 	inputs.cond === true
 		? { outcome: "ok", outputs: {} }
 		: { outcome: node.onFail, reason: node.message };
@@ -240,7 +243,7 @@ export async function finish(
 	instance: NodeInstance,
 	scratch: string,
 	result: HostNodeResult,
-): Promise<Settling> {
+): Promise<Executed> {
 	if (result.outputs === undefined) return result;
 	const { metrics, enrichment } = result;
 	try {

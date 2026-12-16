@@ -63,7 +63,7 @@ Refs: CORE-17.
 
 ## Versioning
 
-`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.4`, and emits `1.4`.
+`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.5`, and emits `1.5`.
 
 - **Minor** changes are additive and optional: a new optional field, or a new value where readers already reject the
   unknown. A new engine node kind is such a value. IR written for `1.n` keeps its meaning under every later `1.m`. A
@@ -259,18 +259,33 @@ A node settles `ok`, `rejected`, `failed` or `skipped` (`Outcome`). A settled va
 type Settled<T> =
   | { outcome: "ok"; value: T }
   | { outcome: "rejected" | "failed"; value?: T; reason: string }
-  | { outcome: "skipped"; value?: T; reason?: string };
+  | { outcome: "skipped"; value?: T; reason?: string; cause?: SkipCause };
+
+type SkipCause = "upstream" | "guard" | "cancelled" | "no-items";
 ```
+
+A skip's `cause` says why it skipped, so a fan-in node can tell a stood-down skip from a fault without parsing the
+reason ([ADR 0023](../../docs/adr/0023-a-skip-names-its-cause.md)):
+
+| Cause       | The instance skipped because                                                   |
+| ----------- | ------------------------------------------------------------------------------ |
+| `upstream`  | an input is unavailable: an upstream settled other than `ok`, or rejected bare |
+| `guard`     | its own `when` guard is not true, whatever made it so                          |
+| `cancelled` | a sibling ended its group (ADR 0006)                                           |
+| `no-items`  | its group had no items                                                         |
+
+The executor sets a cause on every skip under IR 1.5 and later, and none under older IR. A skip with no cause settled
+under older IR, or was kept by a resume.
 
 `worstOutcome(outcomes)` is the one rule wherever several outcomes collapse into one: `failed` > `rejected` >
 `skipped` > `ok`, and an empty input is `ok`. It decides a member with several results and a `parMap` or `map` with
 `onError: "stop"`. `firstOk` with no `ok` input first counts `skipped` inputs as `rejected`, then takes the worst.
 
-`settledSchema(T)` is the JSON Schema of `Settled<T>`, closed to `outcome`, `value` and `reason`:
+`settledSchema(T)` is the JSON Schema of `Settled<T>`, closed to `outcome`, `value`, `reason` and `cause`:
 
-- `ok` requires `value` and has no `reason`.
-- `rejected` and `failed` require `reason`, and `value` is optional.
-- `skipped` has both optional.
+- `ok` requires `value` and has no `reason` or `cause`.
+- `rejected` and `failed` require `reason`, `value` is optional, and they have no `cause`.
+- `skipped` has all three optional, its `cause` one of `SKIP_CAUSES`.
 
 T sits at `properties.value`. Port schemas describe the delivered value, so:
 
@@ -365,7 +380,7 @@ A plan for a `parMap` over two topics, then a loop, with a host that counts one 
 
 ```json
 {
-  "ir": { "irVersion": "1.4", "nodes": [], "edges": [], "schemas": {} },
+  "ir": { "irVersion": "1.5", "nodes": [], "edges": [], "schemas": {} },
   "expansion": {
     "topics": { "": { "keys": ["alpha", "beta"] } },
     "loop": { "": { "upTo": 2 } }
@@ -473,6 +488,9 @@ Refs: ADR 0007, ADR 0008, CORE-14.
 
 ## Changelog
 
+- **1.5**: a skipped `Settled` gained an optional `cause`, which `settledSchema` declares (ADR 0023). The executor sets
+  it only under 1.5 and later, since IR before 1.5 embeds a `Settled` schema closed to it. An older maestro refuses 1.5
+  IR, so a composition that reads the cause never runs where none is set.
 - **1.4**: the IR gained the engine node kind `approval`, with a `prompt` and no outputs (ADR 0021). IR that declares
   1.0 to 1.3 and holds an approval fails with an `IR.schema` diagnostic at the node. Compose counts its instances as
   `approvals`.

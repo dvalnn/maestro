@@ -44,7 +44,10 @@
 						"properties": {
 							"outcome": { "enum": ["ok", "skipped", "rejected", "failed"] },
 							"value": { "type": "object" },
-							"reason": { "type": "string" }
+							"reason": { "type": "string" },
+							"cause": {
+								"enum": ["upstream", "guard", "cancelled", "no-items"]
+							}
 						},
 						"oneOf": [
 							{
@@ -52,14 +55,16 @@
 								"properties": {
 									"outcome": { "const": "ok" },
 									"value": true,
-									"reason": false
+									"reason": false,
+									"cause": false
 								}
 							},
 							{
 								"required": ["reason"],
 								"properties": {
 									"outcome": { "enum": ["rejected", "failed"] },
-									"reason": true
+									"reason": true,
+									"cause": false
 								}
 							},
 							{ "properties": { "outcome": { "const": "skipped" } } }
@@ -88,7 +93,10 @@
 						"properties": {
 							"outcome": { "enum": ["ok", "skipped", "rejected", "failed"] },
 							"value": { "type": "object" },
-							"reason": { "type": "string" }
+							"reason": { "type": "string" },
+							"cause": {
+								"enum": ["upstream", "guard", "cancelled", "no-items"]
+							}
 						},
 						"oneOf": [
 							{
@@ -96,14 +104,16 @@
 								"properties": {
 									"outcome": { "const": "ok" },
 									"value": true,
-									"reason": false
+									"reason": false,
+									"cause": false
 								}
 							},
 							{
 								"required": ["reason"],
 								"properties": {
 									"outcome": { "enum": ["rejected", "failed"] },
-									"reason": true
+									"reason": true,
+									"cause": false
 								}
 							},
 							{ "properties": { "outcome": { "const": "skipped" } } }

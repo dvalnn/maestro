@@ -22,7 +22,14 @@ import {
 	Text,
 	type ValueOf,
 } from "@maestro/sdk";
-import { heldOf, type Member, type Ruled, tallyOf, toMarkdown } from "./code";
+import {
+	heldOf,
+	type Member,
+	type Ruled,
+	roundOf,
+	tallyOf,
+	toMarkdown,
+} from "./code";
 import { task } from "./prompt";
 import FIX from "./prompts/fix.md" with { type: "text" };
 import SKEPTIC from "./prompts/skeptic.md" with { type: "text" };
@@ -186,9 +193,10 @@ type Settles =
 	| { consolidator?: undefined; session: Ref<string> };
 
 /**
- * The tally of a review over the `groups` of lenses built from `reads`, which must be those its lenses read.
- * - The held node waits on every input the lenses read, and counts the members that delivered, outside groups that do
- *   not count, so a review whose lenses were all skipped, or none of those counted delivered, rejects.
+ * The tally of a review over the `groups` of lenses built from `reads`.
+ * - The held node waits on the groups alone, and counts the members that delivered, outside groups that do not count,
+ *   so a review none of whose counted lenses delivered rejects: one skipped by an unavailable input delivers none.
+ * - The held findings then take the round's ids from `earlier`, `owed` and `excused`.
  * - With a `consolidator`, a consolidator ruling on the held findings, which reads the `checklist` when given, and a
  *   `review` rendered from its verdict and the criteria it could not check as `unchecked`, then a tally of those it upholds; without, every held finding stands.
  * - The session carried is `session`, else the consolidator's.
@@ -226,12 +234,6 @@ export function tally(
 	// Hold: gather every group's findings and count the members that delivered, once all the lenses settled.
 	const held = code(heldOf, {
 		in: {
-			patches: attached.patches.artifact,
-			spec: attached.spec.artifact,
-			upheld: earlier,
-			owed,
-			excused,
-			builder: brief,
 			groups: Object.keys(groups),
 			...(uncounted.length && { uncounted }),
 			...groupPorts,
@@ -242,6 +244,11 @@ export function tally(
 			delivered: Int(),
 		},
 	});
+	// Number: give the held findings the round's ids, apart from the lens groups so the held node waits on them alone.
+	const { held: numbered } = code(roundOf, {
+		in: { held: held.out.held, upheld: earlier, owed, excused },
+		out: { held: List(Upheld) },
+	}).out;
 	// Settle: tally the held findings, or the ones a verdict upholds, into the review's outcome.
 	const settle = (
 		session?: Ref<string>,
@@ -252,7 +259,7 @@ export function tally(
 			in: {
 				lane: change,
 				session,
-				held: held.out.held,
+				held: numbered,
 				verdict,
 				ruled,
 				earlier,
@@ -287,7 +294,7 @@ export function tally(
 			task: ruling,
 			lane: read(change),
 			relay: {
-				findings: held.out.held,
+				findings: numbered,
 				unreviewed: held.out.unreviewed,
 				upheld: earlier,
 				answers,

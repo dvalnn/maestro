@@ -26,12 +26,12 @@ import {
 	type MapNode,
 	messageOf,
 	type NodeInstance,
-	type Outcome,
 	outputValue,
 	type ParFindNode,
 	type ParMapNode,
 	type PortRef,
 	type Settled,
+	type SkipCause,
 	TS_RUNTIME,
 	tokensOf,
 	tolerates,
@@ -61,6 +61,7 @@ import {
 import {
 	asserted,
 	callOf,
+	type Executed,
 	finish,
 	type Kit,
 	portCheck,
@@ -148,6 +149,9 @@ type Entered = { kept: Map<string, Kept>; encore?: string };
 /** What an abandoned call settles with, which its halt then replaces. */
 const ABANDONED: HostNodeResult = { outcome: "failed", reason: "abandoned" };
 
+/** The IR minor from which a skipped `Settled` names its cause (ADR 0023). */
+const CAUSES_MINOR = 5;
+
 const CANCELLED: Halt = {
 	outcome: "failed",
 	reason: "the concert was cancelled",
@@ -155,9 +159,11 @@ const CANCELLED: Halt = {
 
 /**
  * Why the instances of a frame stop: each instance not yet settled settles with this. A `failed` halt outranks a
- * `skipped` one.
+ * `skipped` one, which a sibling that ended the group gives.
  */
-type Halt = { outcome: "failed" | "skipped"; reason: string };
+type Halt =
+	| { outcome: "failed"; reason: string }
+	| { outcome: "skipped"; reason: string; skip: "cancelled" };
 
 /**
  * One instantiation of a body: the top level, or one item or iteration of a group, with that group's inner port
@@ -176,9 +182,12 @@ type Frame = {
 
 /**
  * How an instance ended, and the next step of the result rule from it (architecture 7). `reused` is an `ok` instance a
- * resume kept, which has no new record.
+ * resume kept, which has no new record. A skipped one names its `skip` cause (ADR 0023).
  */
-type Ending = Settling & { cause?: State; reused?: true };
+type Ending = (
+	| Executed
+	| (Extract<Settling, { outcome: "skipped" }> & { skip: SkipCause })
+) & { cause?: State; reused?: true };
 
 /** A settled instance. `order` counts settlements within the concert. */
 type State = NodeInstance & Ending & { order: number };
@@ -205,6 +214,8 @@ type Live = {
 	order: number;
 	limits: ConcertLimits;
 	approvalPollMs: number;
+	/** Whether a skipped `Settled` carries its cause: under IR 1.5 and later, whose `Settled` schema admits it (ADR 0023). */
+	causes: boolean;
 };
 
 /**
@@ -429,6 +440,7 @@ async function performed(
 		order: 0,
 		limits: options.limits ?? {},
 		approvalPollMs: options.approvalPollMs ?? APPROVAL_POLL_MS,
+		causes: namesCauses(ir.irVersion),
 	};
 	const top = ir.nodes.filter((n) => index.groupsOf(n.id).length === 0);
 	await startFrame(c, top, root);
@@ -437,6 +449,10 @@ async function performed(
 		? { outcome: "failed", reason: root.halt.reason }
 		: resultOf(returned);
 }
+
+/** Whether IR of `irVersion`, a version `parseIr` reads, is 1.5 or later. */
+const namesCauses = (irVersion: string) =>
+	Number(irVersion.split(".")[1]) >= CAUSES_MINOR;
 
 /** The facts of this attempt's hosts, which a resume keeps in the record as it obtains them. */
 async function recordedFacts(
@@ -669,6 +685,7 @@ function gate(
 		return {
 			outcome: "skipped",
 			reason: `'${shown(c, cause)}' settled ${cause.outcome}`,
+			skip: "upstream",
 			cause,
 		};
 	const guard = edges.find(
@@ -683,6 +700,7 @@ function gate(
 	return {
 		outcome: "skipped",
 		reason: `the guard '${guard.from.node}.${guard.from.port}' is not true`,
+		skip: "guard",
 		...(status && source?.outcome !== "ok" && { cause: source }),
 	};
 }
@@ -721,6 +739,7 @@ function unproduced(
 			return {
 				outcome: "skipped",
 				reason: `'${shown(c, source)}' rejected without its '${port}'`,
+				skip: "upstream",
 				cause: source,
 			};
 	}
@@ -767,7 +786,7 @@ function gather(
 		const value = edgeValue(edge, frame, sources);
 		const wrap = edge.kind === "data" && isFanIn(node);
 		inputs[edge.to.port] = wrap
-			? asSettled(sources.get(edge.from.node), value)
+			? asSettled(c, sources.get(edge.from.node), value)
 			: value;
 	}
 	return structuredClone(inputs);
@@ -781,24 +800,30 @@ function wiredInputs(node: IrNode, inputs: Inputs): Inputs {
 }
 
 /** A fan-in input: `value` as `Settled`. */
-function asSettled(state: State | undefined, value: unknown): Settled<unknown> {
+function asSettled(
+	c: Live,
+	state: State | undefined,
+	value: unknown,
+): Settled<unknown> {
 	if (!state) return { outcome: "ok", value };
-	return settledOf(state, state.outputs !== undefined, value);
+	return settledOf(c, state, state.outputs !== undefined, value);
 }
 
-/** `state` as `Settled`, with `value` when `ok`, or when `rejected` with `complete` outputs (ADR 0006, ADR 0008). */
-function settledOf<T>(state: State, complete: boolean, value: T): Settled<T> {
+/**
+ * `state` as `Settled`, with `value` when `ok`, or when `rejected` with `complete` outputs (ADR 0006, ADR 0008), and
+ * its cause when skipped under IR that names one (ADR 0023).
+ */
+function settledOf<T>(
+	c: Live,
+	state: State,
+	complete: boolean,
+	value: T,
+): Settled<T> {
 	if (state.outcome === "ok") return { outcome: "ok", value };
 	if (state.outcome === "rejected" && complete)
 		return { outcome: "rejected", reason: state.reason, value };
-	return notOk(state);
-}
-
-/** A non-`ok` instance as `Settled`, without a value. */
-function notOk(state: {
-	outcome: Exclude<Outcome, "ok">;
-	reason: string;
-}): Exclude<Settled<never>, { outcome: "ok" }> {
+	if (state.outcome === "skipped" && c.causes)
+		return { outcome: "skipped", reason: state.reason, cause: state.skip };
 	return { outcome: state.outcome, reason: state.reason };
 }
 
@@ -834,7 +859,7 @@ async function settleLeaf(
 	frame: Frame,
 	instance: NodeInstance,
 	inputs: Inputs,
-): Promise<Settling> {
+): Promise<Ending> {
 	if (node.kind !== "assert") return execute(c, node, frame, instance, inputs);
 	const late = haltOf(frame);
 	if (late) return late;
@@ -853,7 +878,7 @@ async function hold(
 	instance: NodeInstance,
 	inputs: Inputs,
 	key: string,
-): Promise<Settling> {
+): Promise<Ending> {
 	const late = haltOf(frame);
 	if (late) return late;
 	const { record } = c.kit;
@@ -894,7 +919,7 @@ async function execute(
 	frame: Frame,
 	instance: NodeInstance,
 	inputs: Inputs,
-): Promise<Settling> {
+): Promise<Ending> {
 	const halted = haltOf(frame);
 	if (halted) return halted;
 	const scratch = await scratchDir(c.kit.dirs);
@@ -924,7 +949,7 @@ async function executeIn(
 	instance: NodeInstance,
 	inputs: Inputs,
 	scratch: string,
-): Promise<Settling> {
+): Promise<Ending> {
 	const clock = Date.now();
 	start(c, instance, clock, wiredInputs(node, inputs));
 	const call = callOf(c.kit, node, instance, inputs, {
@@ -1063,7 +1088,7 @@ function itemsOf(
 	node: Exclude<GroupNode, LoopNode>,
 	instance: NodeInstance,
 	inputs: Inputs,
-): unknown[] | Settling {
+): unknown[] | Ending {
 	const items = node.items ?? inputs.items;
 	const name = `${node.kind} '${shown(c, instance)}'`;
 	if (!Array.isArray(items))
@@ -1086,6 +1111,7 @@ type Parallel = ParMapNode | ParFindNode;
 const noItems = (c: Live, node: GroupNode, instance: NodeInstance): Ending => ({
 	outcome: "skipped",
 	reason: `${node.kind} '${shown(c, instance)}' has no items`,
+	skip: "no-items",
 });
 
 /**
@@ -1097,7 +1123,7 @@ async function keysOf(
 	node: Parallel,
 	instance: NodeInstance,
 	items: unknown[],
-): Promise<string[] | Settling> {
+): Promise<string[] | Ending> {
 	const name = `${node.kind} '${shown(c, instance)}'`;
 	let named = items;
 	try {
@@ -1127,7 +1153,11 @@ type Member = { settled: Settled<unknown>; state: State };
  * A member's `Settled` value, its one result's outputs or a record of them by result name, and the entry whose
  * outcome it takes (ADR 0006).
  */
-async function memberOf(node: GroupNode, frame: Frame): Promise<Member> {
+async function memberOf(
+	c: Live,
+	node: GroupNode,
+	frame: Frame,
+): Promise<Member> {
 	const entries = await Promise.all(
 		Object.entries(node.members).map(
 			async ([name, id]) => [name, await stateIn(frame, id)] as const,
@@ -1141,7 +1171,7 @@ async function memberOf(node: GroupNode, frame: Frame): Promise<Member> {
 			? state.outputs
 			: Object.fromEntries(entries.map(([n, s]) => [n, s.outputs]));
 	const complete = entries.every(([, s]) => s.outputs !== undefined);
-	return { settled: settledOf(state, complete, value), state };
+	return { settled: settledOf(c, state, complete, value), state };
 }
 
 /**
@@ -1169,7 +1199,7 @@ async function parallel(
 	const members = await Promise.all(
 		frames.map(async (member) => {
 			const body = startFrame(c, c.index.body(node.id), member);
-			const found = await memberOf(node, member);
+			const found = await memberOf(c, node, member);
 			const ends = await endsGroup(node, member, found.state);
 			if (ends && !ended) {
 				ended = ends;
@@ -1239,7 +1269,7 @@ async function inOrder(
 	for (let i = 0; i < items.length && !haltOf(frame); i++) {
 		const f = childFrame(frame, node.id, String(i), { item: items[i] });
 		await startFrame(c, c.index.body(node.id), f);
-		const member = await memberOf(node, f);
+		const member = await memberOf(c, node, f);
 		members.push(member);
 		if (node.onError === "stop" && member.state.outcome !== "ok") break;
 	}
@@ -1259,12 +1289,7 @@ function collectedEnding(
 	const first = members.find((m) => m.settled.outcome === worst)?.state;
 	if (node.onError === "continue" || !first || first.outcome === "ok")
 		return { outcome: "ok", outputs: { results } };
-	return {
-		outcome: worst,
-		reason: first.reason,
-		outputs: { results },
-		cause: first,
-	};
+	return { ...endingOf(first), outputs: { results } };
 }
 
 /**
@@ -1292,7 +1317,11 @@ async function haltOthers(
 	reason: string,
 ): Promise<void> {
 	for (const other of frames.filter((f) => f !== member))
-		await halt(c.running, other, { outcome: "skipped", reason });
+		await halt(c.running, other, {
+			outcome: "skipped",
+			reason,
+			skip: "cancelled",
+		});
 }
 
 type Serial = FindNode | FoldNode | LoopNode;
@@ -1422,16 +1451,13 @@ async function endAfter(
 		return loopTest(frame, node.test.port, endingOf(last));
 }
 
-/** A member's outcome and outputs as its group's ending. */
+/** A member's outcome, outputs and skip cause as its group's ending. */
 function endingOf(last: State): Ending {
-	return last.outcome === "ok"
-		? { outcome: "ok", outputs: last.outputs }
-		: {
-				outcome: last.outcome,
-				reason: last.reason,
-				outputs: last.outputs,
-				cause: last,
-			};
+	if (last.outcome === "ok") return { outcome: "ok", outputs: last.outputs };
+	const { reason, outputs } = last;
+	return last.outcome === "skipped"
+		? { outcome: "skipped", reason, outputs, skip: last.skip, cause: last }
+		: { outcome: last.outcome, reason, outputs, cause: last };
 }
 
 /** The inner ports of a carried `state`: its outputs, `ok`, and `reason` when not `ok`. */
@@ -1456,7 +1482,7 @@ function stepsOf(
 			count: number;
 			inner(i: number, state: Ending): Inputs;
 	  }
-	| Settling {
+	| Ending {
 	if (node.kind === "loop")
 		return {
 			count: boundOf(node.cardinality),

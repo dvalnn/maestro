@@ -16,7 +16,14 @@ import {
 import type { CodeContext } from "@maestro/sdk";
 import * as stdlib from "@maestro/sdk/stdlib";
 import { buildIr, stubConcert } from "@maestro/testkit";
-import { briefOf, heldOf, specOf, tallyOf, toMarkdown } from "../src/code";
+import {
+	briefOf,
+	heldOf,
+	roundOf,
+	specOf,
+	tallyOf,
+	toMarkdown,
+} from "../src/code";
 import CHECKLIST from "../src/prompts/checklist.md" with { type: "text" };
 import { buildThenRepair } from "../src/repair";
 import { CHECKLISTS, panelReview } from "../src/review";
@@ -62,6 +69,7 @@ const CODE: Readonly<
 	specOf,
 	briefOf,
 	heldOf,
+	roundOf,
 	tallyOf,
 };
 const POLL_MS = 20;
@@ -219,7 +227,7 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	const ir = buildIr(
 		panelReview,
 		{ request: TASKS.t1.request, change: lane },
-		{ toMarkdown, heldOf, tallyOf },
+		{ toMarkdown, heldOf, roundOf, tallyOf },
 	);
 	const run = await stubConcert(ir, {
 		hosts: [repoHost({ harnesses: [reviewer] })],

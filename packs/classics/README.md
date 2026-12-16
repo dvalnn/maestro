@@ -161,8 +161,9 @@ a notice naming the items.
   change's patches and the spec as attachments, and the relays.
 - `tally`: the `Tally` of a review. It takes the reads its lenses read, each group of lenses, and a consolidator's task
   or a `session` to carry. Given `consolidators`, a list of names, the consolidator rules once per name, so none when it
-  is empty. It owns the held node, the consolidator and the `delivered` count, so the held node waits on what the lenses
-  read, and a review no counted lens delivered rejects. It also takes the `checklist` the consolidator reads.
+  is empty. It owns the held node, the consolidator and the `delivered` count. The held node waits on the lens groups
+  alone. It lists a lens skipped by an unavailable input as unreviewed (ADR 0023), so a review no counted lens delivered
+  rejects. It also takes the `checklist` the consolidator reads.
 
 ## Contracts
 
@@ -184,10 +185,10 @@ a notice naming the items.
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
-Code-node values: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `tallyOf`, `tieredOf`, `resultOf` and
-`answerOf`. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role
-and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and `maxFixes` are the params of
-those names, for a composition built on the pack to reuse.
+Code-node values: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `roundOf`, `tallyOf`, `tieredOf`,
+`resultOf` and `answerOf`. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and
+`LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and
+`maxFixes` are the params of those names, for a composition built on the pack to reuse.
 
 ## Seats and profiles
 

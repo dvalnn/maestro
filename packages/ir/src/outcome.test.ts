@@ -56,6 +56,17 @@ test.each<[string, unknown, boolean]>([
 	expect(validate(settled)).toBe(valid);
 });
 
+test("settledSchema accepts exactly the named skip causes and only on skipped values", () => {
+	for (const cause of ["upstream", "guard", "cancelled", "no-items"])
+		expect(validate({ outcome: "skipped", cause })).toBe(true);
+	expect(validate({ outcome: "skipped", cause: "timeout" })).toBe(false);
+	expect(validate({ outcome: "ok", value: 1, cause: "guard" })).toBe(false);
+	for (const outcome of ["rejected", "failed"])
+		expect(validate({ outcome, reason: "stopped", cause: "guard" })).toBe(
+			false,
+		);
+});
+
 const fixturesDir = `${import.meta.dir}/../fixtures`;
 
 /** Map `results` ports and the inputs `collect` edges feed: each holds a list of Settled. */

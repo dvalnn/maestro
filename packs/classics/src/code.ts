@@ -122,21 +122,29 @@ const roundPrefix = (
 				) + 1
 			}-`;
 
-/** The findings of `member`, each held by `lens` under its id behind `prefix`, with its skeptic's why, or every one without a why when no skeptic ruled. */
-function heldBy(
-	lens: string,
-	member: Member,
-	ok: boolean,
-	prefix: string,
-): Held[] {
+/** The findings of `member`, each held by `lens` with its skeptic's why, or every one without a why when no skeptic ruled. */
+function heldBy(lens: string, member: Member, ok: boolean): Held[] {
 	if (!("lens" in member))
-		return ok
-			? []
-			: member.findings.map((f) => ({ ...f, id: prefix + f.id, lens }));
+		return ok ? [] : member.findings.map((f) => ({ ...f, lens }));
 	return member.lens.findings.flatMap((f) => {
 		const ruling = member.skeptic.rulings.find((r) => r.id === f.id && r.holds);
-		return ruling ? [{ ...f, id: prefix + f.id, lens, why: ruling.why }] : [];
+		return ruling ? [{ ...f, lens, why: ruling.why }] : [];
 	});
+}
+
+/**
+ * The `held` findings of a round, each id behind the round's prefix `R<n>-` when `upheld`, the previous round's
+ * findings, is given, so its `<lens>/<id>` never equals one of an earlier round. The `owed` and `excused` keys also set
+ * the round.
+ */
+export function roundOf(inputs: {
+	held: Held[];
+	upheld?: Held[];
+	owed?: Owed[];
+	excused?: Excused[];
+}): { held: Held[] } {
+	const prefix = roundPrefix(inputs.upheld, inputs.owed, inputs.excused);
+	return { held: inputs.held.map((f) => ({ ...f, id: prefix + f.id })) };
 }
 
 /**
@@ -153,11 +161,18 @@ function requireKnown(names: readonly string[], known?: readonly string[]) {
 
 type Unreviewed = { lens: string; reason: string };
 
+/**
+ * Whether `result` skipped with its lens reviewed: by its own guard, as a skeptic stands down, or with no cause, as
+ * before IR 1.5 (ADR 0023). Every other skip had an input unavailable or never ran.
+ */
+const stoodDown = (result: Settled<Member>) =>
+	result.outcome === "skipped" &&
+	(result.cause === undefined || result.cause === "guard");
+
 /** What one group of members held: its findings, the lenses that never delivered, and how many members delivered. */
 function heldIn(
 	results: Settled<Member>[],
 	names: readonly string[],
-	prefix: string,
 	known?: readonly string[],
 ): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
 	const held: Held[] = [];
@@ -166,13 +181,13 @@ function heldIn(
 	requireKnown(names, known);
 	results.forEach((result, i) => {
 		const lens = names[i] ?? `item ${i + 1}`;
-		if (result.outcome === "skipped") {
+		if (stoodDown(result)) {
 			delivered++;
 			return;
 		}
 		if (result.value !== undefined) {
 			delivered++;
-			held.push(...heldBy(lens, result.value, result.outcome === "ok", prefix));
+			held.push(...heldBy(lens, result.value, result.outcome === "ok"));
 		} else
 			unreviewed.push({
 				lens,
@@ -189,33 +204,23 @@ function heldIn(
  *   names a member may take as `gKnown`.
  * - A member with a skeptic holds the findings its skeptic's rulings hold, each with that `why`; one without holds every
  *   finding, with no `why`, unless its lens settled ok.
- * - A skipped member holds none and counts as delivered. `patches`, `spec` and `builder` are unread, there so the node
- *   does not run while any input its lenses read is unavailable.
- * - `upheld`, the previous round's findings, when given, sets the round with the `owed` and `excused` keys: each finding's id takes
- *   the prefix `R<n>-` of the round, so its `<lens>/<id>` never equals one of an earlier round.
- * - One that delivered nothing, a failed skeptic included, is `unreviewed` with its reason: its whole lens is.
+ * - A member skipped by its own guard, or with no cause, holds none and counts as delivered.
+ * - One that delivered nothing, a failed skeptic or a member skipped by an unavailable input included, is `unreviewed`
+ *   with its reason: its whole lens is.
  * @throws Error when a member is named outside its group's `gKnown`, when given.
  */
 export function heldOf(inputs: {
-	patches: ArtifactRef;
-	spec: ArtifactRef;
-	upheld?: Held[];
-	owed?: Owed[];
-	excused?: Excused[];
-	builder?: ValueOf<typeof Brief>;
 	groups: string[];
 	uncounted?: string[];
 	[results: `${string}Results`]: Settled<Member>[];
 	[names: `${string}Names`]: string[];
 	[known: `${string}Known`]: string[];
 }): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
-	const prefix = roundPrefix(inputs.upheld, inputs.owed, inputs.excused);
 	const per = inputs.groups.map((g) => ({
 		group: g,
 		...heldIn(
 			inputs[`${g}Results`] ?? [],
 			inputs[`${g}Names`] ?? [],
-			prefix,
 			inputs[`${g}Known`],
 		),
 	}));

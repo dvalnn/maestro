@@ -227,7 +227,8 @@
 									"const": "ok"
 								},
 								"reason": false,
-								"value": true
+								"value": true,
+								"cause": false
 							},
 							"required": ["value"]
 						},
@@ -236,7 +237,8 @@
 								"outcome": {
 									"enum": ["rejected", "failed"]
 								},
-								"reason": true
+								"reason": true,
+								"cause": false
 							},
 							"required": ["reason"]
 						},
@@ -257,7 +259,8 @@
 						},
 						"value": {
 							"type": "string"
-						}
+						},
+						"cause": { "enum": ["upstream", "guard", "cancelled", "no-items"] }
 					},
 					"required": ["outcome"],
 					"type": "object"

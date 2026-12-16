@@ -18,7 +18,7 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 - [Authoring](#authoring): Composition, Subcomposition, Params, Ports, Plain value, Ref, Example input set, Code node,
   Pack
 - [Graph](#graph): Graph, IR, Node, Group node, Iteration, Instance name, On error, Host node, Edge, Barrier, Status
-  port, Missing output, Settled, Reducer, Artifact, Worker
+  port, Missing output, Settled, Skip cause, Reducer, Artifact, Worker
 - [Configuration](#configuration): Core config, Config namespace, Registrant, Workspace, Data root, Config snapshot,
   Composed config, Gap
 - [Engine and hosts](#engine-and-hosts): Engine, Host, Host setup, Operator, Conductor, Approval node, Ruling
@@ -178,6 +178,9 @@ not iterations.
 [Home](packages/ir/README.md#edges)
 
 **Settled**: A group member's result with its outcome: the value if present, the reason if rejected or failed.
+[Home](packages/ir/README.md#outcomes-and-settled)
+
+**Skip cause**: Why a skipped Settled skipped: `upstream`, `guard`, `cancelled` or `no-items`.
 [Home](packages/ir/README.md#outcomes-and-settled)
 
 **Reducer**: A named code node marked as fan-in, such as `firstOk` or `okOnly`.

@@ -66,6 +66,9 @@
 							},
 							"reason": {
 								"type": "string"
+							},
+							"cause": {
+								"enum": ["upstream", "guard", "cancelled", "no-items"]
 							}
 						},
 						"oneOf": [
@@ -76,7 +79,8 @@
 										"const": "ok"
 									},
 									"value": true,
-									"reason": false
+									"reason": false,
+									"cause": false
 								}
 							},
 							{
@@ -85,7 +89,8 @@
 									"outcome": {
 										"enum": ["rejected", "failed"]
 									},
-									"reason": true
+									"reason": true,
+									"cause": false
 								}
 							},
 							{

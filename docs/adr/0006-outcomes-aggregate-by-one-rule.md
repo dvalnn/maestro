@@ -38,6 +38,8 @@ carries one when each of its result nodes has outputs, in the same shape as an `
 reason on `skipped`, stay optional until a slice pins them. The schema is closed to `outcome`, `value` and `reason`, so
 a misspelt field fails; opening it later breaks nothing already valid.
 
+**A skip's cause.** ADR 0023 amends `Settled`'s shape: a `skipped` one may carry a `cause`.
+
 **`firstOk`.** Delivers the first `ok` input's value. With no `ok` input it settles `failed` if any input failed, else
 `rejected`, with the inputs' reasons. A code node can only reject or throw, so `skipped` inputs count as `rejected`.
 

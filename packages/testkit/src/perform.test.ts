@@ -812,8 +812,23 @@ test("a find escalates through its items until one settles ok, after a parMap ke
 
 test("stop cancels the running members of a parMap as skipped, and the result names the failed member", async () => {
 	const others = barrier(2);
+	const ir = await fixture("guards-and-escalation.json");
+	const inspect = {
+		...code("inspect", "inspect", { in: { parts: true } }),
+		fanin: true,
+	};
+	const collect: IrEdge = {
+		kind: "collect",
+		from: { node: "each", port: "results" },
+		to: { node: "inspect", port: "parts" },
+	};
 	const { result, record, concert } = await play(
-		await fixture("guards-and-escalation.json"),
+		{
+			...ir,
+			irVersion: "1.5",
+			nodes: [...ir.nodes, inspect],
+			edges: [...ir.edges, collect],
+		},
 		{
 			script: {
 				steps: {
@@ -834,6 +849,7 @@ test("stop cancels the running members of a parMap as skipped, and the result na
 				partKey,
 				merge,
 				summarize,
+				inspect: () => ({}),
 			},
 		},
 	);
@@ -853,6 +869,16 @@ test("stop cancels the running members of a parMap as skipped, and the result na
 		outcome: "failed",
 		reason: "broke",
 	});
+	const cancelled = {
+		outcome: "skipped",
+		reason: "cancelled: each[body]/work failed",
+		cause: "cancelled",
+	};
+	expect(instances.inspect?.inputs?.parts).toEqual([
+		cancelled,
+		{ outcome: "failed", reason: "broke" },
+		cancelled,
+	]);
 });
 
 test("a fan-in node takes each data input settled, whatever its outcome", async () => {
@@ -901,6 +927,117 @@ test("a fan-in node takes each data input settled, whatever its outcome", async 
 		},
 	]);
 	expect(result.outcome).toBe("ok");
+});
+
+test("fan-in receives skip causes in IR 1.5 without changing the IR 1.4 ending", async () => {
+	const afterRefused = (to: string): IrEdge => ({
+		kind: "control",
+		from: { node: "refused" },
+		to: { node: to },
+		tolerate: "rejected",
+	});
+	const whenOk = (to: string): IrEdge => ({
+		kind: "control",
+		from: { node: "refused", port: "ok" },
+		to: { node: to },
+	});
+	const causes = {
+		blocked: "upstream",
+		guarded: "guard",
+		missing: "upstream",
+		empty: "no-items",
+		group: "guard",
+		relayed: "upstream",
+	};
+	const ports = Object.keys(causes);
+	/** A find over one item, whose one member `<id>/work` is its result and its `cond`. */
+	const findOfOne = (id: string): IrNode => ({
+		id,
+		kind: "find",
+		items: ["item"],
+		cardinality: { upTo: 1 },
+		inner: { item: STRING },
+		out: { text: STRING },
+		members: { result: `${id}/work` },
+		cond: { node: `${id}/work`, port: "ok" },
+	});
+	const ir = graph(
+		[
+			task("refused", { out: { text: STRING } }),
+			task("blocked", { in: { text: STRING }, out: { text: STRING } }),
+			task("guarded", { in: { text: STRING }, out: { text: STRING } }),
+			task("missing", { in: { text: STRING }, out: { text: STRING } }),
+			{
+				id: "empty",
+				kind: "find",
+				items: [],
+				cardinality: { exact: 0 },
+				inner: { item: STRING },
+				out: { text: STRING },
+				members: { result: "empty/work" },
+				cond: { node: "empty/work", port: "ok" },
+			},
+			task("empty/work", { out: { text: STRING } }),
+			findOfOne("group"),
+			task("group/work", { out: { text: STRING } }),
+			findOfOne("relayed"),
+			task("relayed/work", { in: { text: STRING }, out: { text: STRING } }),
+			{
+				...code("gather", "gather", {
+					in: Object.fromEntries(ports.map((p) => [p, true])),
+				}),
+				fanin: true,
+			},
+		],
+		[
+			...["blocked", "guarded", "missing", "relayed/work"].map((node) =>
+				data("refused.text", `${node}.text`),
+			),
+			whenOk("blocked"),
+			whenOk("guarded"),
+			whenOk("group/work"),
+			afterRefused("guarded"),
+			afterRefused("missing"),
+			...ports.map((p) => data(`${p}.text`, `gather.${p}`)),
+		],
+		"blocked",
+	);
+	const playAt = async (irVersion: string) => {
+		let seen: Readonly<Record<string, Settled<string>>> | undefined;
+		const { result } = await play(
+			{ ...ir, irVersion },
+			{
+				script: {
+					steps: { refused: [{ outcome: "rejected", reason: "no text" }] },
+				},
+				code: {
+					gather: (inputs: Readonly<Record<string, Settled<string>>>) => {
+						seen = inputs;
+						return {};
+					},
+				},
+			},
+		);
+		return { result, values: seen };
+	};
+	const old = await playAt("1.4");
+	const current = await playAt("1.5");
+	expect(current.result).toEqual(old.result);
+	const legacySkips = Object.fromEntries(
+		ports.map((p) => [p, { outcome: "skipped" }]),
+	);
+	expect(old.values).toMatchObject(legacySkips);
+	const unexpectedCauses = Object.keys(old.values ?? {}).filter((p) =>
+		Object.hasOwn(old.values?.[p] ?? {}, "cause"),
+	);
+	expect(unexpectedCauses).toEqual([]);
+	const namedSkips = Object.entries(causes).map(([port, cause]) => {
+		const previous = old.values?.[port];
+		const reason =
+			previous?.outcome === "skipped" ? previous.reason : undefined;
+		return [port, { outcome: "skipped", reason, cause }];
+	});
+	expect(current.values).toMatchObject(Object.fromEntries(namedSkips));
 });
 
 /** A loop fed by `seed`, tested `at` on `loop/done.ok`, `done` reading the state beside the step. */

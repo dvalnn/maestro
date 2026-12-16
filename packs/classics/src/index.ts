@@ -7,6 +7,7 @@ export {
 	copyMarkdown,
 	heldOf,
 	resultOf,
+	roundOf,
 	specOf,
 	tallyOf,
 	tieredOf,
