@@ -328,7 +328,8 @@ Routes and the spec format are in `.maestro/triage/prompts/` (`triager.md`, `pla
 - **Split checks and filing.** Code checks the final split, the revision when there is one. A fault left in it is asked
   of the owner, with the children shown. The tick records each child's issue in `filed` as it files it. A retry reuses
   the issue at a child's position, open or closed, and finds only an unrecorded child by title and `Part of #N` among
-  the open issues.
+  the open issues. The tick links only a dependency on an earlier child, so the stack keeps the order shown. Its line
+  names each self, later or missing-position dependency it skips.
 - **Duplicates and related issues.** A duplicate is closed at once as `state/duplicate` with a back-reference, when its
   original is open or closed as completed; an original that does not exist, or is closed as `state/wontfix` or
   `state/duplicate`, tracks nothing, so the ticket goes to `needs-info` with a question. A related issue gets

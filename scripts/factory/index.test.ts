@@ -695,6 +695,7 @@ describe("a tick", () => {
 		await t.run();
 		expect(dataAt(t.find(7)).filed).toEqual([100, 101]);
 		expect(t.blocking[101]).toEqual([100]);
+		expect(t.said).toContain("filed #7's children: 100, 101");
 		expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(2);
 	});
 
@@ -788,8 +789,8 @@ describe("a tick", () => {
 
 	test("a needs-info split with an order gap shows its children, and ready-for-agent files it without the forward dependency", async () => {
 		const gap = [
-			{ ...CHILD, title: "First", dependsOn: [0] },
-			{ ...CHILD, title: "Second", dependsOn: [0] },
+			{ ...CHILD, title: "First", dependsOn: [1] },
+			{ ...CHILD, title: "Second", dependsOn: [0, 1, 2, 5] },
 		];
 		const triage = {
 			...base,
@@ -816,6 +817,9 @@ describe("a tick", () => {
 		expect(dataAt(epic).filed).toEqual([100, 101]);
 		expect(t.blocking[100]).toBeUndefined();
 		expect(t.blocking[101]).toEqual([100]);
+		expect(t.said.join("\n")).toContain(
+			"skipped dependencies: #100 on position 1, #101 on position 1, #101 on position 2, #101 on position 5",
+		);
 	});
 
 	test("closes an in-progress epic once its last filed child closes", async () => {

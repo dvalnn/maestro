@@ -908,12 +908,34 @@ async function fileChild(
 }
 
 /**
+ * Makes `number` depend on each earlier child in `filed` that `dependsOn` names, and returns a note for each position it
+ * skips. A forward link would deadlock the stack, where each child waits on the one before it.
+ */
+async function linkEarlier(
+	tick: Tick,
+	number: number,
+	dependsOn: number[],
+	filed: number[],
+) {
+	const skipped: string[] = [];
+	// `filed` ends at `number`, so a position is an earlier child only when it indexes a filed issue before it.
+	const own = filed.length - 1;
+	for (const blocker of dependsOn) {
+		if (blocker >= 0 && blocker < own)
+			await tick.forge.depend(number, filed[blocker] as number);
+		else skipped.push(`#${number} on position ${blocker}`);
+	}
+	return skipped;
+}
+
+/**
  * Files approved split `epic`'s children with their dependencies, then moves it to `in-progress`. Each child's issue is
  * recorded in the epic's data as it is filed, and a recorded child is not filed again.
  */
 async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
 	const recorded = data.filed ?? [];
 	const filed: number[] = [];
+	const skipped: string[] = [];
 	for (const [i, child] of (data.result?.children ?? []).entries()) {
 		const taken = [...recorded, ...filed];
 		const number = await fileChild(
@@ -930,9 +952,7 @@ async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
 				...data,
 				filed: [...filed, ...recorded.slice(filed.length)],
 			});
-		// An approved split may name a forward or self dependency, which no earlier child's issue can meet.
-		for (const blocker of child.dependsOn.filter((d) => d < i))
-			await tick.forge.depend(number, filed[blocker] as number);
+		skipped.push(...(await linkEarlier(tick, number, child.dependsOn, filed)));
 	}
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
@@ -943,7 +963,10 @@ async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
 		issue.number,
 		relabelled(labels, ["state", "kind"], ["state/in-progress", "kind/epic"]),
 	);
-	tick.say(`filed #${issue.number}'s children: ${filed.join(", ")}`);
+	const skips = skipped.length
+		? `; skipped dependencies: ${skipped.join(", ")}`
+		: "";
+	tick.say(`filed #${issue.number}'s children: ${filed.join(", ")}${skips}`);
 }
 
 /** Closes epic `issue` once every child in `filed` has closed (factory.md, Rules, Triage: Splits). */
