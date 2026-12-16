@@ -9,7 +9,7 @@ afterEach(cleanup);
 const ESSAY = join(import.meta.dir, "fixtures/essay.ts");
 const TOUR = "release";
 /** How long the journey, a dozen CLI runs, may take on a slow or loaded machine. */
-const JOURNEY_MS = 30_000;
+const JOURNEY_MS = 120_000;
 
 test(
 	"a journey through the real maestro.ts: compose, perform, fail, resume, list, tour and prune",

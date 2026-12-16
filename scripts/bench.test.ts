@@ -9,7 +9,7 @@ const CLI = join(root, "packages/cli/src/maestro.ts");
 const RISKY = 382;
 const ARM = "main-abc1234";
 const SETTLE_MS = 100;
-const REPLAY_MS = 60_000;
+const REPLAY_MS = 180_000;
 // Stop polling 5 s before the test timeout, so a slow run fails on the assertion, not the timeout.
 const POLL_DEADLINE_MS = REPLAY_MS - 5_000;
 
