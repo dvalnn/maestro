@@ -845,6 +845,8 @@ async function recordLanding(
 	id: string,
 	commit: string,
 ) {
+	// A cut slice start leaves the ticket in `ready-for-agent`, where the publish step would skip it.
+	await move(tick, issue.number, "in-progress");
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
 		concert: id,
@@ -859,7 +861,7 @@ async function recordLanding(
  * Routes the settled publish `published.concert` of `entry`'s landed slice, or with none the build's report alone:
  * pushes the landed commit from a reopened workspace, opens or rewrites its PR from the build's report and the
  * publish's, answers a revision's reviewers, arms a low PR, then records the ticket `in-review`. A publish that did not
- * settle ok, or that maestro no longer holds, leaves the body to the tick's data; it spends no attempt and halts
+ * settle ok, or that maestro no longer holds, takes the body, pictures, guards and proof from the build's own report; it spends no attempt and halts
  * nothing. Does nothing while the publish runs; false when the push or the PR halted, keeping the workspace
  * (factory.md, Rules, Landing and PRs).
  */
@@ -879,13 +881,21 @@ export async function settlePublish(
 			? await tick.maestro.report(concert)
 			: undefined;
 	const built = await tick.maestro.report(build);
-	return pullOfBuild(tick, entry, published, {
-		...built,
-		pr: shown?.pr,
-		seen: shown?.seen,
-		guards: shown?.guards,
-		proof: shown?.proof,
-	});
+	// With no publish, the build's own report holds the body, pictures, guards and proof.
+	return pullOfBuild(
+		tick,
+		entry,
+		published,
+		shown
+			? {
+					...built,
+					pr: shown.pr,
+					seen: shown.seen,
+					guards: shown.guards,
+					proof: shown.proof,
+				}
+			: built,
+	);
 }
 
 /** Whether `concert` runs, listed in the tick's window or, past it, among every running concert. */

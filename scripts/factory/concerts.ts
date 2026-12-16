@@ -281,16 +281,23 @@ function launch(tick: Tick, run: Run, dir: string) {
 	return tick.maestro.start(args, run.log, dir);
 }
 
-/** Starts `run`'s concert in its tree and returns its id; undefined once it halted on a refusal. */
-async function startConcert(tick: Tick, run: Run) {
+/** Starts `run`'s concert in its tree: its id, maestro's refusal as an `Error`, or undefined once an encore halted. */
+async function tryConcert(tick: Tick, run: Run) {
 	const dir = await treeOf(tick, run);
 	if (!dir) return undefined;
 	try {
 		return await launch(tick, run, dir);
 	} catch (error) {
-		await halt(tick, ...refused(run, error));
-		return undefined;
+		return error instanceof Error ? error : new Error(message(error));
 	}
+}
+
+/** Starts `run`'s concert in its tree and returns its id; undefined once it halted on a refusal. */
+async function startConcert(tick: Tick, run: Run) {
+	const started = await tryConcert(tick, run);
+	if (!(started instanceof Error)) return started;
+	await halt(tick, ...refused(run, started));
+	return undefined;
 }
 
 /**
@@ -368,7 +375,8 @@ export function startSlice(
 
 /**
  * Starts the publish of `issue`'s landed `commit`, written from the files a build concert left, under its risk's preset
- * (`risk` is the triaged one). Returns its id.
+ * (`risk` is the triaged one). Returns its id, or maestro's refusal as an `Error`, which files no halt: the PR opens
+ * from the build's report.
  */
 export function startPublish(
 	tick: Tick,
@@ -385,7 +393,7 @@ export function startPublish(
 	},
 ) {
 	const { files } = input;
-	return startConcert(tick, {
+	return tryConcert(tick, {
 		kind: PUBLISH,
 		what: `publish of #${issue.number}`,
 		cut: input.commit,

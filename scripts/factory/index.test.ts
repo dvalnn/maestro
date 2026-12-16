@@ -4205,6 +4205,57 @@ describe("a publish", () => {
 		expect(t.opened[0]?.body).not.toContain("A tiny change runs no proof.");
 	});
 
+	test("routes an ok slice of a ticket still ready-for-agent into in-progress with its landing recorded", async () => {
+		const t = setup(
+			[specced(7, "ready-for-agent", { slice: "s1" })],
+			[{ ...sliceConcert("s1", 7), base: "sha-main" }],
+			{ s1: { status: "ok", outputs: {} } },
+		);
+		await t.run();
+		expect(t.find(7).labels).toContain("state/in-progress");
+		expect(dataAt(t.find(7)).publish?.build).toBe("s1");
+	});
+
+	test("charges the attempt and marks unresolved for a publish a tick cut after the in-review move left", async () => {
+		const t = setup(
+			[
+				specced(7, "in-review", {
+					slice: "s1",
+					concert: "s1",
+					attempts: 0,
+					publish: { commit: LANDED, build: "s1", concert: "p1" },
+				}),
+			],
+			[publishConcert("p1", 7), sliceConcert("s1", 7)],
+			{ p1: { status: "ok", outputs: {} } },
+			undefined,
+			{
+				reports: {
+					s1: { ...NO_REPORT, upheld: "- F1, a.ts:3: too wide" },
+				},
+			},
+		);
+		await t.run();
+		// The unresolved mark sends the ticket to an encore of its slice, which spends the attempt.
+		expect(t.starts.map(started)).toEqual(["encore s1"]);
+		expect(dataAt(t.find(7)).attempts).toBe(1);
+		expect(dataAt(t.find(7)).publish).toBeUndefined();
+	});
+
+	test("opens the PR from the build's report, with no halt, when maestro refuses the publish", async () => {
+		const t = setup([landed()], [sliceConcert("s1", 7)], {}, undefined, {
+			reports: {
+				s1: { ...NO_REPORT, built: files, pr: "WRITTEN BODY" },
+			},
+		});
+		t.refuse("no such preset");
+		await t.run();
+		expect(t.opened).toHaveLength(1);
+		expect(t.opened[0]?.body).toContain("WRITTEN BODY");
+		expect(stateOf(t.find(7))).toBe("in-review");
+		expect(t.writes.some((w) => w.startsWith("file"))).toBe(false);
+	});
+
 	test("a landing is not repeated while its publish waits for the second slot", async () => {
 		const t = setup(
 			[specced(7, "in-progress", { slice: "s1" })],

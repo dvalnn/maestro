@@ -257,7 +257,8 @@ flowchart TD
   Dependencies).
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage that fails, does not start or gives a malformed output: the ticket keeps its state and is triaged again;
-  - a build, a stack review, a restack or a masterclass that does not start;
+  - a build, a stack review, a restack or a masterclass that does not start. A publish maestro refuses to launch files
+    no halt. The PR opens from the build's report;
   - a stack review that settles neither `ok` nor `rejected`, or rejects because no lens delivered a review: the review
     runs again once the halt closes;
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the issue names the concert, and the
@@ -582,15 +583,17 @@ flowchart TD
   - A build that left no files to write from opens the PR from its own report, with no publish. A slice started before
     publishes were concerts leaves none.
   - A fresh build whose last review measured `tiny` ([classics README](../../packs/classics/README.md)) gets no publish
-    either: its PR carries the tick's body from data. Each of the spec's claims reads `not measured`, with the reason
-    that a tiny change runs no proof. A revision always publishes, since its review measures only its own lines.
+    either: its PR takes its body from the build's report, else from data. Each of the spec's claims reads
+    `not measured`, with the reason that a tiny change runs no proof. A revision always publishes, since its review
+    measures only its own lines.
   - The slice hands its publish the files it left: its `spec`, its `upheld` findings as Markdown and its last review,
     when one ruled. It hands the builder's brief too.
   - The tick adds the spec's claims as `--claims` and the planner's contract as `--contract`.
   - The publish runs the prover, `seen` and `guarded` on the commit's base, then the writer.
   - The writer reads the commit's patches, which are the whole PR. The spend of both concerts counts in the build's row.
   - It settles ok whatever its checks did. One that fails, is interrupted or is gone from the record spends no attempt,
-    files no halt and is not encored. The PR then takes its body from the tick's data.
+    files no halt and is not encored. The PR then takes its body, pictures, guards and proof from the build's report,
+    else the tick's data.
 - **PRs.** When its publish settles, ok or not, the tick pushes the landed commit from a fresh workspace. Next it opens
   or rewrites the PR from the build's report and the publish's. Then it moves the ticket to `in-review`. One commit per
   ticket, pushed by `maestro-tm` over HTTPS as `maestro-tm/i<n>`, replacing what the branch held, titled with the spec's

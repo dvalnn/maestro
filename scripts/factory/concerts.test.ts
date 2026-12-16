@@ -119,12 +119,11 @@ const PUBLISH_INPUT = {
 	files: { spec: "s.md", upheld: "u.md" },
 } as const;
 
-type Start = (t: Setup) => Promise<string | undefined>;
+type Start = (t: Setup) => Promise<string | Error | undefined>;
 const kinds = {
 	triage: (t) => startTriage(t.tick, issue, TRIAGE_INPUT),
 	slice: (t) => startSlice(t.tick, issue, BUILD_INPUT),
 	review: (t) => startRange(t.tick, issue, REVIEW_INPUT, "review"),
-	publish: (t) => startPublish(t.tick, issue, PUBLISH_INPUT),
 	masterclass: (t) => startMasterclass(t.tick, FILES),
 } satisfies Record<string, Start>;
 /** What a halt names, by kind. */
@@ -132,7 +131,6 @@ const WHAT = {
 	triage: "triage of #7",
 	slice: "build of #7",
 	review: "stack review of #7",
-	publish: "publish of #7",
 	masterclass: "masterclass",
 };
 
@@ -421,6 +419,14 @@ describe("starting a concert", () => {
 			expect(t.find(100).body).toContain("maestro: no such preset");
 		},
 	);
+
+	test("a refused publish gives the refusal and files no halt issue", async () => {
+		const t = setup();
+		t.refuse("maestro: no such preset");
+		const refusal = await startPublish(t.tick, issue, PUBLISH_INPUT);
+		expect(refusal).toEqual(new Error("maestro: no such preset"));
+		expect(t.writes).toEqual([]);
+	});
 });
 
 test("a start keeps the trees of the running concerts, of any kind, and not those of settled ones", async () => {

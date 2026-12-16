@@ -146,6 +146,8 @@ const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
 const BLOCKED = "blocked:";
 /** The states a slice's settle is routed in; on an issue the owner moved elsewhere it is parked. */
 const BUILDING: readonly State[] = ["in-progress", "ready-for-agent"];
+/** The states a landed slice's publish is routed in; `in-review` is where a tick cut before it recorded the PR left it. */
+const PUBLISHING: readonly (State | undefined)[] = ["in-progress", "in-review"];
 
 /**
  * Takes an exclusive `flock` on `path`, false when another holder has it. The descriptor stays open, holding the
@@ -841,7 +843,7 @@ async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 			(c) => isPublish(c) && c.base === publish?.commit,
 		)?.id;
 	// A publish left behind by a ticket the owner moved is no one's to route.
-	if (publish && started && stateOf(entry.issue) === "in-progress")
+	if (publish && started && PUBLISHING.includes(stateOf(entry.issue)))
 		return settlePublish(tick, entry, { ...publish, concert: started });
 	const concert = unrouted(tick, entry);
 	if (!concert) return true;
@@ -1821,7 +1823,11 @@ async function publishDue(tick: Tick, entries: Entry[]) {
 		claims: claimsOf(result),
 		contract: result.contract,
 	});
-	if (id === undefined) return false;
+	if (id instanceof Error) {
+		tick.say(`#${issue.number}'s publish did not start: ${id.message}`);
+		await settlePublish(tick, due, publish);
+		return false;
+	}
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
 		publish: { ...publish, concert: id },
