@@ -1040,6 +1040,69 @@ test("fan-in receives skip causes in IR 1.5 without changing the IR 1.4 ending",
 	expect(current.values).toMatchObject(Object.fromEntries(namedSkips));
 });
 
+/**
+ * A stopping `parMap` over `x` and `y` whose member `m/t` waits on `m/pre`, so `m/pre` can reject a member's upstream.
+ * `gather` fans in the group's `Settled` through its implicit `ok` port, which carries the cause the group takes from
+ * its first worst member.
+ */
+const stoppingBehindUpstream = graph(
+	[
+		{
+			id: "m",
+			kind: "parMap",
+			items: ["x", "y"],
+			cardinality: { exact: 2 },
+			onError: "stop",
+			inner: { item: STRING },
+			out: { results: settledList },
+			members: { result: "m/t" },
+		},
+		task("m/t", { in: { prompt: STRING } }),
+		task("m/pre"),
+		{ ...code("gather", "gather", { in: { a: true } }), fanin: true },
+	],
+	[
+		data("m.item", "m/t.prompt"),
+		{ kind: "control", from: { node: "m/pre" }, to: { node: "m/t" } },
+		data("m.ok", "gather.a"),
+	],
+	"gather",
+);
+
+/** Plays `stoppingBehindUpstream` with `m/pre` rejecting for the member `rejecting` and pending for the other. */
+async function gatherGroup(rejecting: string) {
+	const seen: unknown[] = [];
+	await play(stoppingBehindUpstream, {
+		script: {
+			steps: {
+				"m/pre": (instance) =>
+					instance.expansion === `[${rejecting}]`
+						? { outcome: "rejected", reason: "no text" }
+						: pending(),
+			},
+		},
+		code: {
+			gather: (inputs: unknown) => {
+				seen.push(inputs);
+				return {};
+			},
+		},
+	});
+	return seen;
+}
+
+test("a stopping parMap takes the upstream skip cause of its first worst member", async () => {
+	expect(await gatherGroup("x")).toMatchObject([
+		{ a: { outcome: "skipped", cause: "upstream" } },
+	]);
+});
+
+test("a stopping parMap takes the cancelled cause of its first worst member", async () => {
+	expect(await gatherGroup("y")).toMatchObject([
+		{ a: { outcome: "skipped", cause: "cancelled" } },
+	]);
+});
+
 /** A loop fed by `seed`, tested `at` on `loop/done.ok`, `done` reading the state beside the step. */
 const doneOkLoop = (at: "start" | "end") =>
 	graph(
