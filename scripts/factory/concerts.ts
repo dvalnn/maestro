@@ -4,9 +4,10 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Issue } from "../../.maestro/forge";
 import type { Risk } from "../../.maestro/triage/risk";
+import { halt, message } from "./halt";
 import type { Concert, Maestro } from "./maestro";
 import { riskOf } from "./pick";
-import { halt, message, type Tick } from "./tick";
+import type { Tick } from "./tick";
 
 /** A concert kind: its composition file in `.maestro/`, and the pack and composition its concerts record. */
 type Kind = { file: string; pack: string; composition: string };

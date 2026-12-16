@@ -10,7 +10,6 @@ import {
 	commentOf,
 	type Data,
 	dataOf,
-	fenced,
 	type Option,
 	questionOf,
 	relabelled,
@@ -19,7 +18,6 @@ import {
 } from "./route";
 import type { State } from "./transitions";
 
-export const HALT = "maestro-tm:halt";
 export const REPO = resolve(import.meta.dir, "../..");
 export const BASE = "main";
 /** How many closed issues the backlog snapshot lists. */
@@ -59,9 +57,6 @@ export type Tick = Deps &
 		/** The newest closed issues, read once per tick. */
 		closed: () => Promise<Issue[]>;
 	};
-
-export const message = (error: unknown) =>
-	error instanceof Error ? error.message : String(error);
 
 export const branchOf = (issue: number) => `maestro-tm/i${issue}`;
 export const firstLine = (body: string) => body.split("\n")[0]?.trimEnd();
@@ -131,24 +126,6 @@ export async function startOf(
 		base: pull?.sha ?? tick.main,
 		revises: pull !== undefined && childSectionsOf(pull.body).has(number),
 	};
-}
-
-/** Files the halt issue: `lead`, then `detail` verbatim in a code block, then what to do next. */
-export async function halt(
-	{ forge, say }: Pick<Deps, "forge" | "say">,
-	title: string,
-	lead: string,
-	detail: string,
-	next?: string,
-) {
-	const halted = await forge.file({
-		title: `Tour manager halted: ${title}`,
-		body: [lead, fenced(detail), next, "Close this issue to lift the halt."]
-			.filter(Boolean)
-			.join("\n\n"),
-		labels: [HALT],
-	});
-	say(`halted on #${halted}: ${title}`);
 }
 
 /**

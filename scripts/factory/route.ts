@@ -14,6 +14,7 @@ import {
 } from "../../.maestro/triage/schemas";
 import { childBody } from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
+import { fenced } from "./halt";
 import type { Reviewer, Spend } from "./maestro";
 import {
 	INTAKE,
@@ -360,13 +361,6 @@ export function dataOf(comment: string): Data {
  * and stays whole for Mermaid's edges.
  */
 const inert = (text: string) => text.replaceAll("<!--", "<! --");
-
-/** `text` in a code block of `language` whose fence no backtick run inside it can close. */
-export const fenced = (text: string, language = "text") => {
-	const runs = [...text.matchAll(/`+/g)].map((m) => m[0].length + 1);
-	const fence = "`".repeat(Math.max(3, ...runs));
-	return `${fence}${language}\n${text}\n${fence}`;
-};
 
 const list = (items: readonly string[]) => items.map((i) => `- ${i}`);
 const refs = (numbers: readonly number[]) =>

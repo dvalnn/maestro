@@ -1,5 +1,104 @@
 import { expect, test } from "bun:test";
+import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, resolve } from "node:path";
 import { type Failing, failing, NOTIFY_KEY, notifier } from "./failing";
+
+function forgeFixture(dir: string) {
+	const preload = join(dir, "forge-fixture.ts");
+	const filed = join(dir, "filed.jsonl");
+	writeFileSync(filed, "");
+	writeFileSync(
+		preload,
+		`import { appendFileSync } from "node:fs";
+globalThis.fetch = async (input, init) => {
+	const url = new URL(input);
+	const path = url.pathname;
+	if (init?.method === "GET" && path.endsWith("/issues"))
+		return Response.json([]);
+	if (init?.method === "GET" && path.endsWith("/labels"))
+		return Response.json(url.searchParams.get("page") === "1"
+			? [{ id: 12, name: "maestro-tm:halt" }] : []);
+	if (init?.method === "POST" && path.endsWith("/issues")) {
+		appendFileSync(${JSON.stringify(filed)}, init.body + "\\n");
+		return Response.json({ number: 42 }, { status: 201 });
+	}
+	return new Response("Unexpected forge request", { status: 404 });
+};`,
+	);
+	return { preload, filed: Bun.file(filed) };
+}
+
+test("without repo dependencies the hook counts failed ticks and files a halt on the third", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "factory-failing-"));
+	try {
+		const repo = join(dir, "checkout");
+		cpSync(resolve(import.meta.dir, "../.."), repo, {
+			recursive: true,
+			verbatimSymlinks: true,
+			filter: (path) => ![".git", "node_modules"].includes(basename(path)),
+		});
+		for (const args of [
+			["init"],
+			["remote", "add", "origin", "https://forge.example/owner/repo.git"],
+		]) {
+			const git = Bun.spawnSync(["git", ...args], { cwd: repo });
+			expect(git.exitCode, git.stderr.toString()).toBe(0);
+		}
+		writeFileSync(
+			join(dir, "journalctl"),
+			"#!/bin/sh\nprintf '%s\\n' 'bun install failed'\n",
+			{ mode: 0o755 },
+		);
+		const { preload, filed } = forgeFixture(dir);
+		const counter = Bun.file(join(dir, "maestro-factory", "failures"));
+		const filings: unknown[] = [];
+		for (const count of [1, 2, 3]) {
+			const run = Bun.spawnSync(
+				[
+					process.execPath,
+					"--no-install",
+					"--no-env-file",
+					"--preload",
+					preload,
+					"scripts/factory/failing.ts",
+				],
+				{
+					cwd: repo,
+					env: {
+						PATH: `${dir}:${process.env.PATH}`,
+						XDG_CONFIG_HOME: dir,
+						XDG_RUNTIME_DIR: dir,
+						INVOCATION_ID: `tick-${count}`,
+						SERVICE_RESULT: "exit-code",
+						MAESTRO_TM_TOKEN: "test-token",
+					},
+				},
+			);
+			expect(run.exitCode, run.stderr.toString()).toBe(0);
+			expect(Number(await counter.text())).toBe(count);
+			const issues: unknown[] = (await filed.text())
+				.trim()
+				.split("\n")
+				.filter(Boolean)
+				.map((line) => JSON.parse(line));
+			filings.push(issues);
+		}
+		expect(filings).toEqual([
+			[],
+			[],
+			[
+				expect.objectContaining({
+					title: "Tour manager halted: 3 ticks failed in a row",
+					labels: [12],
+					body: "The last 3 ticks failed, the third with this output:\n\n```text\nbun install failed\n```\n\nFix the cause, then close this issue. The journal holds the earlier ticks: `journalctl --user -u maestro-factory`.\n\nClose this issue to lift the halt.",
+				}),
+			],
+		]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
 function rig(forge: { down?: boolean; open?: () => boolean } = {}) {
 	let n = 0;

@@ -2,8 +2,8 @@
 
 import { classify } from "../../.maestro/triage/risk";
 import { readSpec } from "../../.maestro/triage/spec-body";
+import { message } from "./halt";
 import { parseTriage, type Triage } from "./route";
-import { message } from "./tick";
 
 /**
  * The spec in issue `body` as the triage result a routed triage leaves, or each fault that keeps it from being one:

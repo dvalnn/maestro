@@ -9,7 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { forge, loadEnvFile, type Send } from "../../.maestro/forge";
-import { type Deps, HALT, halt, message } from "./tick";
+import { type Halting, halt, message, openHalt } from "./halt";
 
 export const NOTIFY_KEY = "MAESTRO_TM_NOTIFY_URL";
 /** The failed tick in a row that alerts, once until a success resets the count. */
@@ -119,7 +119,7 @@ if (import.meta.main) {
 		const say = console.error;
 		const timed: Send = (url, init) =>
 			fetch(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
-		const deps: Pick<Deps, "forge" | "say"> = {
+		const deps: Halting = {
 			forge: forge(process.env, timed),
 			say,
 		};
@@ -127,10 +127,7 @@ if (import.meta.main) {
 			{
 				count: countIn(dir),
 				journal: () => journalOf(INVOCATION_ID),
-				halted: async () =>
-					(await deps.forge.open({ label: HALT })).some((i) =>
-						i.labels.includes(HALT),
-					),
+				halted: async () => (await openHalt(deps.forge)) !== undefined,
 				halt: (title, detail) =>
 					halt(
 						deps,

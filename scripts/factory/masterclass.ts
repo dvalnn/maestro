@@ -2,6 +2,7 @@
 // (factory.md, Rules, Masterclass).
 import { join } from "node:path";
 import { isMasterclass, isSlice, isTriage, startMasterclass } from "./concerts";
+import { message } from "./halt";
 import type { Concert, Report, Result, Sighting } from "./maestro";
 import { snapshot } from "./pick";
 import {
@@ -10,7 +11,7 @@ import {
 	proposalIssue,
 	proposalLine,
 } from "./route";
-import { CLOSED, type Entry, message, type Tick } from "./tick";
+import { CLOSED, type Entry, type Tick } from "./tick";
 
 const MASTERCLASS_LABEL = "maestro-tm:masterclass";
 /** How many settled factory runs newer than the last masterclass make the next one due. */

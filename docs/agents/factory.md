@@ -267,8 +267,9 @@ flowchart TD
   - an encore with nothing changed, which is refused;
   - a spec comment's data line the tick cannot read;
   - the third failed tick in a row with no halt open. The unit's `ExecStopPost` counts, so a failure before the tick
-    runs, such as its fetch, counts too. A success resets the count. While failures go on, a closed halt is filed again.
-    When the forge cannot be reached, every third failure pushes to `MAESTRO_TM_NOTIFY_URL`, or logs with none set.
+    runs, such as its fetch or its install, counts too: the hook loads no package. A success resets the count. While
+    failures go on, a closed halt is filed again. When the forge cannot be reached, every third failure pushes to
+    `MAESTRO_TM_NOTIFY_URL`, or logs with none set.
 - **Tour and title.** A ticket's concerts run on tour `<version>.i<n>`, such as `v0.1.0.i142`, titled
   `factory: <issue title>`, cut with an ellipsis past 60 characters. A masterclass runs on tour `<version>.masterclass`,
   titled `factory: masterclass`.
