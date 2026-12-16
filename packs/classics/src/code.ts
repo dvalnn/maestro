@@ -99,52 +99,56 @@ export type Member =
 	  }
 	| { findings: Found };
 
-/**
- * The id prefix of the round that reviews after `earlier`, the findings the round before upheld: none without
- * `earlier`, else `R<n>-`, one round past the highest `R<n>-` an earlier id, an `owed` key or an `excused` key carries, a
- * plain id being round 1.
- * Lenses number from `F1` each round, so the prefix keeps this round's `<lens>/<id>` apart from every earlier one.
- */
-const roundPrefix = (
-	earlier?: Held[],
-	owed: Owed[] = [],
-	excused: Excused[] = [],
-) =>
-	earlier === undefined
-		? ""
-		: `R${
-				Math.max(
-					1,
-					...earlier.map((f) => Number(/^R(\d+)-/.exec(f.id)?.[1] ?? 1)),
-					...[...owed, ...excused].map((o) =>
-						Number(/\/R(\d+)-/.exec(o.finding)?.[1] ?? 1),
-					),
-				) + 1
-			}-`;
+/** The number of the round after `earlierRound`, the earlier round's number: 1 without one. */
+const roundAfter = (earlierRound?: number) => (earlierRound ?? 0) + 1;
 
-/** The findings of `member`, each held by `lens` with its skeptic's why, or every one without a why when no skeptic ruled. */
-function heldBy(lens: string, member: Member, ok: boolean): Held[] {
+/**
+ * The concert id of the finding `lens` numbered `id` in round `round`: `<lens>/<id>`, `id` behind `R<n>-` from round 2
+ * on. Lenses number from `F1` each round, so the prefix keeps a round's ids apart from every earlier one's.
+ */
+const concertId = (lens: string, id: string, round: number) =>
+	`${lens}/${round > 1 ? `R${round}-` : ""}${id}`;
+
+/** The `findings` `lens` raised in the round after `earlierRound`, each under its concert id. */
+export function concertOf({
+	findings,
+	lens,
+	earlierRound,
+}: {
+	findings: Found;
+	lens: string;
+	earlierRound?: number;
+}): { findings: Found } {
+	const round = roundAfter(earlierRound);
+	return {
+		findings: findings.map((f) => ({ ...f, id: concertId(lens, f.id, round) })),
+	};
+}
+
+/** The findings of `member`, each held by `lens` under its concert id in the round after `earlierRound`, with its skeptic's why, or every one without a why when no skeptic ruled. */
+function heldBy(
+	lens: string,
+	member: Member,
+	ok: boolean,
+	earlierRound?: number,
+): Held[] {
 	if (!("lens" in member))
-		return ok ? [] : member.findings.map((f) => ({ ...f, lens }));
-	return member.lens.findings.flatMap((f) => {
+		return ok
+			? []
+			: concertOf({
+					findings: member.findings,
+					lens,
+					earlierRound,
+				}).findings.map((f) => ({ ...f, lens }));
+	const { findings } = concertOf({
+		findings: member.lens.findings,
+		lens,
+		earlierRound,
+	});
+	return findings.flatMap((f) => {
 		const ruling = member.skeptic.rulings.find((r) => r.id === f.id && r.holds);
 		return ruling ? [{ ...f, lens, why: ruling.why }] : [];
 	});
-}
-
-/**
- * The `held` findings of a round, each id behind the round's prefix `R<n>-` when `upheld`, the previous round's
- * findings, is given, so its `<lens>/<id>` never equals one of an earlier round. The `owed` and `excused` keys also set
- * the round.
- */
-export function roundOf(inputs: {
-	held: Held[];
-	upheld?: Held[];
-	owed?: Owed[];
-	excused?: Excused[];
-}): { held: Held[] } {
-	const prefix = roundPrefix(inputs.upheld, inputs.owed, inputs.excused);
-	return { held: inputs.held.map((f) => ({ ...f, id: prefix + f.id })) };
 }
 
 /**
@@ -173,6 +177,7 @@ const stoodDown = (result: Settled<Member>) =>
 function heldIn(
 	results: Settled<Member>[],
 	names: readonly string[],
+	earlierRound?: number,
 	known?: readonly string[],
 ): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
 	const held: Held[] = [];
@@ -187,7 +192,9 @@ function heldIn(
 		}
 		if (result.value !== undefined) {
 			delivered++;
-			held.push(...heldBy(lens, result.value, result.outcome === "ok"));
+			held.push(
+				...heldBy(lens, result.value, result.outcome === "ok", earlierRound),
+			);
 		} else
 			unreviewed.push({
 				lens,
@@ -205,11 +212,13 @@ function heldIn(
  * - A member with a skeptic holds the findings its skeptic's rulings hold, each with that `why`; one without holds every
  *   finding, with no `why`, unless its lens settled ok.
  * - A member skipped by its own guard, or with no cause, holds none and counts as delivered.
+ * - Each finding is held under its concert id in the round after `earlierRound`.
  * - One that delivered nothing, a failed skeptic or a member skipped by an unavailable input included, is `unreviewed`
  *   with its reason: its whole lens is.
  * @throws Error when a member is named outside its group's `gKnown`, when given.
  */
 export function heldOf(inputs: {
+	earlierRound?: number;
 	groups: string[];
 	uncounted?: string[];
 	[results: `${string}Results`]: Settled<Member>[];
@@ -221,6 +230,7 @@ export function heldOf(inputs: {
 		...heldIn(
 			inputs[`${g}Results`] ?? [],
 			inputs[`${g}Names`] ?? [],
+			inputs.earlierRound,
 			inputs[`${g}Known`],
 		),
 	}));
@@ -258,6 +268,8 @@ type Args = {
 	delivered: number;
 	/** The findings the previous round upheld, which `answers` and the verdict's declines name. */
 	earlier?: Held[];
+	/** The previous round's number, none in the first round. */
+	earlierRound?: number;
 	/** The fix seat's answers to the `earlier` findings; one that names none is ignored. */
 	answers?: Answer[];
 	/** The findings the previous round's tally held for the owner. */
@@ -270,7 +282,7 @@ type Args = {
 const reasonOf = (upheld: Held[], owner: Owed[]) =>
 	[
 		upheld.length &&
-			`${upheld.length} upheld: ${upheld.map((f) => `${f.lens}/${f.id}`).join(", ")}`,
+			`${upheld.length} upheld: ${upheld.map((f) => f.id).join(", ")}`,
 		owner.length &&
 			`needs the owner: ${owner.map((o) => o.finding).join(", ")}`,
 	]
@@ -292,9 +304,6 @@ const NO_REVIEW = "no lens that counts delivered a review";
 const CONSOLIDATOR = "consolidator";
 
 type Criterion = ValueOf<typeof Verdict>["criteria"][number];
-
-/** The `<lens>/<id>` of `finding`. */
-const keyOf = (finding: Held) => `${finding.lens}/${finding.id}`;
 
 type Answer = ValueOf<typeof FixAnswers>[number];
 
@@ -327,21 +336,21 @@ const declinesOf = (
 			};
 		});
 
-/** Whether `criterion` names, as showing it, a finding of `shows`, the keys of the findings upheld or held for the owner. */
+/** Whether `criterion` names, as showing it, a finding of `shows`, the ids of the findings upheld or held for the owner. */
 const isShown = (criterion: Criterion, shows: ReadonlySet<string>) =>
 	criterion.shownBy.some((id) => shows.has(id));
 
-/** Each criterion of `verdict` ruled not met and shown by no upheld finding nor one held for the owner, as a finding of the consolidator citing the spec, its id behind `prefix`. */
+/** Each criterion of `verdict` ruled not met and shown by no upheld finding nor one held for the owner, as a finding of the consolidator in `round` citing the spec. */
 const unmetOf = (
 	verdict: ValueOf<typeof Verdict>,
 	shows: ReadonlySet<string>,
-	prefix: string,
+	round: number,
 ): Held[] =>
 	verdict.criteria
 		.filter((c) => c.state === "not met" && !isShown(c, shows))
 		.map((c) => ({
 			lens: CONSOLIDATOR,
-			id: prefix + c.id,
+			id: concertId(CONSOLIDATOR, c.id, round),
 			where: `spec ${c.id}`,
 			issue: c.evidence,
 			cites: `spec ${c.id}`,
@@ -351,13 +360,13 @@ const unmetOf = (
 const upheldItems = (upheld: Held[]): string[] =>
 	upheld.map(
 		(f) =>
-			`- **${f.lens}/${f.id}** at \`${f.where}\`: ${f.issue}\n  - Cites: ${f.cites}${f.why ? `\n  - Why: ${f.why}` : ""}`,
+			`- **${f.id}** at \`${f.where}\`: ${f.issue}\n  - Cites: ${f.cites}${f.why ? `\n  - Why: ${f.why}` : ""}`,
 	);
 
 /** Each of `held` that `verdict` merges into an upheld finding, as a list item: its issue at its `where`, and the finding it duplicates. */
 const duplicateItems = (held: Held[], verdict: ValueOf<typeof Verdict>) =>
 	verdict.duplicates.flatMap(({ finding, of }) => {
-		const f = held.find((h) => keyOf(h) === finding);
+		const f = held.find((h) => h.id === finding);
 		return f
 			? [
 					`- **${finding}** at \`${f.where}\`: ${f.issue}\n  - Duplicate of: ${of}`,
@@ -381,7 +390,7 @@ type Review = {
 	upheld: Held[];
 	held: Held[];
 	verdict: ValueOf<typeof Verdict>;
-	/** The keys of the findings upheld or held for the owner, which show a criterion. */
+	/** The ids of the findings upheld or held for the owner, which show a criterion. */
 	shows: ReadonlySet<string>;
 	declines: Decline[];
 	owner: Owed[];
@@ -477,10 +486,10 @@ function settled(
 	return tally;
 }
 
-/** The `earlier` finding of each of `declines` the consolidator rejects: it stands again under its earlier key, its why the rejection's. */
+/** The `earlier` finding of each of `declines` the consolidator rejects: it stands again under its earlier id, its why the rejection's. */
 const revivedOf = (declines: Decline[], earlier: Held[]): Held[] =>
 	declines.flatMap((d) => {
-		const f = earlier.find((e) => keyOf(e) === d.finding);
+		const f = earlier.find((e) => e.id === d.finding);
 		return !d.accepted && f
 			? [{ ...f, why: `Decline rejected: ${d.why}` }]
 			: [];
@@ -492,33 +501,31 @@ function standingOf(
 	verdict: ValueOf<typeof Verdict>,
 	revived: Held[],
 ): Held[] {
-	const revivedKeys = revived.map(keyOf);
-	const merged = (key: string) =>
+	const revivedIds = revived.map((f) => f.id);
+	const merged = (id: string) =>
 		verdict.duplicates.some(
 			(d) =>
-				d.finding === key &&
-				(verdict.upholds.includes(d.of) || revivedKeys.includes(d.of)),
+				d.finding === id &&
+				(verdict.upholds.includes(d.of) || revivedIds.includes(d.of)),
 		);
 	return [
 		...revived,
-		...held.filter((f) => {
-			const key = keyOf(f);
-			return verdict.upholds.includes(key) && !merged(key);
-		}),
+		...held.filter((f) => verdict.upholds.includes(f.id) && !merged(f.id)),
 	];
 }
 
 /**
  * The review round's tally: the lane and session it carries, the findings upheld, and the findings held for the owner.
+ * - `round` is one past `earlierRound`, 1 without it. Every finding is named by its concert id.
  * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
- * - With one, those held findings whose `<lens>/<id>` its `upholds` names, less each that `duplicates` merges into an
+ * - With one, those held findings whose id its `upholds` names, less each that `duplicates` merges into an
  *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
- *   rendered from it, the `verdict` itself and the criteria it rules not checked as `unchecked`, which never reject. Its ids take the round's prefix, as the held findings' do.
- * - A finding is never dropped for its key: the consolidator alone rules on a decline and on a re-raise.
+ *   rendered from it, the `verdict` itself and the criteria it rules not checked as `unchecked`, which never reject. A criterion's finding is the consolidator's, under its concert id in `round`.
+ * - A finding is never dropped for its id: the consolidator alone rules on a decline and on a re-raise.
  * - Each finding `answers` has declined that the verdict rejects or rules nothing on, or that has no verdict, upholds
- *   the `earlier` finding under its earlier key; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once.
+ *   the `earlier` finding under its earlier id; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once.
  * - Given `ruled` with no ruling in it, every held finding stands, the `verdict` has no criteria and `unchecked` is empty.
- * - An answer whose `finding` is no key of `earlier` is ignored.
+ * - An answer whose `finding` is no id of `earlier` is ignored.
  * - Each finding is answered once, by the first answer `answers` gives it.
  * - A revived finding's `why` is the consolidator's reason for rejecting its decline.
  * - `owner` is `owed` and each finding `answers` gives out-of-reach, once. The `review` lists them under
@@ -541,6 +548,7 @@ export function tallyOf(
 		brief,
 		delivered,
 		earlier,
+		earlierRound,
 		answers = [],
 		owed = [],
 		excused = [],
@@ -552,7 +560,7 @@ export function tallyOf(
 	const previous = earlier ?? [];
 	const known = answers.filter(
 		(a, i) =>
-			previous.some((f) => keyOf(f) === a.finding) &&
+			previous.some((f) => f.id === a.finding) &&
 			answers.findIndex((o) => o.finding === a.finding) === i,
 	);
 	const declines = declinesOf(known, verdict?.declines);
@@ -561,12 +569,13 @@ export function tallyOf(
 		? standingOf(held, verdict, revived)
 		: [...revived, ...held];
 	const owner = ownerOf(owed, known);
-	const shows = new Set([...stands.map(keyOf), ...owner.map((o) => o.finding)]);
+	const shows = new Set([
+		...stands.map((f) => f.id),
+		...owner.map((o) => o.finding),
+	]);
+	const round = roundAfter(earlierRound);
 	const upheld = verdict
-		? [
-				...stands,
-				...unmetOf(verdict, shows, roundPrefix(earlier, owed, excused)),
-			]
+		? [...stands, ...unmetOf(verdict, shows, round)]
 		: stands;
 	const shown = verdict ?? (ruled && NO_CRITERIA);
 	const tally = {
@@ -584,6 +593,7 @@ export function tallyOf(
 		...(brief && { brief }),
 		...(tier && { tier }),
 		delivered,
+		round,
 		owner,
 		excused: [
 			...excused,

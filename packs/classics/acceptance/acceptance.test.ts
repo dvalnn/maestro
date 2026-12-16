@@ -16,14 +16,8 @@ import {
 import type { CodeContext } from "@maestro/sdk";
 import * as stdlib from "@maestro/sdk/stdlib";
 import { buildIr, stubConcert } from "@maestro/testkit";
-import {
-	briefOf,
-	heldOf,
-	roundOf,
-	specOf,
-	tallyOf,
-	toMarkdown,
-} from "../src/code";
+import * as classicsCode from "../src/code";
+import { briefOf, specOf, toMarkdown } from "../src/code";
 import CHECKLIST from "../src/prompts/checklist.md" with { type: "text" };
 import { buildThenRepair } from "../src/repair";
 import { CHECKLISTS, panelReview } from "../src/review";
@@ -61,16 +55,16 @@ const RUNTIME = { harness: "stub", model: "none" };
 /** The pack's source tree, laid out as its bundle is. */
 const PACK = join(import.meta.dir, "..");
 const ROOTS: Roots = { user: "/nonexistent", packs: { classics: PACK } };
+const {
+	matchesAny: _matchesAny,
+	sectionOf: _sectionOf,
+	...classicsWorkers
+} = classicsCode;
 const CODE: Readonly<
 	Record<string, (inputs: never, context: CodeContext) => unknown>
 > = {
 	...stdlib,
-	toMarkdown,
-	specOf,
-	briefOf,
-	heldOf,
-	roundOf,
-	tallyOf,
+	...classicsWorkers,
 };
 const POLL_MS = 20;
 
@@ -208,13 +202,15 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 		outcome: "ok",
 		report,
 		rulings: [
-			{ id: "F1", holds: true, why: "the code shows it" },
-			{ id: "F2", holds: false, why: "the code refutes it" },
+			{ id: "correctness/F1", holds: true, why: "the code shows it" },
+			{ id: "correctness/F2", holds: false, why: "the code refutes it" },
 		],
 	});
 	const prompts: string[] = [];
 	const lensTasks: string[] = [];
+	const skepticTasks: string[] = [];
 	const reviewer = stubHarness((req) => {
+		if (req.runtime.model === SKEPTIC) skepticTasks.push(req.prompt);
 		if (req.instance === "panel/consolidator") prompts.push(req.prompt);
 		if (req.instance === "panel/lenses[correctness]/lens")
 			lensTasks.push(req.prompt);
@@ -227,7 +223,7 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	const ir = buildIr(
 		panelReview,
 		{ request: TASKS.t1.request, change: lane },
-		{ toMarkdown, heldOf, roundOf, tallyOf },
+		classicsWorkers,
 	);
 	const run = await stubConcert(ir, {
 		hosts: [repoHost({ harnesses: [reviewer] })],
@@ -247,8 +243,12 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	const [lensTask] = lensTasks;
 	for (const text of [CHECKLISTS.correctness, CHECKLIST])
 		expect(lensTask).toContain(text.trim());
+	const [skepticTask] = skepticTasks;
+	expect(skepticTask).toMatch(/^(?:- | {2})id: correctness\/F1$/m);
+	expect(skepticTask).toMatch(/^(?:- | {2})id: correctness\/F2$/m);
 	const [task] = prompts;
 	expect(task).toContain("## findings");
+	expect(task).toMatch(/^(?:- | {2})id: correctness\/F1$/m);
 	expect(task).toContain("lens: correctness");
 	expect(task).toContain("why: the code shows it");
 	expect(task).not.toContain("overturned issue");

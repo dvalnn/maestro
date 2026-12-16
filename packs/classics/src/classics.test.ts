@@ -29,11 +29,11 @@ import { pack } from "../../../scripts/pack";
 import { BASE, git, PROFILES, profilesOn, setup } from "../acceptance/setup";
 import {
 	briefOf,
+	concertOf,
 	copyMarkdown,
 	heldOf,
 	type Member,
 	resultOf,
-	roundOf,
 	specOf,
 	tallyOf,
 	tieredOf,
@@ -466,7 +466,7 @@ describe("panel_review", () => {
 		expect(code).toBe(0);
 		const { plan } = JSON.parse(out);
 		expect(plan.bounds).toMatchObject({
-			instances: { exact: 22 },
+			instances: { exact: 24 },
 			counts: { "repo.agent": { exact: 7 } },
 		});
 		const profileOf = (id: string) =>
@@ -485,7 +485,7 @@ describe("panel_review", () => {
 		]);
 		expect(code).toBe(0);
 		const { plan } = JSON.parse(out);
-		expect(plan.bounds).toMatchObject({ instances: { exact: 23 } });
+		expect(plan.bounds).toMatchObject({ instances: { exact: 25 } });
 		expect(
 			plan.ir.nodes.filter((n: { kind: string }) => n.kind === "repo.commits"),
 		).toEqual([
@@ -540,12 +540,15 @@ describe("panel_review", () => {
 		for (const line of [
 			'subgraph gn2["lenses"]',
 			'n2[["parMap<br/>correctness, spec, tests"]]',
-			'n8["heldOf<br/>code"]',
-			'n2 ==>|"collect"| n8',
-			'n7(["skeptic<br/>repo.agent"])',
-			'f6 -.->|"when value, else skip"| j7',
-			'f4 -.->|"after, tolerates rejected"| j7',
+			'n9["heldOf<br/>code"]',
+			'n2 ==>|"collect"| n9',
+			'n7["concert<br/>code concertOf"]',
+			'f4 -->|"findings"| j7',
 			"j7 --> n7",
+			'n8(["skeptic<br/>repo.agent"])',
+			'f6 -.->|"when value, else skip"| j8',
+			'f7 -->|"findings"| j8',
+			"j8 --> n8",
 		])
 			expect(out).toContain(`  ${line}\n`);
 	});
@@ -574,7 +577,7 @@ describe("panel", () => {
 				{ params: { lenses: LENSES, ...params } },
 			);
 		});
-		return buildIr(root, {}, { heldOf, pick, roundOf, tallyOf, toMarkdown });
+		return buildIr(root, {}, { concertOf, heldOf, pick, tallyOf, toMarkdown });
 	}
 	const ids = (ir: Ir) => ir.nodes.map((n) => n.id);
 	const agents = (ir: Ir, tail: string) =>
@@ -617,6 +620,7 @@ describe("panel", () => {
 		expect(table(bare)).not.toContain(prompt);
 		const ir = panelIr({}, () => ({
 			earlier: literal([], List(Upheld)),
+			earlierRound: 1,
 			brief: literal({ summary: "s", gaps: [] }, Brief),
 		}));
 		expect(relays(ir, "panel/lenses/lens")).toEqual(["upheld", "builder"]);
@@ -730,6 +734,18 @@ describe("panel", () => {
 		expect(() => panelIr({ consolidate: false })).toThrow(
 			"classics.panel needs a session or consolidate",
 		);
+	});
+
+	test("earlier fed without earlierRound, or earlierRound without earlier, is refused", () => {
+		for (const fed of [
+			() => ({ earlier: literal([], List(Upheld)) }),
+			() => ({ earlierRound: 1 }),
+		])
+			expect(() => panelIr({}, fed)).toThrow(
+				expect.objectContaining({
+					diagnostic: expect.objectContaining({ code: "TYPE.ports" }),
+				}),
+			);
 	});
 });
 
@@ -968,7 +984,7 @@ export const performed = composition("${name}", { examples: [{}] }, () => {
 	const spec = ${fed.spec ?? SPEC};
 	const earlier = ${fed.earlier ?? "undefined"};
 	const names = ${fed.names ? "code(named, { in: {}, out: { names: List(Text()) } }).out.names" : "undefined"};
-	return use(panel, { change, spec, session: b.out.session, ...(earlier && { earlier }), ...(names && { names }) }, { params: { consolidate: false } });
+	return use(panel, { change, spec, session: b.out.session, ...(earlier && { earlier, earlierRound: 1 }), ...(names && { names }) }, { params: { consolidate: false } });
 });
 `,
 	);
@@ -1116,9 +1132,9 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 					{ node: "fix_until_clean/fixes", port: from },
 				]);
 		expect(feeding("consolidate/consolidator", "answers")).toHaveLength(1);
-		// The round node numbers ids past every earlier key, owed ones included.
-		expect(feeding("roundOf", "owed")).toMatchObject([
-			{ node: "fix_until_clean/fixes", port: "owner" },
+		// The held node numbers its round past the last.
+		expect(feeding("heldOf", "earlierRound")).toMatchObject([
+			{ node: "fix_until_clean/fixes", port: "round" },
 		]);
 	});
 
@@ -1141,6 +1157,7 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		const { out } = await maestro(["ls", id]);
 		return {
 			code,
+			id,
 			fixes: out.split("\n").filter((l) => /fixes\[\d+\]\/fix /.test(l)),
 		};
 	}
@@ -1165,6 +1182,45 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		const ran = await fixes(Object.fromEntries(rounds));
 		expect(ran.code).toBe(3);
 		expect(ran.fixes).toHaveLength(3);
+	});
+
+	test("a review advances the round after a rejected decline carries only the original finding", async () => {
+		const ran = await fixes({
+			"fix_until_clean/tiered_review/lens/lens/findings.json": [F1],
+			"fix_until_clean/tiered_review/lens/lens/verdict": "rejected F1",
+			"fix_until_clean/fixes[0]/fix/answers.json": [
+				{ finding: "lens/F1", answer: "declined", why: "not a bug" },
+			],
+			"fix_until_clean/fixes[1]/tiered_review/lens[lens]/lens/findings.json": [
+				F1,
+			],
+			"fix_until_clean/fixes[1]/tiered_review/lens[lens]/lens/verdict":
+				"rejected F1",
+		});
+		const tally = async (step: number) => {
+			const { out, code } = await maestro([
+				"ls",
+				ran.id,
+				`fix_until_clean/fixes[${step}]/tiered_review/upheld`,
+				"--json",
+			]);
+			expect(code).toBe(0);
+			return JSON.parse(out).outputs;
+		};
+		expect(await tally(1)).toMatchObject({ upheld: [{ id: "lens/R3-F1" }] });
+		expect(await tally(0)).toMatchObject({ upheld: [{ id: "lens/F1" }] });
+		const prompt = await maestro([
+			"art",
+			"show",
+			ran.id,
+			"fix_until_clean/fixes[1]/fix",
+			"staged/prompt.md",
+		]);
+		expect(prompt.code).toBe(0);
+		const upheld = prompt.out
+			.split(/^## /m)
+			.find((section) => section.startsWith("upheld\n"));
+		expect(upheld).toMatch(/^(?:- | {2})id: lens\/F1$/m);
 	});
 
 	test("stops after the round whose fix answers out-of-reach to the only finding upheld", async () => {
@@ -1399,11 +1455,15 @@ const finding = (id: string) => ({
 });
 const [F1, F2, F3] = [finding("F1"), finding("F2"), finding("F3")];
 const found = [F1, F2, F3];
+/** A correctness skeptic's rulings on `found`, by concert id, holding the lens's ids in `holds`. */
 const rulings = (...holds: string[]) =>
-	found.map(({ id }) => ({ id, holds: holds.includes(id), why: `why ${id}` }));
+	found.map(({ id }) => ({
+		id: `correctness/${id}`,
+		holds: holds.includes(id),
+		why: `why ${id}`,
+	}));
 const ok = <T>(value: T): Settled<T> => ({ outcome: "ok", value });
-const idsOf = (held: { lens: string; id: string }[]) =>
-	held.map((f) => `${f.lens}/${f.id}`);
+const idsOf = (held: { id: string }[]) => held.map((f) => f.id);
 
 test("briefOf gives the report's summary and gaps, no gaps when it left them out", () => {
 	expect(
@@ -1450,7 +1510,7 @@ describe("specOf", () => {
 
 test("resultOf rejects with the changeset and the upheld findings while any is upheld or no lens delivered", () => {
 	const changeset = { path: "out", hash: "h" } as never;
-	const upheld = [{ ...F1, lens: "correctness" }];
+	const upheld = [{ ...F1, id: "correctness/F1", lens: "correctness" }];
 	const owner = [{ finding: "spec/F2", needs: "the owner's ruling" }];
 	expect<unknown>(
 		resultOf({ changeset, upheld: [], owner: [], delivered: 1 }),
@@ -1481,8 +1541,13 @@ describe("heldOf", () => {
 		known?: string[];
 	};
 	/** `heldOf` over `groups`, in the order given, those in `uncounted` not counting toward `delivered`. */
-	const held = (groups: Record<string, Group>, uncounted?: string[]) =>
+	const held = (
+		groups: Record<string, Group>,
+		uncounted?: string[],
+		earlierRound?: number,
+	) =>
 		heldOf({
+			earlierRound,
 			groups: Object.keys(groups),
 			...(uncounted && { uncounted }),
 			...Object.fromEntries(
@@ -1506,49 +1571,31 @@ describe("heldOf", () => {
 		expect(kept.every((f) => f.why === undefined)).toBe(true);
 	});
 
-	test("prefixes each id with its round, one past the highest earlier id's, a plain id being round 1", () => {
-		const lenses = (
-			upheld?: { id: string }[],
-			owed: string[] = [],
-			excused: string[] = [],
-		) =>
+	test("holds each finding under its concert id, behind the round's prefix from the round after round 1", () => {
+		const lenses = (earlierRound?: number, ruled = "correctness/F2") =>
 			idsOf(
-				roundOf({
-					held: held({
+				held(
+					{
 						lenses: {
 							results: [
 								ok({
 									lens: { findings: found },
-									skeptic: { rulings: rulings("F2") },
+									skeptic: { rulings: [{ id: ruled, holds: true, why: "w" }] },
 								}),
 								rejected({ findings: [F1] }),
 							],
 							names: ["correctness", "spec"],
 						},
-					}).held,
-					...(upheld && {
-						upheld: upheld.map((f) => ({ ...F1, ...f, lens: "correctness" })),
-					}),
-					owed: owed.map((finding) => ({ finding, needs: "a ruling" })),
-					excused: excused.map((finding) => ({
-						finding,
-						why: "the spec says so",
-					})),
-				}).held,
+					},
+					undefined,
+					earlierRound,
+				).held,
 			);
 		expect(lenses()).toEqual(["correctness/F2", "spec/F1"]);
-		for (const [earlier, owed, excused, round] of [
-			[[], [], [], 2],
-			[[{ id: "F1" }], [], [], 2],
-			[[{ id: "F1" }, { id: "R2-F3" }], [], [], 3],
-			// An owed or excused key from round 2 keeps round 3's ids apart from it.
-			[[{ id: "F1" }], ["correctness/R2-F1"], [], 3],
-			[[{ id: "F1" }], [], ["correctness/R2-F1"], 3],
-		] as const)
-			expect(lenses([...earlier], [...owed], [...excused])).toEqual([
-				`correctness/R${round}-F2`,
-				`spec/R${round}-F1`,
-			]);
+		expect(lenses(2, "correctness/R3-F2")).toEqual([
+			"correctness/R3-F2",
+			"spec/R3-F1",
+		]);
 	});
 
 	test("holds the findings its skeptic's rulings hold, each with that why", () => {
@@ -1559,8 +1606,8 @@ describe("heldOf", () => {
 			}),
 		]);
 		expect(kept).toEqual([
-			{ ...F2, lens: "correctness", why: "why F2" },
-			{ ...F3, lens: "correctness", why: "why F3" },
+			{ ...F2, id: "correctness/F2", lens: "correctness", why: "why F2" },
+			{ ...F3, id: "correctness/F3", lens: "correctness", why: "why F3" },
 		]);
 	});
 
@@ -1652,7 +1699,11 @@ describe("heldOf", () => {
 
 describe("tallyOf", () => {
 	const carried = { lane: "c.gate", session: "c.build", delivered: 1 };
-	const heldAll = found.map((f) => ({ ...f, lens: "correctness" }));
+	const heldAll = found.map((f) => ({
+		...f,
+		id: `correctness/${f.id}`,
+		lens: "correctness",
+	}));
 	const verdict = (...upholds: string[]) => ({
 		criteria: [],
 		upholds,
@@ -1662,10 +1713,16 @@ describe("tallyOf", () => {
 	const ctx = () => ({ scratch: mkdtempSync(join(root, "tally-")) }) as never;
 
 	test("upholds every held finding when there is no verdict, and rejects naming them", () => {
-		expect<unknown>(tallyOf({ ...carried, held: heldAll }, ctx())).toEqual(
+		const held = [
+			{ ...F1, id: "correctness/F1", lens: "correctness" },
+			{ ...F2, id: "correctness/F2", lens: "correctness" },
+			{ ...F3, id: "correctness/F3", lens: "correctness" },
+		];
+		expect<unknown>(tallyOf({ ...carried, held }, ctx())).toEqual(
 			reject("3 upheld: correctness/F1, correctness/F2, correctness/F3", {
 				...carried,
-				upheld: heldAll,
+				upheld: held,
+				round: 1,
 				owner: [],
 				excused: [],
 				fixable: true,
@@ -1674,6 +1731,7 @@ describe("tallyOf", () => {
 		expect(tallyOf({ ...carried, held: [] }, ctx())).toEqual({
 			...carried,
 			upheld: [],
+			round: 1,
 			owner: [],
 			excused: [],
 			fixable: false,
@@ -1691,7 +1749,9 @@ describe("tallyOf", () => {
 		);
 		expect(out).toMatchObject({
 			outcome: "rejected",
-			outputs: { upheld: [{ ...F2, lens: "correctness" }] },
+			outputs: {
+				upheld: [{ ...F2, id: "correctness/F2", lens: "correctness" }],
+			},
 		});
 	});
 
@@ -1704,7 +1764,11 @@ describe("tallyOf", () => {
 			const out = tallyOf(
 				{
 					...carried,
-					held: held.map((id) => ({ ...F1, id, lens: "correctness" })),
+					held: held.map((id) => ({
+						...F1,
+						id: `correctness/${id}`,
+						lens: "correctness",
+					})),
 					verdict: {
 						criteria: [
 							{
@@ -1723,7 +1787,7 @@ describe("tallyOf", () => {
 			);
 			expect(out).toMatchObject({
 				outcome: "rejected",
-				outputs: { upheld: [{ lens: "consolidator", id: "C1" }] },
+				outputs: { upheld: [{ lens: "consolidator", id: "consolidator/C1" }] },
 			});
 		},
 	);
@@ -1822,8 +1886,8 @@ describe("tallyOf", () => {
 			},
 		];
 		const held = [
-			{ ...F2, lens: "correctness", why: "reproduced" },
-			{ ...F2, id: "F7", lens: "standards" },
+			{ ...F2, id: "correctness/F2", lens: "correctness", why: "reproduced" },
+			{ ...F2, id: "standards/F7", lens: "standards" },
 		];
 		const ruling = {
 			criteria,
@@ -1850,14 +1914,14 @@ describe("tallyOf", () => {
 				held[0],
 				{
 					lens: "consolidator",
-					id: "C1",
+					id: "consolidator/C1",
 					where: "spec C1",
 					issue: "--json prints nothing",
 					cites: "spec C1",
 				},
 				{
 					lens: "consolidator",
-					id: "C4",
+					id: "consolidator/C4",
 					where: "spec C4",
 					issue: "exit code wrong",
 					cites: "spec C4",
@@ -1925,6 +1989,7 @@ describe("tallyOf", () => {
 				verdict: verdict(),
 				unchecked: [],
 				delivered: 0,
+				round: 1,
 				owner: [],
 				excused: [],
 				fixable: true,
@@ -1942,6 +2007,7 @@ describe("tallyOf", () => {
 			...carried,
 			upheld: [],
 			brief,
+			round: 1,
 			owner: [],
 			excused: [],
 			fixable: false,
@@ -1953,7 +2019,7 @@ describe("tallyOf", () => {
 	});
 
 	const earlierOf = (...ids: string[]) =>
-		ids.map((id) => ({ ...F1, id, lens: "correctness" }));
+		ids.map((id) => ({ ...F1, id: `correctness/${id}`, lens: "correctness" }));
 	const answer = (finding: string, kind: string, why: string) => ({
 		finding,
 		answer: kind as "fixed",
@@ -1986,6 +2052,7 @@ describe("tallyOf", () => {
 			{
 				...carried,
 				earlier: earlierOf("F1", "F2", "F3", "F5", "F6", "F7", "F8"),
+				earlierRound: 1,
 				// Round 2: F2's and F1's re-raises number from F1 again.
 				held: earlierOf("R2-F1", "R2-F2", "R2-F3"),
 				owed: [{ finding: "correctness/F7", needs: "a tool the run lacks" }],
@@ -2026,7 +2093,11 @@ describe("tallyOf", () => {
 		expect(out.reason).toBe(
 			"3 upheld: correctness/F2, correctness/F6, correctness/R2-F1; needs the owner: correctness/F7, correctness/F3",
 		);
-		expect(out.outputs.upheld.map((f) => f.id)).toEqual(["F2", "F6", "R2-F1"]);
+		expect(out.outputs.upheld.map((f) => f.id)).toEqual([
+			"correctness/F2",
+			"correctness/F6",
+			"correctness/R2-F1",
+		]);
 		expect(out.outputs.fixable).toBe(true);
 		expect(out.outputs.owner.map((o) => o.finding)).toEqual([
 			"correctness/F7",
@@ -2101,6 +2172,7 @@ describe("tallyOf", () => {
 		const base = {
 			...carried,
 			earlier: earlierOf("F1"),
+			earlierRound: 1,
 			answers: [answer("correctness/F1", "out-of-reach", "a ruling")],
 		};
 		const unmet = {
@@ -2119,8 +2191,8 @@ describe("tallyOf", () => {
 		) as Settled;
 		expect(bug.outputs).toMatchObject({
 			upheld: [
-				{ lens: "correctness", id: "R2-F1" },
-				{ lens: "consolidator", id: "R2-C1" },
+				{ lens: "correctness", id: "correctness/R2-F1" },
+				{ lens: "consolidator", id: "consolidator/R2-C1" },
 			],
 			owner: [{ finding: "correctness/F1" }],
 			fixable: true,
@@ -2159,7 +2231,7 @@ describe("moves", () => {
 			patches: { artifact: changes, hint: "patches" },
 			spec: { artifact: changes, hint: "spec" },
 		};
-		challenge(found, { change: found.out.lane, attached });
+		challenge(found, { lens: "lens", change: found.out.lane, attached });
 		const upheld = tally(
 			reviewReads({ change: found.out.lane, spec: changes }),
 			{},
@@ -2169,7 +2241,7 @@ describe("moves", () => {
 	});
 	let ir: ReturnType<typeof buildIr>;
 	beforeAll(() => {
-		ir = buildIr(moved, {}, { heldOf, roundOf, tallyOf });
+		ir = buildIr(moved, {}, { concertOf, heldOf, tallyOf });
 	});
 	const wired = (from: string, port: string, to: string, into = port) =>
 		ir.edges.some(
@@ -2181,9 +2253,10 @@ describe("moves", () => {
 				e.to.port === into,
 		);
 
-	test("challenge guards the skeptic on its lens's ok and relays the lens's findings", () => {
+	test("challenge guards the skeptic on its lens's ok and relays the lens's findings under their concert ids", () => {
 		expect(wired("lens", "ok", "lens_not", "value")).toBe(true);
-		expect(wired("lens", "findings", "skeptic")).toBe(true);
+		expect(wired("lens", "findings", "concert")).toBe(true);
+		expect(wired("concert", "findings", "skeptic")).toBe(true);
 	});
 
 	test("fix extends the tally's lane in its session and relays what it upheld", () => {
@@ -2466,7 +2539,7 @@ describe("tiered_review", () => {
 		return buildIr(
 			root,
 			{},
-			{ heldOf, roundOf, tallyOf, tieredOf, toMarkdown },
+			{ concertOf, heldOf, tallyOf, tieredOf, toMarkdown },
 		);
 	}
 	const node = (ir: Ir, id: string) => ir.nodes.find((n) => n.id === id);
@@ -2582,7 +2655,10 @@ describe("tiered_review", () => {
 		const bare = tieredIr();
 		expect(leads(bare).behaviour).not.toContain(AGAIN.slice(0, 40));
 		expect(relays(bare)).toEqual(SEATS.map(() => undefined));
-		const again = tieredIr({}, () => ({ earlier: literal([], List(Upheld)) }));
+		const again = tieredIr({}, () => ({
+			earlier: literal([], List(Upheld)),
+			earlierRound: 1,
+		}));
 		const { behaviour, standards } = leads(again);
 		expect(
 			[behaviour, standards].filter((lead) => !lead?.startsWith(AGAIN)),
@@ -2737,6 +2813,7 @@ describe("review_change", () => {
 		expect(tally.outputs).toMatchObject({
 			verdict: { criteria: [] },
 			unchecked: [],
+			upheld: [{ id: "lens/F1" }],
 		});
 	});
 
@@ -2985,7 +3062,7 @@ describe("recipes", () => {
 		);
 		const id = /^concert +(\S+)/m.exec(ran.err)?.[1] ?? "";
 		const { out } = await maestro(["ls", id]);
-		return { ...ran, ls: out };
+		return { ...ran, id, ls: out };
 	}
 
 	/** The scripted outputs of the lens at `node`, which raises `F1` and rejects. */
@@ -3017,6 +3094,35 @@ describe("recipes", () => {
 				);
 		},
 	);
+
+	test("fix_ladder: the strong seat's panel is round 3, and its skeptic rules on that round's concert ids", async () => {
+		const ran = await performed("fix_ladder", "fixLadder", {
+			...raised("cheap/tiered_review/lens/lens"),
+			...raised("cheap/fixes/tiered_review/lens/lens"),
+			...raised("again/lenses[correctness]/lens"),
+			"again/lenses[correctness]/skeptic/rulings.json": [
+				{ id: "correctness/R3-F1", holds: true, why: "holds" },
+			],
+			"again/consolidator/verdict.json": {
+				criteria: [],
+				upholds: ["correctness/R3-F1"],
+				duplicates: [],
+				declines: [],
+			},
+		});
+		expect(rows(ran.ls, "again/upheld")[0]).toContain(
+			"1 upheld: correctness/R3-F1",
+		);
+		const prompt = await maestro([
+			"art",
+			"show",
+			ran.id,
+			"again/lenses[correctness]/skeptic",
+			"staged/prompt.md",
+		]);
+		expect(prompt.code).toBe(0);
+		expect(prompt.out).toMatch(/^(?:- | {2})id: correctness\/R3-F1$/m);
+	});
 
 	test.each([
 		[
@@ -3063,7 +3169,7 @@ describe("recipes", () => {
 						...Object.entries(raised(`${f}_lenses/lens`)),
 						[
 							`${f}_lenses/skeptic/rulings.json`,
-							[{ id: "F1", holds: true, why: "holds" }],
+							[{ id: `${f}/F1`, holds: true, why: "holds" }],
 						],
 					]),
 				),
@@ -3082,7 +3188,13 @@ describe("recipes", () => {
 			...Object.fromEntries(
 				["a", "b", "c"].map((v) => [
 					`lenses[correctness]/voters[${v}]/skeptic/rulings.json`,
-					[{ id: "F1", holds: holders.includes(v), why: "vote" }],
+					[
+						{
+							id: "correctness/F1",
+							holds: holders.includes(v),
+							why: "vote",
+						},
+					],
 				]),
 			),
 		});

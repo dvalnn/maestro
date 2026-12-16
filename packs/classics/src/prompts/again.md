@@ -9,5 +9,5 @@ Each finding under `## upheld` has an answer:
   consolidator accepts none.
 - Anything under `## owed` or `## excused`: do not raise it again.
 
-Rule first on each of the findings under `## upheld`. Then rule on the change as in any round. Number your findings from
-`F1`, as always.
+Rule first on each of the findings under `## upheld`, which name each finding by its id across the concert. Then rule on
+the change as in any round. Number your own findings from `F1`, as always.

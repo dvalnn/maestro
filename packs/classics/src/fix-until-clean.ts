@@ -42,7 +42,9 @@ export const fixUntilClean = composition(
 			from: typeof lane,
 			carried: typeof session,
 			given: typeof brief,
-			before?: Pick<Reads, "earlier" | "answers" | "owed" | "excused">,
+			before?: Required<
+				Pick<Reads, "earlier" | "answers" | "owed" | "excused">
+			>,
 		) => {
 			const green = use(
 				repairUntilGreen,
@@ -54,7 +56,19 @@ export const fixUntilClean = composition(
 			).out.lane;
 			return use(
 				tieredReview,
-				{ change: green, spec, session: carried, brief: given, ...before },
+				{
+					change: green,
+					spec,
+					session: carried,
+					brief: given,
+					...(before && {
+						earlier: before.earlier.upheld,
+						earlierRound: before.earlier.round,
+						answers: before.answers,
+						owed: before.owed,
+						excused: before.excused,
+					}),
+				},
 				{ params: { gated: true, ...(grounds !== undefined && { grounds }) } },
 			);
 		};
@@ -68,7 +82,7 @@ export const fixUntilClean = composition(
 					label: "brief",
 				}).out;
 				return gateAndReview(fixed.out.lane, fixed.out.session, next, {
-					earlier: s.out.upheld,
+					earlier: { upheld: s.out.upheld, round: s.out.round },
 					answers: fixed.out.answers,
 					owed: s.out.owner,
 					excused: s.out.excused,

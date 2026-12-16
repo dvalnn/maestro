@@ -30,7 +30,7 @@ const FINDING = {
 	}),
 };
 
-/** A defect a lens found, numbered `F1` on per lens; `cites` names the guideline it breaks, and every finding rejects the lens. */
+/** A defect a lens found, numbered `F1` on per lens and round; `cites` names the guideline it breaks, and every finding rejects the lens. */
 export const Finding = Struct(FINDING);
 
 /** What a lens found, none when its work is clean. */
@@ -67,7 +67,7 @@ export const Overrules = List(Overrule);
 
 /** A fix seat's answer to one upheld finding. */
 export const FixAnswer = Struct({
-	finding: Text({ description: "the finding, as <lens>/<id> under ## upheld" }),
+	finding: Text({ description: "the finding's id under ## upheld" }),
 	answer: Enum(["fixed", "declined", "out-of-reach"]),
 	why: Text({
 		description:
@@ -84,10 +84,16 @@ export const Owed = Struct({ finding: Text(), needs: Text() });
 /** A finding whose decline a consolidator accepted, and its why. */
 export const Excused = Struct({ finding: Text(), why: Text() });
 
-/** A skeptic's ruling on each finding of its lens, by the finding's id. */
-export const Rulings = List(Struct({ id: Text(), holds: Bool(), why: Text() }));
+/** A skeptic's ruling on each finding of its lens, by the finding's concert id. */
+export const Rulings = List(
+	Struct({
+		id: Text({ description: "the finding's id as ## findings shows it" }),
+		holds: Bool(),
+		why: Text(),
+	}),
+);
 
-/** A consolidator's ruling: one entry per criterion in one `state`, the findings it upholds as `<lens>/<id>`, those it merges and its rulings on the fix seat's declines. */
+/** A consolidator's ruling: one entry per criterion in one `state`, the findings it upholds by id, those it merges and its rulings on the fix seat's declines. */
 export const Verdict = Struct({
 	criteria: List(
 		Struct({
@@ -99,27 +105,30 @@ export const Verdict = Struct({
 			}),
 			shownBy: List(Text(), {
 				description:
-					"the upheld findings that already show this failure, as <lens>/<id>; [] unless the criterion is not met and an upheld finding shows it",
+					"the ids of the upheld findings that already show this failure; [] unless the criterion is not met and an upheld finding shows it",
 			}),
 		}),
 	),
 	upholds: List(Text(), {
-		description: "<lens>/<id> of each finding upheld",
+		description: "the id of each finding upheld",
 	}),
 	duplicates: List(Struct({ finding: Text(), of: Text() }), {
 		description:
-			"each finding that names the same defect at the same place as an upheld one, as <lens>/<id> of it and of the upheld finding it duplicates; [] when none",
+			"each finding that names the same defect at the same place as an upheld one, as its id and the id of the upheld finding it duplicates; [] when none",
 	}),
 	declines: List(Struct({ finding: Text(), accepted: Bool(), why: Text() }), {
 		description:
-			"one entry per finding the fix seat declined, as <lens>/<id>, whether its reason holds and why; [] when none",
+			"one entry per finding the fix seat declined, by id, whether its reason holds and why; [] when none",
 	}),
 });
 
 /** The criteria a verdict rules not checked, by id with the evidence of why; none when it judged them all. */
 export const Unchecked = List(Struct({ id: Text(), evidence: Text() }));
 
-/** A finding a review held, with its lens and the skeptic's `why`, absent when no skeptic ruled on it. */
+/**
+ * A finding a review held, under its concert id, `<lens>/<id>` with `id` behind the round's `R<n>-` from round 2 on,
+ * with its lens and the skeptic's `why`, absent when no skeptic ruled on it.
+ */
 export const Upheld = Json<
 	ValueOf<typeof Finding> & { lens: string; why?: string }
 >({
@@ -135,7 +144,7 @@ export const Upheld = Json<
 
 /**
  * The ports a review settles to: the lane and the builder's session it carries, the findings upheld, `delivered`, how
- * many lenses delivered a review, `owner`, every finding a fix seat answered out-of-reach in this round or an earlier
+ * many lenses delivered a review, `round`, the review's round, 1 for the first, `owner`, every finding a fix seat answered out-of-reach in this round or an earlier
  * one, `excused`, every decline a consolidator accepted in this round or an earlier one, with its why, and
  * `fixable`, whether a fix round can still act: no lens delivered, or a finding is upheld.
  */
@@ -144,6 +153,7 @@ export const Tally = {
 	session: Session,
 	upheld: List(Upheld),
 	delivered: Int(),
+	round: Int(),
 	owner: List(Owed),
 	excused: List(Excused),
 	fixable: Bool(),

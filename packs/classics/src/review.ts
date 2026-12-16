@@ -4,6 +4,7 @@ import {
 	BuildError,
 	composition,
 	Enum,
+	Int,
 	iter,
 	Json,
 	List,
@@ -16,7 +17,7 @@ import {
 	use,
 } from "@maestro/sdk";
 import { sectionOf } from "./code";
-import { challenge, requestOf, reviewReads, tally } from "./moves";
+import { challenge, earlierOf, requestOf, reviewReads, tally } from "./moves";
 import { task } from "./prompt";
 import AGENT_DOC from "./prompts/_agent-doc.md" with { type: "text" };
 import CORRECTNESS from "./prompts/_correctness.md" with { type: "text" };
@@ -146,6 +147,7 @@ export const panel = composition(
 			spec: Markdown(),
 			session: Optional(Session),
 			earlier: Optional(List(Upheld)),
+			earlierRound: Optional(Int()),
 			names: Optional(List(Text())),
 			brief: Optional(Brief),
 		},
@@ -177,7 +179,7 @@ export const panel = composition(
 	},
 	(
 		{ lenses, checklists, skeptics, consolidate, grounds, checks, gated },
-		{ change, spec, session, earlier, names, brief },
+		{ change, spec, session, earlier, earlierRound, names, brief },
 	) => {
 		const ground = grounds || undefined;
 		// The checklist of each lens that has one; a `checklists` name that is no lens is left out.
@@ -234,7 +236,12 @@ export const panel = composition(
 				message: "classics.panel needs a session or consolidate",
 				hint: "Feed the session port, or leave the consolidate param true",
 			});
-		const reads = reviewReads({ change, spec, earlier, brief });
+		const reads = reviewReads({
+			change,
+			spec,
+			earlier: earlierOf("panel", earlier, earlierRound),
+			brief,
+		});
 		const { attached, relay, common } = reads;
 		const lensesOf = iter.parMap(
 			items,
@@ -251,6 +258,8 @@ export const panel = composition(
 				return {
 					lens: found,
 					skeptic: challenge(found, {
+						lens: name,
+						earlierRound,
 						change,
 						attached,
 						grounds: ground,

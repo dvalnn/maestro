@@ -14,7 +14,7 @@ import {
 	use,
 } from "@maestro/sdk";
 import { matchesAny, type Section, tieredOf } from "./code";
-import { requestOf, reviewReads, tally } from "./moves";
+import { earlierOf, requestOf, reviewReads, tally } from "./moves";
 import { task } from "./prompt";
 import CHECKLIST from "./prompts/checklist.md" with { type: "text" };
 import TIERED from "./prompts/tiered.md" with { type: "text" };
@@ -124,6 +124,7 @@ export const tieredReview = composition(
 			spec: Markdown(),
 			session: Optional(Session),
 			earlier: Optional(List(Upheld)),
+			earlierRound: Optional(Int()),
 			answers: Optional(FixAnswers),
 			owed: Optional(List(Owed)),
 			excused: Optional(List(Excused)),
@@ -165,7 +166,17 @@ export const tieredReview = composition(
 	},
 	(
 		{ tiny, small, medium, large, ignore, floor, grounds, checks, gated },
-		{ change, spec, session, earlier, answers, owed, excused, brief },
+		{
+			change,
+			spec,
+			session,
+			earlier,
+			earlierRound,
+			answers,
+			owed,
+			excused,
+			brief,
+		},
 	) => {
 		if (!(tiny < small && small < medium && medium < large))
 			throw new BuildError({
@@ -177,7 +188,7 @@ export const tieredReview = composition(
 		const reads = reviewReads({
 			change,
 			spec,
-			earlier,
+			earlier: earlierOf("tiered_review", earlier, earlierRound),
 			answers,
 			owed,
 			excused,

@@ -3,6 +3,7 @@ import {
 	code,
 	composition,
 	firstOk,
+	Int,
 	iter,
 	List,
 	literal,
@@ -18,10 +19,12 @@ import {
 	briefOf,
 	builder,
 	challenge,
+	challengeConcerted,
 	Finding,
 	type Findings,
 	fixUntilClean,
 	gated,
+	inConcert,
 	LENS_CHECKLISTS,
 	LENSES,
 	lens,
@@ -102,17 +105,18 @@ export const fixLadder = composition(
 		).out.lane;
 		// The lenses read no rejected upstream, and the cheap rounds reject while they leave findings upheld.
 		const earlier = code(carried, {
-			in: { upheld: cheap.out.upheld },
-			out: { upheld: List(Upheld) },
+			in: { upheld: cheap.out.upheld, round: cheap.out.round },
+			out: { upheld: List(Upheld), round: Int() },
 			tolerate: "rejected",
-		}).out.upheld;
+		}).out;
 		const again = use(
 			panel,
 			{
 				change: green,
 				spec,
 				session: strong.out.session,
-				earlier,
+				earlier: earlier.upheld,
+				earlierRound: earlier.round,
 				brief: next,
 			},
 			{ label: "again" },
@@ -121,9 +125,12 @@ export const fixLadder = composition(
 	},
 );
 
-/** The findings `upheld`, unchanged. */
-export function carried({ upheld }: { upheld: Held[] }): { upheld: Held[] } {
-	return { upheld };
+/** The findings `upheld` and their `round`, unchanged. */
+export function carried({ upheld, round }: { upheld: Held[]; round: number }): {
+	upheld: Held[];
+	round: number;
+} {
+	return { upheld, round };
 }
 
 /** Lens fusion: the same lens on two harness families, a skeptic over each, one tally over both. */
@@ -158,7 +165,12 @@ export const lensFusion = composition(
 						});
 						return {
 							lens: found,
-							skeptic: challenge(found, { change, attached, checklist }),
+							skeptic: challenge(found, {
+								lens: family,
+								change,
+								attached,
+								checklist,
+							}),
 						};
 					},
 					{ onError: "continue", label: `${family}_lenses` },
@@ -228,16 +240,23 @@ export const rulingVote = composition(
 								lane: read(change),
 								attachments: attached,
 							});
+							// The voters rule on the findings under their concert ids, which the majority counts by.
+							const concerted = inConcert(found, { lens: LENS });
 							const votes = iter.parMap(
 								VOTERS,
-								() => challenge(found, { change, attached, checklist }),
+								() =>
+									challengeConcerted(concerted, {
+										change,
+										attached,
+										checklist,
+									}),
 								{ onError: "continue", label: "voters" },
 							);
 							return {
 								lens: found,
 								skeptic: code(majority, {
 									in: {
-										findings: found.out.findings,
+										findings: concerted.findings,
 										votes: votes.out.results,
 									},
 									out: { rulings: Rulings },

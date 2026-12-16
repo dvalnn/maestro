@@ -377,9 +377,9 @@ test("requirePatch returns a changeset that holds a patch, the spec and the brie
 	expect(run(made("base"))).toEqual(reject("the slice changed nothing"));
 
 	run(patched, [
-		{ ...finding("F1"), lens: "lens", why: "a.ts:1 shows it" },
-		{ ...finding("F2"), lens: "deep-lens" },
-		{ ...finding("F3"), lens: "deep-lens", cites: "R3" },
+		{ ...finding("lens/F1"), lens: "lens", why: "a.ts:1 shows it" },
+		{ ...finding("deep-lens/F2"), lens: "deep-lens" },
+		{ ...finding("deep-lens/R2-F3"), lens: "deep-lens", cites: "R3" },
 	]);
 	expect(readFileSync(upheldFile, "utf8")).toBe(
 		[
@@ -393,7 +393,7 @@ test("requirePatch returns a changeset that holds a patch, the spec and the brie
 			"",
 			"### R3",
 			"",
-			"- deep-lens/F3, a.ts:1: breaks CODING_STANDARDS.md Shape",
+			"- deep-lens/R2-F3, a.ts:1: breaks CODING_STANDARDS.md Shape",
 			"",
 		].join("\n"),
 	);

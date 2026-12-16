@@ -9,6 +9,7 @@ import {
 } from "@maestro/host-repo-sdk";
 import {
 	type ArtifactRef,
+	BuildError,
 	code,
 	Enum,
 	Int,
@@ -23,10 +24,10 @@ import {
 	type ValueOf,
 } from "@maestro/sdk";
 import {
+	concertOf,
 	heldOf,
 	type Member,
 	type Ruled,
-	roundOf,
 	tallyOf,
 	toMarkdown,
 } from "./code";
@@ -40,7 +41,7 @@ import { builder, consolidator, skeptic } from "./seats";
 import {
 	Brief,
 	type Excused,
-	type Findings,
+	Findings,
 	FixAnswers,
 	type Owed,
 	Tally,
@@ -65,36 +66,82 @@ export const sealedBase = (base?: string) =>
 
 export type Held = Ref<ValueOf<typeof Upheld>[]>;
 
-/** A skeptic over the findings of `found`, skipped when `found` settled ok. */
-export function challenge(
-	found: { ok: Ref<boolean>; out: { findings: Ref<ValueOf<typeof Findings>> } },
+/** What a lens delivers that a skeptic rules on. */
+type Found = {
+	ok: Ref<boolean>;
+	out: { findings: Ref<ValueOf<typeof Findings>> };
+};
+
+/** A lens's findings under their concert ids, and whether the lens left any to rule on. */
+export type Concerted = {
+	unsettled: Ref<boolean>;
+	findings: Ref<ValueOf<typeof Findings>>;
+};
+
+/** The findings of `found` under their concert ids as lens `lens` in the round after `earlierRound`. Never guarded, so a skeptic it feeds stands down by its own guard, which `heldOf` counts as delivered. */
+export function inConcert(
+	found: Found,
 	{
-		change,
-		attached,
-		grounds,
-		relay,
-		checklist,
-	}: {
-		/** The lane version the skeptic reads. */
-		change: Ref<string> | string;
-		attached: { patches: Attachment; spec: Attachment };
-		/** The rules a finding must cite. */
-		grounds?: string;
-		/** Relays the skeptic reads after the findings. */
-		relay?: Relays;
-		/** The checklist the lens ruled on, relayed after `relay`. */
-		checklist?: Ref<string>;
-	},
+		lens,
+		earlierRound,
+	}: { lens: Ref<string> | string; earlierRound?: Ref<number> },
+): Concerted {
+	const unsettled = not(found.ok);
+	const concert = code(concertOf, {
+		in: { findings: found.out.findings, lens, earlierRound },
+		out: { findings: Findings },
+		label: "concert",
+		tolerate: "rejected",
+	});
+	return { unsettled, findings: concert.out.findings };
+}
+
+type Challenge = {
+	/** The lane version the skeptic reads. */
+	change: Ref<string> | string;
+	attached: { patches: Attachment; spec: Attachment };
+	/** The rules a finding must cite. */
+	grounds?: string;
+	/** Relays the skeptic reads after the findings. */
+	relay?: Relays;
+	/** The checklist the lens ruled on, relayed after `relay`. */
+	checklist?: Ref<string>;
+};
+
+/** A skeptic over the `concerted` findings of a lens, skipped when the lens left none to rule on. */
+export function challengeConcerted(
+	concerted: Concerted,
+	{ change, attached, grounds, relay, checklist }: Challenge,
 ) {
 	return skeptic({
 		label: "skeptic",
 		task: grounds === undefined ? SKEPTIC : task(SKEPTIC_GROUNDS, grounds),
 		lane: read(change),
-		when: not(found.ok),
+		when: concerted.unsettled,
 		tolerate: "rejected",
-		relay: { findings: found.out.findings, ...relay, checklist },
+		relay: { findings: concerted.findings, ...relay, checklist },
 		attachments: attached,
 	});
+}
+
+/** A skeptic over the findings of `found`, under their concert ids as lens `lens` in the round after `earlierRound`, skipped when `found` settled ok. */
+export function challenge(
+	found: Found,
+	{
+		lens,
+		earlierRound,
+		...challenged
+	}: Challenge & {
+		/** The lens's name, which its concert ids begin with. */
+		lens: Ref<string> | string;
+		/** The previous round's number, none in the first round. */
+		earlierRound?: Ref<number>;
+	},
+) {
+	return challengeConcerted(
+		inConcert(found, { lens, earlierRound }),
+		challenged,
+	);
 }
 
 /** A builder fixing the findings `round` upheld, in a lane extending its lane and continuing its session; it replies with its `answers`, one per finding. */
@@ -126,12 +173,34 @@ const attachmentsOf = (patches: Ref<ArtifactRef>, spec: Ref<ArtifactRef>) => ({
 	spec: { artifact: spec, hint: SPEC_HINT },
 });
 
+/** A previous round: the findings it upheld and its number. */
+export type Earlier = { upheld: Held; round: Ref<number> };
+
+/**
+ * The previous round a review composition was fed as its `earlier` and `earlierRound` ports, none when neither is.
+ * @throws BuildError `TYPE.ports` naming composition `id` when one is fed without the other.
+ */
+export function earlierOf(
+	id: string,
+	upheld?: Held,
+	round?: Ref<number>,
+): Earlier | undefined {
+	if (upheld === undefined && round === undefined) return undefined;
+	if (upheld === undefined || round === undefined)
+		throw new BuildError({
+			code: "TYPE.ports",
+			message: `classics.${id} takes the earlier and earlierRound ports together`,
+			hint: "Feed earlier with the previous round's upheld findings and earlierRound with its round, or neither",
+		});
+	return { upheld, round };
+}
+
 /** What a review's lenses read, from `reviewReads`, and what its tally reads back. */
 export type Reads = {
 	/** The lane version under review. */
 	change: Ref<string>;
-	/** The previous round's findings, which the lenses and the consolidator read and the tally keys on. */
-	earlier?: Held;
+	/** The previous round: its findings, which the lenses and the consolidator read and the tally keys on, and its number, which numbers this round one past it. */
+	earlier?: Earlier;
 	/** The fix seat's answers to the `earlier` findings, which the lenses and the consolidator read and the tally keys on. */
 	answers?: Ref<ValueOf<typeof FixAnswers>>;
 	/** The findings an earlier round's tally held for the owner, which the lenses and the consolidator read and the tally carries forward. */
@@ -150,7 +219,7 @@ export type Reads = {
 export function reviewReads(review: {
 	change: Ref<string>;
 	spec: Ref<ArtifactRef>;
-	earlier?: Held;
+	earlier?: Earlier;
 	answers?: Ref<ValueOf<typeof FixAnswers>>;
 	owed?: Ref<ValueOf<typeof Owed>[]>;
 	excused?: Ref<ValueOf<typeof Excused>[]>;
@@ -167,7 +236,7 @@ export function reviewReads(review: {
 		excused,
 		brief,
 		attached: attachmentsOf(patches, spec),
-		relay: { upheld: earlier, answers, owed, excused, ...common },
+		relay: { upheld: earlier?.upheld, answers, owed, excused, ...common },
 		common,
 	};
 }
@@ -196,7 +265,7 @@ type Settles =
  * The tally of a review over the `groups` of lenses built from `reads`.
  * - The held node waits on the groups alone, and counts the members that delivered, outside groups that do not count,
  *   so a review none of whose counted lenses delivered rejects: one skipped by an unavailable input delivers none.
- * - The held findings then take the round's ids from `earlier`, `owed` and `excused`.
+ * - The held findings take their concert ids in the round after `earlierRound`.
  * - With a `consolidator`, a consolidator ruling on the held findings, which reads the `checklist` when given, and a
  *   `review` rendered from its verdict and the criteria it could not check as `unchecked`, then a tally of those it upholds; without, every held finding stands.
  * - The session carried is `session`, else the consolidator's.
@@ -218,8 +287,9 @@ export function tally(
 		tier?: Ref<Tier>;
 	},
 ) {
-	const { change, earlier, answers, owed, excused, brief, attached, common } =
-		reads;
+	const { change, answers, owed, excused, brief, attached, common } = reads;
+	const earlier = reads.earlier?.upheld;
+	const earlierRound = reads.earlier?.round;
 	const { label = "upheld" } = settles;
 	const uncounted = Object.keys(groups).filter(
 		(g) => groups[g]?.counts === false,
@@ -234,6 +304,7 @@ export function tally(
 	// Hold: gather every group's findings and count the members that delivered, once all the lenses settled.
 	const held = code(heldOf, {
 		in: {
+			earlierRound,
 			groups: Object.keys(groups),
 			...(uncounted.length && { uncounted }),
 			...groupPorts,
@@ -244,11 +315,6 @@ export function tally(
 			delivered: Int(),
 		},
 	});
-	// Number: give the held findings the round's ids, apart from the lens groups so the held node waits on them alone.
-	const { held: numbered } = code(roundOf, {
-		in: { held: held.out.held, upheld: earlier, owed, excused },
-		out: { held: List(Upheld) },
-	}).out;
 	// Settle: tally the held findings, or the ones a verdict upholds, into the review's outcome.
 	const settle = (
 		session?: Ref<string>,
@@ -259,10 +325,11 @@ export function tally(
 			in: {
 				lane: change,
 				session,
-				held: numbered,
+				held: held.out.held,
 				verdict,
 				ruled,
 				earlier,
+				earlierRound,
 				answers,
 				owed,
 				excused,
@@ -294,7 +361,7 @@ export function tally(
 			task: ruling,
 			lane: read(change),
 			relay: {
-				findings: numbered,
+				findings: held.out.held,
 				unreviewed: held.out.unreviewed,
 				upheld: earlier,
 				answers,

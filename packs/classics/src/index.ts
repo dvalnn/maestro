@@ -4,17 +4,25 @@ export { targetChecks } from "./check";
 export {
 	answerOf,
 	briefOf,
+	concertOf,
 	copyMarkdown,
 	heldOf,
 	resultOf,
-	roundOf,
 	specOf,
 	tallyOf,
 	tieredOf,
 	toMarkdown,
 } from "./code";
 export { fixUntilClean, maxFixes } from "./fix-until-clean";
-export { challenge, fix, reviewReads, sealedBase, tally } from "./moves";
+export {
+	challenge,
+	challengeConcerted,
+	fix,
+	inConcert,
+	reviewReads,
+	sealedBase,
+	tally,
+} from "./moves";
 export { type Changed, linesOf } from "./patch";
 export { fill } from "./prompt";
 export { buildThenRepair, maxRepairs, repairUntilGreen } from "./repair";

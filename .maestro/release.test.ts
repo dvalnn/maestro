@@ -376,14 +376,14 @@ async function performNotes(notes: string) {
 	return { concert, instances: await detailed<Instance>(concert.id, data) };
 }
 
-/** A finding every lens of the stub review raises and its skeptic stands by, which the consolidator upholds as correctness's. */
+/** A finding every lens of the stub review raises, which correctness's skeptic stands by and the consolidator upholds. */
 const UPHELD = {
 	"panel/lenses/lens/findings.json": [
 		{ id: "F1", where: "a.ts:1", issue: "a drifts from b", cites: "spec 1" },
 	],
 	"panel/lenses/lens/verdict": "rejected F1",
 	"panel/lenses/skeptic/rulings.json": [
-		{ id: "F1", holds: true, why: "holds" },
+		{ id: "correctness/F1", holds: true, why: "holds" },
 	],
 	"panel/consolidator/verdict.json": {
 		criteria: [],

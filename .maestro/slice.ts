@@ -48,7 +48,7 @@ function upheldMarkdown(upheld: Held[]): string {
 		"",
 		...findings.map(
 			(f) =>
-				`- ${f.lens}/${f.id}, ${f.where}: ${f.issue}${f.why === undefined ? "" : `\n  Upheld: ${f.why}`}`,
+				`- ${f.id}, ${f.where}: ${f.issue}${f.why === undefined ? "" : `\n  Upheld: ${f.why}`}`,
 		),
 		"",
 	]);
