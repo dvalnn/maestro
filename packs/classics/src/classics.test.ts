@@ -48,6 +48,7 @@ import CONSOLIDATOR_AGAIN from "./prompts/consolidator-again.md" with {
 	type: "text",
 };
 import GATED from "./prompts/gated.md" with { type: "text" };
+import LENS_SINCE from "./prompts/lens-since.md" with { type: "text" };
 import TIERED_STANDARDS from "./prompts/tiered-standards.md" with {
 	type: "text",
 };
@@ -1185,6 +1186,14 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 					{ node: "fix_until_clean/fixes", port: from },
 				]);
 		expect(feeding("consolidate/consolidator", "answers")).toHaveLength(1);
+		// The seats read the fix alone from the second round, while the selector counts the whole change.
+		for (const seat of ["lens/lens", "consolidate/consolidator"])
+			expect(feeding(seat, "patches")).toMatchObject([
+				{ node: "fix_until_clean/fixes/tiered_review/fix-patches" },
+			]);
+		expect(feeding("tieredOf", "changeset")).toMatchObject([
+			{ node: "fix_until_clean/fixes/tiered_review/patches" },
+		]);
 		// The held node numbers its round past the last.
 		expect(feeding("heldOf", "earlierRound")).toMatchObject([
 			{ node: "fix_until_clean/fixes", port: "round" },
@@ -2814,6 +2823,19 @@ describe("tiered_review", () => {
 			).literals.prompt;
 		expect(prompt(bare)).not.toContain(CONSOLIDATOR_AGAIN);
 		expect(prompt(again).startsWith(CONSOLIDATOR_AGAIN)).toBe(true);
+		const sinced = tieredIr({}, () => ({
+			earlier: literal([], List(Upheld)),
+			earlierRound: 1,
+			since: builder({ label: "s", task: "t", lane: fresh() }).out.lane,
+		}));
+		const afterAgain = `${AGAIN.trimEnd()}\n\n${LENS_SINCE.trimEnd()}`;
+		const sincedLeads = leads(sinced);
+		expect(
+			[sincedLeads.behaviour, sincedLeads.standards].filter(
+				(lead) => !lead?.startsWith(afterAgain),
+			),
+		).toEqual([]);
+		expect(leads(again).behaviour).not.toContain(LENS_SINCE.slice(0, 40));
 	});
 
 	test("gated runs every lens under no checks and ends the selector's behaviour lead with gated.md", () => {

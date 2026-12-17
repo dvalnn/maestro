@@ -165,11 +165,16 @@ export function fix(
 }
 
 const PATCHES_HINT = "for what the change did, patch by patch";
+const FIX_PATCHES_HINT = "for what the fix changed since the last review";
 const SPEC_HINT = "for what the change must do";
 
 /** The attachments every review seat reads: the change's `patches` and the `spec`. */
-const attachmentsOf = (patches: Ref<ArtifactRef>, spec: Ref<ArtifactRef>) => ({
-	patches: { artifact: patches, hint: PATCHES_HINT },
+const attachmentsOf = (
+	patches: Ref<ArtifactRef>,
+	spec: Ref<ArtifactRef>,
+	hint = PATCHES_HINT,
+) => ({
+	patches: { artifact: patches, hint },
 	spec: { artifact: spec, hint: SPEC_HINT },
 });
 
@@ -208,6 +213,8 @@ export type Reads = {
 	/** The declines an earlier round's consolidator accepted, which the lenses and the consolidator read and the tally carries forward. */
 	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
+	/** The patches of the whole change, which the selector of a tiered review counts and picks its checklist from. */
+	wholePatches: Ref<ArtifactRef>;
 	attached: { patches: Attachment; spec: Attachment };
 	/** What a lens reads beside its lane: the `earlier` findings, the `answers`, the `owed`, the `excused` and the `brief`, when given. */
 	relay: Relays;
@@ -215,7 +222,7 @@ export type Reads = {
 	common: Relays;
 };
 
-/** What the lenses of a review of `change` against `spec` read: its patches and spec as attachments, and the relays. */
+/** What the lenses of a review of `change` against `spec` read: its patches and spec as attachments, and the relays. Given `since`, the attached patches are those after it alone, while `wholePatches` stays the whole change's. */
 export function reviewReads(review: {
 	change: Ref<string>;
 	spec: Ref<ArtifactRef>;
@@ -224,9 +231,15 @@ export function reviewReads(review: {
 	owed?: Ref<ValueOf<typeof Owed>[]>;
 	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
+	/** A lane version `change` extends: the patches are then those after it alone. */
+	since?: Ref<string>;
 }): Reads {
-	const { change, spec, earlier, answers, owed, excused, brief } = review;
-	const patches = changeset(change, { label: "patches" }).out.changeset;
+	const { change, spec, earlier, answers, owed, excused, brief, since } =
+		review;
+	const wholePatches = changeset(change, { label: "patches" }).out.changeset;
+	const patches = since
+		? changeset(change, { label: "fix-patches", since }).out.changeset
+		: wholePatches;
 	const common: Relays = brief ? { builder: brief } : {};
 	return {
 		change,
@@ -235,7 +248,12 @@ export function reviewReads(review: {
 		owed,
 		excused,
 		brief,
-		attached: attachmentsOf(patches, spec),
+		wholePatches,
+		attached: attachmentsOf(
+			patches,
+			spec,
+			since ? FIX_PATCHES_HINT : undefined,
+		),
 		relay: { upheld: earlier?.upheld, answers, owed, excused, ...common },
 		common,
 	};

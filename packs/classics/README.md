@@ -64,14 +64,14 @@ maestro perform classics.check --revs main..feature
 
 ## Patterns
 
-| Pattern              | What it does                                                                                                                 | Ports                                                                                                | Profiles                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`                                                                            | `builder`                                                                |
-| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `names`¹, `brief`¹                        | `lens`, `skeptic`², `consolidator`²                                      |
-| `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`            |
-| `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`                                                                   | `builder`, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
-| `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                               | `tester`, `builder`                                                      |
-| `build`              | Builds the request in a fresh lane, after a tester as `test_first` does when `testFirst`; gives what `fix_until_clean` takes | `spec`                                                                                               | `builder`, `tester`²                                                     |
+| Pattern              | What it does                                                                                                                 | Ports                                                                                                          | Profiles                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`                                                                                      | `builder`                                                                |
+| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `names`¹, `brief`¹                                  | `lens`, `skeptic`², `consolidator`²                                      |
+| `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹, `since`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`            |
+| `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`                                                                             | `builder`, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
+| `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                                         | `tester`, `builder`                                                      |
+| `build`              | Builds the request in a fresh lane, after a tester as `test_first` does when `testFirst`; gives what `fix_until_clean` takes | `spec`                                                                                                         | `builder`, `tester`²                                                     |
 
 ¹ Optional. ² Not used when its param, `skeptics`, `consolidate` or `testFirst`, is false.
 
@@ -117,6 +117,11 @@ Above `tiny`, one consolidator rules on what they held, and the `Tally` rejects 
 behaviour lens delivered a review: a standards lens alone never counts. `earlier` is the previous round's `Upheld`,
 which each lens and the consolidator read, and `earlierRound` that round's number. `fix_until_clean` reviews only what
 its gate passed, so it sets `gated`.
+
+`since` is a lane version `change` extends. Given it, the patches the lenses read hold only what changed after it; they
+still read the whole lane. The consolidator gets the same patches, with no scope rule. The seats, the checklist and the
+`tier` follow the whole change. `fix_until_clean` gives `since` from the second round on, so a later round's lenses rule
+on what the fix changed, besides the earlier findings.
 
 `build` takes the request as `spec`, so only a composition `use`s it. It returns the `lane`, the builder's `session`, a
 `spec` of the request, then the tester's map and the builder's overrules when `testFirst`, and the `brief`: the four

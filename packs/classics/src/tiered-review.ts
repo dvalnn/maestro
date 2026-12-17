@@ -112,6 +112,8 @@ const SEAT_LISTS = Object.fromEntries(
  *   `review` of the held findings and a `verdict` of no criteria.
  * - The session carried is `session`, else the consolidator's, else, in a tiny change, the lens's.
  * - `tier` is the tier the change measured.
+ * - Given `since`, a lane version `change` extends, the patches the lenses read hold only what `change` added after it;
+ *   the tier, the seats and the checklist still follow the whole change.
  * @throws BuildError `CFG.param` unless `tiny` < `small` < `medium` < `large`.
  */
 export const tieredReview = composition(
@@ -129,6 +131,7 @@ export const tieredReview = composition(
 			owed: Optional(List(Owed)),
 			excused: Optional(List(Excused)),
 			brief: Optional(Brief),
+			since: Optional(Lane),
 		},
 		params: {
 			tiny: atLeastOne(20, "The most changed lines of a tiny change"),
@@ -176,6 +179,7 @@ export const tieredReview = composition(
 			owed,
 			excused,
 			brief,
+			since,
 		},
 	) => {
 		if (!(tiny < small && small < medium && medium < large))
@@ -193,13 +197,18 @@ export const tieredReview = composition(
 			owed,
 			excused,
 			brief,
+			since,
 		});
 		const { attached, relay } = reads;
-		// The selector reads the patches and returns the tier, the seats it fills and each half's checklist.
-		const lead = lensLead(TIERED, { earlier: earlier !== undefined, gated });
+		// The selector reads the whole change's patches and returns the tier, the seats it fills and each half's checklist.
+		const lead = lensLead(TIERED, {
+			earlier: earlier !== undefined,
+			since: since !== undefined,
+			gated,
+		});
 		const selected = code(tieredOf, {
 			in: {
-				changeset: attached.patches.artifact,
+				changeset: reads.wholePatches,
 				ignore,
 				tiny,
 				small,

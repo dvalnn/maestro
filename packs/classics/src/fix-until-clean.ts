@@ -44,7 +44,7 @@ export const fixUntilClean = composition(
 			given: typeof brief,
 			before?: Required<
 				Pick<Reads, "earlier" | "answers" | "owed" | "excused">
-			>,
+			> & { reviewed: typeof lane },
 		) => {
 			const green = use(
 				repairUntilGreen,
@@ -67,6 +67,7 @@ export const fixUntilClean = composition(
 						answers: before.answers,
 						owed: before.owed,
 						excused: before.excused,
+						since: before.reviewed,
 					}),
 				},
 				{ params: { gated: true, ...(grounds !== undefined && { grounds }) } },
@@ -86,6 +87,7 @@ export const fixUntilClean = composition(
 					answers: fixed.out.answers,
 					owed: s.out.owner,
 					excused: s.out.excused,
+					reviewed: s.out.lane,
 				});
 			},
 			max: maxFixes,

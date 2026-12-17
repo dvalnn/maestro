@@ -42,6 +42,7 @@ import GATED from "./prompts/gated.md" with { type: "text" };
 import LENS_CORRECTNESS from "./prompts/lens-correctness.md" with {
 	type: "text",
 };
+import LENS_SINCE from "./prompts/lens-since.md" with { type: "text" };
 import LENS_SPEC from "./prompts/lens-spec.md" with { type: "text" };
 import LENS_TESTS from "./prompts/lens-tests.md" with { type: "text" };
 import { EXAMPLE_REQUEST } from "./repair";
@@ -119,11 +120,21 @@ export const gated = Bool({
 		"Whether the target's checks already passed on the change: its lenses then run none and are told so",
 });
 
-/** A lens's task: `own`, after `AGAIN` on a re-review, then `GATED` when the change is `gated`. */
+/** A lens's task: `own`, after `AGAIN` on a re-review and `LENS_SINCE` when the patches are `since` only, then `GATED` when the change is `gated`. */
 export const lensLead = (
 	own: string,
-	{ earlier, gated }: { earlier?: boolean; gated?: boolean },
-) => task(...(earlier ? [AGAIN] : []), own, ...(gated ? [GATED] : []));
+	{
+		earlier,
+		since,
+		gated,
+	}: { earlier?: boolean; since?: boolean; gated?: boolean },
+) =>
+	task(
+		...(earlier ? [AGAIN] : []),
+		...(since ? [LENS_SINCE] : []),
+		own,
+		...(gated ? [GATED] : []),
+	);
 
 /** Each lens a review can rule through, by name, as the task of its lens. */
 export const LENSES = TASKS.lens;
