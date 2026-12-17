@@ -61,6 +61,7 @@ test("a stub perform returns the planner's proposals as the masterclass output",
 				body: "Say the unit in a name, because a bare number misleads.",
 				lessons: ["a lesson"],
 				concerts: ["c1"],
+				after: [],
 			},
 			{
 				target: "docs/adr/",
@@ -68,6 +69,7 @@ test("a stub perform returns the planner's proposals as the masterclass output",
 				body: "Record why seats read one base.",
 				lessons: ["a lesson", "another"],
 				concerts: ["c1"],
+				after: [],
 			},
 		],
 	};
@@ -88,6 +90,7 @@ const one = {
 	body: "b",
 	lessons: ["l"],
 	concerts: ["c1"],
+	after: [],
 };
 const proposing = (...proposals: object[]) => ({ proposals });
 

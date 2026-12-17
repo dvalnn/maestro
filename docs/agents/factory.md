@@ -694,6 +694,9 @@ concerts settled on `<milestone>.i<n>` tours, and proposes issues from them.
   proposal (Forge surfaces: Proposal issue) on every tick until a triage or another masterclass starts after it; a
   slice, encore or stack review starting after it does not stop that. A fingerprint over target, title and body, matched
   against open issues and the 20 newest closed ones, files a repeat once.
+- **After.** Each proposal lists in `after` the open issues whose work it needs; an older output with none reads as an
+  empty list. The tick marks each new issue blocked by every open `after` issue, so the Dependencies rule holds it. It
+  says which links it skipped as not open. A proposal its fingerprint matches gains no links.
 
 ## Forge surfaces
 

@@ -6245,6 +6245,7 @@ describe("masterclass", () => {
 		body: `Say ${title}.`,
 		lessons: [`lesson on ${title}`],
 		concerts: ["c1"],
+		after: [],
 	});
 
 	test("files a settled masterclass's proposals after a newer slice starts, only once", async () => {
@@ -6286,6 +6287,26 @@ describe("masterclass", () => {
 		await t.run();
 		expect(t.writes.length).toBe(2);
 		expect(t.starts).toEqual([]);
+	});
+
+	test("links a filed proposal to the open issues in its after and says the rest it skipped", async () => {
+		const t = setup([issue(7, "needs-triage")], [masterclassConcert("m1")], {
+			m1: {
+				status: "ok",
+				outputs: {
+					masterclass: {
+						proposals: [{ ...proposal("one"), after: [7, 999] }],
+					},
+				},
+			},
+		});
+		await t.run();
+		expect(t.writes.filter((w) => w.startsWith("depend"))).toEqual([
+			"depend #100 on #7",
+		]);
+		expect(t.said).toContain(
+			"filed #100, proposed by masterclass m1; skipped links: #100 on #999",
+		);
 	});
 
 	test("files each proposal with its bug or enhancement kind", async () => {

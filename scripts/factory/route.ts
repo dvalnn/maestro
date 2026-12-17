@@ -1618,14 +1618,16 @@ const isProposals = (v: unknown): v is Parsed[] =>
 			KINDS.some((k) => k === p.kind) &&
 			isStrings(p.lessons) &&
 			isStrings(p.reports) &&
-			isStrings(p.concerts),
+			isStrings(p.concerts) &&
+			isNumbers(p.after),
 	);
 
-/** `p` with what an older masterclass output leaves out: no concerts, the `enhancement` kind, no reports. */
+/** `p` with what an older masterclass output leaves out: no concerts, the `enhancement` kind, no reports, no `after`. */
 const defaulted = (p: unknown) =>
 	isJson(p)
 		? {
 				...p,
+				after: p.after ?? [],
 				concerts: p.concerts ?? [],
 				kind: p.kind ?? "enhancement",
 				reports: p.reports ?? [],

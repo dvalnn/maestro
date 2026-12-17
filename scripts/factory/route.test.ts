@@ -972,6 +972,7 @@ const PROPOSAL = {
 	body: "Add a line to the Rules.\n",
 	lessons: ["run just fmt first", "format before the checks"],
 	concerts: ["c1", "c2"],
+	after: [],
 };
 
 test("an older masterclass proposal defaults to an enhancement with no reports", () => {
@@ -988,6 +989,13 @@ test("an older masterclass proposal defaults to an enhancement with no reports",
 	expect(parseMasterclass({ proposals: [] })).toEqual({ proposals: [] });
 });
 
+test("a proposal without after parses as building on no issue", () => {
+	const { after: _, ...old } = PROPOSAL;
+	expect(parseMasterclass({ proposals: [old] }).proposals[0]?.after).toEqual(
+		[],
+	);
+});
+
 test("a masterclass output that is not an object is malformed", () => {
 	expect(() => parseMasterclass("proposals")).toThrow(
 		"the masterclass output is not an object",
@@ -995,10 +1003,11 @@ test("a masterclass output that is not an object is malformed", () => {
 });
 
 test("a proposal without concerts parses as citing none", () => {
-	const { concerts: _, ...old } = PROPOSAL;
+	const { concerts: _, after: __, ...old } = PROPOSAL;
 	const expected = {
 		...old,
 		concerts: [],
+		after: [],
 		kind: "enhancement" as const,
 		reports: [],
 	};
@@ -1013,6 +1022,7 @@ test.each([
 	["missing its lessons", { ...PROPOSAL, lessons: undefined }],
 	["with a target that is no string", { ...PROPOSAL, target: 3 }],
 	["of a kind it has no label for", { ...PROPOSAL, kind: "feature" }],
+	["with an after that holds no integer", { ...PROPOSAL, after: [1.5] }],
 	["with reports that are no list", { ...PROPOSAL, reports: "No rg" }],
 ])("a masterclass with a proposal %s is malformed", (_, proposal) => {
 	expect(() => parseMasterclass({ proposals: [proposal] })).toThrow(

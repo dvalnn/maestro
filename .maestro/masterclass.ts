@@ -33,7 +33,7 @@ const texts = (minItems = 0) => ({
 
 /**
  * A proposal: `kind` and `reports` may be absent in an older output, which reads as an enhancement merging no reports;
- * it merges at least one lesson or one report.
+ * it merges at least one lesson or one report. `after` holds the numbers of the open issues whose work it needs.
  */
 export const Promotion = Json<{
 	target: string;
@@ -43,6 +43,7 @@ export const Promotion = Json<{
 	lessons: string[];
 	reports?: string[];
 	concerts: string[];
+	after: number[];
 }>({
 	type: "object",
 	properties: {
@@ -53,8 +54,9 @@ export const Promotion = Json<{
 		lessons: texts(),
 		reports: texts(),
 		concerts: texts(),
+		after: { type: "array", items: { type: "integer", minimum: 1 } },
 	},
-	required: ["target", "title", "body", "lessons", "concerts"],
+	required: ["target", "title", "body", "lessons", "concerts", "after"],
 	additionalProperties: false,
 	anyOf: [
 		{ properties: { lessons: texts(1) } },

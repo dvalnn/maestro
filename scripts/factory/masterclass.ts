@@ -43,6 +43,21 @@ function masterclassOf(result: Result): Masterclass | string {
 	}
 }
 
+/** Makes `number` depend on each of `after` in `openNumbers`, and returns a note for each blocker it skips as not open. */
+async function linkOpen(
+	tick: Tick,
+	number: number,
+	after: readonly number[],
+	openNumbers: ReadonlySet<number>,
+) {
+	const skipped: string[] = [];
+	for (const blocker of after) {
+		if (openNumbers.has(blocker)) await tick.forge.depend(number, blocker);
+		else skipped.push(`#${number} on #${blocker}`);
+	}
+	return skipped;
+}
+
 /**
  * Files each proposal of masterclass `id` as a `needs-approval` issue of its kind labelled `maestro-tm:masterclass`,
  * unless an open issue or one of the newest closed ones carries its fingerprint.
@@ -53,6 +68,7 @@ async function fileProposals(tick: Tick, id: string, masterclass: Masterclass) {
 		tick.forge.closed(CLOSED),
 	]);
 	const bodies = [...open, ...closed].map((i) => i.body);
+	const openNumbers = new Set(open.map((i) => i.number));
 	for (const proposal of masterclass.proposals) {
 		const line = proposalLine(proposal);
 		if (bodies.some((b) => b.includes(line))) continue;
@@ -67,7 +83,12 @@ async function fileProposals(tick: Tick, id: string, masterclass: Masterclass) {
 			],
 		});
 		bodies.push(filed.body);
-		tick.say(`filed #${number}, proposed by masterclass ${id}`);
+		const skipped = await linkOpen(tick, number, proposal.after, openNumbers);
+		tick.say(
+			`filed #${number}, proposed by masterclass ${id}${
+				skipped.length ? `; skipped links: ${skipped.join(", ")}` : ""
+			}`,
+		);
 	}
 }
 

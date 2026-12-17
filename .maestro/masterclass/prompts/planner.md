@@ -43,7 +43,8 @@ Give your `masterclass` field in exactly this shape:
       "kind": "enhancement",
       "lessons": ["a merged lesson text"],
       "reports": [],
-      "concerts": ["c1"]
+      "concerts": ["c1"],
+      "after": [1201]
     }
   ]
 }
@@ -55,6 +56,9 @@ body, so the body never restates them:
 - `title`: the change, one imperative line.
 - `body`: the cause in one sentence, then the change, as the wording to add or the edit to make, then why it removes the
   class, in at most two short paragraphs. Never repeat a lesson's or a report's wording.
+
+When the change needs an open issue's work, put that issue's number in `after`, `[]` when none. Never name a stack or a
+PR in the body.
 
 `kind` is `bug` for a defect the reports show, `enhancement` for a promotion of lessons. `target` is the file the change
 lands in, as a path from the repository root, such as `CODING_STANDARDS.md`, a path under `.maestro/` (a prompt, a
