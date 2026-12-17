@@ -86,6 +86,19 @@ const configure = (over: Record<string, unknown> = {}) =>
 		JSON.stringify({ ...config, ...over }),
 	);
 
+/** A directory of the stub harness's scripted outputs, each file's path under it and its value written as JSON, or as text when a string. */
+function stagedOutputs(scripted: Record<string, unknown>) {
+	const outputs = mkdtempSync(join(root, "outputs-"));
+	for (const [path, value] of Object.entries(scripted)) {
+		mkdirSync(join(outputs, path, ".."), { recursive: true });
+		writeFileSync(
+			join(outputs, path),
+			typeof value === "string" ? value : JSON.stringify(value),
+		);
+	}
+	return outputs;
+}
+
 /** Writes the preset that runs each seated profile on the stub harness. */
 const stubPreset = () =>
 	Bun.write(
@@ -965,13 +978,18 @@ export const tested = composition("tested", { examples: [{}] }, () => {
 type Fed = { change?: string; spec?: string; earlier?: string; names?: string };
 
 /** Performs, on the stub harness, a panel over a builder's lane and session with no consolidator, its ports `fed`. */
-async function panelPerformed(name: string, fed: Fed = {}) {
+async function panelPerformed(
+	name: string,
+	fed: Fed = {},
+	scripted: Record<string, unknown> = {},
+) {
 	await stubPreset();
+	const outputs = stagedOutputs(scripted);
 	const file = compositionFile(
 		name,
 		`import { builder, panel, Upheld } from "@maestro/classics";
 import { check, extend, fresh } from "@maestro/host-repo-sdk";
-import { composition, List, Markdown, Text, code, use } from "@maestro/sdk";
+import { composition, List, literal, Markdown, Text, code, use } from "@maestro/sdk";
 import { toMarkdown } from "@maestro/classics/code";
 
 export * from "@maestro/classics/code";
@@ -989,7 +1007,9 @@ export const performed = composition("${name}", { examples: [{}] }, () => {
 });
 `,
 	);
-	const ran = await maestro(["perform", file, "--preset", "stub"]);
+	const ran = await maestro(["perform", file, "--preset", "stub"], {
+		MAESTRO_STUB_OUTPUTS: outputs,
+	});
 	const id = /^concert +(\S+)/m.exec(ran.err)?.[1] ?? "";
 	return { id, code: ran.code, ls: (await maestro(["ls", id])).out };
 }
@@ -1002,6 +1022,38 @@ test("a panel fed a lens name it has no task for fails, naming it and the lenses
 	expect(ran.ls).toMatch(/^panel\/heldOf +failed/m);
 	expect(ran.ls).toContain("no lens named 'bogus'");
 	expect(ran.ls).toContain("correctness, spec, tests");
+});
+
+test("a panel fed earlier findings is round 2, and its skeptic's prompt names the findings R2-F1", async () => {
+	const ran = await panelPerformed(
+		"round_two_panel",
+		{
+			earlier: `literal([{ id: "correctness/F1", lens: "correctness", where: "greet.sh:2", issue: "upheld issue", cites: "Reuse" }], List(Upheld))`,
+		},
+		{
+			"panel/lenses[correctness]/lens/findings.json": [F1],
+			"panel/lenses[correctness]/lens/verdict": "rejected F1",
+			"panel/lenses[correctness]/skeptic/rulings.json": [
+				{ id: "correctness/R2-F1", holds: true, why: "holds" },
+			],
+		},
+	);
+	const prompt = await maestro([
+		"art",
+		"show",
+		ran.id,
+		"panel/lenses[correctness]/skeptic",
+		"staged/prompt.md",
+	]);
+	expect(prompt.code).toBe(0);
+	expect(prompt.out).toMatch(/^(?:- | {2})id: correctness\/R2-F1$/m);
+	const tally = await maestro(["ls", ran.id, "panel/upheld", "--json"]);
+	expect(tally.code).toBe(0);
+	const instance: unknown = JSON.parse(tally.out);
+	expect(field(instance, "status")).toBe("rejected");
+	expect(array(field(field(instance, "outputs"), "upheld"))).toMatchObject([
+		{ id: "correctness/R2-F1" },
+	]);
 });
 
 test.each<[string, Fed]>([
@@ -1142,14 +1194,7 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 	/** The fix instances of a performed `cleaned`, with each round's lens rejecting on `scripted` findings. */
 	async function fixes(scripted: Record<string, unknown>) {
 		await stubPreset();
-		const outputs = mkdtempSync(join(root, "outputs-"));
-		for (const [path, value] of Object.entries(scripted)) {
-			mkdirSync(join(outputs, path, ".."), { recursive: true });
-			writeFileSync(
-				join(outputs, path),
-				typeof value === "string" ? value : JSON.stringify(value),
-			);
-		}
+		const outputs = stagedOutputs(scripted);
 		const { err, code } = await maestro(
 			["perform", file, ...green, "--preset", "stub"],
 			{ MAESTRO_STUB_OUTPUTS: outputs },
@@ -3134,14 +3179,7 @@ describe("recipes", () => {
 			join(root, ".maestro/presets/recipes.yaml"),
 			"profiles:\n  '*': { runtime: !replace { harness: stub } }\n",
 		);
-		const outputs = mkdtempSync(join(root, "outputs-"));
-		for (const [path, value] of Object.entries(scripted)) {
-			mkdirSync(join(outputs, path, ".."), { recursive: true });
-			writeFileSync(
-				join(outputs, path),
-				typeof value === "string" ? value : JSON.stringify(value),
-			);
-		}
+		const outputs = stagedOutputs(scripted);
 		const file = compositionFile(
 			name,
 			`export { ${exported}, carried, majority } from "${RECIPES}";\nexport * from "@maestro/classics/code";\n`,
