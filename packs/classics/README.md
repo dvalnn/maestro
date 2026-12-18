@@ -19,7 +19,10 @@ as `profiles.classics/<name>.runtime`.
 A consumer takes the layer it needs. It can perform an entry, `use` a pattern in its own composition, or call a move or
 seat among its own nodes. The exports are in `src/index.ts`. `@maestro/classics/code` exports the code-node functions
 alone. `linesOf` counts the lines a changeset adds and removes per path, a path touched without a hunk or as a rename's
-old path counting 0. It is exported from `src/index.ts`.
+old path counting 0.
+
+`mailDiff` gives the diff of one patch mail, without its message or git's default signature. That signature is the last
+`-- ` line, followed only by a version line that starts with a digit. Both are exported from `src/index.ts`.
 
 ## Entries
 

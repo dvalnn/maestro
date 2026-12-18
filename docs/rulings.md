@@ -125,6 +125,9 @@ A decision sets direction; a ruling settles a question the requirements left ope
 - **D-48** A code node may write outside the concert, and the host never does:
   [ADR 0022](adr/0022-a-code-node-may-write-outside-the-concert.md).
 - **D-49** A skip names its cause: [ADR 0023](adr/0023-a-skip-names-its-cause.md).
+- **D-50** The classics pack's patch reader, `mailDiff`, alone decides where a patch mail's diff starts and ends, and
+  the factory reads through it. Why: two rules for git's signature drifted apart, and one took a real trailing deletion
+  for a signature.
 
 ## Rulings
 

@@ -27,7 +27,7 @@ export {
 	sealedBase,
 	tally,
 } from "./moves";
-export { type Changed, linesOf } from "./patch";
+export { type Changed, linesOf, mailDiff } from "./patch";
 export { fill } from "./prompt";
 export { buildThenRepair, maxRepairs, repairUntilGreen } from "./repair";
 export {

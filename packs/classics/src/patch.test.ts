@@ -56,3 +56,12 @@ test("linesOf counts the added and removed lines of a deleted file", () => {
 	);
 	expect(linesOf(dir).get("gone.ts")).toEqual({ added: 0, removed: 2 });
 });
+
+test("linesOf counts both trailing deletions in an unsigned patch", () => {
+	const dir = mkdtempSync(join(root, "unsigned-"));
+	writeFileSync(
+		join(dir, "0001.patch"),
+		`From ${"a".repeat(40)} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n---\ndiff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,3 +1 @@\n keep\n-- \n-123\n`,
+	);
+	expect(linesOf(dir).get("f")).toEqual({ added: 0, removed: 2 });
+});

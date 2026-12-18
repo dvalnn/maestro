@@ -6,6 +6,7 @@ import {
 	rmSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { mailDiff } from "@maestro/classics";
 import type { Account } from "../../.maestro/forge";
 
 /** The directory a tree sits in under its commit, so `maestro ls` names a factory concert's workspace after it. */
@@ -196,16 +197,6 @@ async function changedIn(patch: string) {
 		});
 }
 
-/** The diff of format-patch `text`, without its mail header and, when it has one, its signature. */
-function diffOf(text: string) {
-	// A signature is the last `-- ` line with only a version line, which starts with a digit, after it; an earlier one is a removed `- ` line.
-	const signed = /\n-- \n\d[^\n]*\n*$/.exec(text)?.index;
-	return text.slice(
-		text.search(/^diff --git /m),
-		signed === undefined ? undefined : signed + 1,
-	);
-}
-
 /** The `Fix` of the resolver patches in `groups`, as `patchGroups` makes them, of a restack with `rejected` apply steps. */
 async function fixOf(
 	groups: readonly string[][],
@@ -219,7 +210,7 @@ async function fixOf(
 		const marked = markedFiles(apply ? readFileSync(apply, "utf8") : "");
 		for (const patch of resolvers) {
 			const text = readFileSync(patch, "utf8");
-			diffs.push(diffOf(text));
+			diffs.push(mailDiff(text));
 			for (const [path, count] of await changedIn(patch)) {
 				lines += count;
 				files.add(path);

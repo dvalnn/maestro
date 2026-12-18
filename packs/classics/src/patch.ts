@@ -7,7 +7,8 @@ export type Changed = { added: number; removed: number };
 const PATCH_EXT = ".patch";
 const MAIL_START = /^From [0-9a-f]{40} .*$/gm;
 const MESSAGE_END = "\n---\n";
-const SIGNATURE = /\n-- \n[^\n]*\n*$/;
+// Inside a diff no line starts with a digit, so a `-- ` line followed by one is no removed `- ` line.
+const SIGNATURE = /\n-- \n\d[^\n]*\n*$/;
 const DIFF_START = /^diff --git /m;
 const HUNK_START = /^@@.*$/m;
 const PLAIN_PATH = /^(?:\+\+\+ b\/|--- a\/|rename (?:from|to) )(.+?)\t?$/;
@@ -76,15 +77,30 @@ function countFile(file: string): [string, Changed][] {
 }
 
 /**
+ * The diff of one format-patch `mail`, from its first `diff --git` line, without its message and without git's default
+ * signature: the last `-- ` line when only a version line that starts with a digit and blank lines follow it. Empty when
+ * the mail holds no diff.
+ */
+export function mailDiff(mail: string): string {
+	const end = mail.indexOf(MESSAGE_END);
+	if (end < 0) return "";
+	const afterMessage = mail.slice(end);
+	const start = afterMessage.search(DIFF_START);
+	if (start < 0) return "";
+	const signed = SIGNATURE.exec(afterMessage)?.index;
+	return afterMessage.slice(
+		start,
+		signed === undefined ? undefined : signed + 1,
+	);
+}
+
+/**
  * Adds to `lines`, by path, the lines the diffs of `patch` add and remove inside a hunk.
- * A path touched without a hunk counts 0; a commit message and git's signature count none.
+ * A path touched without a hunk counts 0; a commit message and git's default signature count none.
  */
 function countPatch(patch: string, lines: Map<string, Changed>) {
 	for (const mail of patch.split(MAIL_START)) {
-		const end = mail.indexOf(MESSAGE_END);
-		if (end < 0) continue;
-		const diffs = mail.slice(end).replace(SIGNATURE, "");
-		for (const file of diffs.split(DIFF_START).slice(1)) {
+		for (const file of mailDiff(mail).split(DIFF_START).slice(1)) {
 			for (const [path, { added, removed }] of countFile(file)) {
 				const before = lines.get(path) ?? { added: 0, removed: 0 };
 				lines.set(path, {
