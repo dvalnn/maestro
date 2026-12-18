@@ -63,7 +63,7 @@ test *paths:
       shift
     done
     [ "${#targets[@]}" -gt 0 ] || targets=(./ ./.maestro)
-    exec bun test {{parallel}} --timeout 120000 --only-failures "${pattern[@]}" "${targets[@]}"
+    exec bun test {{parallel}} --only-failures "${pattern[@]}" "${targets[@]}"
 
 # rewrite the transcripts from what the code prints now, after an intended change: all, or those of the given test files
 [positional-arguments]
