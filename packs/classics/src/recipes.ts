@@ -21,6 +21,7 @@ import {
 	builder,
 	challenge,
 	challengeConcerted,
+	Excused,
 	Finding,
 	type Findings,
 	fixUntilClean,
@@ -48,6 +49,7 @@ import PLAN from "./prompts/plan.md" with { type: "text" };
 
 type Held = ValueOf<typeof Upheld>;
 type Owner = ValueOf<typeof Owed>;
+type Pardon = ValueOf<typeof Excused>;
 
 const REQUEST = "Add a greet function";
 
@@ -76,7 +78,7 @@ const LENS = "correctness";
 export const fixLadder = composition(
 	"fix_ladder",
 	{
-		doc: "Climb from a cheap builder seat to a strong one, which fixes only what the cheap rounds left upheld and reviews with the findings they held for the owner, and end in the last tally that ran; the strong rung is its own seat call because fix takes no seat.",
+		doc: "Climb from a cheap builder seat to a strong one, which fixes only what the cheap rounds left upheld and reviews with the findings they held for the owner and the declines they accepted, and end in the last tally that ran, failing when the strong rung fails; the strong rung is its own seat call because fix takes no seat.",
 		examples: [{}],
 	},
 	() => {
@@ -125,8 +127,14 @@ export const fixLadder = composition(
 				upheld: cheap.out.upheld,
 				round: cheap.out.round,
 				owner: cheap.out.owner,
+				excused: cheap.out.excused,
 			},
-			out: { upheld: List(Upheld), round: Int(), owner: List(Owed) },
+			out: {
+				upheld: List(Upheld),
+				round: Int(),
+				owner: List(Owed),
+				excused: List(Excused),
+			},
 			tolerate: "rejected",
 		}).out;
 		const again = use(
@@ -138,42 +146,48 @@ export const fixLadder = composition(
 				earlier: earlier.upheld,
 				earlierRound: earlier.round,
 				owed: earlier.owner,
+				excused: earlier.excused,
 				brief: next.brief,
 				sightings: gate.sightings,
 			},
 			{ label: "again" },
 		);
-		const tallies = allSettled([cheap.out.lane, again.out.lane]);
+		// Only the strong builder's own outcome tells a guard skip from a failure: the strong tally skips upstream in both.
+		const rungs = allSettled([cheap.out.lane, strong.out.lane, again.out.lane]);
 		return code(lastRan, {
-			in: { tallies },
+			in: { rungs },
 			out: { lane: Lane },
 			label: "outcome",
 		});
 	},
 );
 
-/** The findings `upheld`, their `round` and those held for the `owner`, unchanged. */
+/** The findings `upheld`, their `round`, those held for the `owner` and the declines `excused`, unchanged. */
 export function carried(held: {
 	upheld: Held[];
 	round: number;
 	owner: Owner[];
-}): { upheld: Held[]; round: number; owner: Owner[] } {
+	excused: Pardon[];
+}): { upheld: Held[]; round: number; owner: Owner[]; excused: Pardon[] } {
 	return held;
 }
 
 /**
- * The lane of the last of `tallies` that was not skipped. Rejects with its reason when it was rejected.
- * @throws when it failed, so the node settles `failed`.
+ * The lane the ladder ends in, from the `cheap` rounds' last tally, the `strong` builder and the strong panel's tally
+ * `again`: the cheap tally's when the strong builder skipped, else the strong tally's. Rejects with the reason of a
+ * rejected tally.
+ * @throws when the strong builder failed, or the tally it ends in failed or skipped, so the node settles `failed`.
  */
 export function lastRan({
-	tallies,
+	rungs: [cheap, strong, again],
 }: {
-	tallies: Settled<string>[];
+	rungs: Settled<string>[];
 }): { lane: string } | Rejection<{ lane: string }> {
-	const last = tallies.findLast((t) => t.outcome !== "skipped");
-	if (last === undefined) return reject("no tally ran");
-	if (last.outcome === "failed") throw new Error(last.reason);
-	return last.outcome === "ok" ? { lane: last.value } : reject(last.reason);
+	if (strong?.outcome === "failed") throw new Error(strong.reason);
+	const last = strong?.outcome === "skipped" ? cheap : again;
+	if (last?.outcome === "ok") return { lane: last.value };
+	if (last?.outcome === "rejected") return reject(last.reason);
+	throw new Error(last?.reason ?? "the fix ladder's last tally did not run");
 }
 
 /** Lens fusion: the same lens on two harness families, a skeptic over each, one tally over both. */

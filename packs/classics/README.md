@@ -70,7 +70,7 @@ maestro perform classics.check --revs main..feature
 | Pattern              | What it does                                                                                                                 | Ports                                                                                                                        | Profiles                                                                 |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`, `sightings`¹                                                                                      | `builder`                                                                |
-| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `owed`¹, `names`¹, `brief`¹, `sightings`¹                         | `lens`, `skeptic`², `consolidator`²                                      |
+| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `owed`¹, `excused`¹, `names`¹, `brief`¹, `sightings`¹             | `lens`, `skeptic`², `consolidator`²                                      |
 | `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹, `sightings`¹, `since`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`            |
 | `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`, `sightings`¹                                                                             | `builder`, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
 | `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                                                       | `tester`, `builder`                                                      |
@@ -86,8 +86,9 @@ a role and the checklist sections it rules on: `correctness` rules on `correctne
 
 `earlier` is the previous round's `Upheld`, which each lens reads, and `earlierRound` that round's number; `names` sets
 the lenses at run time, of the `lenses` given. `owed` is the findings an earlier round held for the owner, which its
-lenses and consolidator read, as `tiered_review`'s. Its `Tally` rejects while a finding is upheld or owed, or when no
-lens delivered a review, so `ok` means clean. A panel with no consolidator shows the owed findings only in its `Tally`.
+lenses and consolidator read, as `tiered_review`'s. `excused` is the declines an earlier round accepted, which they read
+and its `Tally` carries, as `tiered_review`'s. Its `Tally` rejects while a finding is upheld or owed, or when no lens
+delivered a review, so `ok` means clean. A panel with no consolidator shows the owed findings only in its `Tally`.
 
 `checklists` maps a lens name to the checklist it rules on. A lens with an entry gets its role, that checklist, then the
 closing instructions. One without gets its `lenses` text as its whole task. A `checklists` name that is no lens is
@@ -341,7 +342,8 @@ from `target.base`, and the commits must be one linear series, with no merge.
 `src/recipes.ts` holds five compositions of these blocks as test fixtures to copy from, not exports:
 
 - fix ladder: fix rounds on a cheap builder seat, then a gated, reviewed fix on a stronger one while their last tally is
-  `fixable`. The strong panel takes the owner's items as `owed`, and the ladder ends in the last tally that ran.
+  `fixable`. The strong panel takes the owner's items as `owed` and the accepted declines as `excused`. The ladder ends
+  in the last tally that ran, and fails when the strong builder fails or its panel ends with no tally.
 - lens fusion: the same lens on two harness families, a skeptic over each, one tally over both; `gated` as `panel`'s.
 - ruling vote: three skeptics over one lens, a finding standing when most hold it.
 - audit sweep: a lens per area over the base, with no change under review.

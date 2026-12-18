@@ -3368,6 +3368,7 @@ describe("recipes", () => {
 		name: string,
 		exported: string,
 		scripted: Record<string, unknown> = {},
+		configFlags: string[] = [],
 	) {
 		await Bun.write(
 			join(root, ".maestro/presets/recipes.yaml"),
@@ -3386,6 +3387,7 @@ describe("recipes", () => {
 				'target.checks=!replace {test: "true"}',
 				"--preset",
 				"recipes",
+				...configFlags,
 			],
 			{ MAESTRO_STUB_OUTPUTS: outputs },
 		);
@@ -3402,27 +3404,139 @@ describe("recipes", () => {
 	const rows = (ls: string, name: string) =>
 		ls.split("\n").filter((l) => l.startsWith(`${name} `));
 
+	async function recipeStep(id: string, instance: string): Promise<unknown> {
+		const step = await maestro(["ls", id, instance, "--json"]);
+		expect(step.code).toBe(0);
+		return JSON.parse(step.out);
+	}
+
+	const stillUpheld = {
+		...raised("cheap/tiered_review/lens/lens"),
+		...raised("cheap/fixes/tiered_review/lens/lens"),
+	};
+
 	test.each([
-		["clean, the strong seat never runs", {}, "skipped"],
 		[
-			"upheld, the strong seat fixes",
-			{
-				...raised("cheap/tiered_review/lens/lens"),
-				...raised("cheap/fixes/tiered_review/lens/lens"),
-			},
-			"ok",
+			"clean, the strong seat never runs",
+			{},
+			"skipped",
+			"cheap/tiered_review/upheld",
 		],
+		[
+			"the cheap fix clears the findings, the strong seat never runs",
+			raised("cheap/tiered_review/lens/lens"),
+			"skipped",
+			"cheap/fixes[0]/tiered_review/upheld",
+		],
+		["upheld, the strong seat fixes", stillUpheld, "ok", "again/upheld"],
 	])(
 		"fix_ladder: %s, and the strong seat's review with it",
-		async (_, scripted, strong) => {
+		async (_, scripted, strong, finalTally) => {
 			const ran = await performed("fix_ladder", "fixLadder", scripted);
 			expect(ran.code).toBe(0);
 			for (const node of ["strong", "strong_gate/check", "again/upheld"])
 				expect(rows(ran.ls, node)[0]).toMatch(
 					new RegExp(`^${node} +${strong}`),
 				);
+			const tally = await recipeStep(ran.id, finalTally);
+			const lane = field(field(tally, "outputs"), "lane");
+			expect(lane).toEqual(expect.any(String));
+			const result = await maestro(["wait", ran.id, "--json"]);
+			expect(result.code).toBe(0);
+			expect(JSON.parse(result.out)).toMatchObject({ outputs: { lane } });
 		},
 	);
+
+	test.each([
+		["fails with the strong builder's reason", "strong", "failed"],
+		[
+			"fails with the strong tally's skip reason",
+			"again/consolidator",
+			"skipped",
+		],
+	])("fix_ladder: %s", async (_, malformed, status) => {
+		const ran = await performed("fix_ladder", "fixLadder", {
+			...stillUpheld,
+			[`${malformed}/events.jsonl`]: "[1]\n",
+		});
+		const source = await recipeStep(
+			ran.id,
+			status === "failed" ? "strong" : "again/upheld",
+		);
+		// Read the reason before any asymmetric matcher, which bun writes back into the object it matches.
+		const reason = field(source, "reason");
+		expect(typeof reason).toBe("string");
+		expect(field(source, "status")).toBe(status);
+		expect(ran.code).toBe(1);
+		const result = await maestro(["wait", ran.id, "--json"]);
+		expect(result.code).toBe(1);
+		expect(field(JSON.parse(result.out), "reason")).toBe(reason);
+	});
+
+	test("fix_ladder: the strong panel reads and carries a decline accepted in a cheap round", async () => {
+		const excused = {
+			finding: "lens/F1",
+			why: "The spec requires that behavior",
+		};
+		const ran = await performed(
+			"fix_ladder",
+			"fixLadder",
+			{
+				"cheap/tiered_review/lens/lens/findings.json": [F1, F2],
+				"cheap/tiered_review/lens/lens/verdict": "rejected F1, F2",
+				"cheap/tiered_review/consolidate/consolidator/verdict.json": {
+					criteria: [],
+					upholds: [
+						{ id: "lens/F1", class: "new on original" },
+						{ id: "lens/F2", class: "new on original" },
+					],
+					duplicates: [],
+					declines: [],
+				},
+				"cheap/fixes/fix/answers.json": [
+					{ finding: "lens/F1", answer: "declined", why: "See the spec" },
+				],
+				...raised("cheap/fixes/tiered_review/lens/lens"),
+				"cheap/fixes/tiered_review/consolidate/consolidator/verdict.json": {
+					criteria: [],
+					upholds: [{ id: "lens/R2-F1", class: "new on fix" }],
+					duplicates: [],
+					declines: [{ ...excused, accepted: true }],
+				},
+			},
+			["-c", "classics.tiered_review.floor=small"],
+		);
+		const cheap = await recipeStep(
+			ran.id,
+			"cheap/fixes[0]/tiered_review/upheld",
+		);
+		expect(cheap).toMatchObject({
+			status: "rejected",
+			outputs: { excused: [excused] },
+		});
+		const strong = await recipeStep(ran.id, "again/upheld");
+		expect(strong).toMatchObject({ outputs: { excused: [excused] } });
+		for (const seat of [
+			"again/lenses[correctness]/lens",
+			"again/lenses[spec]/lens",
+			"again/lenses[tests]/lens",
+			"again/consolidator",
+		]) {
+			const prompt = await maestro([
+				"art",
+				"show",
+				ran.id,
+				seat,
+				"staged/prompt.md",
+			]);
+			expect(prompt.code).toBe(0);
+			const relay = prompt.out
+				.split(/^## /m)
+				.find((s) => s.startsWith("excused\n"));
+			expect(relay).toContain(excused.finding);
+			expect(relay).toContain(excused.why);
+		}
+	});
 
 	const ownerFindings = {
 		"cheap/tiered_review/lens/lens/findings.json": [F1, F2],
@@ -3489,6 +3603,13 @@ describe("recipes", () => {
 				declines: [],
 			},
 		});
+		const tally = await recipeStep(ran.id, "again/upheld");
+		const reason = field(tally, "reason");
+		expect(reason).toContain("correctness/R3-F1");
+		expect(field(tally, "status")).toBe("rejected");
+		const result = await maestro(["wait", ran.id, "--json"]);
+		expect(result.code).toBe(3);
+		expect(field(JSON.parse(result.out), "reason")).toBe(reason);
 		const shownRows = ran.ls
 			.split("\n")
 			.filter((l, i) => i === 0 || /\/upheld /.test(l));
