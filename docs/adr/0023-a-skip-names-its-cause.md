@@ -28,7 +28,9 @@ The rule is:
 - **A new cause needs an ADR.** The set is a contract that fan-in nodes branch on.
 
 A review counts a member skipped with `guard`, or with no cause, as delivered. Any other cause makes its lens
-unreviewed, as a failed member does. The held node then waits on the lens groups alone.
+unreviewed, as a failed member does. The held node then waits on the lens groups and on `earlierRound`, which numbers
+the held findings in the round after it. `earlierRound` is fed with `earlier`, so it is unavailable only when the round
+before failed.
 
 ## Considered options
 

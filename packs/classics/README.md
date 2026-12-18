@@ -211,8 +211,9 @@ holds no sighting as a finding: it stays a sighting for the masterclass.
 - `tally`: the `Tally` of a review. It takes the reads its lenses read, each group of lenses, and a consolidator's task
   or a `session` to carry. Given `consolidators`, a list of names, the consolidator rules once per name, so none when it
   is empty. It owns the held node, the consolidator and the `delivered` count. The held node waits on the lens groups
-  alone. It lists a lens skipped by an unavailable input as unreviewed (ADR 0023), so a review no counted lens delivered
-  rejects. It also takes the `checklist` the consolidator reads. With a consolidator, it picks the sightings it reads.
+  and on `earlierRound`, which numbers the held findings in the round after it. It lists a lens skipped by an
+  unavailable input as unreviewed (ADR 0023), so a review no counted lens delivered rejects. It also takes the
+  `checklist` the consolidator reads. With a consolidator, it picks the sightings it reads.
 
 ## Contracts
 
