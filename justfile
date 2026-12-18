@@ -21,6 +21,7 @@ ci: check
 
 # apply Biome's safe lint fixes and import sorting without formatting, lower the Plain English baseline, then check the domain words, stacked doc comments, prompt imports and Plain English limits,
 # that no echo of a variable is left in a #!/bin/sh script (print it with printf '%s\n'),
+# that docs/rulings.md links every ADR in docs/adr,
 # and that no git conflict marker of a merge onto main is left in (factory.md, Rules, Build: Encore)
 lint:
     bunx biome check --write --formatter-enabled=false --error-on-warnings .
@@ -30,6 +31,7 @@ lint:
     bun scripts/plain-english.ts --update
     bun scripts/plain-english.ts
     ! grep -rnIE --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.jj '^(<{7,}|>{7,}) [0-9a-f]{40}' .
+    for f in docs/adr/[0-9]*.md; do b=$(basename "$f"); grep -qF "adr/$b" docs/rulings.md || { echo "docs/rulings.md does not link docs/adr/$b; link it from the decision it records" >&2; exit 1; }; done
     ! grep -rlZ --include='*.sh' --exclude-dir=node_modules --exclude-dir=.git '^#!/bin/sh' . | xargs -0 -r grep -nE '^[[:space:]]*echo\b[^#]*\$'
 
 # typecheck

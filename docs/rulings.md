@@ -15,8 +15,10 @@ A decision sets direction; a ruling settles a question the requirements left ope
   authoring language tip the balance, and a Rust core would still need a TypeScript runtime for them.
 - **D-04** Compositions are code in a lean SDK that builds a graph, never YAML; YAML is for configuration only. Why: the
   leanest API that can express the DAG lets the whole graph be checked before spend, while code handles the plumbing.
-- **D-05** Code nodes are a first-class node type and node I/O is typed. Why: hand-rolled data plumbing was the largest
-  source of code in a workflow.
+- **D-05** Code nodes are a first-class node type and node I/O is typed. A code node names an exported function
+  ([ADR 0008](adr/0008-code-nodes-name-exported-functions.md)), and a port schema names its artifact and host types
+  ([ADR 0007](adr/0007-port-schemas-name-their-types.md)). Why: hand-rolled data plumbing was the largest source of code
+  in a workflow.
 - **D-06** The core is domain-free ([CORE-12](requirements.md#core-graph-and-engine-core)). Its tests run real graphs
   with only code nodes and a fake host node kind. Why: it stays extendable to other domains.
 - **D-07** Core config is decoupled from composition config: a composition declares its own typed config, and the core
@@ -24,9 +26,13 @@ A decision sets direction; a ruling settles a question the requirements left ope
   the core should not need to know any composition's settings.
 - **D-08** Fan-in is first-class in the IR ([CORE-03](requirements.md#core-graph-and-engine-core)). Why: a renderer can
   draw a composition's graph before it is performed.
-- **D-09** The IR is language-neutral and versioned. Why: future authoring languages can feed the same core.
+- **D-09** The IR is language-neutral and versioned, as a flat graph with explicit group ports
+  ([ADR 0004](adr/0004-ir-flat-graph-and-version-policy.md)). It names each port schema once
+  ([ADR 0020](adr/0020-port-schemas-are-named-once-in-the-ir.md)). Why: future authoring languages can feed the same
+  core.
 - **D-12** The lifecycle has two stages, **compose** (ending in **pre-flight**, the full validation) and **perform**
-  (which starts a **concert**), replacing "launch" and "execution". Why: a hard boundary at which spend begins.
+  (which starts a **concert**), replacing "launch" and "execution". Compose runs no author code
+  ([ADR 0009](adr/0009-compose-runs-no-author-code.md)). Why: a hard boundary at which spend begins.
 - **D-13** The CLI verbs are `compose` and `perform` ([CLI-01, CLI-02](requirements.md#cli-cli)). Why: the names mirror
   the lifecycle stages, and validation stays usable on its own.
 - **D-15** A run is a **concert**; "performance" keeps its plain meaning, execution speed. Why: engineers read it that
@@ -49,7 +55,8 @@ A decision sets direction; a ruling settles a question the requirements left ope
 - **D-20** Harness adapters are sandboxed subprocesses, not in-process SDKs:
   [ADR 0001](adr/0001-sandboxed-subprocess-adapters.md).
 - **D-21** The coding-agent host vocabulary is final: agent node, profile, seat, lane (`fresh`, `fork`, `extend`,
-  `read`), target, changeset node, apply node, commits node, harness, check node, sandbox.
+  `read`), target, changeset node, apply node, commits node, harness, check node, sandbox. A seat names a profile, and a
+  profile is a directory ([ADR 0013](adr/0013-a-seat-names-a-profile-and-a-profile-is-a-directory.md)).
 - **D-22** A check node is its own host node kind ([HOST-09](requirements.md#coding-agent-host-host)). Why: it runs
   untrusted target commands and needs the sandbox, lane staging, process-tree kill and logs, which trusted in-process
   code nodes provide none of.
@@ -96,6 +103,28 @@ A decision sets direction; a ruling settles a question the requirements left ope
   ([classics README](../packs/classics/README.md)).
 - **D-37** A review measures no coverage per part of a change:
   [ADR 0024](adr/0024-a-review-measures-no-coverage-per-part-of-a-change.md).
+- **D-38** Each lane lives in a store that maestro owns, with a small read-only git directory:
+  [ADR 0005](adr/0005-lanes-live-in-a-maestro-owned-store.md).
+- **D-39** Where several outcomes become one, the worst wins, and a fan-in node sees settled inputs:
+  [ADR 0006](adr/0006-outcomes-aggregate-by-one-rule.md).
+- **D-40** A host is its required members, flat, plus optional members, with no version:
+  [ADR 0010](adr/0010-host-shape.md).
+- **D-41** An agent reads an artifact and runs on a bind: [ADR 0011](adr/0011-artifacts-versus-binds.md).
+- **D-42** A blocked agent fails, and only a verdict agent rejects:
+  [ADR 0012](adr/0012-blocked-agents-fail-and-only-verdict-agents-reject.md).
+- **D-43** The host store keeps each model's context window:
+  [ADR 0014](adr/0014-the-context-window-is-kept-in-the-host-store.md).
+- **D-44** A check enters the graph as a tool, and a seat stays only while the bench bears it out:
+  [ADR 0016](adr/0016-a-check-enters-as-a-tool-and-a-seat-earns-its-place.md).
+- **D-45** Structured data travels in typed envelope fields:
+  [ADR 0017](adr/0017-structured-data-travels-in-typed-envelope-fields.md).
+- **D-46** The graph gives guidance, and the agent never picks it:
+  [ADR 0018](adr/0018-the-graph-gives-guidance-and-the-agent-never-picks-it.md).
+- **D-47** A concert holds at an approval node until an operator rules:
+  [ADR 0021](adr/0021-a-concert-holds-at-an-approval-node.md).
+- **D-48** A code node may write outside the concert, and the host never does:
+  [ADR 0022](adr/0022-a-code-node-may-write-outside-the-concert.md).
+- **D-49** A skip names its cause: [ADR 0023](adr/0023-a-skip-names-its-cause.md).
 
 ## Rulings
 
