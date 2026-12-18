@@ -56,9 +56,9 @@ test("milestoneReady rejects a milestone with open issues, naming each, and one 
 	const reason = "reason" in refused ? refused.reason : "";
 	for (const carried of ["v9.9.9", "#7", "alpha", "#8", "bravo"])
 		expect(reason).toContain(carried);
-	expect(await milestoneReady(forgeWith([]), "v0.6.0")).toMatchObject({
+	expect(await milestoneReady(forgeWith([]), "v9.9.8")).toMatchObject({
 		outcome: "rejected",
-		reason: expect.stringContaining("v0.6.0"),
+		reason: expect.stringContaining("v9.9.8"),
 	});
 });
 
