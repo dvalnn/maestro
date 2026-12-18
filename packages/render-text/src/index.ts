@@ -57,16 +57,21 @@ export function summary(plan: Plan, color = false): string {
 const instance = (graph: GraphIndex, node: string, path: string) =>
 	graph.instanceName({ node, expansion: path });
 
+/** The widest cell of each column of `rows`, in terminal cells without color codes, whatever the length of each row. */
+export const widthsOf = (rows: readonly (readonly string[])[]): number[] =>
+	rows.reduce<number[]>((widths, row) => {
+		for (const [i, cell] of row.entries()) {
+			widths[i] = Math.max(widths[i] ?? 0, Bun.stringWidth(cell));
+		}
+		return widths;
+	}, []);
+
 /**
  * `rows` aligned into columns two spaces apart, one line per row without trailing spaces. A cell's width is in terminal
  * cells and leaves out its color codes.
  */
 export function columns(rows: readonly (readonly string[])[]): string[] {
-	const widths = rows.reduce<number[]>(
-		(w, row) =>
-			row.map((cell, i) => Math.max(w[i] ?? 0, Bun.stringWidth(cell))),
-		[],
-	);
+	const widths = widthsOf(rows);
 	return rows.map((row) =>
 		row
 			.map((cell, i) => padCells(cell, widths[i] ?? 0))

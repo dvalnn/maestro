@@ -26,7 +26,7 @@ import {
 	tokensOf,
 	withoutKeys,
 } from "@maestro/ir";
-import { columns } from "@maestro/render-text";
+import { columns, widthsOf } from "@maestro/render-text";
 import {
 	type Changes,
 	closingBlock,
@@ -221,13 +221,6 @@ export const prose = (text: string, columns: number): string =>
  * The fewest cells a wrapped last column breaks at, a layout choice: a wide character is two cells. A narrow terminal wraps the text narrower rather than letting a line overrun it.
  */
 const MIN_WRAP = 2;
-
-const widthsOf = (rows: readonly (readonly string[])[]) =>
-	rows.reduce<number[]>(
-		(w, row) =>
-			row.map((cell, i) => Math.max(w[i] ?? 0, Bun.stringWidth(cell))),
-		[],
-	);
 
 type Rows = readonly (readonly string[])[];
 

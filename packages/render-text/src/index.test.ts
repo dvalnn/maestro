@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Plan } from "@maestro/ir";
 import { parseIr } from "@maestro/ir";
-import { listing, render, summary } from "./index";
+import { columns, listing, render, summary } from "./index";
 
 /** A plan golden of ir, by name. */
 const plan = async (name: string): Promise<Plan> =>
@@ -289,5 +289,15 @@ describe("render", () => {
 		);
 		fanout.expansion.topics = { "": { exact: 3 } };
 		expect(render(fanout).split("\n")).toContain('    n0[["parMap<br/>3"]]');
+	});
+});
+
+describe("columns", () => {
+	test("a short row keeps the widths of the later columns", () => {
+		expect(columns([["a", "long", "z"], ["solo"], ["b", "x", "z"]])).toEqual([
+			"a     long  z",
+			"solo",
+			"b     x     z",
+		]);
 	});
 });
