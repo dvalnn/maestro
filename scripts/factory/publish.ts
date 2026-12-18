@@ -152,6 +152,7 @@ async function awaitsReview(
 	tick: Tick,
 	split: Split,
 	sections: ReadonlyMap<number, ChildSection>,
+	head: string | undefined,
 	own?: OwnLanding,
 ) {
 	const epic = dataOf(
@@ -159,6 +160,8 @@ async function awaitsReview(
 	);
 	if (epic.stackReview === undefined || epic.stackReview !== epic.concert)
 		return true;
+	// A settled review vouches only for the head it covers; no recorded head covers none.
+	if (head !== undefined && epic.reviewHead !== head) return true;
 	if (epic.findings === undefined) return false;
 	if (own) return own.findings !== undefined;
 	const tip = tipOf(split, sections);
@@ -182,13 +185,14 @@ async function holdsDraft(
 	tick: Tick,
 	split: Split,
 	sections: ReadonlyMap<number, ChildSection>,
+	head: string | undefined,
 	own?: OwnLanding,
 ) {
 	const drafted = [...sections].some(([n, s]) => n !== own?.number && s.draft);
 	return (
 		drafted ||
 		(await awaitsLanding(tick, split, sections, own?.number)) ||
-		(await awaitsReview(tick, split, sections, own))
+		(await awaitsReview(tick, split, sections, head, own))
 	);
 }
 
@@ -225,13 +229,17 @@ async function batched(
 	subject: string,
 	draft: boolean,
 	open: Pull | undefined,
+	commit: string,
 ): Promise<Shown> {
 	const { number } = own;
 	const { epic, filed } = split;
 	const sections = childSectionsOf(open?.body ?? "");
+	// A PR already freed is not judged again, as `retitleBatch` leaves it.
+	const head =
+		open?.title.startsWith(DRAFT_PREFIX) === false ? undefined : commit;
 	return {
 		title: (await tick.forge.issue(epic)).title,
-		draft: draft || (await holdsDraft(tick, split, sections, own)),
+		draft: draft || (await holdsDraft(tick, split, sections, head, own)),
 		body: (written) =>
 			batchBody(
 				new Map(sections).set(number, {
@@ -254,12 +262,95 @@ export async function retitleBatch(tick: Tick, split: Split) {
 	const pull = (await tick.forge.pulls()).find((p) => p.head === head);
 	if (!pull) return;
 	const sections = childSectionsOf(pull.body);
-	const draft = await holdsDraft(tick, split, sections);
-	const title = titled((await tick.forge.issue(split.epic)).title, draft);
+	// A PR already freed is not judged again: a later move of its head is left alone.
+	const gated = pull.title.startsWith(DRAFT_PREFIX) ? pull.sha : undefined;
+	const draft = await holdsDraft(tick, split, sections, gated);
+	const epicTitle = (await tick.forge.issue(split.epic)).title;
+	const title = titled(epicTitle, draft);
 	if (title === pull.title) return;
 	// Armed first, so a tick cut before the title edit arms again; the forge will not merge a PR still titled as a draft.
 	if (!draft) await armIfLow(tick, pull.number, [...sections.keys()]);
 	await tick.forge.editPull(pull.number, title, pull.body);
+	if (!draft) await redraftIfMoved(tick, split, pull, epicTitle);
+}
+
+/** Arms PR `pull` for the `shown` landing unless that holds it a draft, then drafts it again when the head its review covers moved meanwhile. */
+async function armFreed(
+	tick: Tick,
+	split: Split | undefined,
+	pull: Pick<Pull, "number" | "head" | "sha">,
+	shown: Shown,
+) {
+	if (shown.draft) return;
+	await armIfLow(tick, pull.number, shown.landed);
+	if (split) await redraftIfMoved(tick, split, pull, shown.title);
+}
+
+/**
+ * Titles the batch PR of `split` a draft again and drops its review when its head moved off `freed`, which its settled
+ * review covered. The forge's arm takes no expected head, so this read narrows the race.
+ */
+async function redraftIfMoved(
+	tick: Tick,
+	split: Split,
+	freed: Pick<Pull, "number" | "head" | "sha">,
+	epicTitle: string,
+) {
+	const now = (await tick.forge.pulls()).find((p) => p.head === freed.head);
+	if (!now || now.sha === freed.sha) return;
+	const covered = await epicData(tick, split.epic);
+	const settled =
+		covered.stackReview !== undefined &&
+		covered.stackReview === covered.concert;
+	if (!settled || covered.reviewHead !== freed.sha) return;
+	await tick.forge.editPull(now.number, titled(epicTitle, true), now.body);
+	const epic = await tick.forge.issue(split.epic);
+	const data = dataOf(
+		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
+	);
+	await writeSpec(
+		tick,
+		split.epic,
+		stateOf(epic) ?? "in-progress",
+		unreviewed(data),
+	);
+	tick.say(`#${split.epic}'s batch PR moved as it was freed, drafted again`);
+}
+
+/** `data` of an epic whose stack review is to run again: it holds neither the review nor its findings. */
+export const unreviewed = (data: Data): Data => ({
+	...data,
+	stackReview: undefined,
+	reviewHead: undefined,
+	findings: undefined,
+});
+
+/** The data of epic `epic`'s spec comment. */
+export async function epicData(tick: Tick, epic: number) {
+	return dataOf(specCommentOf(await tick.forge.comments(epic))?.body ?? "");
+}
+
+/**
+ * Records `to` as the head that the settled stack review of `split`'s epic covers, when a deliberate push moved the
+ * batch PR from `from`, the head it covered. A lone PR has no split and records nothing. A push from any other head records nothing, so the gate holds it.
+ */
+async function carryReview(
+	tick: Tick,
+	split: Split | undefined,
+	from: string | undefined,
+	to: string,
+) {
+	if (!split || from === undefined) return;
+	const { epic } = split;
+	const data = await epicData(tick, epic);
+	const settled =
+		data.stackReview !== undefined && data.stackReview === data.concert;
+	if (!settled || data.reviewHead !== from) return;
+	const issue = await tick.forge.issue(epic);
+	await writeSpec(tick, epic, stateOf(issue) ?? "in-progress", {
+		...data,
+		reviewHead: to,
+	});
 }
 
 /**
@@ -519,6 +610,7 @@ async function publish(
 	split: Split | undefined,
 ) {
 	await tick.forge.push(dir, commit, pull.head);
+	await carryReview(tick, split, entry.data.revisionBase, commit);
 	const open = (await tick.forge.pulls()).find((p) => p.head === pull.head);
 	const shown = split
 		? await batched(
@@ -528,6 +620,7 @@ async function publish(
 				pull.title,
 				draft,
 				open,
+				commit,
 			)
 		: {
 				title: pull.title,
@@ -558,7 +651,7 @@ async function publish(
 	const answers =
 		!opened && !entry.data.conflict && entry.data.checked === undefined;
 	if (entry.data.revisionBase && answers) await answer(tick, entry, id, number);
-	if (!shown.draft) await armIfLow(tick, number, shown.landed);
+	await armFreed(tick, split, { number, head: pull.head, sha: commit }, shown);
 	return number;
 }
 
@@ -1016,6 +1109,7 @@ export async function rebase(
 		await reencore(tick, entry, id, done.failed);
 		return true;
 	}
+	await carryReview(tick, split, pull.sha, done.commit);
 	if (!pull.title.startsWith(DRAFT_PREFIX))
 		await armIfLow(
 			tick,
