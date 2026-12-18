@@ -17,7 +17,7 @@ import {
 	use,
 } from "@maestro/sdk";
 import { sectionOf } from "./code";
-import { challenge, earlierOf, requestOf, reviewReads, tally } from "./moves";
+import { challenged, earlierOf, requestOf, reviewReads, tally } from "./moves";
 import { task } from "./prompt";
 import AGENT_DOC from "./prompts/_agent-doc.md" with { type: "text" };
 import CORRECTNESS from "./prompts/_correctness.md" with { type: "text" };
@@ -47,7 +47,7 @@ import LENS_SPEC from "./prompts/lens-spec.md" with { type: "text" };
 import LENS_TESTS from "./prompts/lens-tests.md" with { type: "text" };
 import { EXAMPLE_REQUEST } from "./repair";
 import { lens } from "./seats";
-import { Brief, PACK, Upheld } from "./types";
+import { Brief, PACK, Sightings, Upheld } from "./types";
 
 /** Every checklist section's text, by section name. */
 export const CHECKLISTS = {
@@ -144,7 +144,8 @@ type LensName = (typeof LENS_NAMES)[number];
 
 /**
  * A lens per lens name, a skeptic over each lens that rejected unless `skeptics` is false, the findings held, and, with
- * `consolidate`, a consolidator ruling on them. Ends in the tally of the change, which rejects while a finding is
+ * `consolidate`, a consolidator ruling on them and on the `sightings` given and the lenses' and skeptics' on files the
+ * change touched. Ends in the tally of the change, which rejects while a finding is
  * upheld, or when no lens delivered a review, and, given a consolidator, a `review` rendered from its verdict.
  * @throws BuildError `CFG.param` when it has neither a `session` to carry nor a consolidator's.
  */
@@ -161,6 +162,7 @@ export const panel = composition(
 			earlierRound: Optional(Int()),
 			names: Optional(List(Text())),
 			brief: Optional(Brief),
+			sightings: Optional(Sightings),
 		},
 		params: {
 			lenses: Json<Record<string, string>>(
@@ -190,7 +192,7 @@ export const panel = composition(
 	},
 	(
 		{ lenses, checklists, skeptics, consolidate, grounds, checks, gated },
-		{ change, spec, session, earlier, earlierRound, names, brief },
+		{ change, spec, session, earlier, earlierRound, names, brief, sightings },
 	) => {
 		const ground = grounds || undefined;
 		// The checklist of each lens that has one; a `checklists` name that is no lens is left out.
@@ -226,7 +228,7 @@ export const panel = composition(
 					Text(),
 				)
 			: undefined;
-		const challenged = Object.fromEntries(
+		const checklistOf = Object.fromEntries(
 			Object.keys(lenses).map((name) => [name, ruled[name] ?? NO_CHECKLIST]),
 		);
 		const items = names ?? Object.keys(lenses);
@@ -252,6 +254,7 @@ export const panel = composition(
 			spec,
 			earlier: earlierOf("panel", earlier, earlierRound),
 			brief,
+			sightings,
 		});
 		const { attached, relay, common } = reads;
 		const lensesOf = iter.parMap(
@@ -266,20 +269,17 @@ export const panel = composition(
 					attachments: attached,
 				});
 				if (!skeptics) return found;
-				return {
-					lens: found,
-					skeptic: challenge(found, {
-						lens: name,
-						earlierRound,
-						change,
-						attached,
-						grounds: ground,
-						relay: common,
-						checklist: anyRuled
-							? lookup(challenged, name, { label: "checklists" })
-							: undefined,
-					}),
-				};
+				return challenged(found, {
+					lens: name,
+					earlierRound,
+					change,
+					attached,
+					grounds: ground,
+					relay: common,
+					checklist: anyRuled
+						? lookup(checklistOf, name, { label: "checklists" })
+						: undefined,
+				});
 			},
 			{
 				onError: "continue",

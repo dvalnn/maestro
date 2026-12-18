@@ -64,14 +64,14 @@ maestro perform classics.check --revs main..feature
 
 ## Patterns
 
-| Pattern              | What it does                                                                                                                 | Ports                                                                                                          | Profiles                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`                                                                                      | `builder`                                                                |
-| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `names`¹, `brief`¹                                  | `lens`, `skeptic`², `consolidator`²                                      |
-| `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹, `since`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`            |
-| `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`                                                                             | `builder`, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
-| `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                                         | `tester`, `builder`                                                      |
-| `build`              | Builds the request in a fresh lane, after a tester as `test_first` does when `testFirst`; gives what `fix_until_clean` takes | `spec`                                                                                                         | `builder`, `tester`²                                                     |
+| Pattern              | What it does                                                                                                                 | Ports                                                                                                                        | Profiles                                                                 |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`, `sightings`¹                                                                                      | `builder`                                                                |
+| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `names`¹, `brief`¹, `sightings`¹                                  | `lens`, `skeptic`², `consolidator`²                                      |
+| `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹, `sightings`¹, `since`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`            |
+| `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`, `sightings`¹                                                                             | `builder`, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
+| `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                                                       | `tester`, `builder`                                                      |
+| `build`              | Builds the request in a fresh lane, after a tester as `test_first` does when `testFirst`; gives what `fix_until_clean` takes | `spec`                                                                                                                       | `builder`, `tester`²                                                     |
 
 ¹ Optional. ² Not used when its param, `skeptics`, `consolidate` or `testFirst`, is false.
 
@@ -124,9 +124,9 @@ still read the whole lane. The consolidator gets the same patches, with no scope
 on what the fix changed, besides the earlier findings.
 
 `build` takes the request as `spec`, so only a composition `use`s it. It returns the `lane`, the builder's `session`, a
-`spec` of the request, then the tester's map and the builder's overrules when `testFirst`, and the `brief`: the four
-ports of `fix_until_clean`. The tester joins `build`'s own scope, so its builder is `build/build` either way, and an
-encore that turns `testFirst` off continues that builder's session.
+`spec` of the request, then the tester's map and the builder's overrules when `testFirst`, the `brief`, and the tester's
+and the builder's `sightings`: the ports of `fix_until_clean`. The tester joins `build`'s own scope, so its builder is
+`build/build` either way, and an encore that turns `testFirst` off continues that builder's session.
 
 `fix_until_clean` forwards `checks` to `repair_until_green` and `grounds` to `tiered_review`, and runs at most
 `maxFixes` fix rounds; a param it leaves unset stays the callee's own, so `classics.tiered_review.*` reaches it, and of
@@ -166,8 +166,24 @@ held for the owner, and the `Tally` rejects naming it. Once nothing else is uphe
 no more fix rounds. The first review has no answers. A slice that ends with an owner item opens its PR as a draft, with
 a notice naming the items.
 
+A sighting on a file the whole change touched reaches a consolidator under `## sightings`. It rules on each as on a
+lens's finding, under the same scope and grounds. The tally picks them by `path` alone, even in a later round whose
+lenses read only the fix's patches:
+
+- The tester's and the builder's, which `build` gives as `sightings`, and each repair's, which `repair_until_green`
+  gives after those fed in, reach the next review. So does the fix seat's, with its gate's.
+- A lens's and a skeptic's reach the consolidator of the same round, a lens's even when its skeptic stands down.
+- The consolidator's own come after its ruling, so none is passed on. A defect it finds that breaks the spec is a
+  criterion it rules not met.
+
+Each passed sighting takes the concert id `sighting/S<n>`, behind `R<n>-` from round two. One the consolidator upholds
+joins the upheld findings, lens `sighting`, with the class it gives. A review with no consolidator, at the tiny tier,
+holds no sighting as a finding: it stays a sighting for the masterclass.
+
 ## Moves
 
+- `challenged`: a lens and its `challenge` as one review member. The skeptic's rulings and sightings pass through a code
+  step that settles ok when the skeptic stands down, so the lens's report still counts.
 - `challenge`: a skeptic over any lens's findings, skipped when the lens settled ok. It takes the `lens` name and the
   `earlierRound`, and shows the skeptic each finding under its concert id, which its rulings name. It takes `grounds`,
   the rules a finding must cite, and `checklist`, which the lens ruled on. It is `inConcert` then `challengeConcerted`.
@@ -179,12 +195,13 @@ a notice naming the items.
 - `sealedBase`: one version of the target at a commit, else at `target.base`, sealed by a no-op check for a read lane.
 - `reviewReads`: what a review's lenses read. It takes the `change` and the `spec`. `earlier`, when given, pairs the
   previous round's findings with its round. It also takes the fix seat's `answers`, the `owed` and `excused` findings
-  and the builder's `brief`, when given. It returns the change's patches and the spec as attachments, and the relays.
+  and the builder's `brief` and the `sightings` of the seats before the review, when given. It returns the change's
+  patches and the spec as attachments, and the relays.
 - `tally`: the `Tally` of a review. It takes the reads its lenses read, each group of lenses, and a consolidator's task
   or a `session` to carry. Given `consolidators`, a list of names, the consolidator rules once per name, so none when it
   is empty. It owns the held node, the consolidator and the `delivered` count. The held node waits on the lens groups
   alone. It lists a lens skipped by an unavailable input as unreviewed (ADR 0023), so a review no counted lens delivered
-  rejects. It also takes the `checklist` the consolidator reads.
+  rejects. It also takes the `checklist` the consolidator reads. With a consolidator, it picks the sightings it reads.
 
 ## Contracts
 
@@ -198,6 +215,8 @@ a notice naming the items.
 | `Tally`                   | What a review settles to: the `lane`, the builder's `session`, the `upheld` list, `delivered`, the lenses that delivered a review, `round`, 1 for the first, `owner`, the findings held for the owner, which the review lists under `## Needs the owner`, `excused`, the declines a consolidator accepted, and `fixable`, whether a fix round can still act                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `TestMap`                 | The tester's `pinned` requirements with test and `misses`, `deferred` and `untestable` ones                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `Brief`                   | A builder's `summary` and `gaps`, for the review seats                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `Sighting`, `Sightings`   | A seat's report's `path`, `text` and `cites`, for the next review's consolidator                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `Passed`                  | A sighting a review passes to its consolidator, under its concert `id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `FixAnswer`, `FixAnswers` | A fix seat's answer to an upheld finding: `finding` by its id, `answer` `fixed`, `declined` or `out-of-reach`, and `why`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `Owed`                    | A finding the fix seat answered out-of-reach, and what it `needs`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Excused`                 | A finding whose decline a consolidator accepted, and its `why`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -206,10 +225,10 @@ a notice naming the items.
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
-Code-node values: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`, `tallyOf`, `tieredOf`,
-`resultOf` and `answerOf`. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and
-`LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and
-`maxFixes` are the params of those names, for a composition built on the pack to reuse.
+Code-node values: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`, `ruledOf`, `passedOf`,
+`tallyOf`, `tieredOf`, `gateOf`, `resultOf` and `answerOf`. `fill` fills prompt placeholders, `LENSES` holds each lens's
+task, `ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1.
+`maxRepairs` and `maxFixes` are the params of those names, for a composition built on the pack to reuse.
 
 ## Seats and profiles
 

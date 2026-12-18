@@ -35,6 +35,7 @@ import {
 	Rulings,
 	repairUntilGreen,
 	reviewReads,
+	Sightings,
 	sealedBase,
 	tally,
 	toMarkdown,
@@ -54,11 +55,11 @@ function built() {
 		out: { file: Markdown() },
 	}).out.file;
 	const build = builder({ label: "build", task: REQUEST, lane: fresh() });
-	const { brief } = code(briefOf, {
+	const { brief, sightings } = code(briefOf, {
 		in: { report: build.out.report },
-		out: { brief: Brief },
+		out: { brief: Brief, sightings: Sightings },
 	}).out;
-	return { spec, build, brief };
+	return { spec, build, brief, sightings };
 }
 
 const strongBuilder = seat("builder_strong", { profile: "classics/builder" });
@@ -76,10 +77,16 @@ export const fixLadder = composition(
 		examples: [{}],
 	},
 	() => {
-		const { spec, build, brief } = built();
+		const { spec, build, brief, sightings } = built();
 		const cheap = use(
 			fixUntilClean,
-			{ lane: build.out.lane, session: build.out.session, spec, brief },
+			{
+				lane: build.out.lane,
+				session: build.out.session,
+				spec,
+				brief,
+				sightings,
+			},
 			{ params: { maxFixes: 1 }, label: "cheap" },
 		);
 		const strong = strongBuilder({
@@ -95,14 +102,19 @@ export const fixLadder = composition(
 		});
 		const next = code(briefOf, {
 			in: { report: strong.out.report },
-			out: { brief: Brief },
+			out: { brief: Brief, sightings: Sightings },
 			label: "strong_brief",
-		}).out.brief;
-		const green = use(
+		}).out;
+		const gate = use(
 			repairUntilGreen,
-			{ lane: strong.out.lane, session: strong.out.session, spec },
+			{
+				lane: strong.out.lane,
+				session: strong.out.session,
+				spec,
+				sightings: next.sightings,
+			},
 			{ label: "strong_gate" },
-		).out.lane;
+		).out;
 		// The lenses read no rejected upstream, and the cheap rounds reject while they leave findings upheld.
 		const earlier = code(carried, {
 			in: { upheld: cheap.out.upheld, round: cheap.out.round },
@@ -112,12 +124,13 @@ export const fixLadder = composition(
 		const again = use(
 			panel,
 			{
-				change: green,
+				change: gate.lane,
 				spec,
 				session: strong.out.session,
 				earlier: earlier.upheld,
 				earlierRound: earlier.round,
-				brief: next,
+				brief: next.brief,
+				sightings: gate.sightings,
 			},
 			{ label: "again" },
 		);

@@ -48,6 +48,7 @@ import {
 	SEAT_TIERS,
 	SEATS,
 	type SeatKey,
+	Sightings,
 	TIERS,
 	Upheld,
 } from "./types";
@@ -106,9 +107,10 @@ const SEAT_LISTS = Object.fromEntries(
  * changed lines, picks the seats of that tier and assembles each half of the checklist from the paths touched.
  * - Each tier seats a behaviour lens and, on the same profile, a standards lens, each ruling on its half of
  *   `SECTIONS`. A standards lens sits only when its half picked a section.
- * - Above tiny, a consolidator rules on what they held, and the tally rejects while a finding is upheld, or when no behaviour lens
+ * - Above tiny, a consolidator rules on what they held and on the sightings given and the lenses', on files the whole
+ *   change touched, and the tally rejects while a finding is upheld, or when no behaviour lens
  *   delivered a review: a standards lens's findings count, its delivering does not.
- * - A tiny change seats `lens` alone, on both halves, and no consolidator: every held finding stands, with a
+ * - A tiny change seats `lens` alone, on both halves, and no consolidator: every held finding stands, and no sighting, with a
  *   `review` of the held findings and a `verdict` of no criteria.
  * - The session carried is `session`, else the consolidator's, else, in a tiny change, the lens's.
  * - `tier` is the tier the change measured.
@@ -131,6 +133,7 @@ export const tieredReview = composition(
 			owed: Optional(List(Owed)),
 			excused: Optional(List(Excused)),
 			brief: Optional(Brief),
+			sightings: Optional(Sightings),
 			since: Optional(Lane),
 		},
 		params: {
@@ -179,6 +182,7 @@ export const tieredReview = composition(
 			owed,
 			excused,
 			brief,
+			sightings,
 			since,
 		},
 	) => {
@@ -197,6 +201,7 @@ export const tieredReview = composition(
 			owed,
 			excused,
 			brief,
+			sightings,
 			since,
 		});
 		const { attached, relay } = reads;

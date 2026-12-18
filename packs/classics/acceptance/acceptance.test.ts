@@ -25,11 +25,13 @@ import {
 import * as stdlib from "@maestro/sdk/stdlib";
 import { buildIr, stubConcert } from "@maestro/testkit";
 import * as classicsCode from "../src/code";
-import { briefOf, specOf, toMarkdown } from "../src/code";
+import { fixUntilClean } from "../src/fix-until-clean";
 import { requestOf } from "../src/moves";
 import CHECKLIST from "../src/prompts/checklist.md" with { type: "text" };
 import { buildThenRepair } from "../src/repair";
 import { CHECKLISTS, panel, panelReview } from "../src/review";
+import { buildChange } from "../src/test-first";
+import { reviewChange } from "../src/tiered-review";
 import { Upheld } from "../src/types";
 import { diff, maestroTrace, sssfTrace } from "./compare";
 import { BASE, git, profilesOn, setup } from "./setup";
@@ -115,7 +117,7 @@ async function stubbed(
 	const ir = buildIr(
 		buildThenRepair,
 		{ request: task.request, maxRepairs: task.maxRepairs },
-		{ toMarkdown, specOf, briefOf },
+		classicsWorkers,
 	);
 	return { dir, target, hosts, config, ir, builds, repairs };
 }
@@ -169,6 +171,19 @@ test("a trace's files are its last check's, and its target is clean only as setu
 	expect((await extract()).clean).toBe(false);
 });
 
+// Seams: the consolidator's staged relay, its typed verdict, and the review's settled tally.
+const sighting = (text: string, path = "greet.sh") => ({
+	path,
+	text,
+	cites: "Reuse",
+});
+
+const section = (prompt: string | undefined, title: string) =>
+	prompt?.split(/^## /m).find((part) => part.startsWith(`${title}\n`)) ?? "";
+
+const relayIds = (text: string) =>
+	Array.from(text.matchAll(/^(?:- | +)id: (\S+)$/gm), ([, id]) => id);
+
 test("a review relays the findings its skeptics upheld to its consolidator, and notes a lens that did not settle", async () => {
 	const { dir, config, lane } = await performedTask("t1");
 	const SKEPTIC = "lab-b/skeptic";
@@ -185,7 +200,10 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 			[
 				replying({
 					outcome: "rejected",
-					report: { summary: "F1 blocks" },
+					report: {
+						summary: "F1 blocks",
+						sightings: [sighting("Incorrect greeting for one name")],
+					},
 					findings: [
 						finding("F1", "upheld issue"),
 						finding("F2", "overturned issue"),
@@ -195,7 +213,19 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 		],
 		[
 			"panel/lenses[spec]/lens",
-			[replying({ outcome: "ok", report, findings: [] })],
+			[
+				replying({
+					outcome: "ok",
+					report: {
+						...report,
+						sightings: [
+							sighting("Empty greeting for another name"),
+							sighting("Fixture has stale data", "test.sh"),
+						],
+					},
+					findings: [],
+				}),
+			],
 		],
 		["panel/lenses[tests]/lens", []],
 		[
@@ -210,7 +240,10 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	];
 	const rulings = replying({
 		outcome: "ok",
-		report,
+		report: {
+			...report,
+			sightings: [sighting("Greeting includes a stray space")],
+		},
 		rulings: [
 			{ id: "correctness/F1", holds: true, why: "the code shows it" },
 			{ id: "correctness/F2", holds: false, why: "the code refutes it" },
@@ -250,6 +283,7 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	});
 	await run.close();
 	expect(run.result).toMatchObject({ outcome: "ok", node: "panel/upheld" });
+	expect(run.result).toMatchObject({ outputs: { upheld: [] } });
 	const [lensTask] = lensTasks;
 	for (const text of [CHECKLISTS.correctness, CHECKLIST])
 		expect(lensTask).toContain(text.trim());
@@ -263,6 +297,218 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 	expect(task).toContain("why: the code shows it");
 	expect(task).not.toContain("overturned issue");
 	expect(task).toMatch(/## unreviewed\n[^#]*lens: tests/);
+	const sightings = section(task, "sightings");
+	for (const text of [
+		"Incorrect greeting for one name",
+		"Empty greeting for another name",
+		"Greeting includes a stray space",
+	])
+		expect(sightings).toContain(text);
+	expect(task).not.toContain("Fixture has stale data");
+	expect(relayIds(sightings)).toHaveLength(3);
+	const ids = [...relayIds(sightings), ...relayIds(section(task, "findings"))];
+	expect(new Set(ids).size).toBe(ids.length);
+});
+
+const reviewedBuild = composition("reviewed_build", { examples: [{}] }, () => {
+	const request = `${TASKS.t1.request} Document its usage in README.md.`;
+	const built = use(
+		buildChange,
+		{ spec: requestOf(request) },
+		{
+			params: { request, testFirst: true },
+		},
+	);
+	return use(fixUntilClean, built, { params: { maxFixes: 1 } });
+});
+
+const emptyVerdict = {
+	criteria: [],
+	upholds: [],
+	duplicates: [],
+	declines: [],
+};
+const reportsSighting = (text: string) => ({
+	summary: "done",
+	sightings: [sighting(text)],
+});
+
+const buildReplies: Record<string, StubStep[]> = {
+	"build/tester": [
+		replying({
+			report: reportsSighting("Tester found a greeting problem"),
+			map: { pinned: [], deferred: [], untestable: [] },
+		}),
+	],
+	"build/build": [
+		{ write: "greet.sh", content: WRONG },
+		replying({
+			report: reportsSighting("Builder found a greeting problem"),
+			overrules: [],
+		}),
+	],
+	repair: [
+		{ write: "greet.sh", content: `${RIGHT}${"# greeting\n".repeat(25)}` },
+		replying({ report: reportsSighting("Repair found a greeting problem") }),
+	],
+	fix: [
+		{ write: "README.md", content: "Run the greeting from a shell.\n" },
+		replying({
+			report: reportsSighting("Fix found a greeting problem"),
+			answers: [
+				{
+					finding: "consolidator/C1",
+					answer: "fixed",
+					why: "Added usage instructions",
+				},
+			],
+		}),
+	],
+};
+
+const firstRuling = replying({
+	report: { summary: "done" },
+	verdict: {
+		...emptyVerdict,
+		criteria: [
+			{
+				id: "C1",
+				state: "not met",
+				evidence: "No usage instructions",
+				shownBy: [],
+			},
+		],
+	},
+});
+
+test("a review lists a lens whose skeptic failed as unreviewed, with the skeptic's reason", async () => {
+	const { dir, config, lane } = await performedTask("t1");
+	const prompts: string[] = [];
+	const reviewer = stubHarness((req) => {
+		if (req.instance === "panel/consolidator") prompts.push(req.prompt);
+		if (req.instance === "panel/lenses[correctness]/lens")
+			return [
+				replying({
+					outcome: "rejected",
+					report: { summary: "F1 blocks" },
+					findings: [
+						{ id: "F1", where: "greet.sh:2", issue: "wrong", cites: "Reuse" },
+					],
+				}),
+			];
+		if (req.instance === "panel/lenses[correctness]/skeptic")
+			return [{ emit: { type: "fault", reason: "skeptic down" } }];
+		return req.instance === "panel/consolidator"
+			? [replying({ report: { summary: "done" }, verdict: emptyVerdict })]
+			: [
+					replying({
+						outcome: "ok",
+						report: { summary: "done" },
+						findings: [],
+					}),
+				];
+	});
+	const ir = buildIr(
+		panelReview,
+		{ request: TASKS.t1.request, change: lane },
+		classicsWorkers,
+	);
+	const run = await stubConcert(ir, {
+		hosts: [repoHost({ harnesses: [reviewer] })],
+		config,
+		roots: ROOTS,
+		code: CODE,
+		dir,
+	});
+	await run.close();
+	const unreviewed = section(prompts[0], "unreviewed");
+	expect(unreviewed).toMatch(/lens: correctness\n\s+reason: "?skeptic down/);
+});
+
+const buildReply = (instance: string) =>
+	buildReplies[instance] ?? buildReplies[instance.split("/").at(-1) ?? ""];
+
+test("build, repair and fix sightings reach the next review, which can uphold a sighting with its class", async () => {
+	const dir = tmp();
+	const { target } = await setup("t1", dir, RUNTIME);
+	const prompts: string[] = [];
+	const reviewer = stubHarness((req) => {
+		const instance = req.instance ?? "";
+		const scripted = buildReply(instance);
+		if (scripted) return scripted;
+		if (!instance.endsWith("/consolidator"))
+			return [
+				replying({ outcome: "ok", report: { summary: "done" }, findings: [] }),
+			];
+		prompts.push(req.prompt);
+		if (prompts.length === 1) return [firstRuling];
+		// Use the offered id, not an assumed spelling for newly assigned ids.
+		const [id] = relayIds(section(req.prompt, "sightings"));
+		return [
+			replying({
+				report: { summary: "done" },
+				verdict: {
+					...emptyVerdict,
+					upholds: id ? [{ id, class: "new on fix" }] : [],
+				},
+			}),
+		];
+	});
+	const run = await stubConcert(buildIr(reviewedBuild, {}, classicsWorkers), {
+		hosts: [repoHost({ harnesses: [reviewer] })],
+		config: {
+			target: { repo: target, base: BASE, checks: TASKS.t1.checks },
+			profiles: profilesOn(RUNTIME),
+		},
+		roots: ROOTS,
+		code: CODE,
+		dir,
+	});
+	await run.close();
+
+	const [initial, afterFix] = prompts;
+	expect(prompts).toHaveLength(2);
+	const initialSightings = section(initial, "sightings");
+	for (const seat of ["Tester", "Builder", "Repair"])
+		expect(initialSightings).toContain(`${seat} found a greeting problem`);
+	const nextSightings = section(afterFix, "sightings");
+	expect(nextSightings).toContain("Fix found a greeting problem");
+	const ids = relayIds(nextSightings);
+	expect(ids).toHaveLength(1);
+	const [id] = ids;
+	expect([
+		...relayIds(initialSightings),
+		...relayIds(section(afterFix, "upheld")),
+	]).not.toContain(id);
+	expect(run.result).toMatchObject({
+		outcome: "rejected",
+		outputs: { upheld: [{ id, class: "new on fix" }] },
+	});
+});
+
+test("a tiny review leaves a lens's sightings out of the tally", async () => {
+	const { dir, config, lane } = await performedTask("t1");
+	const ir = buildIr(
+		reviewChange,
+		{ request: TASKS.t1.request, change: lane },
+		classicsWorkers,
+	);
+	const reviewer = stubHarness(() => [
+		replying({
+			outcome: "ok",
+			report: reportsSighting("Lens found a greeting problem"),
+			findings: [],
+		}),
+	]);
+	const run = await stubConcert(ir, {
+		hosts: [repoHost({ harnesses: [reviewer] })],
+		config,
+		roots: ROOTS,
+		code: CODE,
+		dir,
+	});
+	await run.close();
+	expect(run.result).toMatchObject({ outcome: "ok", outputs: { upheld: [] } });
 });
 
 /** A panel over the change as round 2, fed one finding the round before upheld. */

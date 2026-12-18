@@ -9,6 +9,7 @@ import {
 } from "@maestro/host-repo-sdk";
 import {
 	type ArtifactRef,
+	allSettled,
 	BuildError,
 	code,
 	Enum,
@@ -27,7 +28,9 @@ import {
 	concertOf,
 	heldOf,
 	type Member,
+	passedOf,
 	type Ruled,
+	ruledOf,
 	tallyOf,
 	toMarkdown,
 } from "./code";
@@ -44,6 +47,9 @@ import {
 	Findings,
 	FixAnswers,
 	type Owed,
+	Passed,
+	Rulings,
+	Sightings,
 	Tally,
 	TIERS,
 	type Tier,
@@ -144,6 +150,28 @@ export function challenge(
 	);
 }
 
+/**
+ * A lens and its skeptic as one member of a review: the lens, and the skeptic's rulings and sightings through a node
+ * that settles ok when the skeptic stands down, so the lens's report counts either way.
+ */
+export function challenged<F extends Found>(
+	found: F,
+	opts: Parameters<typeof challenge>[1],
+) {
+	const skeptic = challenge(found, opts);
+	return {
+		lens: found,
+		skeptic: code(ruledOf, {
+			in: {
+				rulings: allSettled([skeptic.out.rulings], { label: "rulings" }),
+				report: allSettled([skeptic.out.report], { label: "skeptic_report" }),
+			},
+			out: { rulings: Rulings, sightings: Sightings },
+			label: "ruled",
+		}),
+	};
+}
+
 /** A builder fixing the findings `round` upheld, in a lane extending its lane and continuing its session; it replies with its `answers`, one per finding. */
 export function fix(
 	round: { lane: Ref<string>; session: Ref<string>; upheld: Held },
@@ -213,7 +241,9 @@ export type Reads = {
 	/** The declines an earlier round's consolidator accepted, which the lenses and the consolidator read and the tally carries forward. */
 	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
-	/** The patches of the whole change, which the selector of a tiered review counts and picks its checklist from. */
+	/** The sightings of the seats before the review, which the consolidator alone reads, of those on files the change touched. */
+	sightings?: Ref<ValueOf<typeof Sightings>>;
+	/** The patches of the whole change, which the selector of a tiered review counts and picks its checklist from, and the tally picks the sightings by. */
 	wholePatches: Ref<ArtifactRef>;
 	attached: { patches: Attachment; spec: Attachment };
 	/** What a lens reads beside its lane: the `earlier` findings, the `answers`, the `owed`, the `excused` and the `brief`, when given. */
@@ -231,11 +261,21 @@ export function reviewReads(review: {
 	owed?: Ref<ValueOf<typeof Owed>[]>;
 	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
+	sightings?: Ref<ValueOf<typeof Sightings>>;
 	/** A lane version `change` extends: the patches are then those after it alone. */
 	since?: Ref<string>;
 }): Reads {
-	const { change, spec, earlier, answers, owed, excused, brief, since } =
-		review;
+	const {
+		change,
+		spec,
+		earlier,
+		answers,
+		owed,
+		excused,
+		brief,
+		sightings,
+		since,
+	} = review;
 	const wholePatches = changeset(change, { label: "patches" }).out.changeset;
 	const patches = since
 		? changeset(change, { label: "fix-patches", since }).out.changeset
@@ -248,6 +288,7 @@ export function reviewReads(review: {
 		owed,
 		excused,
 		brief,
+		sightings,
 		wholePatches,
 		attached: attachmentsOf(
 			patches,
@@ -284,7 +325,8 @@ type Settles =
  * - The held node waits on the groups alone, and counts the members that delivered, outside groups that do not count,
  *   so a review none of whose counted lenses delivered rejects: one skipped by an unavailable input delivers none.
  * - The held findings take their concert ids in the round after `earlierRound`.
- * - With a `consolidator`, a consolidator ruling on the held findings, which reads the `checklist` when given, and a
+ * - With a `consolidator`, a consolidator ruling on the held findings and on the sightings of the seats before the review
+ *   and of the lenses on files the whole change touched, which reads the `checklist` when given, and a
  *   `review` rendered from its verdict and the criteria it could not check as `unchecked`, then a tally of those it upholds; without, every held finding stands.
  * - The session carried is `session`, else the consolidator's.
  * - With `consolidators`, the consolidator rules once per item of that list and not at all when it is empty, then every
@@ -331,21 +373,24 @@ export function tally(
 			held: List(Upheld),
 			unreviewed: List(Struct({ lens: Text(), reason: Text() })),
 			delivered: Int(),
+			sightings: Sightings,
 		},
 	});
 	// Settle: tally the held findings, or the ones a verdict upholds, into the review's outcome.
 	const settle = (
 		session?: Ref<string>,
-		verdict?: Ref<ValueOf<typeof Verdict>>,
-		ruled?: Ref<Settled<Ruled>[]>,
+		consolidated: {
+			verdict?: Ref<ValueOf<typeof Verdict>>;
+			ruled?: Ref<Settled<Ruled>[]>;
+			sightings?: Ref<ValueOf<typeof Passed>[]>;
+		} = {},
 	) =>
 		code(tallyOf, {
 			in: {
 				lane: change,
 				session,
 				held: held.out.held,
-				verdict,
-				ruled,
+				...consolidated,
 				earlier,
 				earlierRound,
 				answers,
@@ -358,7 +403,7 @@ export function tally(
 			},
 			out: {
 				...Tally,
-				...((verdict || ruled) && {
+				...((consolidated.verdict || consolidated.ruled) && {
 					review: Markdown(),
 					verdict: Verdict,
 					unchecked: Unchecked,
@@ -371,7 +416,18 @@ export function tally(
 		});
 	// Without a consolidator, every held finding stands.
 	if (settles.consolidator === undefined) return settle(settles.session);
-	// Consolidate: one seat rules on the held findings and the lenses that never delivered.
+	// Pick: the sightings on files the whole change touched, which the consolidator alone rules on.
+	const { sightings } = code(passedOf, {
+		in: {
+			changeset: reads.wholePatches,
+			before: reads.sightings,
+			held: held.out.sightings,
+			earlierRound,
+		},
+		out: { sightings: List(Passed) },
+		label: "sightings",
+	}).out;
+	// Consolidate: one seat rules on the held findings, the sightings and the lenses that never delivered.
 	const ruling = settles.consolidator;
 	const rule = () =>
 		consolidator({
@@ -380,6 +436,7 @@ export function tally(
 			lane: read(change),
 			relay: {
 				findings: held.out.held,
+				sightings,
 				unreviewed: held.out.unreviewed,
 				upheld: earlier,
 				answers,
@@ -391,18 +448,17 @@ export function tally(
 			attachments: attached,
 		});
 	if (settles.consolidators)
-		return settle(
-			settles.session,
-			undefined,
-			iter.parMap(settles.consolidators, rule, {
+		return settle(settles.session, {
+			ruled: iter.parMap(settles.consolidators, rule, {
 				max: 1,
 				onError: "stop",
 				label: "consolidate",
 			}).out.results,
-		);
+			sightings,
+		});
 	const consolidated = rule();
-	return settle(
-		settles.session ?? consolidated.out.session,
-		consolidated.out.verdict,
-	);
+	return settle(settles.session ?? consolidated.out.session, {
+		verdict: consolidated.out.verdict,
+		sightings,
+	});
 }

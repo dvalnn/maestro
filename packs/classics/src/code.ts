@@ -1,7 +1,7 @@
 /// <reference path="./md.d.ts" />
 import { copyFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import type { Report } from "@maestro/host-repo-sdk";
+import type { Report, Sighting } from "@maestro/host-repo-sdk";
 import { yamlOf } from "@maestro/host-repo-sdk/yaml";
 import {
 	type ArtifactRef,
@@ -22,6 +22,7 @@ import {
 	type Half,
 	type Overrules,
 	type Excused as Pardon,
+	type Passed as Pass,
 	type Tally as Ports,
 	type Rulings,
 	SEAT_TIERS,
@@ -79,11 +80,28 @@ export function specOf(
 	return { file };
 }
 
-/** The builder's report as the brief its review seats read: its summary and gaps, `[]` when it left none. */
-export function briefOf({ report }: { report: Report }): {
+/** The sightings of `report`, `[]` when it gave none. */
+const sightingsIn = (report?: Report): Sighting[] => report?.sightings ?? [];
+
+/**
+ * The builder's report as the brief its review seats read: its summary and gaps, `[]` when it left none, and the
+ * sightings of the `tester`'s report, when given, then of the builder's, for the review's consolidator alone.
+ */
+export function briefOf({
+	report,
+	tester,
+}: {
+	report: Report;
+	tester?: Report;
+}): {
 	brief: ValueOf<typeof Brief>;
+	sightings: Sighting[];
 } {
-	return { brief: { summary: report.summary, gaps: report.gaps ?? [] } };
+	const sightings = [...sightingsIn(tester), ...sightingsIn(report)];
+	return {
+		brief: { summary: report.summary, gaps: report.gaps ?? [] },
+		sightings,
+	};
 }
 
 type Found = ValueOf<typeof Findings>;
@@ -91,13 +109,13 @@ type Held = ValueOf<typeof Upheld>;
 type Owed = ValueOf<typeof Debt>;
 type Excused = ValueOf<typeof Pardon>;
 
-/** What one member of a review panel delivers: its lens's findings, with its skeptic's rulings when it has a skeptic. */
+/** What one member of a review panel delivers: its lens's findings and report, with its skeptic's rulings and sightings when it has a skeptic. */
 export type Member =
 	| {
-			lens: { findings: Found };
-			skeptic: { rulings: ValueOf<typeof Rulings> };
+			lens: { findings: Found; report?: Report };
+			skeptic: { rulings: ValueOf<typeof Rulings>; sightings?: Sighting[] };
 	  }
-	| { findings: Found };
+	| { findings: Found; report?: Report };
 
 /** The number of the round after `earlierRound`, the earlier round's number: 1 without one. */
 const roundAfter = (earlierRound?: number) => (earlierRound ?? 0) + 1;
@@ -125,30 +143,41 @@ export function concertOf({
 	};
 }
 
-/** The findings of `member`, each held by `lens` under its concert id in the round after `earlierRound`, with its skeptic's why, or every one without a why when no skeptic ruled. */
+type HeldBy = { held: Held[]; sightings: Sighting[] };
+
+/**
+ * What `member` holds: its findings, each held by `lens` under its concert id in the round after `earlierRound`, with
+ * its skeptic's why, or every one without a why when no skeptic ruled; and its lens's sightings, then its skeptic's.
+ */
 function heldBy(
 	lens: string,
 	member: Member,
 	ok: boolean,
 	earlierRound?: number,
-): Held[] {
-	if (!("lens" in member))
-		return ok
-			? []
-			: concertOf({
-					findings: member.findings,
-					lens,
-					earlierRound,
-				}).findings.map((f) => ({ ...f, lens }));
+): HeldBy {
+	if (!("lens" in member)) {
+		const { findings } = concertOf({
+			findings: ok ? [] : member.findings,
+			lens,
+			earlierRound,
+		});
+		const held = findings.map((f) => ({ ...f, lens }));
+		return { held, sightings: sightingsIn(member.report) };
+	}
 	const { findings } = concertOf({
 		findings: member.lens.findings,
 		lens,
 		earlierRound,
 	});
-	return findings.flatMap((f) => {
+	const held = findings.flatMap((f) => {
 		const ruling = member.skeptic.rulings.find((r) => r.id === f.id && r.holds);
 		return ruling ? [{ ...f, lens, why: ruling.why }] : [];
 	});
+	const sightings = [
+		...sightingsIn(member.lens.report),
+		...(member.skeptic.sightings ?? []),
+	];
+	return { held, sightings };
 }
 
 /**
@@ -169,19 +198,52 @@ type Unreviewed = { lens: string; reason: string };
  * Whether `result` skipped with its lens reviewed: by its own guard, as a skeptic stands down, or with no cause, as
  * before IR 1.5 (ADR 0023). Every other skip had an input unavailable or never ran.
  */
-const stoodDown = (result: Settled<Member>) =>
+const stoodDown = (result: Settled<unknown>) =>
 	result.outcome === "skipped" &&
 	(result.cause === undefined || result.cause === "guard");
 
-/** What one group of members held: its findings, the lenses that never delivered, and how many members delivered. */
+/** Why `result` delivered no value: its reason, else its outcome. */
+const whyUndelivered = (result: Settled<unknown>) =>
+	("reason" in result && result.reason) || result.outcome;
+
+type Ruling = { rulings: ValueOf<typeof Rulings>; sightings: Sighting[] };
+
+/**
+ * A skeptic's rulings and sightings, from its `rulings` and `report` as `Settled`, as its lens's member reads them:
+ * none when it stood down, so the member still delivers its lens's report.
+ * @throws Error with the skeptic's reason when it delivered no rulings otherwise, so the node fails and its member,
+ * failed outranking the lens's rejection, leaves the lens unreviewed with that reason.
+ */
+export function ruledOf({
+	rulings: [rulings],
+	report: [report],
+}: {
+	rulings: Settled<ValueOf<typeof Rulings>>[];
+	report: Settled<Report>[];
+}): Ruling {
+	if (!rulings || stoodDown(rulings)) return { rulings: [], sightings: [] };
+	if (rulings.value === undefined) throw new Error(whyUndelivered(rulings));
+	return { rulings: rulings.value, sightings: sightingsIn(report?.value) };
+}
+
+/** What a group of members, or every group, held. */
+type HeldIn = {
+	held: Held[];
+	unreviewed: Unreviewed[];
+	delivered: number;
+	sightings: Sighting[];
+};
+
+/** What one group of members held: its findings, the lenses that never delivered, how many members delivered, and the sightings of those that delivered. */
 function heldIn(
 	results: Settled<Member>[],
 	names: readonly string[],
 	earlierRound?: number,
 	known?: readonly string[],
-): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
+): HeldIn {
 	const held: Held[] = [];
 	const unreviewed: Unreviewed[] = [];
+	const sightings: Sighting[] = [];
 	let delivered = 0;
 	requireKnown(names, known);
 	results.forEach((result, i) => {
@@ -192,16 +254,21 @@ function heldIn(
 		}
 		if (result.value !== undefined) {
 			delivered++;
-			held.push(
-				...heldBy(lens, result.value, result.outcome === "ok", earlierRound),
+			const by = heldBy(
+				lens,
+				result.value,
+				result.outcome === "ok",
+				earlierRound,
 			);
+			held.push(...by.held);
+			sightings.push(...by.sightings);
 		} else
 			unreviewed.push({
 				lens,
-				reason: ("reason" in result && result.reason) || result.outcome,
+				reason: whyUndelivered(result),
 			});
 	});
-	return { held, unreviewed, delivered };
+	return { held, unreviewed, delivered, sightings };
 }
 
 /**
@@ -215,6 +282,7 @@ function heldIn(
  * - Each finding is held under its concert id in the round after `earlierRound`.
  * - One that delivered nothing, a failed skeptic or a member skipped by an unavailable input included, is `unreviewed`
  *   with its reason: its whole lens is.
+ * - `sightings` are those of each member that delivered a value, its lens's then its skeptic's, in `groups` order.
  * @throws Error when a member is named outside its group's `gKnown`, when given.
  */
 export function heldOf(inputs: {
@@ -224,7 +292,7 @@ export function heldOf(inputs: {
 	[results: `${string}Results`]: Settled<Member>[];
 	[names: `${string}Names`]: string[];
 	[known: `${string}Known`]: string[];
-}): { held: Held[]; unreviewed: Unreviewed[]; delivered: number } {
+}): HeldIn {
 	const per = inputs.groups.map((g) => ({
 		group: g,
 		...heldIn(
@@ -234,14 +302,63 @@ export function heldOf(inputs: {
 			inputs[`${g}Known`],
 		),
 	}));
+	const delivered = per
+		.filter((p) => !inputs.uncounted?.includes(p.group))
+		.reduce((sum, p) => sum + p.delivered, 0);
 	return {
 		held: per.flatMap((p) => p.held),
 		unreviewed: per.flatMap((p) => p.unreviewed),
-		delivered: per
-			.filter((p) => !inputs.uncounted?.includes(p.group))
-			.reduce((sum, p) => sum + p.delivered, 0),
+		sightings: per.flatMap((p) => p.sightings),
+		delivered,
 	};
 }
+
+/** The lens name of a sighting a review passes to its consolidator, which its concert id begins with. */
+const SIGHTING = "sighting";
+
+type Passed = ValueOf<typeof Pass>;
+
+/**
+ * The sightings a review's consolidator rules on: those of the seats `before` the review, then the `held` ones of its
+ * lenses and skeptics, each whose `path` the whole change's `changeset` touches. Each takes the concert id
+ * `sighting/S<n>`, numbered in that order behind the round's prefix in the round after `earlierRound`, as a finding is.
+ */
+export function passedOf(
+	{
+		changeset,
+		before = [],
+		held,
+		earlierRound,
+	}: {
+		changeset: ArtifactRef;
+		before?: Sighting[];
+		held: Sighting[];
+		earlierRound?: number;
+	},
+	ctx: CodeContext,
+): { sightings: Passed[] } {
+	const touched = linesOf(ctx.path(changeset));
+	const round = roundAfter(earlierRound);
+	const sightings = [...before, ...held]
+		.filter((s) => touched.has(s.path))
+		.map((s, i) => ({
+			id: concertId(SIGHTING, `S${i + 1}`, round),
+			path: s.path,
+			text: s.text,
+			cites: s.cites,
+		}));
+	return { sightings };
+}
+
+/** Each of `passed` as a finding of the consolidator to rule on, held under its id. */
+const candidatesOf = (passed: Passed[]): Held[] =>
+	passed.map((s) => ({
+		lens: SIGHTING,
+		id: s.id,
+		where: s.path,
+		issue: s.text,
+		cites: s.cites,
+	}));
 
 type Result = { changeset: ArtifactRef; upheld: Held[] };
 
@@ -276,6 +393,8 @@ type Args = {
 	owed?: Owed[];
 	/** The declines an earlier round's consolidator accepted, each with its why, which the tally carries forward. */
 	excused?: Excused[];
+	/** The sightings passed to the consolidator, which only a verdict upholds. */
+	sightings?: Passed[];
 };
 
 /** The count of each class among `upheld`, as `2 persists, 1 declined`; an unclassed finding is left out. */
@@ -576,6 +695,7 @@ function standingOf(
  * - A finding is never dropped for its id: the consolidator alone rules on a decline and on a re-raise.
  * - Each finding `answers` has declined that the verdict rejects or rules nothing on, or that has no verdict, upholds
  *   the `earlier` finding under its earlier id; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once.
+ * - A verdict rules on each of `sightings` as on a held finding; without one, none stands.
  * - Given `ruled` with no ruling in it, every held finding stands, the `verdict` has no criteria and `unchecked` is empty.
  * - An answer whose `finding` is no id of `earlier` is ignored.
  * - Each finding is answered once, by the first answer `answers` gives it.
@@ -604,6 +724,7 @@ export function tallyOf(
 		answers = [],
 		owed = [],
 		excused = [],
+		sightings = [],
 		...given
 	}: Args,
 	ctx: CodeContext,
@@ -618,8 +739,9 @@ export function tallyOf(
 	const declines = declinesOf(known, verdict?.declines);
 	const revived = revivedOf(declines, previous);
 	const round = roundAfter(earlierRound);
+	const ruledOn = verdict ? [...held, ...candidatesOf(sightings)] : held;
 	const stands = verdict
-		? standingOf(held, verdict, revived, round)
+		? standingOf(ruledOn, verdict, revived, round)
 		: [...revived, ...held];
 	const owner = ownerOf(owed, known);
 	const shows = new Set([
@@ -636,7 +758,7 @@ export function tallyOf(
 		upheld,
 		...(shown && {
 			review: reviewOf(
-				{ upheld, held, verdict: shown, shows, declines, owner },
+				{ upheld, held: ruledOn, verdict: shown, shows, declines, owner },
 				ctx,
 			),
 			verdict: shown,
@@ -680,6 +802,37 @@ export function resultOf({
 	return delivered === 0 || upheld.length || owner.length
 		? rejection(upheld, result, owner, delivered)
 		: result;
+}
+
+type Gate = {
+	lane: string;
+	logs: ArtifactRef;
+	output: ArtifactRef;
+	sightings: Sighting[];
+};
+
+/**
+ * A check's `lane`, `logs` and `output`, unchanged, with the sightings carried `before` it, then those of the repair's
+ * `report` that it checks, when given. Rejects with them as outputs and the check's reason while the check, as
+ * `status` holds it, rejected.
+ */
+export function gateOf({
+	status,
+	before = [],
+	report,
+	...checked
+}: {
+	lane: string;
+	logs: ArtifactRef;
+	output: ArtifactRef;
+	status: Settled<string>[];
+	before?: Sighting[];
+	report?: Report;
+}): Gate | Required<Rejection<Gate>> {
+	const sightings = [...before, ...sightingsIn(report)];
+	const gate = { ...checked, sightings };
+	const red = status.find((s) => s.outcome !== "ok");
+	return red ? { ...reject(whyUndelivered(red), gate), outputs: gate } : gate;
 }
 
 /** The agent's `changeset` and its Markdown `reply`, unchanged, as one result. */

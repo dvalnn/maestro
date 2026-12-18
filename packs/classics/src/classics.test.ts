@@ -32,9 +32,12 @@ import {
 	briefOf,
 	concertOf,
 	copyMarkdown,
+	gateOf,
 	heldOf,
 	type Member,
+	passedOf,
 	resultOf,
+	ruledOf,
 	specOf,
 	tallyOf,
 	tieredOf,
@@ -481,7 +484,7 @@ describe("panel_review", () => {
 		expect(code).toBe(0);
 		const { plan } = JSON.parse(out);
 		expect(plan.bounds).toMatchObject({
-			instances: { exact: 24 },
+			instances: { exact: 34 },
 			counts: { "repo.agent": { exact: 7 } },
 		});
 		const profileOf = (id: string) =>
@@ -500,7 +503,7 @@ describe("panel_review", () => {
 		]);
 		expect(code).toBe(0);
 		const { plan } = JSON.parse(out);
-		expect(plan.bounds).toMatchObject({ instances: { exact: 25 } });
+		expect(plan.bounds).toMatchObject({ instances: { exact: 35 } });
 		expect(
 			plan.ir.nodes.filter((n: { kind: string }) => n.kind === "repo.commits"),
 		).toEqual([
@@ -555,8 +558,8 @@ describe("panel_review", () => {
 		for (const line of [
 			'subgraph gn2["lenses"]',
 			'n2[["parMap<br/>correctness, spec, tests"]]',
-			'n9["heldOf<br/>code"]',
-			'n2 ==>|"collect"| n9',
+			'n12["heldOf<br/>code"]',
+			'n2 ==>|"collect"| n12',
 			'n7["concert<br/>code concertOf"]',
 			'f4 -->|"findings"| j7',
 			"j7 --> n7",
@@ -592,7 +595,11 @@ describe("panel", () => {
 				{ params: { lenses: LENSES, ...params } },
 			);
 		});
-		return buildIr(root, {}, { concertOf, heldOf, pick, tallyOf, toMarkdown });
+		return buildIr(
+			root,
+			{},
+			{ concertOf, heldOf, passedOf, pick, ruledOf, tallyOf, toMarkdown },
+		);
 	}
 	const ids = (ir: Ir) => ir.nodes.map((n) => n.id);
 	const agents = (ir: Ir, tail: string) =>
@@ -651,6 +658,7 @@ describe("panel", () => {
 		expect(relays(ir, "panel/lenses/skeptic")).toEqual(["findings", "builder"]);
 		expect(relays(ir, "panel/consolidator")).toEqual([
 			"findings",
+			"sightings",
 			"unreviewed",
 			"upheld",
 			"builder",
@@ -676,6 +684,7 @@ describe("panel", () => {
 		).toContain("This lens rules on no checklist.");
 		expect(relays(ir, "panel/consolidator")).toEqual([
 			"findings",
+			"sightings",
 			"unreviewed",
 			"checklist",
 		]);
@@ -684,6 +693,7 @@ describe("panel", () => {
 		expect(relays(none, "panel/lenses/skeptic")).toEqual(["findings"]);
 		expect(relays(none, "panel/consolidator")).toEqual([
 			"findings",
+			"sightings",
 			"unreviewed",
 		]);
 	});
@@ -769,7 +779,7 @@ describe("build_then_repair", () => {
 		const { out } = await maestro(["compose", ...BUILD, "--plan"]);
 		expect(out).toContain("repair_until_green/loop expands to 0 to 2");
 		expect(out).toContain(
-			"build_then_repair: up to 13 node instances, up to 3 repo.agent",
+			"build_then_repair: up to 19 node instances, up to 3 repo.agent",
 		);
 		expect(out).toMatch(
 			/\nagents:\n {2}node +seat +profile +harness +model +thinking\n {2}build\/build +classics\/build\/builder +classics\/builder +pi +none +-\n/,
@@ -872,7 +882,7 @@ describe("build_then_repair", () => {
 
 	test("graphs the loop's bound and its next edge", async () => {
 		const { out } = await maestro(["compose", ...BUILD, "--graph"]);
-		for (const line of ['n5[["loop<br/>0 to 2"]]', 'n8 -.->|"next"| n5'])
+		for (const line of ['n7[["loop<br/>0 to 2"]]', 'n12 -.->|"next"| n7'])
 			expect(out).toContain(`${line}\n`);
 	});
 });
@@ -1709,6 +1719,7 @@ describe("heldOf", () => {
 		});
 		expect(out).toEqual({
 			held: [],
+			sightings: [],
 			delivered: 1,
 			unreviewed: [
 				{ lens: "spec", reason: "spec unavailable" },
@@ -1759,6 +1770,27 @@ describe("heldOf", () => {
 		);
 		expect(idsOf(twin.held)).toEqual(["twin/F1"]);
 		expect(twin.delivered).toBe(0);
+	});
+});
+
+test("a gate over a red check rejects with the check's reason, carrying its sightings", () => {
+	const sighting = { path: "greet.sh", text: "stray space", cites: "Reuse" };
+	const gate = {
+		lane: "c.recheck",
+		logs: { path: "logs", hash: "h" } as never,
+		output: { path: "output", hash: "h" } as never,
+	};
+	expect(
+		gateOf({
+			...gate,
+			status: [{ outcome: "rejected", reason: "test: exit 1" }],
+			before: [sighting],
+			report: { summary: "done", sightings: [sighting] },
+		}),
+	).toEqual({
+		outcome: "rejected",
+		reason: "test: exit 1",
+		outputs: { ...gate, sightings: [sighting, sighting] },
 	});
 });
 
@@ -2392,7 +2424,7 @@ describe("moves", () => {
 	});
 	let ir: ReturnType<typeof buildIr>;
 	beforeAll(() => {
-		ir = buildIr(moved, {}, { concertOf, heldOf, tallyOf });
+		ir = buildIr(moved, {}, { concertOf, heldOf, passedOf, tallyOf });
 	});
 	const wired = (from: string, port: string, to: string, into = port) =>
 		ir.edges.some(
@@ -2690,7 +2722,7 @@ describe("tiered_review", () => {
 		return buildIr(
 			root,
 			{},
-			{ concertOf, heldOf, tallyOf, tieredOf, toMarkdown },
+			{ concertOf, heldOf, passedOf, tallyOf, tieredOf, toMarkdown },
 		);
 	}
 	const node = (ir: Ir, id: string) => ir.nodes.find((n) => n.id === id);
@@ -3144,7 +3176,10 @@ describe("build", () => {
 			"build/build.overrules",
 			"build/tester.map",
 		]);
-		expect(into(ir, "build/brief")).toEqual(["build/build.report"]);
+		expect(into(ir, "build/brief").sort()).toEqual([
+			"build/build.report",
+			"build/tester.report",
+		]);
 	});
 
 	test("is no entry: it takes the spec as a port, so compose refuses it", async () => {

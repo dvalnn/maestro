@@ -3,22 +3,31 @@ import {
 	check,
 	extend,
 	Lane,
+	type Report,
 	Session,
+	type Sighting,
 } from "@maestro/host-repo-sdk";
 import {
+	allSettled,
+	code,
 	composition,
+	Dir,
+	File,
 	List,
 	loop,
 	Markdown,
 	not,
+	Optional,
+	type Ref,
 	Text,
 	use,
 } from "@maestro/sdk";
+import { gateOf } from "./code";
 import { requestOf } from "./moves";
 import REPAIR from "./prompts/repair.md" with { type: "text" };
 import { builder } from "./seats";
 import { buildChange } from "./test-first";
-import { atLeastOne, PACK } from "./types";
+import { atLeastOne, PACK, Sightings } from "./types";
 
 /** Each call's task: its prompt file. */
 const TASKS = { repair: REPAIR };
@@ -35,8 +44,13 @@ export const repairUntilGreen = composition(
 	"repair_until_green",
 	{
 		pack: PACK,
-		doc: "Check a lane, then repair and check again in the session that built it while the target's checks are red, up to maxRepairs times.",
-		ports: { lane: Lane, session: Session, spec: Markdown() },
+		doc: "Check a lane, then repair and check again in the session that built it while the target's checks are red, up to maxRepairs times. Gives the last check's lane, logs and output, and the sightings fed in, then those of each repair.",
+		ports: {
+			lane: Lane,
+			session: Session,
+			spec: Markdown(),
+			sightings: Optional(Sightings),
+		},
 		params: {
 			maxRepairs,
 			checks: List(Text(), {
@@ -51,17 +65,39 @@ export const repairUntilGreen = composition(
 			}),
 		},
 	},
-	(params, { lane, session, spec }) => {
+	(params, { lane, session, spec, sightings }) => {
 		// A failed fix goes on to the check, which runs every target check, the fix included, so the failure is red there.
-		const fixed = (from: typeof lane, label: string) =>
+		const fixed = (from: Ref<string>, label: string) =>
 			params.fix ? check(extend(from), params.fix, { label }).out.lane : from;
-		const verify = (from: typeof lane, label: string, fixLabel: string) =>
-			check(extend(fixed(from, fixLabel)), undefined, {
-				label,
+		/** A check of `from`, as a gate carrying the sightings `before` it and the `report`'s of the repair it checks. */
+		const verify = (
+			from: Ref<string>,
+			labels: { check: string; fix: string; gate: string },
+			carried: { before?: Ref<Sighting[]>; report?: Ref<Report> },
+		) => {
+			const checked = check(extend(fixed(from, labels.fix)), undefined, {
+				label: labels.check,
 				tolerate: params.fix ? "rejected" : undefined,
 			});
+			return code(gateOf, {
+				in: {
+					...checked.out,
+					status: allSettled([checked.out.lane], {
+						label: `${labels.check}_settled`,
+					}),
+					...carried,
+				},
+				out: { lane: Lane, logs: File(), output: Dir(), sightings: Sightings },
+				label: labels.gate,
+				tolerate: "rejected",
+			});
+		};
 		return loop.while((s) => not(s.ok), {
-			init: verify(lane, "check", "fix"),
+			init: verify(
+				lane,
+				{ check: "check", fix: "fix", gate: "checked" },
+				{ before: sightings },
+			),
 			step: (s) => {
 				const repair = builder({
 					label: "repair",
@@ -74,7 +110,11 @@ export const repairUntilGreen = composition(
 						spec: { artifact: spec, hint: "for what the change must do" },
 					},
 				});
-				return verify(repair.out.lane, "recheck", "refix");
+				return verify(
+					repair.out.lane,
+					{ check: "recheck", fix: "refix", gate: "rechecked" },
+					{ before: s.out.sightings, report: repair.out.report },
+				);
 			},
 			max: params.maxRepairs,
 			tolerate: "rejected",

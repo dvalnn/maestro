@@ -14,7 +14,7 @@ import { task } from "./prompt";
 import BUILD_TESTED from "./prompts/build-tested.md" with { type: "text" };
 import TESTER from "./prompts/tester.md" with { type: "text" };
 import { builder, tester } from "./seats";
-import { Brief, Overrules, PACK } from "./types";
+import { Brief, Overrules, PACK, Sightings } from "./types";
 
 /**
  * A tester pinning `spec` in tests in a fresh lane, then a builder of `request` extending its lane, both under
@@ -43,7 +43,7 @@ function testThenBuild(
 		relay: { map },
 		reply: { overrules: Overrules },
 	});
-	return { built, map };
+	return { tested, built, map };
 }
 
 export const testFirst = composition(
@@ -61,14 +61,17 @@ export const testFirst = composition(
 			}),
 		},
 	},
-	({ request, checks }, { spec }) => testThenBuild(request, checks, spec),
+	({ request, checks }, { spec }) => {
+		const { built, map } = testThenBuild(request, checks, spec);
+		return { built, map };
+	},
 );
 
 export const buildChange = composition(
 	"build",
 	{
 		pack: PACK,
-		doc: "Build the request in a fresh lane, after a tester pins it in tests when testFirst. Gives the built lane, the builder's session, the spec with the tester's map and the builder's overrules when tested, and the builder's brief.",
+		doc: "Build the request in a fresh lane, after a tester pins it in tests when testFirst. Gives the built lane, the builder's session, the spec with the tester's map and the builder's overrules when tested, the builder's brief, and the tester's and the builder's sightings.",
 		ports: { spec: Markdown() },
 		params: {
 			request: Text({ description: "What to build" }),
@@ -98,9 +101,9 @@ export const buildChange = composition(
 			out: { file: Markdown() },
 			label: "spec",
 		}).out.file;
-		const { brief } = code(briefOf, {
-			in: { report: built.out.report },
-			out: { brief: Brief },
+		const { brief, sightings } = code(briefOf, {
+			in: { report: built.out.report, tester: first?.tested.out.report },
+			out: { brief: Brief, sightings: Sightings },
 			label: "brief",
 		}).out;
 		return {
@@ -108,6 +111,7 @@ export const buildChange = composition(
 			session: built.out.session,
 			spec: folded,
 			brief,
+			sightings,
 		};
 	},
 );

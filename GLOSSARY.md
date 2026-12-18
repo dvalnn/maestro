@@ -286,8 +286,8 @@ broken with where. _Avoid_: skill, which names a harness's own agent-picked guid
 size; the agent must read it. [Home](packages/host-repo/README.md#staging) _Avoid_: ref
 
 **Sighting**: A defect or smell in the target outside the task's scope, listed in an agent's report with where it is and
-what it breaches, for a masterclass to cluster and raise; it never blocks the task. Unlike an Obstacle, it did not slow
-the agent.
+what it breaches, for a masterclass to cluster and raise. Unlike an Obstacle, it did not slow the agent.
+[Home](packs/classics/README.md#patterns)
 
 **Outbox**: The per-instance directory outside the lane where an agent writes its declared outputs.
 [Home](packages/host-repo/README.md#outbox)
@@ -368,8 +368,8 @@ assembled sections, and lists its findings. _Avoid_: reviewer.
 
 **Skeptic**: A verdict agent that rules on another agent's findings, upholding or dismissing each.
 
-**Consolidator**: A work agent that replies its ruling on the spec and the lenses' upheld findings as a `verdict` field,
-naming findings by id, never rewording them.
+**Consolidator**: A work agent that replies its ruling on the spec, the lenses' upheld findings and the sightings passed
+to it as a `verdict` field, naming findings by id, never rewording them.
 
 **Upheld**: A finding the consolidator kept, after the skeptic where a panel runs one, or a criterion the consolidator
 ruled not met that no upheld finding shows, still to be fixed.

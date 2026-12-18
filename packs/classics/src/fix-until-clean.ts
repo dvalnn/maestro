@@ -12,7 +12,7 @@ import { briefOf } from "./code";
 import { fix, type Reads } from "./moves";
 import { repairUntilGreen } from "./repair";
 import { tieredReview } from "./tiered-review";
-import { atLeastOne, Brief, PACK } from "./types";
+import { atLeastOne, Brief, PACK, Sightings } from "./types";
 
 export const maxFixes = atLeastOne(
 	2,
@@ -23,12 +23,13 @@ export const fixUntilClean = composition(
 	"fix_until_clean",
 	{
 		pack: PACK,
-		doc: "Repair a lane until the target's checks pass, then review it by tiered review; while the review upholds findings, fix them in the builder's session and gate and review again, up to maxFixes times, and stop once only findings the fix seat answered out-of-reach remain. Ends in the last review's Tally.",
+		doc: "Repair a lane until the target's checks pass, then review it by tiered review; while the review upholds findings, fix them in the builder's session and gate and review again, up to maxFixes times, and stop once only findings the fix seat answered out-of-reach remain. Each review's consolidator rules on the sightings of the seats since the review before it. Ends in the last review's Tally.",
 		ports: {
 			lane: Lane,
 			session: Session,
 			spec: Markdown(),
 			brief: Brief,
+			sightings: Optional(Sightings),
 		},
 		params: {
 			maxFixes,
@@ -36,31 +37,36 @@ export const fixUntilClean = composition(
 			grounds: Optional(Text()),
 		},
 	},
-	({ maxFixes, checks, grounds }, { lane, session, spec, brief }) => {
-		/** Repair `from` until green, then review it in `carried`, given what the round `before` it settled. */
+	(
+		{ maxFixes, checks, grounds },
+		{ lane, session, spec, brief, sightings },
+	) => {
+		/** Repair `from` until green, then review it in `carried` with the `seen` sightings and the gate's, given what the round `before` it settled. */
 		const gateAndReview = (
 			from: typeof lane,
 			carried: typeof session,
 			given: typeof brief,
+			seen: typeof sightings,
 			before?: Required<
 				Pick<Reads, "earlier" | "answers" | "owed" | "excused">
 			> & { reviewed: typeof lane },
 		) => {
-			const green = use(
+			const gate = use(
 				repairUntilGreen,
-				{ lane: from, session: carried, spec },
+				{ lane: from, session: carried, spec, sightings: seen },
 				{
 					params: { checks },
 					label: "gate",
 				},
-			).out.lane;
+			).out;
 			return use(
 				tieredReview,
 				{
-					change: green,
+					change: gate.lane,
 					spec,
 					session: carried,
 					brief: given,
+					sightings: gate.sightings,
 					...(before && {
 						earlier: before.earlier.upheld,
 						earlierRound: before.earlier.round,
@@ -74,21 +80,28 @@ export const fixUntilClean = composition(
 			);
 		};
 		return loop.while((s) => s.out.fixable, {
-			init: gateAndReview(lane, session, brief),
+			init: gateAndReview(lane, session, brief, sightings),
 			step: (s) => {
 				const fixed = fix(s.out, spec, { checks });
-				const { brief: next } = code(briefOf, {
+				const next = code(briefOf, {
 					in: { report: fixed.out.report },
-					out: { brief: Brief },
+					out: { brief: Brief, sightings: Sightings },
 					label: "brief",
 				}).out;
-				return gateAndReview(fixed.out.lane, fixed.out.session, next, {
-					earlier: { upheld: s.out.upheld, round: s.out.round },
-					answers: fixed.out.answers,
-					owed: s.out.owner,
-					excused: s.out.excused,
-					reviewed: s.out.lane,
-				});
+				// The review just settled already ruled on its own sightings, so only the fix's and the gate's go on.
+				return gateAndReview(
+					fixed.out.lane,
+					fixed.out.session,
+					next.brief,
+					next.sightings,
+					{
+						earlier: { upheld: s.out.upheld, round: s.out.round },
+						answers: fixed.out.answers,
+						owed: s.out.owner,
+						excused: s.out.excused,
+						reviewed: s.out.lane,
+					},
+				);
 			},
 			max: maxFixes,
 			label: "fixes",

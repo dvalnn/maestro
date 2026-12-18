@@ -54,6 +54,24 @@ export const TestMap = Struct({
 	untestable: Unpinned,
 });
 
+/** Something a seat saw outside its task's scope, as its report gives it. */
+export const Sighting = Struct({
+	path: Text(),
+	text: Text(),
+	cites: Text(),
+});
+
+/** The sightings of the seats before a review, none when they reported none. */
+export const Sightings = List(Sighting);
+
+/** A sighting a review passes to its consolidator, under a concert id no other finding of the concert holds. */
+export const Passed = Struct({
+	id: Text(),
+	path: Text(),
+	text: Text(),
+	cites: Text(),
+});
+
 /** What a builder reports to the review seats: its summary and the gaps it left. */
 export const Brief = Struct({ summary: Text(), gaps: List(Text()) });
 
