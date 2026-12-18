@@ -6309,6 +6309,43 @@ describe("masterclass", () => {
 		);
 	});
 
+	test("links the open issue a proposal already matches to its open after, but not itself or a closed one", async () => {
+		const matched = {
+			...issue(8, "needs-approval"),
+			body: `x\n\n${proposalLine(proposal("one"))}`,
+		};
+		const t = setup(
+			[issue(7, "needs-triage"), matched],
+			[masterclassConcert("m1")],
+			{
+				m1: {
+					status: "ok",
+					outputs: {
+						masterclass: {
+							proposals: [{ ...proposal("one"), after: [7, 8, 9, 999] }],
+						},
+					},
+				},
+			},
+		);
+		t.closed.push({ number: 9, title: "nine", body: "x", labels: [] });
+		await t.run();
+		expect(t.writes).toEqual(["depend #8 on #7"]);
+	});
+
+	test("files two proposals with one fingerprint once", async () => {
+		const t = setup([], [masterclassConcert("m1")], {
+			m1: {
+				status: "ok",
+				outputs: {
+					masterclass: { proposals: [proposal("one"), proposal("one")] },
+				},
+			},
+		});
+		await t.run();
+		expect(t.writes.filter((w) => w.startsWith("file"))).toHaveLength(1);
+	});
+
 	test("files each proposal with its bug or enhancement kind", async () => {
 		const proposals = [
 			{ ...proposal("repair"), kind: "bug", reports: ["No rg on PATH"] },

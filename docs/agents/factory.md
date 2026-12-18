@@ -695,8 +695,10 @@ concerts settled on `<milestone>.i<n>` tours, and proposes issues from them.
   slice, encore or stack review starting after it does not stop that. A fingerprint over target, title and body, matched
   against open issues and the 20 newest closed ones, files a repeat once.
 - **After.** Each proposal lists in `after` the open issues whose work it needs; an older output with none reads as an
-  empty list. The tick marks each new issue blocked by every open `after` issue, so the Dependencies rule holds it. It
-  says which links it skipped as not open. A proposal its fingerprint matches gains no links.
+  empty list. The tick marks each issue blocked by every other open `after` issue, so the Dependencies rule holds it. It
+  does so on each tick for an issue an open match already holds, which repairs a tick that stopped part way. It says
+  which links it skipped as not open, for a newly filed issue only. A proposal only a closed issue matches gains no
+  links.
 
 ## Forge surfaces
 

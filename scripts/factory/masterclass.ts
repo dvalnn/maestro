@@ -58,32 +58,52 @@ async function linkOpen(
 	return skipped;
 }
 
+/** Files `proposal` as a `needs-approval` issue, adds it to `known`, and returns its number. */
+async function fileProposal(
+	tick: Tick,
+	proposal: Masterclass["proposals"][number],
+	known: { number: number; body: string }[],
+) {
+	const filed = proposalIssue(proposal);
+	const number = await tick.forge.file({
+		...filed,
+		milestone: tick.milestoneId,
+		labels: [
+			"state/needs-approval",
+			`kind/${proposal.kind}`,
+			MASTERCLASS_LABEL,
+		],
+	});
+	known.push({ number, body: filed.body });
+	return number;
+}
+
 /**
  * Files each proposal of masterclass `id` as a `needs-approval` issue of its kind labelled `maestro-tm:masterclass`,
- * unless an open issue or one of the newest closed ones carries its fingerprint.
+ * unless an open issue or one of the newest closed ones carries its fingerprint. Each proposal's issue, filed or matched
+ * open, is linked to the open issues in its `after` but itself; a match on a closed issue gains no links.
  */
 async function fileProposals(tick: Tick, id: string, masterclass: Masterclass) {
 	const [open, closed] = await Promise.all([
 		tick.forge.open({}),
 		tick.forge.closed(CLOSED),
 	]);
-	const bodies = [...open, ...closed].map((i) => i.body);
+	const closedBodies = closed.map((i) => i.body);
 	const openNumbers = new Set(open.map((i) => i.number));
+	const known = open.map((i) => ({ number: i.number, body: i.body }));
 	for (const proposal of masterclass.proposals) {
 		const line = proposalLine(proposal);
-		if (bodies.some((b) => b.includes(line))) continue;
-		const filed = proposalIssue(proposal);
-		const number = await tick.forge.file({
-			...filed,
-			milestone: tick.milestoneId,
-			labels: [
-				"state/needs-approval",
-				`kind/${proposal.kind}`,
-				MASTERCLASS_LABEL,
-			],
-		});
-		bodies.push(filed.body);
-		const skipped = await linkOpen(tick, number, proposal.after, openNumbers);
+		const matched = known.find((i) => i.body.includes(line));
+		if (!matched && closedBodies.some((b) => b.includes(line))) continue;
+		const number =
+			matched?.number ?? (await fileProposal(tick, proposal, known));
+		const skipped = await linkOpen(
+			tick,
+			number,
+			proposal.after.filter((n) => n !== number),
+			openNumbers,
+		);
+		if (matched) continue;
 		tick.say(
 			`filed #${number}, proposed by masterclass ${id}${
 				skipped.length ? `; skipped links: ${skipped.join(", ")}` : ""
