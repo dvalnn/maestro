@@ -1,18 +1,6 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
 	"extends": ["config:recommended", ":semanticCommits"],
-	"customManagers": [
-		{
-			"customType": "regex",
-			"description": "biome.json's schema URL names the Biome version, which must move with the package",
-			"managerFilePatterns": ["/^biome\\.json$/"],
-			"matchStrings": [
-				"https://biomejs\\.dev/schemas/(?<currentValue>[^/]+)/schema\\.json"
-			],
-			"depNameTemplate": "@biomejs/biome",
-			"datasourceTemplate": "npm"
-		}
-	],
 	"packageRules": [
 		{
 			"description": "Every update but a harness bump lands in one PR; a harness bump needs its fixtures re-recorded, so it keeps its own",
