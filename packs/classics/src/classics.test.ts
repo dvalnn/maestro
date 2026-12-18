@@ -1943,7 +1943,9 @@ describe("tallyOf", () => {
 			ctx(),
 		) as { outputs: { upheld: { id: string }[]; review: string } };
 		expect(out.outputs.upheld.map((f) => f.id)).toEqual(["lens/F1", "lens/F2"]);
-		expect(out.outputs.review).not.toContain("## Duplicates");
+		const review = readFileSync(out.outputs.review, "utf8");
+		expect(review).toContain("## Upheld");
+		expect(review).not.toContain("## Duplicates");
 	});
 
 	test("upholds every held finding when there is no verdict, and rejects naming them", () => {
