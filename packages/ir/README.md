@@ -81,6 +81,8 @@ Refs: CORE-17.
   [ADR 0004](../../docs/adr/0004-ir-flat-graph-and-version-policy.md).
 - The schema's `irVersion` enum lists exactly the versions this package reads. It is bumped together with `IR_VERSION`,
   and a test checks that the two agree.
+- A reader gates a later minor's meaning with `readsFrom(irVersion, minor)`. It compares the minor as a number, so 1.10
+  is later than 1.5.
 - Any change to the IR updates the schema, the fixtures, `IR_VERSION` and the [Changelog](#changelog).
 
 Refs: CORE-16, ADR 0004, D-30.

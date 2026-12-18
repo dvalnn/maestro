@@ -30,6 +30,7 @@ import {
 	type ParFindNode,
 	type ParMapNode,
 	type PortRef,
+	readsFrom,
 	type Settled,
 	type SkipCause,
 	TS_RUNTIME,
@@ -451,8 +452,7 @@ async function performed(
 }
 
 /** Whether IR of `irVersion`, a version `parseIr` reads, is 1.5 or later. */
-const namesCauses = (irVersion: string) =>
-	Number(irVersion.split(".")[1]) >= CAUSES_MINOR;
+const namesCauses = (irVersion: string) => readsFrom(irVersion, CAUSES_MINOR);
 
 /** The facts of this attempt's hosts, which a resume keeps in the record as it obtains them. */
 async function recordedFacts(

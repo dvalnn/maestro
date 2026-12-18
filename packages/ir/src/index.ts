@@ -1,7 +1,11 @@
 import type { ErrorObject } from "ajv";
 import irSchema from "../ir.schema.json";
 import { checkGraph, IR_VERSION, irError } from "./graph";
-import { type IrDocument, resolveSchemas } from "./shared-schemas";
+import {
+	type IrDocument,
+	resolveSchemas,
+	versionParts,
+} from "./shared-schemas";
 import type { Diagnostic, ParseResult } from "./types";
 import { validator } from "./validator";
 
@@ -79,7 +83,11 @@ export {
 	worstOutcome,
 } from "./outcome";
 export type { Expansion, Plan, PlanBounds } from "./plan";
-export { type SharedIr, shareSchemas } from "./shared-schemas";
+export {
+	readsFrom,
+	type SharedIr,
+	shareSchemas,
+} from "./shared-schemas";
 export type * from "./types";
 export {
 	messageOf,
@@ -92,7 +100,10 @@ export { irSchema };
 
 const validateShape = validator().compile(irSchema);
 
-const [MAJOR, MINOR] = IR_VERSION.split(".").map(Number) as [number, number];
+const { major: MAJOR, minor: MINOR } = versionParts(IR_VERSION) as {
+	major: number;
+	minor: number;
+};
 
 /**
  * Each token metric's weight, as its price relative to fresh input, from the providers' prices.
@@ -131,7 +142,7 @@ export function compact(n: number): string {
 /** Checked before the shape, so IR of another major gets this error and not a pile of schema errors. */
 function checkVersion(value: unknown): Diagnostic | undefined {
 	const v = (value as { irVersion?: unknown } | null)?.irVersion;
-	const match = typeof v === "string" ? /^(\d+)\.(\d+)$/.exec(v) : null;
+	const parts = typeof v === "string" ? versionParts(v) : undefined;
 	const fail = (message: string, hint: string): Diagnostic => ({
 		code: "IR.version",
 		severity: "error",
@@ -139,20 +150,20 @@ function checkVersion(value: unknown): Diagnostic | undefined {
 		message,
 		hint,
 	});
-	if (!match) {
+	if (!parts) {
 		return fail(
 			`irVersion must be a "<major>.<minor>" string, got ${JSON.stringify(v)}`,
 			`Declare "irVersion": "${IR_VERSION}" at the top level of the IR`,
 		);
 	}
-	const major = Number(match[1]);
+	const { major, minor } = parts;
 	if (major !== MAJOR) {
 		return fail(
 			`IR version ${v} has major version ${major}, and this reader supports major version ${MAJOR} only`,
 			`Re-emit the IR with an emitter that targets IR ${MAJOR}.x, or use a maestro that reads IR ${major}.x`,
 		);
 	}
-	if (Number(match[2]) > MINOR) {
+	if (minor > MINOR) {
 		return fail(
 			`IR version ${v} is newer than this maestro reads (${IR_VERSION}). It was emitted by a newer SDK, for example one bundled in a pack`,
 			`Upgrade maestro to a version that reads IR ${v}, or re-emit the IR with an SDK that targets IR ${IR_VERSION}`,

@@ -12,7 +12,14 @@ import fanoutFaninLoop from "../fixtures/fanout-fanin-loop.json";
 import guards from "../fixtures/guards-and-escalation.json";
 import { carrying } from "../fixtures/matchers";
 import minimal from "../fixtures/minimal.json";
-import { IR_VERSION, irSchema, MAX_TIMEOUT, parseIr, tokensOf } from "./index";
+import {
+	IR_VERSION,
+	irSchema,
+	MAX_TIMEOUT,
+	parseIr,
+	readsFrom,
+	tokensOf,
+} from "./index";
 
 // Seam: the token total returned for reported metrics.
 test("token totals weigh named metrics by relative spend and ignore unpriced metrics", () => {
@@ -871,6 +878,13 @@ test.each<[string, string[], string[], Mutation, object]>([
 		expect(accepted).toEqual(supported.map(() => true));
 	},
 );
+
+// Seam: the IR package's exported minor-version comparison.
+test("readsFrom accepts a numeric minor at or above the threshold", () => {
+	expect(readsFrom("1.10", 5)).toBe(true);
+	expect(readsFrom("1.5", 5)).toBe(true);
+	expect(readsFrom("1.4", 5)).toBe(false);
+});
 
 // Seam: parseIr reports unsupported versions before examining the document's shape.
 test.each(["0.0", "2.0", "1.6"])(

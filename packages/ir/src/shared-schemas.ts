@@ -36,9 +36,26 @@ export type SharedIr = IrDocument & { schemas: Record<string, JsonSchema> };
 const TABLE_VERSION = "1.3";
 const TABLE_MINOR = 3;
 
-/** `irVersion`, a parsed IR's, raised to `TABLE_VERSION` when older. The minor compares as a number, so 1.10 is later. */
+/** The major and minor of a `"<major>.<minor>"` version, or undefined when `version` has another form. */
+export function versionParts(
+	version: string,
+): { major: number; minor: number } | undefined {
+	const match = /^(\d+)\.(\d+)$/.exec(version);
+	return match
+		? { major: Number(match[1]), minor: Number(match[2]) }
+		: undefined;
+}
+
+/**
+ * Whether `irVersion`, a version `parseIr` accepted, is `1.<minor>` or later. The minor compares as a number, so 1.10
+ * is later than 1.5.
+ */
+export const readsFrom = (irVersion: string, minor: number) =>
+	(versionParts(irVersion)?.minor ?? -1) >= minor;
+
+/** `irVersion`, a parsed IR's, raised to `TABLE_VERSION` when older. */
 const sharedVersion = (irVersion: string) =>
-	Number(irVersion.split(".")[1]) >= TABLE_MINOR ? irVersion : TABLE_VERSION;
+	readsFrom(irVersion, TABLE_MINOR) ? irVersion : TABLE_VERSION;
 
 const PORT_MAPS = ["in", "out", "inner"] as const;
 
