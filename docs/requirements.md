@@ -39,7 +39,8 @@ Non-goals:
 - Spreading one concert across machines. One machine per concert.
 - A hosted service or a web UI. The renderer contract is in scope. A GUI is not.
 - Node.js compatibility. Bun is the baseline (D-03).
-- Cost accounting and price tables (D-23). Token counts are recorded.
+- Cost accounting and price tables (D-23). Token counts are recorded, and their total is weighted by fixed per-kind
+  token weights.
 - A secret param type (D-33).
 - Extending a lane across concerts (D-27). Forking and reading are supported.
 - macOS and arm64 (D-25).
@@ -190,7 +191,8 @@ Priority: **Must** is required. **Should** is wanted and may slip. **May** is op
   [ADR 0001](adr/0001-sandboxed-subprocess-adapters.md)). pi is the first adapter. A Claude Code adapter is a Should.
 - **HOST-06 (Must).** Prompts of any size reach the agent without hitting argument-length limits.
 - **HOST-07 (Must).** Adapters report token counts as metrics per node instance, and the engine sums them per concert
-  (CORE-19). There is no cost or price table in v1 (D-23).
+  (CORE-19). The token total weighs each token kind by a fixed weight, the same for every model. There is no provider
+  price table and no cost in dollars (D-23).
 - **HOST-08 (Must).** An agent may carry limits on its wall clock and its tokens, enforced by the host over its whole
   run. Passing one cancels the agent, which ends `failed` naming the limit. A concert's own `limits` bound the whole
   concert the same way, and cancel it as `kill` does.

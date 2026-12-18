@@ -54,12 +54,14 @@ A decision sets direction; a ruling settles a question the requirements left ope
   untrusted target commands and needs the sandbox, lane staging, process-tree kill and logs, which trusted in-process
   code nodes provide none of.
 - **D-23** The engine stores named additive numbers (metrics) per node instance and sums each name per concert
-  ([CORE-19](requirements.md#core-graph-and-engine-core), [HOST-07](requirements.md#coding-agent-host-host)). v1 reports
-  token counts only and has no cost or price table. Bounds: [CORE-05](requirements.md#core-graph-and-engine-core) and
-  [HOST-08](requirements.md#coding-agent-host-host) set agent limits and a concert's `limits` on time and tokens, and
-  compose bounds count node instances plus named counts a host reports, such as agent runs, and approvals, with caps in
-  the [compose README](../packages/core/src/compose/README.md). Why: cost is host policy that v1 does not need, and
-  tokens are enough.
+  ([CORE-19](requirements.md#core-graph-and-engine-core), [HOST-07](requirements.md#coding-agent-host-host)). Fixed
+  per-kind token weights supersede the earlier ruling of token counts only. The token total weighs each token kind by
+  one fixed weight for every model ([architecture: Record and events](architecture.md#10-record-and-events)). The
+  weights are not a provider price table, and maestro keeps no cost in dollars. Bounds:
+  [CORE-05](requirements.md#core-graph-and-engine-core) and [HOST-08](requirements.md#coding-agent-host-host) set agent
+  limits and a concert's `limits` on time and tokens, and compose bounds count node instances plus named counts a host
+  reports, such as agent runs, and approvals, with caps in the [compose README](../packages/core/src/compose/README.md).
+  Why: cost is host policy that v1 does not need, and weighted tokens are enough.
 - **D-24** An unclaimed config key fails compose when no installed registrant claims it, and so does a `-c` key under an
   installed pack's composition the concert does not use; the same key from a file or preset is ignored
   ([CFG-05](requirements.md#configuration-cfg)). Why: typos are caught, and a shared workspace config does not break
