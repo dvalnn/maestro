@@ -151,9 +151,14 @@ The consolidator classes each finding it upholds: `persists`, naming by `raises`
 consolidator's own criterion findings have none. A rejected decline's finding is `declined`. The review shows the class
 beside each upheld finding.
 
-Each finding a review holds has one id in the concert, `<lens>/<id>`. Lenses number from `F1` each round, so from round
-two the lens's id goes behind `R<n>-`: `deep-lens/F1`, then `deep-lens/R2-F1`. A criterion the consolidator raises is
-`consolidator/C1` the same way. The lens's own reply keeps its `F<n>`.
+Each finding a review holds has one id in the concert, `<lens>/F<n>`, `n` its position in the lens's reply, whatever id
+the lens gave it. From round two the id goes behind `R<n>-`: `deep-lens/F1`, then `deep-lens/R2-F1`. A criterion the
+consolidator raises is `consolidator/C1` the same way. The lens's own reply keeps its ids.
+
+A merge target is a revived finding, or a held finding the verdict upholds and names a duplicate of nothing. A held
+finding the verdict names a duplicate of a target is merged into it. One it upholds and names a duplicate of any other
+id stands. So does one it does not uphold and names a duplicate of an upheld id no held or revived finding holds. It
+takes that upholding's class. The review lists under `## Duplicates` only the findings merged.
 
 The `Tally` carries its `round`, 1 for the first. `fix_until_clean` hands it to the next review as `earlierRound`, and
 that review numbers one past it, whatever findings the round carried forward. `panel` and `tiered_review` take `earlier`

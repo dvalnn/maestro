@@ -1751,10 +1751,10 @@ describe("heldOf", () => {
 				),
 			);
 		const out = groups(["lens", "deep", "top", "cross"]);
-		expect(idsOf(out.held)).toEqual(["lens/F1", "top/F2"]);
+		expect(idsOf(out.held)).toEqual(["lens/F1", "top/F1"]);
 		expect(out.unreviewed).toEqual([{ lens: "cross", reason: "boom" }]);
 		expect(out.delivered).toBe(3);
-		expect(idsOf(groups(["top", "lens"]).held)).toEqual(["top/F2", "lens/F1"]);
+		expect(idsOf(groups(["top", "lens"]).held)).toEqual(["top/F1", "lens/F1"]);
 		expect(
 			held({
 				a: { results: [failed], names: ["a"] },
@@ -1794,6 +1794,22 @@ test("a gate over a red check rejects with the check's reason, carrying its sigh
 	});
 });
 
+describe("concertOf", () => {
+	test("numbers each finding of a reply by position, whatever id the lens gave", () => {
+		const reply = [F1, { ...F2, id: "F1" }, { ...F3, id: "R2-F1" }];
+		expect(
+			concertOf({ findings: reply, lens: "lens" }).findings.map((f) => f.id),
+		).toEqual(["lens/F1", "lens/F2", "lens/F3"]);
+		expect(
+			concertOf({
+				findings: reply,
+				lens: "lens",
+				earlierRound: 1,
+			}).findings.map((f) => f.id),
+		).toEqual(["lens/R2-F1", "lens/R2-F2", "lens/R2-F3"]);
+	});
+});
+
 describe("tallyOf", () => {
 	const carried = { lane: "c.gate", session: "c.build", delivered: 1 };
 	const heldAll = found.map((f) => ({
@@ -1808,6 +1824,69 @@ describe("tallyOf", () => {
 		declines: [],
 	});
 	const ctx = () => ({ scratch: mkdtempSync(join(root, "tally-")) }) as never;
+
+	test("keeps a held finding the verdict names a duplicate of an id no finding holds", () => {
+		const held = [{ ...F1, id: "lens/F1", lens: "lens" }];
+		const out = tallyOf(
+			{
+				...carried,
+				held,
+				verdict: {
+					...verdict("typo/F1"),
+					duplicates: [{ finding: "lens/F1", of: "typo/F1" }],
+				},
+			},
+			ctx(),
+		) as { outputs: { upheld: { id: string; class: string }[] } };
+		expect(out.outputs.upheld.map((f) => [f.id, f.class])).toEqual([
+			["lens/F1", "new on original"],
+		]);
+	});
+
+	test("drops an unupheld finding named a duplicate of an upheld finding that stands in its own right", () => {
+		const held = [
+			{ ...F1, id: "lens/F1", lens: "lens" },
+			{ ...F2, id: "lens/F2", lens: "lens" },
+		];
+		const out = tallyOf(
+			{
+				...carried,
+				held,
+				verdict: {
+					...verdict("lens/F1"),
+					duplicates: [
+						{ finding: "lens/F1", of: "typo/F1" },
+						{ finding: "lens/F2", of: "lens/F1" },
+					],
+				},
+			},
+			ctx(),
+		) as { outputs: { upheld: { id: string }[] } };
+		expect(out.outputs.upheld.map((f) => f.id)).toEqual(["lens/F1"]);
+	});
+
+	test("keeps two upheld findings that name each other a duplicate", () => {
+		const held = [
+			{ ...F1, id: "lens/F1", lens: "lens" },
+			{ ...F2, id: "lens/F2", lens: "lens" },
+		];
+		const out = tallyOf(
+			{
+				...carried,
+				held,
+				verdict: {
+					...verdict("lens/F1", "lens/F2"),
+					duplicates: [
+						{ finding: "lens/F1", of: "lens/F2" },
+						{ finding: "lens/F2", of: "lens/F1" },
+					],
+				},
+			},
+			ctx(),
+		) as { outputs: { upheld: { id: string }[]; review: string } };
+		expect(out.outputs.upheld.map((f) => f.id)).toEqual(["lens/F1", "lens/F2"]);
+		expect(out.outputs.review).not.toContain("## Duplicates");
+	});
 
 	test("upholds every held finding when there is no verdict, and rejects naming them", () => {
 		const held = [

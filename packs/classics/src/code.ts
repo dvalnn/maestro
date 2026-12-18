@@ -127,7 +127,7 @@ const roundAfter = (earlierRound?: number) => (earlierRound ?? 0) + 1;
 const concertId = (lens: string, id: string, round: number) =>
 	`${lens}/${round > 1 ? `R${round}-` : ""}${id}`;
 
-/** The `findings` `lens` raised in the round after `earlierRound`, each under its concert id. */
+/** The `findings` `lens` raised in the round after `earlierRound`, each under its concert id, numbered by its position in the reply whatever id the lens gave it. */
 export function concertOf({
 	findings,
 	lens,
@@ -139,7 +139,10 @@ export function concertOf({
 }): { findings: Found } {
 	const round = roundAfter(earlierRound);
 	return {
-		findings: findings.map((f) => ({ ...f, id: concertId(lens, f.id, round) })),
+		findings: findings.map((f, i) => ({
+			...f,
+			id: concertId(lens, `F${i + 1}`, round),
+		})),
 	};
 }
 
@@ -517,16 +520,12 @@ const upheldItems = (upheld: Held[]): string[] =>
 			`- **${f.id}** at \`${f.where}\`: ${f.issue}${f.class ? `\n  - Class: ${f.class}${f.class === "persists" ? `, raises ${f.raises}` : ""}` : ""}\n  - Cites: ${f.cites}${f.why ? `\n  - Why: ${f.why}` : ""}`,
 	);
 
-/** Each of `held` that `verdict` merges into an upheld finding, as a list item: its issue at its `where`, and the finding it duplicates. */
-const duplicateItems = (held: Held[], verdict: ValueOf<typeof Verdict>) =>
-	verdict.duplicates.flatMap(({ finding, of }) => {
-		const f = held.find((h) => h.id === finding);
-		return f
-			? [
-					`- **${finding}** at \`${f.where}\`: ${f.issue}\n  - Duplicate of: ${of}`,
-				]
-			: [];
-	});
+/** Each of `merged` as a list item: its issue at its `where`, and the finding it duplicates. */
+const duplicateItems = (merged: Merged[]) =>
+	merged.map(
+		({ finding: f, of }) =>
+			`- **${f.id}** at \`${f.where}\`: ${f.issue}\n  - Duplicate of: ${of}`,
+	);
 
 /** Each of `declines` as a list item: the fixer's reason, then the consolidator's why, as accepted or rejected. */
 const declinedItems = (declines: Decline[]) =>
@@ -542,7 +541,7 @@ const ownerItems = (owner: Owed[]) =>
 /** What a review's Markdown is rendered from. */
 type Review = {
 	upheld: Held[];
-	held: Held[];
+	merged: Merged[];
 	verdict: ValueOf<typeof Verdict>;
 	/** The ids of the findings upheld or held for the owner, which show a criterion. */
 	shows: ReadonlySet<string>;
@@ -561,7 +560,7 @@ const criterionItems = (
 
 /** The review as Markdown: the `upheld` findings, the declines ruled on, the findings merged into upheld ones, the findings that need the owner, the criteria an upheld or owner finding shows, those it could not check, then those it rules met. Empty sections are left out. */
 function reviewOf(
-	{ upheld, held, verdict, shows, declines, owner }: Review,
+	{ upheld, merged, verdict, shows, declines, owner }: Review,
 	ctx: CodeContext,
 ): string {
 	const shown = verdict.criteria
@@ -573,7 +572,7 @@ function reviewOf(
 		[
 			["Upheld", upheldItems(upheld)],
 			["Declined", declinedItems(declines)],
-			["Duplicates", duplicateItems(held, verdict)],
+			["Duplicates", duplicateItems(merged)],
 			["Needs the owner", ownerItems(owner)],
 			["Not met", shown],
 			["Not checked", criterionItems(verdict, "not checked")],
@@ -661,40 +660,55 @@ const revivedOf = (declines: Decline[], earlier: Held[]): Held[] =>
 		];
 	});
 
-/** The `revived` findings, then the `held` findings `verdict` upholds, less those it merges into an upheld one or a revived one. */
+/** A held finding the verdict merges into `of`, the id of the finding that stands in its place. */
+type Merged = { finding: Held; of: string };
+
+/**
+ * The `revived` findings and the `held` findings that stand, and the `held` findings the `verdict` merges into a revived
+ * finding or into a held one it upholds and names a duplicate of nothing; the README's account of concert ids has the other cases.
+ */
 function standingOf(
 	held: Held[],
 	verdict: ValueOf<typeof Verdict>,
 	revived: Held[],
 	round: number,
-): Held[] {
-	const revivedIds = revived.map((f) => f.id);
-	const upholds = verdict.upholds.map((u) => u.id);
-	const merged = (id: string) =>
-		verdict.duplicates.some(
-			(d) =>
-				d.finding === id &&
-				(upholds.includes(d.of) || revivedIds.includes(d.of)),
-		);
-	return [
-		...revived,
-		...held.flatMap((f) => {
-			const upholding = verdict.upholds.find((u) => u.id === f.id);
-			return upholding && !merged(f.id) ? [classed(f, upholding, round)] : [];
-		}),
-	];
+): { stands: Held[]; merged: Merged[] } {
+	const upholdingOf = (id: string) => verdict.upholds.find((u) => u.id === id);
+	const duplicatesOf = (id: string) =>
+		verdict.duplicates.filter((d) => d.finding === id);
+	const holders = new Set([...revived, ...held].map((f) => f.id));
+	const targets = new Set([
+		...revived.map((f) => f.id),
+		...held
+			.filter((f) => upholdingOf(f.id) && !duplicatesOf(f.id).length)
+			.map((f) => f.id),
+	]);
+	const stands: Held[] = [...revived];
+	const merged: Merged[] = [];
+	for (const f of held) {
+		const target = duplicatesOf(f.id).find((d) => targets.has(d.of));
+		const upholding =
+			upholdingOf(f.id) ??
+			duplicatesOf(f.id)
+				.map((d) => upholdingOf(d.of))
+				.find((u) => u && !holders.has(u.id));
+		if (target) merged.push({ finding: f, of: target.of });
+		else if (upholding) stands.push(classed(f, upholding, round));
+	}
+	return { stands, merged };
 }
 
 /**
  * The review round's tally: the lane and session it carries, the findings upheld, and the findings held for the owner.
  * - `round` is one past `earlierRound`, 1 without it. Every finding is named by its concert id.
  * - Without a `verdict`, given or in the `ruled` consolidator's result, every held finding.
- * - With one, those held findings whose id its `upholds` names, each with its class, less each that `duplicates` merges into an
+ * - With one, those held findings whose id its `upholds` names, and each unupheld one it names a duplicate of an upheld id no held or
+ *   revived finding holds, each with its class, less each that `duplicates` merges into an
  *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
  *   rendered from it, the `verdict` itself and the criteria it rules not checked as `unchecked`, which never reject. A criterion's finding is the consolidator's, under its concert id in `round`.
  * - A finding is never dropped for its id: the consolidator alone rules on a decline and on a re-raise.
  * - Each finding `answers` has declined that the verdict rejects or rules nothing on, or that has no verdict, upholds
- *   the `earlier` finding under its earlier id; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once.
+ *   the `earlier` finding under its earlier id; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once, when it is revived or a merge target.
  * - A verdict rules on each of `sightings` as on a held finding; without one, none stands.
  * - Given `ruled` with no ruling in it, every held finding stands, the `verdict` has no criteria and `unchecked` is empty.
  * - An answer whose `finding` is no id of `earlier` is ignored.
@@ -740,9 +754,9 @@ export function tallyOf(
 	const revived = revivedOf(declines, previous);
 	const round = roundAfter(earlierRound);
 	const ruledOn = verdict ? [...held, ...candidatesOf(sightings)] : held;
-	const stands = verdict
+	const { stands, merged } = verdict
 		? standingOf(ruledOn, verdict, revived, round)
-		: [...revived, ...held];
+		: { stands: [...revived, ...held], merged: [] };
 	const owner = ownerOf(owed, known);
 	const shows = new Set([
 		...stands.map((f) => f.id),
@@ -758,7 +772,7 @@ export function tallyOf(
 		upheld,
 		...(shown && {
 			review: reviewOf(
-				{ upheld, held: ruledOn, verdict: shown, shows, declines, owner },
+				{ upheld, merged, verdict: shown, shows, declines, owner },
 				ctx,
 			),
 			verdict: shown,
