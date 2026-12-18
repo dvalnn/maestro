@@ -148,12 +148,7 @@ export type LoopNode = GroupBase & {
 };
 
 export type GroupNode =
-	| ParMapNode
-	| MapNode
-	| FindNode
-	| ParFindNode
-	| FoldNode
-	| LoopNode;
+	ParMapNode | MapNode | FindNode | ParFindNode | FoldNode | LoopNode;
 
 /** A node whose kind a host registers, namespaced as `<host>.<kind>`. */
 export type HostNode = NodeBase & {
@@ -162,11 +157,7 @@ export type HostNode = NodeBase & {
 };
 
 export type IrNode =
-	| CodeNode
-	| AssertNode
-	| ApprovalNode
-	| GroupNode
-	| HostNode;
+	CodeNode | AssertNode | ApprovalNode | GroupNode | HostNode;
 
 export type DataEdge = { kind: "data"; from: PortRef; to: PortRef };
 
@@ -202,5 +193,4 @@ export type Ir = {
 
 /** What `parseIr` gives: the loaded IR, or the diagnostics that refuse it. */
 export type ParseResult =
-	| { ok: true; ir: Ir }
-	| { ok: false; diagnostics: Diagnostic[] };
+	{ ok: true; ir: Ir } | { ok: false; diagnostics: Diagnostic[] };

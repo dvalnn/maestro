@@ -280,8 +280,7 @@ export const COMMITS_CONFIG = {
 export type CommitsConfig = { revs: string };
 
 export type LaneInput =
-	| { mode: "fresh"; base?: string }
-	| { mode: "fork" | "extend" | "read" };
+	{ mode: "fresh"; base?: string } | { mode: "fork" | "extend" | "read" };
 
 /**
  * Shell lines run in order, and the milliseconds they may take together, none when unset. `readOnly` and `writable` are

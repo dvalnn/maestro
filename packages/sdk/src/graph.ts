@@ -143,8 +143,7 @@ type PortSource = {
 };
 
 type Source =
-	| PortSource
-	| { readonly kind: "literal"; readonly value: unknown };
+	PortSource | { readonly kind: "literal"; readonly value: unknown };
 
 let state: State | undefined;
 

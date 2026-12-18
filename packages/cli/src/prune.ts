@@ -100,8 +100,7 @@ function cutoffOf(values: Values): number {
 
 /** The concerts to prune: those named, or those matching `filter` that settled before `cutoff`; `--all` is the empty filter at any age. */
 type Selection =
-	| { named: readonly string[] }
-	| { filter: ConcertFilter; cutoff: number };
+	{ named: readonly string[] } | { filter: ConcertFilter; cutoff: number };
 
 /**
  * The selection the flags and positionals make.

@@ -32,8 +32,7 @@ type Stub = (inputs: never, context: CodeContext) => unknown;
 
 /** The hosts of a stubbed concert: the fake host with its script, or the hosts given. */
 type HostsOptions =
-	| { script?: FakeScript; hosts?: never }
-	| { hosts: Host[]; script?: never };
+	{ script?: FakeScript; hosts?: never } | { hosts: Host[]; script?: never };
 
 /** How a stubbed concert loads code: by export name from `code`, or through `loadCode`. */
 type CodeOptions =

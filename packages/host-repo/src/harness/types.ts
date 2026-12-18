@@ -26,12 +26,7 @@ export type AgentEnvironment = {
 };
 
 type Switched =
-	| "tools"
-	| "subagents"
-	| "skills"
-	| "mcp"
-	| "hooks"
-	| "contextFiles";
+	"tools" | "subagents" | "skills" | "mcp" | "hooks" | "contextFiles";
 
 /**
  * Each part of an agent environment an adapter pins, its declared value beside the flags and variables that make it

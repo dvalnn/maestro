@@ -2,8 +2,7 @@ import type { Row, Shown } from "./tree";
 
 /** A line of fitted rows: a row as it is, or a stretch of rows left out, by their states, at the stretch's least depth. */
 export type Fitted<R extends Row = Row> =
-	| { type: "row"; row: R }
-	| { type: "hidden"; depth: number; states: Shown[] };
+	{ type: "row"; row: R } | { type: "hidden"; depth: number; states: Shown[] };
 
 const isPending = (row: Row) => row.shown === "pending";
 

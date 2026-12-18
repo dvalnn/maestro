@@ -15,12 +15,7 @@ export type State = (typeof STATES)[number];
 /** `new` is an issue not yet filed, `closed` the forge's closed state, which no label marks. */
 export type Node = State | "new" | "closed";
 export type Actor =
-	| "owner"
-	| "tick"
-	| "triage"
-	| "slice"
-	| "masterclass"
-	| "auto-merge";
+	"owner" | "tick" | "triage" | "slice" | "masterclass" | "auto-merge";
 /**
  * A move of the state machine. An owner's move out of a state has a `turn`: the label or action that takes it and, as
  * an imperative, what it does.

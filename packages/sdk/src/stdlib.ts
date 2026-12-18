@@ -95,9 +95,7 @@ export function lookup<V>(
  * inputs").
  */
 export type ReducerInputs<T> =
-	| readonly Ref<T>[]
-	| Ref<SettledValue<T>[]>
-	| Result<MapResults<T>>;
+	readonly Ref<T>[] | Ref<SettledValue<T>[]> | Result<MapResults<T>>;
 
 const badInputs = (name: StdlibName) =>
 	fail(

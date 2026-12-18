@@ -308,8 +308,7 @@ export type EnrichedInstance = {
 
 /** An operator's answer to an approval (ADR 0021): `ok`, or `rejected` with a non-empty reason. */
 export type Ruling =
-	| { outcome: "ok" }
-	| { outcome: "rejected"; reason: string };
+	{ outcome: "ok" } | { outcome: "rejected"; reason: string };
 
 /**
  * An approval request no ruling has answered, of an instance held `running`: the resume key it was made under, its
