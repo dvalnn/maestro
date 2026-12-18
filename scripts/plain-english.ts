@@ -127,7 +127,7 @@ function sentences(
 	let start = 0;
 	const flushSentence = (end: number) => {
 		const piece = joined.slice(start, end);
-		const words = piece.split(/\s+/).filter(Boolean);
+		const words = wordsOf(piece);
 		if (words.length) {
 			const lead = piece.length - piece.trimStart().length;
 			found.push({
@@ -145,11 +145,15 @@ function sentences(
 	return found;
 }
 
+/** The whitespace-separated tokens of `text` that hold a letter or a digit; a lone `,` or `—` is no word. */
+const wordsOf = (text: string) =>
+	text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token));
+
 /** The non-empty cells of a table row, after inline code is dropped; an escaped `\|` stays in its cell. */
 const cellsOf = (row: string) =>
 	cleanInline(row)
 		.split(/(?<!\\)\|/)
-		.map((cell) => cell.split(/\s+/).filter(Boolean))
+		.map((cell) => wordsOf(cell))
 		.filter((cell) => cell.length && !/^:?-+:?$/.test(cell.join("")));
 
 /** Each table cell over the word limit, as a sentence at its row's line. */

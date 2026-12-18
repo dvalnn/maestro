@@ -85,6 +85,12 @@ test("inline code and link targets do not count but link text does", async () =>
 	).toEqual([1]);
 });
 
+test("a token with no letter or digit between code spans is not a word", async () => {
+	const spans = "`a` , `b` — `c` / `d`";
+	expect(await lines(`${words(25)} ${spans}.\n`)).toEqual([]);
+	expect(await lines(`| ${words(25)} ${spans} |\n`)).toEqual([]);
+});
+
 test("each list item, block quote and footnote is a paragraph of its own", async () => {
 	const six = "A. B. C. D. E. F.";
 	expect(
