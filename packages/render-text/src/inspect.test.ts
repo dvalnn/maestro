@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { stripVTControlCharacters } from "node:util";
 import { type ConcertEvent, indexGraph } from "@maestro/ir";
+import { transcript } from "@maestro/transcript";
 import { END_S, MID_S, PANEL_IR, panelEvents, START } from "./fixtures/panel";
 import { type Held, type Kept, navigated, selected } from "./inspect";
 import { eventLine, seen, type View } from "./live";
@@ -33,10 +35,8 @@ const REPAIR: Kept = {
 	artifacts: [{ path: "out/report.md", contentHash: "sha256:9f2c" }],
 };
 
-/**
- * The inspector on the row keyed `key` as plain text, of the panel concert's events `only` keeps: settled, or `at`
- * seconds in, its second repair round by default.
- */
+// The inspector on the row keyed `key`, plain unless `color` is on, of the panel concert's events `only` keeps: settled, or `at`
+// seconds in, its second repair round by default.
 function inspected(
 	key: string,
 	{
@@ -44,11 +44,13 @@ function inspected(
 		instances = [] as Kept[],
 		at = MID_S,
 		columns = 120,
+		rows = 200,
+		color = false,
 		only = (_: ConcertEvent): boolean => true,
 	} = {},
 ) {
 	const events = panelEvents(settled ? undefined : at).filter(only);
-	const view = { ...viewOf(settled, at), columns, rows: 200 };
+	const view = { ...viewOf(settled, at), columns, rows, color };
 	const frame = navigated(
 		PANEL_IR,
 		seen(new Map(), events),
@@ -58,8 +60,9 @@ function inspected(
 		{ events, instances },
 	);
 	const bodyStart = frame.lines.length - frame.body - 2;
-	const rule = frame.lines.at(-2) ?? "";
+	const rule = stripVTControlCharacters(frame.lines.at(-2) ?? "");
 	return {
+		screen: frame.lines,
 		head: frame.lines.slice(3, bodyStart),
 		lines: frame.lines.slice(bodyStart, -2).filter((line) => line !== ""),
 		count: Number(rule.match(/^── (\d+) events/)?.[1]),
@@ -247,6 +250,38 @@ describe("navigated", () => {
 		],
 	])("%s", (_what, key, given, head) => {
 		expect(inspected(key, given).head).toEqual(head);
+	});
+
+	// Transcript: the states row of a group whose instances weigh a fraction each, as `maestro watch` shows it.
+	test("shows a group's token total weighed once from its summed metrics, a stale instance left out", async () => {
+		const cacheRead = { ...REPAIR, metrics: { tokens_cache_read: 4 } };
+		const { screen, count } = inspected("test-loop@", {
+			columns: 100,
+			rows: 14,
+			color: true,
+			instances: [
+				cacheRead,
+				{ ...cacheRead, expansion: "[0]" },
+				{
+					...REPAIR,
+					node: "test-loop/test",
+					expansion: "[0]",
+					metrics: { tokens_in: 9_000 },
+					stale: true,
+				},
+			],
+		});
+		expect(count).toBe(11);
+		await transcript(
+			new URL("./transcripts/inspect-group-tokens.txt", import.meta.url),
+			[
+				{
+					name: "inspect a group of two instances of 4 cache-read tokens each, 100 columns",
+					columns: 100,
+					shown: screen.join("\n"),
+				},
+			],
+		);
 	});
 
 	test("hints at maestro art show with the short concert id and instance when the instance has artifacts, none without", () => {

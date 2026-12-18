@@ -10,6 +10,7 @@ import {
 import {
 	type Agents,
 	type Annotated,
+	agentsOf,
 	browse,
 	duration,
 	eventLine,
@@ -37,6 +38,7 @@ import {
 	NOTE_SEP,
 	rowOf,
 	SCOPE_KIND,
+	tokensIn,
 	WIDE_GAP,
 } from "./tree";
 
@@ -213,10 +215,7 @@ function groupSegs(
 	const title = titleSegs([node, kindOf(graph, node), counts]);
 	if (states.length === 0)
 		return [title, labelled("context", [["no instance yet", "dim"]])];
-	const tokens = states.reduce((sum, s) => {
-		const k = kept.get(keyOf(s));
-		return sum + (k && !k.stale ? tokensOf(k.metrics) : 0);
-	}, 0);
+	const tokens = tokensIn(agentsOf([...kept.values()]), states);
 	const starts = states.flatMap((s) => s.startedAt ?? []);
 	const ends = states.map(endOf);
 	const to = ends.includes(undefined)

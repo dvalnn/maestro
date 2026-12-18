@@ -452,7 +452,8 @@ no coordination beyond lane isolation. It holds:
 - **Token total.** `tokensOf` in `@maestro/ir` weighs each token metric by its price relative to fresh input, with one
   set of weights for every model. It sums them, then rounds to the nearest whole token. The agent and concert caps, the
   `--json` `tokens` field and the `tok` and `tokens` columns all read this total. A concert's total weighs its summed
-  metrics, so it rounds once.
+  metrics, so it rounds once. So does a group's total in the inspector and the live view, which weighs the summed
+  metrics of its current instances.
 
   | Metric               | Weight | Meaning                                             |
   | -------------------- | ------ | --------------------------------------------------- |

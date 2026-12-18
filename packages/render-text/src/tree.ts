@@ -8,6 +8,7 @@ import {
 	type Outcome,
 	parseExpansion,
 	STDLIB_MODULE,
+	tokensOf,
 	worstOutcome,
 } from "@maestro/ir";
 import { type Entry, lastSegment } from "./layout";
@@ -428,8 +429,17 @@ type Base = Pick<Row, "key" | "id" | "parent" | "depth" | "name" | "kind">;
 
 const LEFT_OUT: Drawn = { rows: [] };
 const notYet = (done: boolean): Shown => (done ? UNSTARTED : "pending");
-const tokensIn = (w: Walk, states: readonly InstanceState[]) =>
-	states.reduce((sum, s) => sum + (w.agents.get(keyOf(s))?.tokens ?? 0), 0);
+/** The `tokensOf` total of the summed metrics of the current instances among `states`, weighed once. */
+export function tokensIn(
+	agents: Agents,
+	states: readonly InstanceState[],
+): number {
+	const sum: Record<string, number> = {};
+	for (const s of states)
+		for (const [name, n] of Object.entries(agents.get(keyOf(s))?.metrics ?? {}))
+			sum[name] = (sum[name] ?? 0) + n;
+	return tokensOf(sum);
+}
 const holdsFailure = (w: Walk, states: readonly InstanceState[]) =>
 	w.settled && w.last !== undefined && states.includes(w.last);
 /** Whether the row keyed `key` is open: as the reader set it, else when `auto` says so or the cursor is under it. */
@@ -457,7 +467,7 @@ function instanceRow(w: Walk, s: InstanceState, base: Base): Row {
 		shown: s.state,
 		span: spanOf([s], w.now),
 		actor: agent?.actor ?? s.agent,
-		tokens: agent?.tokens ?? 0,
+		tokens: agent ? tokensOf(agent.metrics) : 0,
 		note: noteOf(s),
 	});
 }
@@ -482,7 +492,7 @@ function aggregated(
 		name: `${base.name} ×${own.length}`,
 		shown,
 		span: spanOf(own, w.now),
-		tokens: tokensIn(w, own),
+		tokens: tokensIn(w.agents, own),
 		note: own
 			.map((s) => `${itemKeys(s, ctx).join("/")} ${GLYPH[s.state]}`)
 			.join(GAP),
@@ -609,7 +619,7 @@ function groupRows(w: Walk, e: Entry, node: GroupNode, at: At): Drawn {
 		name: lastSegment(e.id),
 		kind: node.kind,
 		span: spanOf(own, w.now),
-		tokens: tokensIn(w, inside),
+		tokens: tokensIn(w.agents, inside),
 		note,
 		open: isOpen(w, key, holds(w, [...own, ...inside])),
 		...(iterations && { iterations }),
@@ -638,7 +648,7 @@ function scopeRows(w: Walk, e: Entry, at: At): Drawn {
 		name: lastSegment(e.id),
 		kind: SCOPE_KIND,
 		span: spanOf(inside, w.now),
-		tokens: tokensIn(w, inside),
+		tokens: tokensIn(w.agents, inside),
 		note: [composition, countsText(leaves.map((s) => s.state))]
 			.filter(Boolean)
 			.join(NOTE_SEP),

@@ -249,8 +249,8 @@ type Widths = {
 	agent: number;
 };
 
-/** What executes each current agent instance, as its host says, and its tokens, by instance. */
-export type Agents = ReadonlyMap<string, { actor?: string; tokens: number }>;
+/** What executes each current agent instance, as its host says, and its metrics, by instance. */
+export type Agents = ReadonlyMap<string, { actor?: string; metrics: Metrics }>;
 
 /** An instance's record: who its host says ran it, what it says it did, and its metrics, with whether an earlier attempt left it. */
 export type Recorded = NodeInstance & {
@@ -267,12 +267,11 @@ export function agentText(actor: string | undefined, metrics: Metrics): string {
 	return tokens > 0 ? `${actor}${GAP}${compact(tokens)} tok` : actor;
 }
 
-/** The actor and the `tokensOf` total of each current instance of `records`, by instance. */
+/** The actor and the metrics of each current instance of `records`, by instance. */
 export function agentsOf(records: readonly Recorded[]): Agents {
-	const agents = new Map<string, { actor?: string; tokens: number }>();
+	const agents = new Map<string, { actor?: string; metrics: Metrics }>();
 	for (const r of records)
-		if (!r.stale)
-			agents.set(keyOf(r), { actor: r.actor, tokens: tokensOf(r.metrics) });
+		if (!r.stale) agents.set(keyOf(r), { actor: r.actor, metrics: r.metrics });
 	return agents;
 }
 

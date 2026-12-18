@@ -1,0 +1,16 @@
+## inspect a group of two instances of 4 cache-read tokens each, 100 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+● fixtures.audit  kswoykny   running  2m00s
+now   ● test-loop ⟲2 › repair   10s   tool
+last  no failure yet
+◆ inspect  test-loop  loop  2 running · 3 ok · 1 rejected
+  context  6 instances
+  states   2 running · 3 ok · 1 rejected   1 tok
+  span     started +1m10s   ran 50s
+ +1m10s  test-loop                 running
+ +1m10s  test-loop[0]/again        running
+ +1m10s  test-loop[0]/again        ok
+ +1m10s  test-loop[0]/repair       running
+ +1m40s  test-loop[0]/repair       ok
+── 11 events · lines 1–5 of 11 ────────────────────────────────────────────────────────────────────
+◆ scrolled   j/k scroll  u/d page  g/G top/tail  esc/q back  ^C quit

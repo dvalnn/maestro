@@ -1,0 +1,9 @@
+## watch, two instances of 4 cache-read tokens each
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+● fixtures.fanout-fanin-loop  "greeting"  kswoykny   running  1m04s
+now   ● topics[b] › draft   1m02s   tool bash {"command":"ls"}
+last  ! topics[c] › draft   failed   flaky
+▾ ✓ topics      parMap     ok       12s    1 tok  3/3 items · 1 running · 1 ok · 1 failed
+  ▸ ● draft ×3  fake.task  running  1m03s  1 tok  c !  a ✓  b ●
+▸ ○ refine      scope      pending                refine-until-done
+── 1 running · 1 ok · 1 failed ────────────────────────────────────────────────────────────────────

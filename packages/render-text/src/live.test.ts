@@ -269,6 +269,36 @@ describe("frame", () => {
 		expect(drawn()).not.toContain(ESC);
 	});
 
+	// Transcript: a container row weighs its instances' summed metrics once, a stale instance left out.
+	test("draws a container row's token total weighed once from its summed metrics", async () => {
+		const record = (expansion: string, stale = false) => ({
+			node: "topics/draft",
+			expansion,
+			metrics: { tokens_cache_read: 4 },
+			stale,
+		});
+		const agents = agentsOf([
+			record("[a]"),
+			record("[b]"),
+			{ ...record("[c]", true), metrics: { tokens_in: 9_000 } },
+		]);
+		await transcript(
+			new URL("./transcripts/watch-group-tokens.txt", import.meta.url),
+			[
+				{
+					name: "watch, two instances of 4 cache-read tokens each",
+					columns: 100,
+					shown: frame(
+						ir,
+						seen(new Map(), EVENTS),
+						{ ...VIEW, columns: 100, color: true },
+						agents,
+					),
+				},
+			],
+		);
+	});
+
 	test("shows the short id at least 8 letters, its unique part bold and the rest dim", () => {
 		const header = drawn({ color: true }).split("\n")[0];
 		expect(header).toContain(
