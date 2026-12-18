@@ -322,7 +322,7 @@ type Settles =
 
 /**
  * The tally of a review over the `groups` of lenses built from `reads`.
- * - The held node waits on the groups alone, and counts the members that delivered, outside groups that do not count,
+ * - The held node waits on the groups and on `earlierRound`, and counts the members that delivered, outside groups that do not count,
  *   so a review none of whose counted lenses delivered rejects: one skipped by an unavailable input delivers none.
  * - The held findings take their concert ids in the round after `earlierRound`.
  * - With a `consolidator`, a consolidator ruling on the held findings and on the sightings of the seats before the review
