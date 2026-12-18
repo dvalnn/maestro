@@ -1,14 +1,15 @@
-import { extend, fresh, read, seat } from "@maestro/host-repo-sdk";
+import { extend, fresh, Lane, read, seat } from "@maestro/host-repo-sdk";
 import {
+	allSettled,
 	code,
 	composition,
-	firstOk,
 	Int,
 	iter,
 	List,
 	literal,
 	Markdown,
-	not,
+	type Rejection,
+	reject,
 	type Settled,
 	Text,
 	use,
@@ -29,6 +30,7 @@ import {
 	LENSES,
 	lens,
 	lensLead,
+	Owed,
 	panel,
 	planner,
 	ROLES,
@@ -45,6 +47,7 @@ import { task } from "./prompt";
 import PLAN from "./prompts/plan.md" with { type: "text" };
 
 type Held = ValueOf<typeof Upheld>;
+type Owner = ValueOf<typeof Owed>;
 
 const REQUEST = "Add a greet function";
 
@@ -69,11 +72,11 @@ const STRONG_TASK =
 
 const LENS = "correctness";
 
-/** Fix ladder: fix rounds on the builder seat, then, only if findings stay upheld, a gated, reviewed fix on a stronger seat. */
+/** Fix ladder: fix rounds on the builder seat, then, only while the last round is fixable, a gated, reviewed fix on a stronger seat. */
 export const fixLadder = composition(
 	"fix_ladder",
 	{
-		doc: "Climb from a cheap builder seat to a strong one, which fixes only what the cheap rounds left upheld; the strong rung is its own seat call because fix takes no seat.",
+		doc: "Climb from a cheap builder seat to a strong one, which fixes only what the cheap rounds left upheld and reviews with the findings they held for the owner, and end in the last tally that ran; the strong rung is its own seat call because fix takes no seat.",
 		examples: [{}],
 	},
 	() => {
@@ -97,7 +100,8 @@ export const fixLadder = composition(
 			attachments: {
 				spec: { artifact: spec, hint: "for what the change must do" },
 			},
-			when: not(cheap.ok),
+			// A round no lens delivered climbs; one that leaves only findings for the owner stops.
+			when: cheap.out.fixable,
 			tolerate: "rejected",
 		});
 		const next = code(briefOf, {
@@ -117,8 +121,12 @@ export const fixLadder = composition(
 		).out;
 		// The lenses read no rejected upstream, and the cheap rounds reject while they leave findings upheld.
 		const earlier = code(carried, {
-			in: { upheld: cheap.out.upheld, round: cheap.out.round },
-			out: { upheld: List(Upheld), round: Int() },
+			in: {
+				upheld: cheap.out.upheld,
+				round: cheap.out.round,
+				owner: cheap.out.owner,
+			},
+			out: { upheld: List(Upheld), round: Int(), owner: List(Owed) },
 			tolerate: "rejected",
 		}).out;
 		const again = use(
@@ -129,21 +137,43 @@ export const fixLadder = composition(
 				session: strong.out.session,
 				earlier: earlier.upheld,
 				earlierRound: earlier.round,
+				owed: earlier.owner,
 				brief: next.brief,
 				sightings: gate.sightings,
 			},
 			{ label: "again" },
 		);
-		return firstOk([cheap.out.lane, again.out.lane]);
+		const tallies = allSettled([cheap.out.lane, again.out.lane]);
+		return code(lastRan, {
+			in: { tallies },
+			out: { lane: Lane },
+			label: "outcome",
+		});
 	},
 );
 
-/** The findings `upheld` and their `round`, unchanged. */
-export function carried({ upheld, round }: { upheld: Held[]; round: number }): {
+/** The findings `upheld`, their `round` and those held for the `owner`, unchanged. */
+export function carried(held: {
 	upheld: Held[];
 	round: number;
-} {
-	return { upheld, round };
+	owner: Owner[];
+}): { upheld: Held[]; round: number; owner: Owner[] } {
+	return held;
+}
+
+/**
+ * The lane of the last of `tallies` that was not skipped. Rejects with its reason when it was rejected.
+ * @throws when it failed, so the node settles `failed`.
+ */
+export function lastRan({
+	tallies,
+}: {
+	tallies: Settled<string>[];
+}): { lane: string } | Rejection<{ lane: string }> {
+	const last = tallies.findLast((t) => t.outcome !== "skipped");
+	if (last === undefined) return reject("no tally ran");
+	if (last.outcome === "failed") throw new Error(last.reason);
+	return last.outcome === "ok" ? { lane: last.value } : reject(last.reason);
 }
 
 /** Lens fusion: the same lens on two harness families, a skeptic over each, one tally over both. */

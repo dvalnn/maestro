@@ -47,7 +47,7 @@ import LENS_SPEC from "./prompts/lens-spec.md" with { type: "text" };
 import LENS_TESTS from "./prompts/lens-tests.md" with { type: "text" };
 import { EXAMPLE_REQUEST } from "./repair";
 import { lens } from "./seats";
-import { Brief, PACK, Sightings, Upheld } from "./types";
+import { Brief, Owed, PACK, Sightings, Upheld } from "./types";
 
 /** Every checklist section's text, by section name. */
 export const CHECKLISTS = {
@@ -145,8 +145,9 @@ type LensName = (typeof LENS_NAMES)[number];
 /**
  * A lens per lens name, a skeptic over each lens that rejected unless `skeptics` is false, the findings held, and, with
  * `consolidate`, a consolidator ruling on them and on the `sightings` given and the lenses' and skeptics' on files the
- * change touched. Ends in the tally of the change, which rejects while a finding is
- * upheld, or when no lens delivered a review, and, given a consolidator, a `review` rendered from its verdict.
+ * change touched. Given `owed`, the findings an earlier round held for the owner, its lenses and consolidator read them
+ * and its tally carries them. Ends in the tally of the change, which rejects while a finding is upheld or `owed`, or when
+ * no lens delivered a review, and, given a consolidator, a `review` rendered from its verdict.
  * @throws BuildError `CFG.param` when it has neither a `session` to carry nor a consolidator's.
  */
 export const panel = composition(
@@ -160,6 +161,7 @@ export const panel = composition(
 			session: Optional(Session),
 			earlier: Optional(List(Upheld)),
 			earlierRound: Optional(Int()),
+			owed: Optional(List(Owed)),
 			names: Optional(List(Text())),
 			brief: Optional(Brief),
 			sightings: Optional(Sightings),
@@ -192,7 +194,17 @@ export const panel = composition(
 	},
 	(
 		{ lenses, checklists, skeptics, consolidate, grounds, checks, gated },
-		{ change, spec, session, earlier, earlierRound, names, brief, sightings },
+		{
+			change,
+			spec,
+			session,
+			earlier,
+			earlierRound,
+			owed,
+			names,
+			brief,
+			sightings,
+		},
 	) => {
 		const ground = grounds || undefined;
 		// The checklist of each lens that has one; a `checklists` name that is no lens is left out.
@@ -253,6 +265,7 @@ export const panel = composition(
 			change,
 			spec,
 			earlier: earlierOf("panel", earlier, earlierRound),
+			owed,
 			brief,
 			sightings,
 		});

@@ -986,19 +986,26 @@ export const tested = composition("tested", { examples: [{}] }, () => {
 });
 
 /** A source per panel port, each replacing the default: the builder's lane, a spec that settles ok, nothing. */
-type Fed = { change?: string; spec?: string; earlier?: string; names?: string };
+type Fed = {
+	change?: string;
+	spec?: string;
+	earlier?: string;
+	names?: string;
+	owed?: string;
+};
 
-/** Performs, on the stub harness, a panel over a builder's lane and session with no consolidator, its ports `fed`. */
+/** Performs a panel over a builder's lane and session on the stub harness, with its ports `fed`. */
 async function panelPerformed(
 	name: string,
 	fed: Fed = {},
 	scripted: Record<string, unknown> = {},
+	consolidate = false,
 ) {
 	await stubPreset();
 	const outputs = stagedOutputs(scripted);
 	const file = compositionFile(
 		name,
-		`import { builder, panel, Upheld } from "@maestro/classics";
+		`import { builder, Owed, panel, Upheld } from "@maestro/classics";
 import { check, extend, fresh } from "@maestro/host-repo-sdk";
 import { composition, List, literal, Markdown, Text, code, use } from "@maestro/sdk";
 import { toMarkdown } from "@maestro/classics/code";
@@ -1014,7 +1021,7 @@ export const performed = composition("${name}", { examples: [{}] }, () => {
 	const spec = ${fed.spec ?? SPEC};
 	const earlier = ${fed.earlier ?? "undefined"};
 	const names = ${fed.names ? "code(named, { in: {}, out: { names: List(Text()) } }).out.names" : "undefined"};
-	return use(panel, { change, spec, session: b.out.session, ...(earlier && { earlier, earlierRound: 1 }), ...(names && { names }) }, { params: { consolidate: false } });
+	return use(panel, { change, spec, session: b.out.session, ...(earlier && { earlier, earlierRound: 1 }), ...(names && { names }), ${fed.owed ? `owed: ${fed.owed}` : ""} }, { params: { consolidate: ${consolidate} } });
 });
 `,
 	);
@@ -1026,6 +1033,57 @@ export const performed = composition("${name}", { examples: [{}] }, () => {
 }
 
 const SPEC = `code(toMarkdown, { in: { text: "x" }, out: { file: Markdown() } }).out.file`;
+
+test("a panel relays owed findings and rejects with them in its tally and review", async () => {
+	const ran = await panelPerformed(
+		"owed_panel",
+		{
+			owed: `literal([{ finding: "correctness/F9", needs: "a ruling on compatibility" }], List(Owed))`,
+		},
+		{},
+		true,
+	);
+	expect(ran.code).toBe(3);
+	const result = await maestro(["wait", ran.id, "--json"]);
+	expect(JSON.parse(result.out)).toMatchObject({
+		reason: expect.stringMatching(/\bcorrectness\/F9\b/),
+		outputs: {
+			owner: [
+				{ finding: "correctness/F9", needs: "a ruling on compatibility" },
+			],
+		},
+	});
+	for (const seat of [
+		"panel/lenses[correctness]/lens",
+		"panel/lenses[spec]/lens",
+		"panel/lenses[tests]/lens",
+		"panel/consolidator",
+	]) {
+		const prompt = await maestro([
+			"art",
+			"show",
+			ran.id,
+			seat,
+			"staged/prompt.md",
+		]);
+		expect(prompt.code).toBe(0);
+		const owed = prompt.out.split(/^## /m).find((s) => s.startsWith("owed\n"));
+		expect(owed).toMatch(/\bcorrectness\/F9\b/);
+		expect(owed).toContain("a ruling on compatibility");
+	}
+	const review = await maestro([
+		"art",
+		"show",
+		ran.id,
+		"panel/upheld",
+		"review.md",
+	]);
+	expect(review.code).toBe(0);
+	const owner = review.out
+		.split(/^## /m)
+		.find((s) => s.startsWith("Needs the owner\n"));
+	expect(owner).toMatch(/\bcorrectness\/F9\b/);
+});
 
 test("a panel fed a lens name it has no task for fails, naming it and the lenses it has", async () => {
 	const ran = await panelPerformed("bogus_panel", { names: `"spec", "bogus"` });
@@ -3318,7 +3376,7 @@ describe("recipes", () => {
 		const outputs = stagedOutputs(scripted);
 		const file = compositionFile(
 			name,
-			`export { ${exported}, carried, majority } from "${RECIPES}";\nexport * from "@maestro/classics/code";\n`,
+			`export { ${exported}, carried, lastRan, majority } from "${RECIPES}";\nexport * from "@maestro/classics/code";\n`,
 		);
 		const ran = await maestro(
 			[
@@ -3365,6 +3423,56 @@ describe("recipes", () => {
 				);
 		},
 	);
+
+	const ownerFindings = {
+		"cheap/tiered_review/lens/lens/findings.json": [F1, F2],
+		"cheap/tiered_review/lens/lens/verdict": "rejected F1, F2",
+		"cheap/fixes/fix/answers.json": [
+			{ finding: "lens/F1", answer: "out-of-reach", why: "needs a ruling" },
+			{ finding: "lens/F2", answer: "out-of-reach", why: "needs approval" },
+		],
+	};
+
+	test("fix_ladder: owner-only findings stop the ladder and are named in its rejection", async () => {
+		const ran = await performed("fix_ladder", "fixLadder", ownerFindings);
+		for (const node of ["strong", "strong_gate/check", "again/upheld"]) {
+			expect(rows(ran.ls, node)[0]).toMatch(new RegExp(`^${node} +skipped\\b`));
+		}
+		expect(ran.code).toBe(3);
+		const result = await maestro(["wait", ran.id, "--json"]);
+		const { reason } = JSON.parse(result.out);
+		expect(reason).toMatch(/\blens\/F1\b/);
+		expect(reason).toMatch(/\blens\/F2\b/);
+	});
+
+	test("fix_ladder: a missing cheap review climbs and the strong review keeps the owner's finding", async () => {
+		const ran = await performed("fix_ladder", "fixLadder", {
+			...ownerFindings,
+			"cheap/fixes/tiered_review/lens/lens/verdict": "garbage",
+		});
+		for (const node of [
+			"strong",
+			"strong_gate/check",
+			"again/lenses[correctness]/lens",
+		]) {
+			expect(rows(ran.ls, node)[0]?.slice(node.length).trimStart()).toMatch(
+				/^ok\b/,
+			);
+		}
+		expect(ran.code).toBe(3);
+		const tally = await maestro(["ls", ran.id, "again/upheld", "--json"]);
+		expect(tally.code).toBe(0);
+		expect(JSON.parse(tally.out).outputs).toMatchObject({
+			owner: expect.arrayContaining([
+				{ finding: "lens/F1", needs: "needs a ruling" },
+				{ finding: "lens/F2", needs: "needs approval" },
+			]),
+		});
+		const result = await maestro(["wait", ran.id, "--json"]);
+		const { reason } = JSON.parse(result.out);
+		expect(reason).toMatch(/\blens\/F1\b/);
+		expect(reason).toMatch(/\blens\/F2\b/);
+	});
 
 	test("fix_ladder: the strong seat's panel is round 3, and its skeptic rules on that round's concert ids", async () => {
 		const ran = await performed("fix_ladder", "fixLadder", {
