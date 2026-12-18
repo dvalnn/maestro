@@ -92,6 +92,8 @@ A decision sets direction; a ruling settles a question the requirements left ope
   toward delivered, since a review with no correctness ruling proves nothing. A few changed lines paid two lenses and a
   consolidator in #983; one lens against two there is unmeasured, and #1108 compares them
   ([classics README](../packs/classics/README.md)).
+- **D-37** A review measures no coverage per part of a change:
+  [ADR 0024](adr/0024-a-review-measures-no-coverage-per-part-of-a-change.md).
 
 ## Rulings
 
