@@ -2963,7 +2963,7 @@ describe("tiered_review", () => {
 		});
 	});
 
-	test("earlier opens the selector's leads with again.md and relays upheld to every lens", () => {
+	test("a later review receives the earlier upheld findings, and fix-only instructions when a fix range is given", () => {
 		const relays = (ir: Ir) =>
 			SEATS.map((name) =>
 				(

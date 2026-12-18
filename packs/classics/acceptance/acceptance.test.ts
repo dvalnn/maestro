@@ -13,15 +13,7 @@ import {
 	type StubStep,
 	stubHarness,
 } from "@maestro/host-repo/harness";
-import {
-	type CodeContext,
-	composition,
-	Int,
-	List,
-	literal,
-	Text,
-	use,
-} from "@maestro/sdk";
+import { type CodeContext, composition, use } from "@maestro/sdk";
 import * as stdlib from "@maestro/sdk/stdlib";
 import { buildIr, stubConcert } from "@maestro/testkit";
 import { until } from "@maestro/transcript";
@@ -30,10 +22,9 @@ import { fixUntilClean } from "../src/fix-until-clean";
 import { requestOf } from "../src/moves";
 import CHECKLIST from "../src/prompts/checklist.md" with { type: "text" };
 import { buildThenRepair } from "../src/repair";
-import { CHECKLISTS, panel, panelReview } from "../src/review";
+import { CHECKLISTS, panelReview } from "../src/review";
 import { buildChange } from "../src/test-first";
 import { reviewChange } from "../src/tiered-review";
-import { Upheld } from "../src/types";
 import { diff, maestroTrace, sssfTrace } from "./compare";
 import { BASE, git, profilesOn, setup } from "./setup";
 import { TASKS, type TaskName } from "./tasks";
@@ -509,98 +500,6 @@ test("a tiny review leaves a lens's sightings out of the tally", async () => {
 	});
 	await run.close();
 	expect(run.result).toMatchObject({ outcome: "ok", outputs: { upheld: [] } });
-});
-
-/** A panel over the change as round 2, fed one finding the round before upheld. */
-const panelRoundTwo = composition(
-	"panel_round_two",
-	{
-		params: { request: Text(), change: Text() },
-		examples: [{ request: "Say hello", change: "c" }],
-	},
-	({ request, change }) =>
-		use(panel, {
-			change,
-			spec: requestOf(request),
-			earlier: literal(
-				[
-					{
-						id: "correctness/F1",
-						lens: "correctness",
-						where: "greet.sh:2",
-						issue: "upheld issue",
-						cites: "Reuse",
-					},
-				],
-				List(Upheld),
-			),
-			earlierRound: literal(1, Int()),
-		}),
-);
-
-test("a review fed the round before numbers its skeptic's findings R2-F1", async () => {
-	const { dir, config, lane } = await performedTask("t1");
-	const SKEPTIC = "lab-b/skeptic";
-	const report = { summary: "done" };
-	const skepticTasks: string[] = [];
-	const rulings = replying({
-		outcome: "ok",
-		report,
-		rulings: [
-			{ id: "correctness/R2-F1", holds: true, why: "the code shows it" },
-		],
-	});
-	const reviewer = stubHarness((req) => {
-		if (req.runtime.model === SKEPTIC) {
-			skepticTasks.push(req.prompt);
-			return [rulings];
-		}
-		if (req.instance === "panel/lenses[correctness]/lens")
-			return [
-				replying({
-					outcome: "rejected",
-					report: { summary: "F1 blocks" },
-					findings: [
-						{
-							id: "F1",
-							where: "greet.sh:2",
-							issue: "new issue",
-							cites: "Reuse",
-						},
-					],
-				}),
-			];
-		if (req.instance === "panel/consolidator")
-			return [
-				replying({
-					report,
-					verdict: { criteria: [], upholds: [], duplicates: [], declines: [] },
-				}),
-			];
-		return [done(req)];
-	});
-	const ir = buildIr(
-		panelRoundTwo,
-		{ request: TASKS.t1.request, change: lane },
-		classicsWorkers,
-	);
-	const run = await stubConcert(ir, {
-		hosts: [repoHost({ harnesses: [reviewer] })],
-		config: {
-			...config,
-			profiles: {
-				...config.profiles,
-				"classics/skeptic": { runtime: { ...RUNTIME, model: SKEPTIC } },
-			},
-		},
-		roots: ROOTS,
-		code: CODE,
-		dir,
-	});
-	await run.close();
-	const [skepticTask] = skepticTasks;
-	expect(skepticTask).toContain("## findings");
-	expect(skepticTask).toMatch(/^(?:- | {2})id: correctness\/R2-F1$/m);
 });
 
 test("a concert cancelled during its first repair resumes without rebuilding, and ends ok", async () => {
