@@ -1883,6 +1883,28 @@ describe("tallyOf", () => {
 	});
 	const ctx = () => ({ scratch: mkdtempSync(join(root, "tally-")) }) as never;
 
+	test("fails on a verdict that gives two criteria one id, whatever their states", () => {
+		const criterion = (state: "met" | "not met") => ({
+			id: "C1",
+			state,
+			evidence: "e",
+			shownBy: [],
+		});
+		expect(() =>
+			tallyOf(
+				{
+					...carried,
+					held: [],
+					verdict: {
+						...verdict(),
+						criteria: [criterion("met"), criterion("not met")],
+					},
+				},
+				ctx(),
+			),
+		).toThrow("C1");
+	});
+
 	test("keeps a held finding the verdict names a duplicate of an id no finding holds", () => {
 		const held = [{ ...F1, id: "lens/F1", lens: "lens" }];
 		const out = tallyOf(

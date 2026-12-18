@@ -121,9 +121,9 @@ detected. Each item is numbered so a finding cites `<section> <n>`. A change tha
 standards lens. Both lenses read the shared profile's instructions, so their findings may overlap.
 
 Above `tiny`, one consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no
-behaviour lens delivered a review: a standards lens alone never counts. `earlier` is the previous round's `Upheld`,
-which each lens and the consolidator read, and `earlierRound` that round's number. `fix_until_clean` reviews only what
-its gate passed, so it sets `gated`.
+behaviour lens delivered a review: a standards lens alone never counts. The tally fails, upholding nothing, when the
+verdict gives two criteria one id. `earlier` is the previous round's `Upheld`, which each lens and the consolidator
+read, and `earlierRound` that round's number. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
 
 `since` is a lane version `change` extends. Given it, the patches the lenses read hold only what changed after it; they
 still read the whole lane. The consolidator gets the same patches, with no scope rule. The seats, the checklist and the

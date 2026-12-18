@@ -501,6 +501,21 @@ const unmetOf = (
 			cites: `spec ${c.id}`,
 		}));
 
+/**
+ * @throws Error naming the first criterion id `verdict` gives to two criteria, whatever their states, so no finding of
+ * the consolidator shares a concert id.
+ */
+const assertUniqueCriteria = (verdict?: ValueOf<typeof Verdict>) => {
+	const seen = new Set<string>();
+	for (const { id } of verdict?.criteria ?? []) {
+		if (seen.has(id))
+			throw new Error(
+				`The consolidator's verdict gives two criteria the id ${id}. Give each criterion its own id.`,
+			);
+		seen.add(id);
+	}
+};
+
 /** `f` with the class `upholding` gives it, and the earlier finding a persisting one raises again; on `round` 1 it is new on the original code, there being no earlier finding. */
 const classed = (
 	f: Held,
@@ -720,6 +735,8 @@ function standingOf(
  * - `excused` is the `excused` given and each decline the verdict accepts, once. Seats are told not to raise or uphold
  *   them again.
  *
+ * - A verdict that gives two criteria one id, in any state, throws and upholds nothing.
+ *
  * The session carried is `session`, else the consolidator's, else the lens's, else empty. The `brief` and `tier` given ride
  * beside them. `fixable` is true when `delivered` is 0 or a finding is upheld. Rejects, with the tally as its outputs,
  * while a finding is upheld or needs the owner, and, whatever the verdict, when `delivered` is 0.
@@ -744,6 +761,7 @@ export function tallyOf(
 	ctx: CodeContext,
 ): Tally | Required<Rejection<Tally>> {
 	const { verdict, session } = carriedOf(given, ruled, lensed);
+	assertUniqueCriteria(verdict);
 	const previous = earlier ?? [];
 	const known = answers.filter(
 		(a, i) =>
