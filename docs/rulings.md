@@ -98,9 +98,8 @@ A decision sets direction; a ruling settles a question the requirements left ope
   at every tier above `tiny` with no skeptic stage. A tiny change gets one lens on the whole checklist and its findings
   stand as held. Why: size is measured while risk is a judgement, so risk may raise a review's depth and never lower it.
   Two lenses on half a checklist each caught defects the one lens passed on the bench. Only behaviour lenses count
-  toward delivered, since a review with no correctness ruling proves nothing. A few changed lines paid two lenses and a
-  consolidator in #983; one lens against two there is unmeasured, and #1108 compares them
-  ([classics README](../packs/classics/README.md)).
+  toward delivered, since a review with no correctness ruling proves nothing. Whether one lens serves a small change as
+  well as two is unmeasured ([classics README](../packs/classics/README.md)).
 - **D-37** A review measures no coverage per part of a change:
   [ADR 0024](adr/0024-a-review-measures-no-coverage-per-part-of-a-change.md).
 - **D-38** Each lane lives in a store that maestro owns, with a small read-only git directory:
