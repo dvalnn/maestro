@@ -22,6 +22,7 @@ import {
 	TS_RUNTIME,
 } from "@maestro/ir";
 import { carrying } from "@maestro/ir/fixtures/matchers";
+import { until } from "@maestro/transcript";
 import { type HarnessRequest, OUTBOX, type StubStep } from "../harness/index";
 import { openSession, openTarget } from "./store";
 import {
@@ -77,11 +78,6 @@ const scoped = (host: Host) =>
 		undefined,
 		[{ id: "gate", composition: "repair", ports: {} }],
 	);
-
-/** Waits until the lane directory `lane` is gone. */
-async function dropped(lane: string) {
-	for (let i = 0; i < 100 && existsSync(lane); i++) await Bun.sleep(20);
-}
 
 describe("compose", () => {
 	test("a double extension and a session crossing harnesses are HOST errors, with no harness run", async () => {
@@ -1956,12 +1952,12 @@ describe("perform", () => {
 			ir,
 			configOf(toyTarget()),
 		);
-		while (!requests.length) await Bun.sleep(20);
+		await until(() => requests.length > 0);
 		let pids: number[] = [];
-		while (!pids.length) {
-			await Bun.sleep(20);
+		await until(() => {
 			pids = sandboxed();
-		}
+			return pids.length > 0;
+		});
 		await concert.cancel();
 		const result = await concert.done;
 		expect(result).toMatchObject({
@@ -2026,8 +2022,8 @@ describe("perform", () => {
 			const config = configOf(toyTarget());
 			const first = await start(host, ir, config);
 			if (how === "is cancelled") {
-				while (!requests.length) await Bun.sleep(20);
-				while (!sandboxed().length) await Bun.sleep(20);
+				await until(() => requests.length > 0);
+				await until(() => sandboxed().length > 0);
 				await first.concert.cancel();
 			}
 			expect(await first.concert.done).toMatchObject({ outcome: "failed" });
@@ -2037,8 +2033,7 @@ describe("perform", () => {
 			);
 			// A cancelled agent keeps its changes as a partial before its lane is dropped.
 			const lane = join(root, "lanes", first.concert.id, "x");
-			await dropped(lane);
-			expect(existsSync(lane)).toBe(false);
+			await until(() => !existsSync(lane));
 			const { result } = await performed(host, ir, config, {
 				resume: first.concert.id,
 			});
@@ -2419,8 +2414,7 @@ describe("perform", () => {
 		);
 		const config = configOf(toyTarget(), { sandbox: { readOnly: [flags] } });
 		const first = await startWithCode(host, ir, config);
-		while (!sandboxed().some((pid) => comm(pid) === "sleep"))
-			await Bun.sleep(0);
+		await until(() => sandboxed().some((pid) => comm(pid) === "sleep"));
 		await first.cancel();
 		expect(await first.done).toMatchObject({ outcome: "failed" });
 
@@ -2463,10 +2457,10 @@ describe("perform", () => {
 			}
 		};
 		let pids: number[] = [];
-		while (!pids.some((pid) => comm(pid) === "sleep")) {
-			await Bun.sleep(0);
+		await until(() => {
 			pids = sandboxed();
-		}
+			return pids.some((pid) => comm(pid) === "sleep");
+		});
 		for (const pid of pids) {
 			try {
 				process.kill(pid, "SIGKILL");

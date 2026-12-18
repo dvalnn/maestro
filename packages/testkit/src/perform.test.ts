@@ -59,6 +59,7 @@ import { planPanelIr } from "@maestro/sdk/fixtures/examples";
 import * as workers from "@maestro/sdk/fixtures/workers";
 import { hostNode } from "@maestro/sdk/host";
 import * as stdlib from "@maestro/sdk/stdlib";
+import { until } from "@maestro/transcript";
 import { type StubOptions, stubConcert } from "./concert";
 import { FAKE_TASK, type FakeScript, fakeHost } from "./fake-host";
 import { buildIr } from "./graph";
@@ -2215,11 +2216,10 @@ async function heldConcert(
 		approvalPollMs: options.approvalPollMs ?? APPROVAL_POLL_MS,
 	});
 	const record = readerIn(dir);
-	let [request] = record.openApprovals(concert.id);
-	while (!request) {
-		await Bun.sleep(APPROVAL_POLL_MS);
-		[request] = record.openApprovals(concert.id);
-	}
+	const opened = () => record.openApprovals(concert.id)[0];
+	await until(() => opened() !== undefined);
+	const request = opened();
+	if (!request) throw new Error(`concert ${concert.id} closed its approval`);
 	return { dir, concert, record, request };
 }
 
@@ -2315,8 +2315,9 @@ test("a held approval takes no slot under the concurrency cap, so a sibling stil
 		"hold",
 	);
 	const { concert, record } = await heldConcert({ ir });
-	while (byInstance(record.instances(concert.id)).other?.status !== "ok")
-		await Bun.sleep(APPROVAL_POLL_MS);
+	await until(
+		() => byInstance(record.instances(concert.id)).other?.status === "ok",
+	);
 	expect(record.openApprovals(concert.id)).toHaveLength(1);
 	await concert.cancel();
 	await concert.done;

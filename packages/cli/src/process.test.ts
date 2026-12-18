@@ -5,7 +5,7 @@ import { cp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Host } from "@maestro/core/host";
 import { fakeHost } from "@maestro/testkit";
-import { transcript } from "@maestro/transcript";
+import { transcript, until } from "@maestro/transcript";
 import { cleanup, demoSource, packOf, scratch } from "./fixtures/packs";
 import {
 	closingOf,
@@ -28,7 +28,6 @@ const SPEC = join(import.meta.dir, "fixtures/spec.ts");
 const APPROVE = join(import.meta.dir, "fixtures/approve.ts");
 const NONBLOCKING = join(import.meta.dir, "fixtures/nonblocking.ts");
 const TESTKIT = join(import.meta.dir, "../../testkit/src/index");
-const WAIT_STEP_MS = 25;
 const WAIT_LIMIT_MS = 5000;
 const SLOW_READER_MS = 500;
 
@@ -86,14 +85,6 @@ const warningDetach = () =>
 function sessionOf(pid: number) {
 	const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 	return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[3]);
-}
-
-async function until(done: () => Promise<boolean>) {
-	for (let waited = 0; waited < WAIT_LIMIT_MS; waited += WAIT_STEP_MS) {
-		if (await done()) return;
-		await Bun.sleep(WAIT_STEP_MS);
-	}
-	throw new Error("timed out waiting for the concert to reach echo/echo");
 }
 
 test("wait exits 4 at an approval hold, and kill still settles the held concert failed", async () => {
@@ -367,7 +358,7 @@ describe("a concert in another process", () => {
 			(json(await w.call(["ls", id, "--json"])).instances as Row[]).find(
 				(i) => i.node === "echo/echo",
 			);
-		await until(async () => (await running()) !== undefined);
+		await until(async () => (await running()) !== undefined, WAIT_LIMIT_MS);
 		const before = Date.now();
 		const row = await running();
 		const after = Date.now();
@@ -392,7 +383,7 @@ describe("a concert in another process", () => {
 			json(await w.call(["ls", id, "--json"])).instances.some(
 				(i: { node: string }) => i.node === "echo/echo",
 			);
-		await until(reached);
+		await until(reached, WAIT_LIMIT_MS);
 
 		const waited = await w.call(["wait", id, "--timeout", "1s"]);
 		expect(waited.code).toBe(124);

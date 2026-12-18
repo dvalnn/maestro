@@ -1664,13 +1664,12 @@ describe("perform", () => {
 				run.at(64_000);
 				progress();
 				// The live block cuts a narrow line, so the record's wide frame says when only the bash step runs.
-				let record = "";
-				while (!/tool bash[\s\S]*── 1 running ·/.test(record)) {
-					record = (
-						await w.call(["watch", "rrsrssxk", "--frames", "", "--events"])
-					).out;
-					await Bun.sleep(5);
-				}
+				await until(async () =>
+					/tool bash[\s\S]*── 1 running ·/.test(
+						(await w.call(["watch", "rrsrssxk", "--frames", "", "--events"]))
+							.out,
+					),
+				);
 				await until(() => wrote(live.writes, "now   ● first   1m0"));
 				const during = screenOf(live.writes);
 				run.at(95_000);
@@ -6149,10 +6148,10 @@ describe("approval", () => {
 	) {
 		const performing = w.call(["perform", APPROVE, ...flags], { hosts: [] });
 		let open: { concert: string }[] = [];
-		for (let tries = 0; open.length < 2 && tries < 500; tries += 1) {
-			await Bun.sleep(10);
+		await until(async () => {
 			open = json(await w.call(["approval", "--json"]));
-		}
+			return open.length >= 2;
+		}, 5000);
 		expect(open).toHaveLength(2);
 		return { id: open[0]?.concert ?? "", performing };
 	}
@@ -6259,10 +6258,10 @@ describe("approval", () => {
 		const w = await world();
 		const performing = w.call(["perform", APPROVE], { hosts: [] });
 		let id = "";
-		while (!id) {
-			await Bun.sleep(1);
+		await until(async () => {
 			id = json(await w.call(["ls", "--status", "running", "--json"]))[0]?.id;
-		}
+			return Boolean(id);
+		}, 5000);
 		const waited = await w.call(["wait", id, "--json"]);
 		expect(waited.code).toBe(4);
 		expect(

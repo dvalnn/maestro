@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { carrying } from "@maestro/ir/fixtures/matchers";
+import { until } from "@maestro/transcript";
 import type { HarnessRequest, StubStep } from "../harness/index";
 import { OUTBOX, stubHarness } from "../harness/index";
 import { resolveProfile } from "../profile/index";
@@ -148,7 +149,7 @@ describe("agent retry", () => {
 		held = [];
 		const { host, requests } = stubHost(() => [fault(true)]);
 		const { concert } = await start(host, lone(host), configOf(toyTarget()));
-		while (!waits.length) await Bun.sleep(20);
+		await until(() => waits.length > 0);
 		await concert.cancel();
 		for (const f of held) f();
 		expect(await concert.done).toMatchObject({ outcome: "failed" });
@@ -444,7 +445,7 @@ describe("agent session", () => {
 			"r",
 		);
 		const { concert } = await start(host, ir, configOf(toyTarget()));
-		while (requests.length < 2) await Bun.sleep(20);
+		await until(() => requests.length >= 2);
 		await concert.cancel();
 		expect(await concert.done).toMatchObject({ outcome: "failed" });
 		expect(keptTask(requests[1]?.session.dir ?? "")).toBe("go");
@@ -801,8 +802,8 @@ describe("agent partial work", () => {
 			record.close();
 			return found;
 		};
-		while (!requests.length) await Bun.sleep(20);
-		while (!sandboxed().length) await Bun.sleep(20);
+		await until(() => requests.length > 0);
+		await until(() => sandboxed().length > 0);
 		await Bun.sleep(300);
 		await concert.cancel();
 		expect(await concert.done).toMatchObject({ outcome: "failed" });
@@ -1024,7 +1025,7 @@ describe("agent limits", () => {
 			lone(host, { timeout: "60s", tokens: 5 }),
 			configOf(toyTarget()),
 		);
-		while (!requests.length) await Bun.sleep(20);
+		await until(() => requests.length > 0);
 		await concert.cancel();
 		await concert.done;
 		const { openRecord } = await import("@maestro/core/perform");

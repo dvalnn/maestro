@@ -14,5 +14,8 @@
 		"@maestro/core": "workspace:*",
 		"@maestro/host-repo-sdk": "workspace:*",
 		"@maestro/ir": "workspace:*"
+	},
+	"devDependencies": {
+		"@maestro/transcript": "workspace:*"
 	}
 }

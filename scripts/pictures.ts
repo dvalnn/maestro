@@ -9,6 +9,9 @@ import {
 } from "../packages/transcript/src/picture";
 import { run, withBaseTree } from "./base-tree";
 
+/** A call of `transcript` on a committed file, which marks a test holding one; a test may import `until` alone. */
+const TRANSCRIPT_CALL = /\btranscript\(\s*new URL\(/;
+
 /** The test files of the tree at `cwd` that hold a transcript. */
 async function transcriptTests(cwd: string) {
 	const tests: string[] = [];
@@ -16,9 +19,7 @@ async function transcriptTests(cwd: string) {
 		"{packages,packs,.maestro}/**/*.test.ts",
 	).scanSync({ cwd, dot: true })) {
 		if (path.includes("node_modules/")) continue;
-		if (
-			(await Bun.file(join(cwd, path)).text()).includes('"@maestro/transcript"')
-		)
+		if (TRANSCRIPT_CALL.test(await Bun.file(join(cwd, path)).text()))
 			tests.push(`./${path}`);
 	}
 	return tests;

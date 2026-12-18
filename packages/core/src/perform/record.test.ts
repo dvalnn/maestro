@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Ir, parseIr } from "@maestro/ir";
+import { until } from "@maestro/transcript";
 import { coreDefaults, layered, parseLayer } from "../config";
 import type { Host } from "../host";
 import { isTourSlug, TOUR_MAX_LENGTH, TOUR_SEGMENT } from "../index";
@@ -815,13 +816,11 @@ test("a reader sees a new concert's facts in its running row", async () => {
 	});
 	const reader = openRecord(path);
 	const seen: (Record<string, unknown> | undefined)[] = [];
-	const polling = (async () => {
-		while (!settled) {
-			const [row] = reader.concerts();
-			if (row?.status === "running") seen.push(row.facts);
-			await Bun.sleep(0);
-		}
-	})();
+	const polling = until(() => {
+		const [row] = reader.concerts();
+		if (row?.status === "running") seen.push(row.facts);
+		return settled;
+	});
 	try {
 		const concert = await perform(options);
 		await Bun.sleep(50);

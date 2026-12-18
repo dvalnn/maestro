@@ -4,10 +4,10 @@ For anyone changing what maestro prints, and for whoever reviews that change. A 
 what a terminal shows, held to the code by a test. A change to the output changes the file, so the file's diff in a pull
 request is the output before and after. The package is used by tests alone and imports no other package.
 
-| Entry point                   | Gives                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `@maestro/transcript`         | `transcript`, which holds what a test drew to the committed file; `fixedRun` and `until`, which fix and await a run |
-| `@maestro/transcript/picture` | `picture`, `sectionsOf` and `differing`, which draw colored sections as an SVG                                      |
+| Entry point                   | Gives                                                                                                                              |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `@maestro/transcript`         | `transcript`, which holds what a test drew to the committed file; `fixedRun`, which fixes a run; `until`, which awaits a condition |
+| `@maestro/transcript/picture` | `picture`, `sectionsOf` and `differing`, which draw colored sections as an SVG                                                     |
 
 ## The file
 
@@ -39,7 +39,15 @@ A test draws each section through the code's real entry point and passes them to
 - **No real waiting.** A section that needs time to pass moves the clock.
 
 `fixedRun(start)` gives both: the clock stands still until `at(ms)` moves it, and concert ids follow a fixed sequence.
-`until(seen)` waits for a redraw by what it shows, never by a sleep. Neither reaches a process the code starts.
+It does not reach a process the code starts. A test waits for a redraw by what it shows, through `until(seen)`, never by
+a sleep.
+
+## Waiting in a test
+
+Every test in the repo polls through `until(seen, limit)`, and a lint refuses a `Bun.sleep` awaited in a loop of a test
+file. `seen` may return a promise, which `until` awaits. When `seen` does not hold within `limit` ms, 2000 by default,
+`until` throws an error naming the limit and `seen`. A failed wait then gives its cause, not the test timeout. A slow
+wait, such as one on a process, passes its own `limit`.
 
 ## A transcript or a test
 
@@ -61,8 +69,10 @@ makes.
 ## Pictures
 
 `just pictures <out>` runs the tests that hold a transcript with their color kept, and draws each transcript as a PNG in
-`<out>`. `just pictures <out> <base>` also draws revision `<base>` and keeps only the sections that differ, the base's
-beside this tree's. `<out>/<name>.diff` holds the same sections as a text diff. A section only one side has counts as
+`<out>`. A test holds one when it calls `transcript(new URL(…))`, so one that imports `until` alone is not run.
+
+`just pictures <out> <base>` also draws revision `<base>` and keeps only the sections that differ, the base's beside
+this tree's. `<out>/<name>.diff` holds the same sections as a text diff. A section only one side has counts as
 differing, and so does one whose width changed. A failing test on this tree is an error; the base's run may fail. A PNG
 needs `rsvg-convert`; without it the SVG is left.
 

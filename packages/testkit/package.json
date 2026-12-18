@@ -9,5 +9,8 @@
 		"@maestro/core": "workspace:*",
 		"@maestro/ir": "workspace:*",
 		"@maestro/sdk": "workspace:*"
+	},
+	"devDependencies": {
+		"@maestro/transcript": "workspace:*"
 	}
 }

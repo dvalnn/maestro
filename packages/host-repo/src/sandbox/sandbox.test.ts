@@ -307,6 +307,19 @@ const STARTUP_ROUNDS = 4;
 /** How long a test that starts many sandboxes may take on a slow or loaded machine. */
 const MANY_SANDBOXES_MS = 30_000;
 
+/** Starts `STARTUP_KILLS` sandboxes, kills them all `ms` later while they start, and gives the processes left. */
+async function survivorsOfKillAfter(ms: number) {
+	const runs = Array.from({ length: STARTUP_KILLS }, () =>
+		bubblewrap.start({
+			lane: tmp("lane"),
+			argv: ["sh", "-c", "sleep 300"],
+		}),
+	);
+	await Bun.sleep(ms);
+	await Promise.all(runs.map((p) => p.kill()));
+	return runs.flatMap((p) => runProcesses(p.id));
+}
+
 describe("process tree", () => {
 	test("kill leaves zero survivors, including a setsid escapee", async () => {
 		const lane = tmp("lane");
@@ -331,17 +344,8 @@ describe("process tree", () => {
 	test(
 		"a kill during startup ends the run and leaves zero survivors",
 		async () => {
-			for (let round = 0; round < STARTUP_ROUNDS; round++) {
-				const runs = Array.from({ length: STARTUP_KILLS }, () =>
-					bubblewrap.start({
-						lane: tmp("lane"),
-						argv: ["sh", "-c", "sleep 300"],
-					}),
-				);
-				await Bun.sleep(round);
-				await Promise.all(runs.map((p) => p.kill()));
-				expect(runs.flatMap((p) => runProcesses(p.id))).toEqual([]);
-			}
+			for (let round = 0; round < STARTUP_ROUNDS; round++)
+				expect(await survivorsOfKillAfter(round)).toEqual([]);
 		},
 		MANY_SANDBOXES_MS,
 	);

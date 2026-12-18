@@ -16,6 +16,7 @@ import {
 	parseLayer,
 } from "@maestro/core/config";
 import { openRecord } from "@maestro/core/perform";
+import { until } from "@maestro/transcript";
 import { OUTBOX } from "../harness/index";
 import * as sandbox from "../sandbox/index";
 import { repoSetup } from "./config";
@@ -635,10 +636,10 @@ describe("target.prepare", () => {
 			);
 			const { concert } = await start(host, ir, config);
 			let pids: number[] = [];
-			while (!pids.length) {
-				await Bun.sleep(20);
+			await until(() => {
 				pids = sandboxed();
-			}
+				return pids.length > 0;
+			});
 			await concert.cancel();
 			expect(await concert.done).toMatchObject({ outcome: "failed" });
 			expect(sandboxed().filter((p) => pids.includes(p))).toEqual([]);

@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { ArtifactRef, CodeContext } from "@maestro/sdk";
+import { until } from "@maestro/transcript";
 import type { Forge, Issue } from "./forge";
 import {
 	bump,
@@ -326,6 +327,9 @@ async function performStub(
 	return { ...toy, data, performing };
 }
 
+/** How long a stub pre-release may take to hold at its approval or settle. */
+const APPROVAL_LIMIT_MS = 30_000;
+
 /**
  * Performs the pre-release 0.0.2-rc.1 of a `releaseTarget` on stubs with `--dry-run`, as `MAESTRO_TM_TOKEN` and with
  * `env` and the stub outputs `scripted`, and gives `ruling` at its approval through `maestro approval` once it holds
@@ -338,10 +342,10 @@ async function performRuled(
 ) {
 	const { performing, ...rest } = await performStub(env, scripted);
 	let open: { concert: string }[] = [];
-	for (let tries = 0; !open.length && tries < 1500; tries++) {
-		await Bun.sleep(20);
+	await until(async () => {
 		open = JSON.parse((await call(["approval", "--json"], rest.data)).out);
-	}
+		return open.length > 0;
+	}, APPROVAL_LIMIT_MS);
 	await maestro(["approval", open[0]?.concert ?? "", ...ruling], rest.data);
 	const concert: { id: string; status: string } = JSON.parse(
 		(await performing).out,
@@ -360,16 +364,15 @@ async function performNotes(notes: string) {
 		settled = true;
 		return ran;
 	});
-	while (!settled) {
+	await until(async () => {
+		if (settled) return true;
 		const open: { concert: string }[] = JSON.parse(
 			(await call(["approval", "--json"], data)).out,
 		);
-		if (open[0]) {
-			await maestro(["approval", open[0].concert, "reject", "stop"], data);
-			break;
-		}
-		await Bun.sleep(20);
-	}
+		if (!open[0]) return false;
+		await maestro(["approval", open[0].concert, "reject", "stop"], data);
+		return true;
+	}, APPROVAL_LIMIT_MS);
 	const concert: { id: string; status: string } = JSON.parse(
 		(await finished).out,
 	);

@@ -11,6 +11,7 @@
         "@maestro/host-repo-sdk": "workspace:*",
         "@maestro/ir": "workspace:*",
         "@maestro/sdk": "workspace:*",
+        "@maestro/transcript": "workspace:*",
         "@types/bun": "1.4.5",
         "prettier": "3.10.3",
         "typescript": "7.1.2",
@@ -46,6 +47,9 @@
         "ajv": "8.20.0",
         "yaml": "2.9.1",
       },
+      "devDependencies": {
+        "@maestro/transcript": "workspace:*",
+      },
     },
     "packages/harness-antigravity": {
       "name": "@maestro/harness-antigravity",
@@ -75,6 +79,9 @@
         "@maestro/core": "workspace:*",
         "@maestro/host-repo-sdk": "workspace:*",
         "@maestro/ir": "workspace:*",
+      },
+      "devDependencies": {
+        "@maestro/transcript": "workspace:*",
       },
     },
     "packages/host-repo-sdk": {
@@ -122,6 +129,9 @@
         "@maestro/core": "workspace:*",
         "@maestro/ir": "workspace:*",
         "@maestro/sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@maestro/transcript": "workspace:*",
       },
     },
     "packages/transcript": {

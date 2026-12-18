@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { until } from "@maestro/transcript";
 import { classics, root, scratch, targetRepo } from "../.maestro/testing/stub";
 import { rowOf, TICKETS } from "./bench";
 
@@ -8,9 +9,8 @@ const BENCH = join(root, "scripts/bench.ts");
 const CLI = join(root, "packages/cli/src/maestro.ts");
 const RISKY = 382;
 const ARM = "main-abc1234";
-const SETTLE_MS = 100;
 const REPLAY_MS = 180_000;
-// Stop polling 5 s before the test timeout, so a slow run fails on the assertion, not the timeout.
+// Stop polling 5 s before the test timeout, so a slow run fails on the wait, not the timeout.
 const POLL_DEADLINE_MS = REPLAY_MS - 5_000;
 
 const checks = ["lint", "types", "test", "fmt"].flatMap((name) => [
@@ -93,17 +93,14 @@ test(
 		expect(origin.flags).toContain("target.base=main");
 		expect(origin.params.request).toBe("# #1128 ticket");
 
-		let rows = await tableRows(env);
-		while (
-			Date.now() < deadline &&
-			!(
+		let rows: Awaited<ReturnType<typeof tableRows>> = [];
+		await until(async () => {
+			rows = await tableRows(env);
+			return (
 				rows.length === TICKETS.length &&
 				rows.every((r) => r.converged !== null)
-			)
-		) {
-			await Bun.sleep(SETTLE_MS);
-			rows = await tableRows(env);
-		}
+			);
+		}, deadline - Date.now());
 		expect(rows.map((r) => [r.ticket, r.status, r.converged])).toEqual(
 			[...TICKETS].sort((a, b) => a - b).map((n) => [n, "ok", true]),
 		);

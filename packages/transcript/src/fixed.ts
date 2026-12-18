@@ -24,10 +24,16 @@ export function fixedRun(start: number) {
 	};
 }
 
-/** Waits until `seen` holds, looking every few milliseconds; throws when it does not within `limit` ms. */
-export async function until(seen: () => boolean, limit = 2000) {
+/**
+ * Waits until `seen` holds, awaiting it when it returns a promise and looking every few milliseconds; throws, naming
+ * `limit` and `seen`, when it does not hold within `limit` ms.
+ */
+export async function until(
+	seen: () => boolean | Promise<boolean>,
+	limit = 2000,
+) {
 	const start = performance.now();
-	while (!seen()) {
+	while (!(await seen())) {
 		if (performance.now() - start > limit)
 			throw new Error(`not seen within ${limit} ms: ${seen}`);
 		await Bun.sleep(2);

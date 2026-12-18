@@ -24,6 +24,7 @@ import {
 } from "@maestro/sdk";
 import * as stdlib from "@maestro/sdk/stdlib";
 import { buildIr, stubConcert } from "@maestro/testkit";
+import { until } from "@maestro/transcript";
 import * as classicsCode from "../src/code";
 import { fixUntilClean } from "../src/fix-until-clean";
 import { requestOf } from "../src/moves";
@@ -78,7 +79,6 @@ const CODE: Readonly<
 	...stdlib,
 	...classicsWorkers,
 };
-const POLL_MS = 20;
 
 /** The greet.sh each task's build writes, so T1 goes red and T2 is `RIGHT` but still red. */
 const BUILT: Record<TaskName, string> = { t1: WRONG, t2: RIGHT };
@@ -627,7 +627,7 @@ test("a concert cancelled during its first repair resumes without rebuilding, an
 	});
 	const hanging = () =>
 		builds[0] && Bun.file(join(builds[0].session.dir, "hanging")).exists();
-	while (!(await hanging())) await Bun.sleep(POLL_MS);
+	await until(async () => Boolean(await hanging()));
 	await concert.cancel();
 	expect((await concert.done).outcome).toBe("failed");
 

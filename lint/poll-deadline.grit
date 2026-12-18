@@ -1,0 +1,12 @@
+language js
+
+`await Bun.sleep($ms)` as $sleep where {
+	$sleep <: within or {
+		JsWhileStatement(),
+		JsDoWhileStatement(),
+		JsForStatement(),
+		JsForOfStatement(),
+		JsForInStatement()
+	},
+	register_diagnostic(span=$sleep, message="A poll with no deadline ends at the test timeout with no cause. Wait through `until`, which throws with what it waited for.")
+}

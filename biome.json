@@ -12,7 +12,8 @@
 	"plugins": [
 		"./lint/cp-links.grit",
 		"./lint/loop-expects.grit",
-		"./lint/diagnostic-wording.grit"
+		"./lint/diagnostic-wording.grit",
+		{ "path": "./lint/poll-deadline.grit", "includes": ["**/*.test.ts"] }
 	],
 	"formatter": {
 		"enabled": true,
@@ -292,9 +293,10 @@
 											"!@maestro/core",
 											"!@maestro/core/**",
 											"!@maestro/host-repo-sdk/yaml",
-											"!@maestro/host-repo-sdk/call"
+											"!@maestro/host-repo-sdk/call",
+											"!@maestro/transcript"
 										],
-										"message": "host-repo tests import core, ir, ir's test matchers, host-repo-sdk/yaml and host-repo-sdk/call alone."
+										"message": "host-repo tests import core, ir, ir's test matchers, host-repo-sdk/yaml, host-repo-sdk/call and transcript alone."
 									},
 									{
 										"group": [
