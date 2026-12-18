@@ -1,5 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	cpSync,
+	mkdirSync,
+	mkdtempSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -9,6 +16,14 @@ afterEach(() => {
 	for (const dir of dirs.splice(0))
 		rmSync(dir, { recursive: true, force: true });
 });
+
+// The copied script resolves `typescript` through the repo's installed packages.
+function linkModules(dir: string) {
+	symlinkSync(
+		join(import.meta.dir, "..", "node_modules"),
+		join(dir, "node_modules"),
+	);
+}
 
 function runGit(dir: string, ...args: string[]) {
 	const result = Bun.spawnSync(["git", ...args], { cwd: dir });
@@ -23,6 +38,7 @@ function checkout(
 	dirs.push(dir);
 	for (const script of ["doc-comments.ts", "tracked-files.ts"])
 		cpSync(join(import.meta.dir, script), join(dir, "scripts", script));
+	linkModules(dir);
 	runGit(dir, "init", "-q");
 	for (const [path, content] of Object.entries(tracked)) {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
@@ -124,9 +140,27 @@ test("a stacked pair at the end of a file, after a block close with a note, or o
 	expect(result.err).not.toContain("src/slash.ts");
 });
 
+test("delimiters inside a template literal, a string, a regex literal or JSX text are not comments, and U+2029 ends a line between a pair", () => {
+	const dir = checkout({
+		"src/template.ts": "export const t = `\n/* example */\n/** example */`;\n",
+		"src/string.ts":
+			'export const s = "/* a */";\nexport const u = "/** b */";\n',
+		"src/jsx.tsx":
+			"export const j = <div>\n/* example */\n/** example */\n</div>;\n",
+		"src/regex.ts":
+			"export const r = /\\/*x/;\n// */\n/** doc */\nexport const q = 1;\n",
+	});
+	expect(check(dir)).toEqual({ code: 0, out: "", err: "" });
+	const pair = checkout({
+		"src/sep.ts": "/* first */\u2029/** second */\nexport const x = 1;",
+	});
+	expect(check(pair).err).toMatch(/src\/sep\.ts:1(?!\d)/);
+});
+
 test("a failed scan names the cause and a fix without a stack trace", () => {
 	const dir = mkdtempSync(join(tmpdir(), "doc-comments-"));
 	dirs.push(dir);
+	linkModules(dir);
 	cpSync(
 		join(import.meta.dir, "doc-comments.ts"),
 		join(dir, "scripts", "doc-comments.ts"),
