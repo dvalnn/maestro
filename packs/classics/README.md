@@ -346,3 +346,15 @@ from `target.base`, and the commits must be one linear series, with no merge.
 - ruling vote: three skeptics over one lens, a finding standing when most hold it.
 - audit sweep: a lens per area over the base, with no change under review.
 - plan review: a planner writes the plan, and the panel rules on it over `sealedBase`.
+
+## Testing
+
+To reproduce a bug here, add a throwaway case to `src/*.test.ts` and run it with `bun test`. Remove it when you are
+done. Two routes reach the code:
+
+- Code node directly. Import `tallyOf` and `concertOf` from `@maestro/classics/code`. `tallyOf(args, ctx)` takes a
+  context of `{ scratch: mkdtempSync(...) }` and returns the tally, or a rejection that holds it.
+  `concertOf({ findings, lens, earlierRound? })` takes no context and names each finding by its concert id.
+- Recipe or pattern. Call the `performed(name, exported, scripted)` helper in `src/classics.test.ts`. It is local to a
+  describe block there, not a pack export. It runs `name` on the stub harness. `scripted` maps each instance id to its
+  output, and the result holds the concert `id` and its `ls` listing.
