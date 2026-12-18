@@ -45,9 +45,10 @@ a sleep.
 ## Waiting in a test
 
 Every test in the repo polls through `until(seen, limit)`, and a lint refuses a `Bun.sleep` awaited in a loop of a test
-file. `seen` may return a promise, which `until` awaits. When `seen` does not hold within `limit` ms, 2000 by default,
-`until` throws an error naming the limit and `seen`. A failed wait then gives its cause, not the test timeout. A slow
-wait, such as one on a process, passes its own `limit`.
+file. `seen` may return a promise, which `until` awaits. Between checks `until` sleeps 2 ms, or as long as the last
+check took if longer, so a process-starting check never runs back to back. When `seen` does not hold within `limit` ms,
+2000 by default, `until` throws an error naming the limit and `seen`. A failed wait then gives its cause, not the test
+timeout. A slow wait passes its own `limit`.
 
 ## A transcript or a test
 

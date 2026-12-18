@@ -25,7 +25,7 @@ export function fixedRun(start: number) {
 }
 
 /**
- * Waits until `seen` holds, awaiting it when it returns a promise and looking every few milliseconds; throws, naming
+ * Waits until `seen` holds, awaiting it when it returns a promise and checking again after a pause of 2 ms or as long as the last check took, whichever is longer; throws, naming
  * `limit` and `seen`, when it does not hold within `limit` ms.
  */
 export async function until(
@@ -33,9 +33,12 @@ export async function until(
 	limit = 2000,
 ) {
 	const start = performance.now();
-	while (!(await seen())) {
-		if (performance.now() - start > limit)
+	for (;;) {
+		const began = performance.now();
+		if (await seen()) return;
+		const now = performance.now();
+		if (now - start > limit)
 			throw new Error(`not seen within ${limit} ms: ${seen}`);
-		await Bun.sleep(2);
+		await Bun.sleep(Math.max(2, now - began));
 	}
 }

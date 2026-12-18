@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { transcript } from "./index";
+import { transcript, until } from "./index";
 import { differing, picture, sectionsOf } from "./picture";
 
 const RED = "\u001b[31m";
@@ -124,5 +124,33 @@ describe("differing", () => {
 		const was = [s("same", 5), s("lines", 5), s("width", 5), s("gone", 5)];
 		const now = [s("same", 5), s("lines", 5, "b"), s("width", 6), s("new", 5)];
 		expect(differing(was, now)).toEqual(["lines", "width", "new", "gone"]);
+	});
+});
+
+describe("until", () => {
+	/** The gaps between the end of one check and the start of the next, and how long each check took. */
+	async function observe(took: number) {
+		const starts: number[] = [];
+		const ends: number[] = [];
+		await until(async () => {
+			starts.push(performance.now());
+			if (took > 0) await Bun.sleep(took);
+			ends.push(performance.now());
+			return ends.length === 3;
+		});
+		return starts.slice(1).map((start, i) => ({
+			gap: start - (ends[i] ?? 0),
+			took: (ends[i] ?? 0) - (starts[i] ?? 0),
+		}));
+	}
+
+	test("sleeps 2 ms after a check that returns at once", async () => {
+		const gaps = await observe(0);
+		expect(gaps.filter(({ gap }) => gap < 1.5)).toEqual([]);
+	});
+
+	test("sleeps at least as long as the last check took", async () => {
+		const gaps = await observe(30);
+		expect(gaps.filter(({ gap, took }) => gap < took - 1)).toEqual([]);
 	});
 });
