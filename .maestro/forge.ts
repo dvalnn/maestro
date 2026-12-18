@@ -12,15 +12,22 @@ export const SIGNING_KEY = "MAESTRO_TM_SIGNING_KEY";
 const PAGE = 50;
 /** How the forge refuses to arm auto-merge on a PR that is already armed. */
 const ARMED = /^forge: 409 from .*already scheduled/is;
-/** How the forge answers a read of something it does not have. */
-const MISSING = /^forge: 404 from /;
+/** A refusal by the forge: it answered, with `status`. */
+class HttpError extends Error {
+	constructor(
+		readonly status: number,
+		message: string,
+	) {
+		super(message);
+	}
+}
 
 /** What `read` gives, or undefined when the forge answers 404; any other failure throws. */
 async function orMissing<T>(read: () => Promise<T>): Promise<T | undefined> {
 	try {
 		return await read();
 	} catch (error) {
-		if (error instanceof Error && MISSING.test(error.message)) return;
+		if (error instanceof HttpError && error.status === 404) return;
 		throw error;
 	}
 }
@@ -296,7 +303,8 @@ async function call(
 	);
 	const out = await response.text();
 	if (!response.ok)
-		throw new Error(
+		throw new HttpError(
+			response.status,
 			`forge: ${response.status} from ${method} ${path}: ${out.trim()}`,
 		);
 	const decoded: unknown = out.trim() ? JSON.parse(out) : undefined;
@@ -491,6 +499,8 @@ export function forge(
 	};
 	const api: Api = async (method, path, body) =>
 		(await call(creds, send, method, path, body)).decoded;
+	const readIssue = async (number: number): Promise<Issue> =>
+		issueOf(object(await api("GET", `/issues/${number}`), "issue"));
 	let account: Promise<Account> | undefined;
 	const whoami = async (): Promise<Account> => {
 		const { decoded, host } = await call(
@@ -536,12 +546,8 @@ export function forge(
 			const milestone = found.find((m) => text(m, "title") === title);
 			return milestone ? num(milestone, "id") : undefined;
 		},
-		issue: async (number) =>
-			issueOf(object(await api("GET", `/issues/${number}`), "issue")),
-		findIssue: async (number) =>
-			orMissing(async () =>
-				issueOf(object(await api("GET", `/issues/${number}`), "issue")),
-			),
+		issue: readIssue,
+		findIssue: async (number) => orMissing(() => readIssue(number)),
 		open: async ({ milestone, label }) =>
 			(
 				await all(api, "/issues", {
@@ -686,7 +692,10 @@ export function forge(
 				headers: { Authorization: `token ${token}` },
 			});
 			if (!response.ok)
-				throw new Error(`forge: ${response.status} from GET ${url}`);
+				throw new HttpError(
+					response.status,
+					`forge: ${response.status} from GET ${url}`,
+				);
 			return new Uint8Array(await response.arrayBuffer());
 		},
 		closeMilestone: async (id) => {

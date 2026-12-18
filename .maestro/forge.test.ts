@@ -138,6 +138,17 @@ test("an issue the forge does not have is none, other failures throw, and one it
 	await expect(read).rejects.toThrow("500");
 });
 
+test("a read that fails without a forge response throws, whatever its message says", async () => {
+	const send: Send = async () => {
+		throw new Error("forge: 404 from upstream");
+	};
+	const api = forge(signedIn, send);
+	await withShims(async () => {
+		await expect(api.findIssue(1)).rejects.toThrow();
+		await expect(api.release("v1.0.0")).rejects.toThrow();
+	});
+});
+
 test("creating a release posts its tag, the commit to tag, the body and the pre-release flag", async () => {
 	const { calls, send } = recording(() => [201, { id: 4 }]);
 	const created = await withShims(() =>
