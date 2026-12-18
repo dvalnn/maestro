@@ -60,7 +60,6 @@ test("code, link targets, tables, headings, HTML and front matter are left out",
 		`${long}.`,
 		"```",
 		"",
-		`| ${long} |`,
 		"",
 		"<div>",
 		`${long}`,
@@ -70,6 +69,14 @@ test("code, link targets, tables, headings, HTML and front matter are left out",
 		"",
 	].join("\n");
 	expect(await lines(text)).toEqual([]);
+});
+
+test("a table cell of 26 words fails at its row, and code or an escaped pipe does not split a cell", async () => {
+	expect(
+		await lines(`| a | ${words(25)} |\n|---|---|\n| b | ${words(26)} |\n`),
+	).toEqual([3]);
+	expect(await lines(`| \`a|b\` ${words(25)} | c |\n`)).toEqual([]);
+	expect(await lines(`| ${words(20)} \\| ${words(6)} |\n`)).toEqual([1]);
 });
 
 test("inline code and link targets do not count but link text does", async () => {

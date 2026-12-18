@@ -34,15 +34,15 @@ function cleanInline(text: string) {
 		.replace(/^\s*\[[^\]]+\]:\s+\S+.*$/, "");
 }
 
-type Kind = "blank" | "skip" | "quote" | "item" | "text" | "code";
+type Kind = "blank" | "skip" | "row" | "quote" | "item" | "text" | "code";
 type Tagged = Part & { kind: Kind };
 
-/** What a line is, outside code fences and HTML blocks; `skip` lines are headings, tables and rules. */
+/** What a line is, outside code fences and HTML blocks; `skip` lines are headings and rules, `row` lines are table rows. */
 function classify(raw: string): Kind {
 	if (raw.trim() === "") return "blank";
 	if (/^\s{0,3}<(?!https?:|mailto:)/.test(raw)) return "skip";
-	if (/^\s{0,3}#{1,6}(\s|$)|^\s*\||^\s{0,3}(?:[-*_]\s*){3,}$/.test(raw))
-		return "skip";
+	if (/^\s*\|/.test(raw)) return "row";
+	if (/^\s{0,3}#{1,6}(\s|$)|^\s{0,3}(?:[-*_]\s*){3,}$/.test(raw)) return "skip";
 	if (QUOTE.test(raw)) return raw.replace(QUOTE, "").trim() ? "quote" : "blank";
 	return LIST_ITEM.test(raw) || FOOTNOTE.test(raw) ? "item" : "text";
 }
@@ -88,7 +88,7 @@ const proseOf = (text: string) =>
 
 /** Whether a line of `kind` after one of `previous` begins a new paragraph. */
 const startsParagraph = (kind: Kind, previous: Kind) =>
-	["blank", "skip", "item"].includes(kind) ||
+	["blank", "skip", "row", "item"].includes(kind) ||
 	(kind === "quote" && previous !== "quote");
 
 /** The prose paragraphs of a Markdown text, each as its cleaned lines with their line numbers. */
@@ -145,9 +145,30 @@ function sentences(
 	return found;
 }
 
-/** The long sentences and long paragraphs of one Markdown text. */
+/** The non-empty cells of a table row, after inline code is dropped; an escaped `\|` stays in its cell. */
+const cellsOf = (row: string) =>
+	cleanInline(row)
+		.split(/(?<!\\)\|/)
+		.map((cell) => cell.split(/\s+/).filter(Boolean))
+		.filter((cell) => cell.length && !/^:?-+:?$/.test(cell.join("")));
+
+/** Each table cell over the word limit, as a sentence at its row's line. */
+function cellFindings(source: string): Finding[] {
+	return tagged(source)
+		.filter((t) => t.kind === "row")
+		.flatMap(({ line, text }) => cellsOf(text).map((cell) => ({ line, cell })))
+		.filter(({ cell }) => cell.length > MAX_WORDS)
+		.map(({ line, cell }) => ({
+			line,
+			kind: "sentence",
+			text: cell.join(" "),
+			words: cell.length,
+		}));
+}
+
+/** The long sentences, long paragraphs and long table cells of one Markdown text. */
 export function findings(source: string): Finding[] {
-	const found: Finding[] = [];
+	const found: Finding[] = cellFindings(source);
 	for (const paragraph of paragraphs(source)) {
 		const split = sentences(paragraph);
 		for (const s of split)
