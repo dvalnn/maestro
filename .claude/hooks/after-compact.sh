@@ -7,5 +7,5 @@ for f in .scratch/orchestrator-state.md .scratch/handoff.md; do
 	[ -f "$f" ] && echo "- $f: where the work stands"
 done
 echo "- the active slice brief under .scratch/briefs/, if the work has one"
-echo "- docs/agents/implementation-loop.md: the loop and the Owner calls rule"
+echo "- CLAUDE.md, Owner calls: what to derive and what to raise"
 exit 0

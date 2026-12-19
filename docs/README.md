@@ -83,7 +83,7 @@ home; no repo doc links into them for its facts.
 | ------------------------------------------- | ------------------------ | ---------------------------- |
 | What maestro is, at a glance                | `README.md`              |                              |
 | Install, first run, upgrade, uninstall      | `INSTALL.md`             | CLI README                   |
-| Perform, detach, closing block              | `packages/cli/README.md` | implementation-loop          |
+| Perform, detach, closing block              | `packages/cli/README.md` |                              |
 | Watch, ls, artifact, changeset, agent show  | `packages/cli/README.md` | render-text README           |
 | Kill, prune, tours, resume and encore flags | `packages/cli/README.md` | architecture                 |
 | Listing and ruling on approvals             | `packages/cli/README.md` | ADR 0021                     |
@@ -100,26 +100,26 @@ home; no repo doc links into them for its facts.
 
 ### Factory and repo process
 
-| Topic                                                           | Home                                          | Links in from                          |
-| --------------------------------------------------------------- | --------------------------------------------- | -------------------------------------- |
-| Tour manager states and rules                                   | `docs/agents/factory.md`                      | issue-tracker, triage-labels, glossary |
-| Label meanings                                                  | `docs/agents/triage-labels.md`                | factory                                |
-| Spec format, routes, spec check, PR bodies                      | `.maestro/triage/`, `.maestro/slice/` prompts | factory                                |
-| Plain English for specs, PR bodies and docs                     | `.maestro/prompts/_plain.md`                  | Doc conventions                        |
-| Forge comments the tick writes[^surfaces]                       | `docs/agents/factory.md`: Forge surfaces      | `scripts/factory/`                     |
-| Review depth tiers                                              | `packs/classics/`, `.maestro/presets/`        | factory                                |
-| Tick install, `.env`, flags, exit codes                         | `scripts/factory/README.md`                   | factory                                |
-| Issue shape, brief and report                                   | `docs/agents/issue-tracker.md`                | implementation-loop                    |
-| Hand-driven slice loop, release review                          | `docs/agents/implementation-loop.md`          | `.claude/hooks/after-compact.sh`       |
-| Transcripts: output held in committed files, and their pictures | `packages/transcript/README.md`               | architecture, `.maestro/areas/cli.md`  |
-| Replay bench: tickets, arms, metrics, the owner's call          | `docs/agents/bench.md`                        |                                        |
-| Commit messages                                                 | `CLAUDE.md`                                   | jj skill                               |
-| Toolchain and harness pins, their updates                       | `mise.toml`, `renovate.json`                  | INSTALL                                |
-| Release and semver policy                                       | `.claude/skills/release/SKILL.md`             | CLAUDE.md                              |
-| GitHub sync, PR intake, contributor credit                      | `.claude/skills/github/SKILL.md`              | release skill, CONTRIBUTING            |
-| Contributing from GitHub                                        | `CONTRIBUTING.md`                             | github skill                           |
-| Review standards for this repo's code, compositions and prompts | `CODING_STANDARDS.md`                         | CLAUDE.md                              |
-| Where a discipline lives: graph or prose                        | `CODING_STANDARDS.md`                         | ADR 0016 holds the why                 |
+| Topic                                                           | Home                                          | Links in from                                   |
+| --------------------------------------------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| Tour manager states and rules                                   | `docs/agents/factory.md`                      | issue-tracker, triage-labels, glossary          |
+| Label meanings                                                  | `docs/agents/triage-labels.md`                | factory                                         |
+| Spec format, routes, spec check, PR bodies                      | `.maestro/triage/`, `.maestro/slice/` prompts | factory                                         |
+| Plain English for specs, PR bodies and docs                     | `.maestro/prompts/_plain.md`                  | Doc conventions                                 |
+| Forge comments the tick writes[^surfaces]                       | `docs/agents/factory.md`: Forge surfaces      | `scripts/factory/`                              |
+| Review depth tiers                                              | `packs/classics/`, `.maestro/presets/`        | factory                                         |
+| Tick install, `.env`, flags, exit codes                         | `scripts/factory/README.md`                   | factory                                         |
+| Issue shape, brief and report                                   | `docs/agents/issue-tracker.md`                |                                                 |
+| Transcripts: output held in committed files, and their pictures | `packages/transcript/README.md`               | architecture, `.maestro/areas/cli.md`           |
+| Replay bench: tickets, arms, metrics, the owner's call          | `docs/agents/bench.md`                        |                                                 |
+| Commit messages                                                 | `CLAUDE.md`                                   | jj skill                                        |
+| Owner calls: what an agent derives and what it raises           | `CLAUDE.md`                                   | issue-tracker, `.claude/hooks/after-compact.sh` |
+| Toolchain and harness pins, their updates                       | `mise.toml`, `renovate.json`                  | INSTALL                                         |
+| Release and semver policy                                       | `.claude/skills/release/SKILL.md`             | CLAUDE.md                                       |
+| GitHub sync, PR intake, contributor credit                      | `.claude/skills/github/SKILL.md`              | release skill, CONTRIBUTING                     |
+| Contributing from GitHub                                        | `CONTRIBUTING.md`                             | github skill                                    |
+| Review standards for this repo's code, compositions and prompts | `CODING_STANDARDS.md`                         | CLAUDE.md                                       |
+| Where a discipline lives: graph or prose                        | `CODING_STANDARDS.md`                         | ADR 0016 holds the why                          |
 
 [^groups]:
     architecture says what a group does when it runs; the IR README says what its fields look like. sdk-spec keeps one

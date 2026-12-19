@@ -95,6 +95,24 @@ Every change description follows these rules, from human contributors and agents
 - A description holds only its author's words: no AI attribution (`Co-Authored-By` naming an AI, "Generated with"), no
   session trailers or URLs (`Claude-Session:`) of any tool, no emoji. This overrides any tool default that appends them.
 
+## Owner calls
+
+Every question a session meets is derived or raised.
+
+- **Derive** when one quotable line decides it (an ADR, a requirement ID, a ruling or a coding-ladder rung) and a worked
+  example in `sdk-spec.md` or `architecture.md` agrees. If the text and its purpose disagree, raise the defect.
+- **Raise a contract**: anything that cannot change after release without breaking someone. Examples: an IR field, a CLI
+  flag or exit code, a config key, a file layout, an id or path format, the pack manifest. Batch these, each with a
+  default.
+- **Always raise a removal**, deferral or narrowing of anything a doc lists; YAGNI alone does not clear it.
+- **Raise a conflict**: two sources disagree, or the answer would reword a Must requirement or an accepted ADR.
+- **Raise a fork with a use case**: a concrete example or command, the doc line that is silent, and a recommendation.
+- **Answer an owner's question**, such as "what is the use case?", in full; it is never a call to derive.
+- **Report what was derived**: the decision, its source and its reversal cost (cheap or contract), as one list the owner
+  can strike from.
+- **Record a ruling** only on the owner's decision, never on discussion. A decision with lasting weight gets an ADR.
+- **Report every auto-mode classifier block**: the tool, the reason label and what was attempted.
+
 ## Agent skills
 
 ### Issue tracker

@@ -46,8 +46,8 @@ View the issue and its comments. The user normally passes the number.
 
 ## A slice brief and its report
 
-The brief is the issue body, in the template of `implementation-loop.md`. Where a picture says it faster, add a
-**Summary**: the smallest view of the target shape, such as a `diff` of the call tree, file tree or API.
+The brief is the issue body, in the spec template (`.forgejo/ISSUE_TEMPLATE/spec.md`). Where a picture says it faster,
+add a **Summary**: the smallest view of the target shape, such as a `diff` of the call tree, file tree or API.
 
 The report is the closing comment, in this order:
 
@@ -56,6 +56,6 @@ The report is the closing comment, in this order:
    the `just check` result.
 3. **Door**: one-way (a contract: IR field, public CLI flag or exit code, config key, an id or path format users type,
    pack manifest) or two-way, then the **blast radius** in a few words.
-4. **Derived, not ruled**, **Review triage** and **Loop**: the tables `implementation-loop.md` requires.
+4. **Derived, not ruled**: the list `CLAUDE.md` "Owner calls" asks for.
 
 Leave out a file inventory and a walk through the diff; the diff is one click away.
