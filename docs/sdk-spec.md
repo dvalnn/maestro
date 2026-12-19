@@ -224,6 +224,10 @@ documented in TSDoc; lanes and their versions are in [Lanes](../packages/host-re
 [Profiles and prompts](../packages/host-repo/README.md#profiles-and-prompts) and
 [Agent node](../packages/host-repo/README.md#agent-node).
 
+A plain value where a `seat` call needs a Ref is a build error: a relay value (`TYPE.relay`) or an attachment's artifact
+(`TYPE.attachments`). The hint names the ways through: a code node that reads a file param, or `literal`. An undefined
+relay entry is an omission.
+
 A `seat` call's reserved names are build errors:
 
 - A `reply` field named `report`, `blocked`, `outcome`, `ok`, `reason`, `lane`, `staged` or `session`, or an output's.

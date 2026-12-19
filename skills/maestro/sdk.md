@@ -38,6 +38,7 @@ the concert's root cause.
 
 A code function's `ctx` carries:
 
+- `path(artifact)`: the local path of an artifact input, such as a file param, to read it from.
 - `signal`, aborted when the concert is killed or the node times out. Pass it to what the function starts, as
   `Bun.spawn(cmd, { signal: ctx.signal })`, or the process outlives the node.
 - `env.repo`: `target`, `base`, `sparse` (as configured, or `null`), `revision` (the commit `base` names, or `null`) and
@@ -79,6 +80,8 @@ A call takes `task`, `lane` and the common options, and may add:
   extension added), `hint` saying when to read it.
 - `relay`: `{ name: ref }`, each inlined in the task under `## <name>`: a Markdown output as text, a string as it is,
   any other typed value as YAML.
+- `relay` and `attachments` take Refs, never a param itself. A file param goes through a code node that reads it with
+  `ctx.path` and returns its text; any other plain value through `literal(value, type)`.
 - outputs and checks.
 - `reply`: `{ name: type }`, typed fields of the agent's envelope beside `report`. Each is an output of its type, which
   the host validates, correcting the agent, at most twice, when it is off the type. Structured data goes here, Markdown

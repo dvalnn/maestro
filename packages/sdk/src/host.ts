@@ -1,4 +1,11 @@
-import { addNode, type Common, checkPlain, type Result } from "./graph";
+import {
+	addNode,
+	type Common,
+	checkPlain,
+	type Ref,
+	RefImpl,
+	type Result,
+} from "./graph";
 import { type NoOutputs, typed } from "./nodes";
 
 import { schemas, type Types } from "./types";
@@ -28,4 +35,9 @@ export function hostNode<O extends Types = NoOutputs>(
 			opts,
 		),
 	);
+}
+
+/** Whether `value` is a Ref, which a host node reads a type from, rather than a plain value. */
+export function isRef(value: unknown): value is Ref<unknown> {
+	return value instanceof RefImpl;
 }

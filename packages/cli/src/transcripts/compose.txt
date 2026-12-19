@@ -31,3 +31,13 @@ flowchart TD
   stop(((end)))
   start --> n0
   n0 --> stop
+
+## maestro compose refused.ts --request request.md, the param given as relay
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: relay 'brief' needs a Ref from a node output, got a plain value
+  Read a file param in a code node with `ctx.path`; wrap any other value in `literal(value, type)`
+
+## maestro compose refused.ts --request request.md, the param given as attachments
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: attachments 'brief' needs a Ref from a node output, got a plain value
+  Read a file param in a code node with `ctx.path`; wrap any other value in `literal(value, type)`

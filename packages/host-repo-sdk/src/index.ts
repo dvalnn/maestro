@@ -15,7 +15,7 @@ import {
 	type Type,
 	type Types,
 } from "@maestro/sdk";
-import { hostNode } from "@maestro/sdk/host";
+import { hostNode, isRef } from "@maestro/sdk/host";
 import { callProblems } from "./call";
 
 export { AGENT_IN_PORTS, AGENT_OUT_PORTS, ENVELOPE_KEYS } from "./call";
@@ -180,9 +180,9 @@ export type AgentOut<
 
 const mapValues = <V, W>(
 	record: Readonly<Record<string, V>>,
-	fn: (value: V) => W,
+	fn: (value: V, key: string) => W,
 ): Record<string, W> =>
-	Object.fromEntries(Object.entries(record).map(([k, v]) => [k, fn(v)]));
+	Object.fromEntries(Object.entries(record).map(([k, v]) => [k, fn(v, k)]));
 
 /** `record` without its undefined entries, since a config holds only JSON. */
 const defined = <T extends object>(record: T) =>
@@ -193,8 +193,29 @@ const defined = <T extends object>(record: T) =>
 const nonEmpty = <V>(record: Readonly<Record<string, V>>) =>
 	Object.keys(record).length ? record : undefined;
 
+const PLAIN_HINT =
+	"Read a file param in a code node with `ctx.path`; wrap any other value in `literal(value, type)`";
+
+/**
+ * Refuses a plain value where a seat input needs a Ref, since compose bundles without a type check.
+ * @throws `TYPE.relay` or `TYPE.attachments` naming the input.
+ */
+function checkRef(
+	value: unknown,
+	field: "relay" | "attachments",
+	name: string,
+) {
+	if (isRef(value)) return;
+	throw new BuildError({
+		code: `TYPE.${field}`,
+		message: `${field} '${name}' needs a Ref from a node output, got a plain value`,
+		hint: PLAIN_HINT,
+	});
+}
+
 /** An attachment's config: its `hint` and its artifact type. */
-function attachmentConfig({ artifact, hint }: Attachment) {
+function attachmentConfig({ artifact, hint }: Attachment, name: string) {
+	checkRef(artifact, "attachments", name);
 	const schema: JsonSchema = artifact.type.schema;
 	const type = typeof schema === "object" ? schema[MAESTRO_TYPE] : undefined;
 	return defined({ hint, type });
@@ -284,10 +305,10 @@ export function seat<
 		const reply: Replies = { ...standing.reply, ...callReply };
 		const ports = lanePorts(lane);
 		const present = defined(relay) as Record<string, Ref<unknown>>;
-		const relays = Object.entries(present).map(([name, r]) => ({
-			name,
-			schema: r.type.schema,
-		}));
+		const relays = Object.entries(present).map(([name, r]) => {
+			checkRef(r, "relay", name);
+			return { name, schema: r.type.schema };
+		});
 		const attachmentConfigs = nonEmpty(
 			mapValues(attachments, attachmentConfig),
 		);

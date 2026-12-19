@@ -355,8 +355,8 @@ test("perform loads saved shared plan IR and its inline twin with the same recor
 	expect(sharedRefusal).toEqual(inlineRefusal);
 });
 
-// Transcript: the plan views of a composition with a group, which read the IR in memory.
-test("compose prints the plan, its graph and its flow", async () => {
+// Transcript: the plan views of a composition with a group, which read the IR in memory, and a refused seat input.
+test("compose prints the plan, its graph and its flow, and refuses a param in a seat input", async () => {
 	const w = await repoWorld();
 	const view = async (flag: string) => {
 		const shown = await w.call(["compose", join(REPO, "mark.ts"), flag]);
@@ -368,10 +368,20 @@ test("compose prints the plan, its graph and its flow", async () => {
 			shown: shown.out,
 		};
 	};
+	const refused = async (given: keyof typeof SEAT_INPUTS) => {
+		const shown = await w.call(await refusedCompose(w, SEAT_INPUTS[given]));
+		return {
+			name: `maestro compose refused.ts --request request.md, the param given as ${given}`,
+			columns: 100,
+			shown: shown.err,
+		};
+	};
 	await transcript(new URL("./transcripts/compose.txt", import.meta.url), [
 		await view("--plan"),
 		await view("--graph"),
 		await view("--flow"),
+		await refused("relay"),
+		await refused("attachments"),
 	]);
 });
 
@@ -874,6 +884,57 @@ test("compose refuses harness extras on a profile seated on the antigravity harn
 	expect(composed.code).toBe(1);
 	expect(composed.err).toContain("profiles.smoke.harnessExtras");
 });
+
+const SEAT_INPUTS = {
+	relay: "relay: { brief: request }",
+	attachments: 'attachments: { brief: { artifact: request, hint: "input" } }',
+};
+
+/** A bare composition in `w` handing its root file param straight to a seat as `input`, and the compose args for it. */
+async function refusedCompose(w: { cwd: string }, input: string) {
+	const file = join(w.cwd, "refused.ts");
+	await Bun.write(join(w.cwd, "request.md"), "Read me.\n");
+	await Bun.write(
+		file,
+		`import { fresh, seat } from "@maestro/host-repo-sdk";
+import { composition, Markdown } from "@maestro/sdk";
+
+export const refused = composition("refused", { params: { request: Markdown() }, examples: [{}] },
+	({ request }) => seat("smoke")({ task: "Review the input", lane: fresh(), ${input} }),
+);
+`,
+	);
+	return ["compose", file, "--request", "request.md"];
+}
+
+// Seam: compose's refusal status and JSON diagnostics for a bare repo composition; the human output is in compose.txt.
+test.each([
+	["TYPE.relay", SEAT_INPUTS.relay],
+	["TYPE.attachments", SEAT_INPUTS.attachments],
+])(
+	"compose diagnoses a root file param in a seat input as %s",
+	async (code, input) => {
+		const w = await repoWorld(SMOKE_RUNTIME("stub"));
+		const args = await refusedCompose(w, input);
+		const reported = await w.call([...args, "--json"]);
+		expect(reported.code).not.toBe(0);
+		const document = reported.out ? json(reported) : reported.err;
+		// Read before toMatchObject: Bun's arrayContaining leaves the matched array without its methods.
+		const diagnostic = document.diagnostics?.find(
+			(d: { code: string }) => d.code === code,
+		);
+		expect(document).toMatchObject({
+			diagnostics: expect.arrayContaining([expect.objectContaining({ code })]),
+		});
+		expect(diagnostic.hint).toMatch(/\bcode\b/);
+		expect(diagnostic.hint).toMatch(/\bliteral\b/);
+		expect(reported.out).not.toContain("This is a bug in maestro");
+		expect(reported.err).not.toContain("This is a bug in maestro");
+
+		const shown = await w.call(args);
+		expect(shown.code).not.toBe(0);
+	},
+);
 
 describe("profiles with no runtime", () => {
 	test("--json on a gapped composition gives one JSON document", async () => {

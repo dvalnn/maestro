@@ -40,6 +40,9 @@ The build function runs once, at compose, over plain values; nodes run later, at
   - `not(ref)`; `when: ref` on any node skips it when false; `when(ref, value)` is `value` only when `ref` holds;
     `lookup(table, key)` picks a build-time table's entry by a Ref key.
   - Text built from Refs comes from a code node; an artifact reaches an agent as an attachment.
+- **A seat's `relay` and `attachments` take Refs only**, so a param given straight to one fails compose. A file param
+  reaches an agent through a code node that reads it with `ctx.path` and returns its text for `relay`. Any other plain
+  value becomes a Ref with `literal(value, type)`.
 - **Every node returns a result handle**: `.ok` and `.reason`, and `.out.<port>` per output.
 - **Every node takes** `label` (its id; give one to every agent and check), `when` (a `Ref<Bool>` guard) and
   `tolerate: "rejected"` (run on a rejected upstream's outputs). A node reading only `.ok` or `.reason` runs after a
