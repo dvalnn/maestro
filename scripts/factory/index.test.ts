@@ -41,6 +41,7 @@ import {
 	MILESTONE_ID,
 	NO_REPORT,
 	type Stored,
+	TINY_DIFF,
 } from "./test-support";
 
 // Seam: the executable tick's exit, output and effects with maestro at the process boundary.
@@ -253,6 +254,7 @@ function setup(
 			| "rebasing"
 			| "refused"
 			| "fixes"
+			| "diffed"
 		>;
 	} = {},
 ) {
@@ -303,6 +305,7 @@ function setup(
 		rebasing: landing.rebasing,
 		refused: landing.refused,
 		fixes: landing.fixes,
+		diffed: landing.diffed,
 		said,
 		files,
 		options,
@@ -2010,18 +2013,19 @@ describe("a build", () => {
 				"",
 				"Interim: the next attempt takes the upheld findings and rewrites this PR.",
 				"",
-				"Closes #7 · relates to #4",
+				"## Verdict",
 				"",
-				"## Summary",
+				"**Asked:** Greet by name",
 				"",
-				"feat: greet by name",
+				"**Risk:** low",
 				"",
-				"- Name source",
+				"<details><summary>Findings: 1 upheld</summary>",
 				"",
-				"## Evidence",
+				"- F1, a.ts:3: too wide",
 				"",
-				"- Gate: green",
-				"- Review: findings upheld",
+				"<br>",
+				"",
+				"</details>",
 				"",
 				"<details><summary>Plan: touches 1 of 1 planned path, 1 unplanned</summary>",
 				"",
@@ -2044,19 +2048,7 @@ describe("a build", () => {
 				"",
 				"</details>",
 				"",
-				"<details><summary>Findings: 1 upheld</summary>",
-				"",
-				"- F1, a.ts:3: too wide",
-				"",
-				"<br>",
-				"",
-				"</details>",
-				"",
-				"## Merge Danger",
-				"",
-				"**Risk:** low",
-				"",
-				"## Spend",
+				"<details><summary>Spend: 24m, 630k tokens</summary>",
 				"",
 				"| Concert | Time | Tokens | In | Cache r/w | Out |",
 				"| ------- | ---- | ------ | -- | --------- | --- |",
@@ -2064,6 +2056,11 @@ describe("a build", () => {
 				"| `s1` build | 24m | 630k | 200 | 1.62M / 262k | 28k |",
 				"| **Total** | 24m | 630k |  |  |  |",
 				"",
+				"<br>",
+				"",
+				"</details>",
+				"",
+				"Closes #7 · relates to #4",
 			].join("\n"),
 		);
 		// Findings left upheld spend an attempt, and the one left takes them as an encore at once, unasked.
@@ -4156,7 +4153,7 @@ describe("a publish", () => {
 		expect(bare.writes.some((w) => w.startsWith("file"))).toBe(false);
 	});
 
-	const REASON = "**P1:** not measured\n\nA tiny change runs no proof.";
+	const REASON = `\`\`\`diff\n${TINY_DIFF}\n\`\`\`\n\nA tiny change runs no proof.`;
 	test.each([
 		[
 			"a fresh build measured tiny starts no publish and opens its PR",
@@ -4186,11 +4183,12 @@ describe("a publish", () => {
 		await t.run();
 		expect(t.starts).toHaveLength(starts);
 		expect(t.opened).toHaveLength(opened);
-		// The PR of a build with no publish says why its claim is unmeasured.
+		// The PR of a build with no publish shows the change in full, and says why it has no proof.
 		expect(t.opened.some((p) => p.body.includes(REASON))).toBe(opened === 1);
+		expect(t.diffed).toEqual(opened === 1 ? [LANDED] : []);
 	});
 
-	test("a tiny revision with no build files opens its PR without a tiny-proof reason", async () => {
+	test("a tiny revision with no build files opens its PR without its diff", async () => {
 		const t = setup(
 			[landed("e".repeat(40))],
 			[sliceConcert("s1", 7)],
@@ -4201,10 +4199,10 @@ describe("a publish", () => {
 		await t.run();
 		expect(t.starts).toEqual([]);
 		expect(t.opened).toHaveLength(1);
-		expect(t.opened[0]?.body).not.toContain("A tiny change runs no proof.");
+		expect(t.opened[0]?.body).not.toContain(TINY_DIFF);
 	});
 
-	test("a fresh tiny build whose started publish fails opens its PR without a tiny-proof reason", async () => {
+	test("a fresh tiny build whose started publish fails opens its PR without its diff", async () => {
 		const t = setup(
 			[landed(undefined, "started")],
 			[sliceConcert("s1", 7)],
@@ -4214,7 +4212,7 @@ describe("a publish", () => {
 		);
 		await t.published(7, {}, "failed");
 		expect(t.opened).toHaveLength(1);
-		expect(t.opened[0]?.body).not.toContain("A tiny change runs no proof.");
+		expect(t.opened[0]?.body).not.toContain(TINY_DIFF);
 	});
 
 	test("routes an ok slice of a ticket still ready-for-agent into in-progress with its landing recorded", async () => {
@@ -4383,7 +4381,7 @@ describe("a publish", () => {
 			await end(t);
 			expect(t.opened).toHaveLength(1);
 			expect(t.opened[0]?.body).not.toContain("WRITTEN");
-			expect(t.opened[0]?.body).toContain("## Summary");
+			expect(t.opened[0]?.body).toContain("## Verdict");
 			expect(stateOf(t.find(7))).toBe("in-review");
 			expect(dataAt(t.find(7)).attempts).toBeUndefined();
 			expect(dataAt(t.find(7)).publish).toBeUndefined();

@@ -933,6 +933,10 @@ export type Landed = {
 	touched?: readonly string[];
 	/** The agents of the last review round. */
 	reviewers?: readonly Reviewer[];
+	/** The issue's title, which a body the tick builds gives as what was asked. */
+	title?: string;
+	/** A tiny change in full, which stands in for the writer's account in the body the tick builds. */
+	diff?: string;
 };
 
 const THOUSAND = 1_000;
@@ -987,11 +991,6 @@ export function unresolvedOf(upheld?: string) {
 
 const reviewLine = ({ upheld }: Landed) =>
 	`Review: ${unresolvedOf(upheld) === undefined ? "upheld none" : "findings upheld"}`;
-
-const evidenceLines = (landed: Landed) => [
-	"- Gate: green",
-	`- ${reviewLine(landed)}`,
-];
 
 const cell = (text: string) => oneLine(text).replaceAll("|", "\\|");
 
@@ -1338,13 +1337,6 @@ function spendLines(spend: readonly Spend[]) {
 	];
 }
 
-const block = (heading: string, lines: readonly string[]) => [
-	`## ${heading}`,
-	"",
-	...lines,
-	"",
-];
-
 const closing = ({ issue, result }: Landed) =>
 	`Closes #${issue}${result.related?.length ? ` · relates to ${refs(result.related)}` : ""}`;
 
@@ -1455,7 +1447,7 @@ export function pullBody(landed: Landed) {
 	return [
 		landed.notice,
 		landed.interim && INTERIM,
-		proofSection(landed, placed),
+		landed.diff === undefined && proofSection(landed, placed),
 		byHandSection(landed, placed),
 		seenSection(
 			(landed.moved ?? []).filter((m) => !placed.has(seenKey(m.name))),
@@ -1558,27 +1550,18 @@ function seenSection(moved: readonly Moved[]) {
 		.trimEnd();
 }
 
-/** The PR body built from the tick's data alone. */
+/** The PR body built from the tick's data alone, in the writer's layout: what was asked, then a tiny change in full. */
 function builtBody(landed: Landed) {
-	const { spend, result } = landed;
-	const decisions = list(
-		(result.spec?.decisions ?? []).map((d) => oneLine(d.lead)),
-	);
-	return [
-		closing(landed),
+	const { result, title, diff } = landed;
+	const text = [
+		"## Verdict",
 		"",
-		...block("Summary", [
-			result.spec?.subject ?? "",
-			...(decisions.length ? ["", ...decisions] : []),
-		]),
-		...block("Evidence", evidenceLines(landed)),
-		...proofRecord(landed),
-		...planRecord(landed),
-		...reviewRecord(landed),
-		...findingsRecord(landed),
-		...block("Merge Danger", dangerLine(landed)),
-		...block("Spend", spendLines(spend)),
+		`**Asked:** ${oneLine(title ?? result.spec?.subject ?? "")}`,
+		...(diff === undefined
+			? []
+			: ["", fenced(diff, "diff"), "", "A tiny change runs no proof."]),
 	].join("\n");
+	return writtenBody(landed, { text, placed: new Set<string>() });
 }
 
 const FINGERPRINT_HEX = 12;

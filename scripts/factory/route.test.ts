@@ -504,15 +504,6 @@ test("build and re-triage requests leave out the stored spec's Acceptance sectio
 	}
 });
 
-test("a built PR's Gate line names no command from the stored spec", () => {
-	const legacy = { ...reviewed, acceptance: ["bun test"] };
-	const parsed = parseTriage(result("ready-for-agent", { spec: legacy }));
-	const body = pullBody({ issue: 5, spend: [], risk: "low", result: parsed });
-	expect(body.split("\n").find((line) => line.startsWith("- Gate:"))).toBe(
-		"- Gate: green",
-	);
-});
-
 const briefed = result("ready-for-agent", {
 	spec: { ...specced.spec, brief: true },
 });
@@ -644,20 +635,35 @@ const SPENT = {
 	encore: false,
 };
 
-test("a PR body with nothing to add holds no relates-to or door, and says the review upheld none", () => {
+test("a PR body the tick builds with nothing to add asks the subject, holds no relates-to or door, and closes last", () => {
 	const body = pullBody({
 		issue: 5,
 		spend: [SPENT],
 		risk: "medium",
 		result: ready,
 	});
-	expect(body).toStartWith("Closes #5\n\n## Summary\n\ns\n\n## Evidence");
-	expect(body).toContain(
-		"- Gate: green\n- Review: upheld none\n\n## Merge Danger",
+	expect(body).toStartWith(
+		"## Verdict\n\n**Asked:** s\n\n**Risk:** medium\n\n<details><summary>Spend:",
 	);
-	expect(body).toContain("## Merge Danger\n\n**Risk:** medium\n\n## Spend");
+	expect(body).toEndWith("</details>\n\nCloses #5");
 	expect(body).not.toContain("Gaps");
 	expect(body).not.toContain("Unresolved");
+});
+
+test("a tiny change's body the tick builds asks the issue's title and shows the change in full in place of its proof", () => {
+	const body = pullBody({
+		issue: 5,
+		spend: [SPENT],
+		risk: "low",
+		result: result("ready-for-agent", { spec: { ...spec, proof: ["a"] } }),
+		title: "Greet the user",
+		diff: "-hi\n+hello",
+	});
+	expect(body).toStartWith(
+		"## Verdict\n\n**Asked:** Greet the user\n\n```diff\n-hi\n+hello\n```\n\nA tiny change runs no proof.\n\n**Risk:** low",
+	);
+	expect(body).not.toContain("## Proof");
+	expect(body).not.toContain("P1");
 });
 
 const LEFT = "- F1, a.ts:3: too wide\n  skeptic: held";
@@ -673,13 +679,10 @@ test("both PR bodies fold the upheld findings under their count, each leaving th
 	} as const;
 	const fold = `<details><summary>Findings: 2 upheld</summary>\n\n${upheld}\n\n<br>\n\n</details>`;
 	const built = pullBody(landed);
-	expect(built).toContain(
-		`- Review: findings upheld\n\n${fold}\n\n## Merge Danger`,
-	);
-	expect(built).toContain(fold);
 	expect(built).not.toContain("Gaps");
 	const written = pullBody({ ...landed, pr: "## Verdict\n\nx" });
-	expect(written).toContain(`**Risk:** low\n\n${fold}`);
+	for (const body of [built, written])
+		expect(body).toContain(`**Risk:** low\n\n${fold}`);
 	const planned = pullBody({
 		...landed,
 		pr: "## Verdict\n\nx",
@@ -689,7 +692,7 @@ test("both PR bodies fold the upheld findings under their count, each leaving th
 	expect(planned.indexOf("Findings:")).toBeLessThan(planned.indexOf("Plan:"));
 	expect(pullBody({ ...landed, upheld: undefined })).not.toContain("Findings:");
 	const drafted = pullBody({ ...landed, notice: "Draft: x." });
-	expect(drafted).toStartWith("Draft: x.\n\nCloses #5");
+	expect(drafted).toStartWith("Draft: x.\n\n## Verdict");
 	expect(
 		pullBody({ ...landed, pr: "## Summary", notice: "Draft: x." }),
 	).toStartWith("Draft: x.\n\n## Summary");
@@ -1209,7 +1212,7 @@ test("a PR body places the what-the-user-sees section after the draft notice and
 			),
 		);
 	inOrder(pullBody({ ...landed, pr: "## Summary" }), "## Summary");
-	inOrder(pullBody(landed), "Closes #5");
+	inOrder(pullBody(landed), "## Verdict");
 });
 
 test("a PR body opens with the proof, one block per claim of the spec with its first line in bold, over what the user sees, and folds the script, written or built", () => {

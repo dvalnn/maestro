@@ -221,6 +221,9 @@ const spendOf = (short: string): Spend => ({
 /** The commit the tree of every concert in `fakeMaestro` holds, until its `recorded` says otherwise. */
 export const TREE_COMMIT = "e".repeat(40);
 
+/** The change of each commit `fakeLanding` diffs, which it records in `diffed`. */
+export const TINY_DIFF = "--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-old\n+new";
+
 export function fakeMaestro(
 	concerts: Concert[],
 	results: Record<string, Result>,
@@ -324,6 +327,7 @@ const SMALL_FIX: Fix = { small: true, diff: "", files: [] };
 export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
 	const compared: string[] = [];
+	const diffed: string[] = [];
 	const steps: string[] = [];
 	const trees: string[] = [];
 	const kept: (string[] | "all")[] = [];
@@ -381,6 +385,10 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			if (unknown.has(revision)) throw new Error(`${revision} names 0 commits`);
 			return revision;
 		},
+		diff: async (commit) => {
+			diffed.push(commit);
+			return TINY_DIFF;
+		},
 		changed: async (from, to, paths) => {
 			compared.push(`${from}..${to}`);
 			return paths.filter((p) => changed.includes(p));
@@ -411,6 +419,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		fixes,
 		changed,
 		compared,
+		diffed,
 		conflicting,
 		heal: () => (failing = undefined),
 	};

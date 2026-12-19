@@ -338,7 +338,7 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Publish.** Once the landed commit is recorded, the tick starts `.maestro/publish.ts` on it in the second slot. It
   runs the prover, `seen` and `guarded`, then the writer; it settles ok whatever its checks did, and one that fails
   spends no attempt and files no halt: the PR then takes its body from the build's report. A tiny fresh build has no
-  publish.
+  publish. The tick then builds its body in the writer's layout: the issue's title as Asked, and the diff in full.
 - **PRs.** When its publish settles, ok or not, the tick pushes the landed commit as `maestro-tm/i<n>` and opens or
   rewrites the PR, then moves the ticket to `in-review`. A split's children share one batch PR on `maestro-tm/i<epic>`,
   one commit per child, a section per child under a `<!-- batch #N -->` marker. A PR is a draft, titled with the `WIP: `

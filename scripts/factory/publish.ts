@@ -484,17 +484,9 @@ function proofOf(dir: string): Proof {
 	return { results, scripts };
 }
 
-/** A fresh tiny build's PR opens with no publish: each claim says so, where a failed publish leaves it plain. */
-function tinyProof({ result, publish, revisionBase }: Data, { tier }: Report) {
-	if (tier !== "tiny" || revisionBase || publish?.concert) return undefined;
-	const results = Object.fromEntries(
-		(result?.spec?.proof ?? []).map((_, i) => [
-			i + 1,
-			{ notMeasured: "A tiny change runs no proof." },
-		]),
-	);
-	return { results, scripts: [] };
-}
+/** Whether the PR of `data` opens from a fresh tiny build with no publish, which a failed publish's does not. */
+const isTiny = ({ publish, revisionBase }: Data, { tier }: Report) =>
+	tier === "tiny" && !revisionBase && !publish?.concert;
 
 /**
  * The PR text of `issue`'s slice, with its `report`, the build's merged with its publish's, and the `spend` of its
@@ -505,6 +497,7 @@ function pullText(
 	data: Data,
 	report: Report,
 	spend: readonly Spend[],
+	diff?: string,
 ) {
 	const result = data.result;
 	if (!result?.spec) throw new Error(`#${issue.number} holds no spec`);
@@ -520,7 +513,9 @@ function pullText(
 		reviewers: report.reviewers,
 		touched: report.touched,
 		guards: report.guards ? guardsOf(report.guards) : undefined,
-		proof: report.proof ? proofOf(report.proof) : tinyProof(data, report),
+		proof: report.proof ? proofOf(report.proof) : undefined,
+		title: issue.title,
+		diff,
 	};
 	return {
 		title: result.spec.subject,
@@ -1013,7 +1008,10 @@ async function pullOfBuild(
 	const tour = await tick.maestro.concerts(
 		tourOf(tick.milestone, issue.number),
 	);
-	const text = pullText(issue, data, report, await spendOf(tick, tour));
+	const diff = isTiny(data, report)
+		? await tick.landing.diff(commit)
+		: undefined;
+	const text = pullText(issue, data, report, await spendOf(tick, tour), diff);
 	const split = await splitOf(tick, issue);
 	const head = branchOf(split?.epic ?? issue.number);
 	const pull = await inWorkspace(

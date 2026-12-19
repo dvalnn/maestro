@@ -22,6 +22,8 @@ const INSTALL = ["bun", "install", "--frozen-lockfile"];
 export type Landing = {
 	/** Brings the commits `origin` gained since the last fetch into the repository. */
 	fetch(): Promise<void>;
+	/** The change of `commit` against its parent, as a git diff. */
+	diff(commit: string): Promise<string>;
 	/** Each of `paths` whose content differs between commits `from` and `to`. */
 	changed(
 		from: string,
@@ -447,6 +449,8 @@ export function landing(
 		fetch: async () => {
 			await run(repo, ["jj", "git", "fetch", "--remote", "origin"]);
 		},
+		diff: async (commit) =>
+			(await run(repo, ["jj", "diff", "-r", commit, "--git"])).trimEnd(),
 		changed: async (from, to, paths) =>
 			paths.length
 				? (
