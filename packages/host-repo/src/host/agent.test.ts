@@ -18,6 +18,7 @@ import {
 	agentOn,
 	changed,
 	cleanup,
+	commitTo,
 	configOf,
 	DONE,
 	fresh,
@@ -211,7 +212,7 @@ describe("agent session", () => {
 			"builder",
 			true,
 			{},
-			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*(?:checked out fresh[^\n]*`git diff \1 \2`|`git diff \1 \2`[^\n]*checked out fresh)[^\n]*\.\n- \/tmp: [^\n]*$/,
+			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*checked out fresh[^\n]*another history[^\n]*`git diff \2 \2`[^\n]*\.\n- \/tmp: [^\n]*$/,
 		],
 		[
 			"an attachment changed, one is new and one dropped",
@@ -581,6 +582,30 @@ describe("agent encore", () => {
 			x: [`${d}.x`, undefined],
 			y: [`${b}.y`, undefined],
 		});
+	});
+
+	test("an encore whose lane was cut from a main that gained commits is told to diff from its cut commit, not across histories", async () => {
+		const { host, requests } = stubHost((req) =>
+			req.prompt.startsWith("# Since your last turn")
+				? [OK]
+				: [{ write: "w.txt", content: "w" }, OK],
+		);
+		const ir = irOf(host, [agent("w")], "w");
+		const target = toyTarget();
+		const config = configOf(target);
+		const first = await performed(host, ir, config);
+		commitTo(target, { "main.txt": "m\n" });
+		const cut = Bun.spawnSync(["git", "rev-parse", "main"], { cwd: target })
+			.stdout.toString()
+			.trim();
+		const again = { ...config, values: { ...config.values, concurrency: 2 } };
+		await performed(host, ir, again, { encore: first.id });
+		const wc =
+			(requests[1]?.prompt ?? "")
+				.split("\n")
+				.find((l) => l.startsWith("- Working copy: ")) ?? "";
+		expect(wc).toContain("another history");
+		expect(wc).toContain(`\`git diff ${cut} `);
 	});
 
 	test("an encore after only a profile file changed is not refused", async () => {

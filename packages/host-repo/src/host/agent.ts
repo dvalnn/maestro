@@ -1022,8 +1022,10 @@ async function execute(
 				reply: sha256Hex(reply(told).join("\n\n")),
 			};
 			const opening = continues
-				? continuation(session, now, laidOut, {
+				? await continuation(session, now, laidOut, {
 						checkedOut: lane.checkedOut,
+						holds: lane.holds,
+						base: lane.base,
 						declaresOutputs: outputs.length > 0,
 					})
 				: { message: laidOut, readOnly: [] };

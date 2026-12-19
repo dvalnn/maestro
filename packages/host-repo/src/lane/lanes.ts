@@ -42,6 +42,8 @@ export interface Lane {
 	readonly base: string;
 	/** The commit the working copy stands on: the one it was opened at, or the one `seal` recorded. */
 	head(): string;
+	/** Whether the working copy's commit holds `commit`, that is, `commit` is it or an ancestor of it. */
+	holds(commit: string): Promise<boolean>;
 	/** The lane-relative files `seal` would record a change to, as git spells them. */
 	changes(): Promise<string[]>;
 	/**
@@ -540,20 +542,26 @@ export function openLanes(options: LanesOptions): Lanes {
 		}
 	}
 
+	// Whether `ancestor` is `commit` or one of its ancestors; throws when git fails for another reason.
+	async function isAncestor(ancestor: string, commit: string) {
+		const found = await spawnGit(
+			G("merge-base", "--is-ancestor", ancestor, commit),
+		);
+		if (found.code === 0) return true;
+		if (found.code === NOT_ANCESTOR) return false;
+		throw new Error(found.err.trim());
+	}
+
 	/**
 	 * The commit of version `since`, which `v`, at `commit`, extends.
 	 * @throws when `since` is not an ancestor of `v`.
 	 */
 	async function sinceCommit(v: Version, commit: string, since: Version) {
 		const from = (await resolve(since)).commit;
-		const found = await spawnGit(
-			G("merge-base", "--is-ancestor", from, commit),
-		);
-		if (found.code === NOT_ANCESTOR)
+		if (!(await isAncestor(from, commit)))
 			throw new Error(
 				`${since} is not an ancestor of ${v}\nPass a version that ${v} extends`,
 			);
-		if (found.code !== 0) throw new Error(found.err.trim());
 		return from;
 	}
 
@@ -640,6 +648,7 @@ export function openLanes(options: LanesOptions): Lanes {
 				checkedOut,
 				base,
 				head: () => current,
+				holds: (commit) => isAncestor(commit, current),
 				changes: async () =>
 					(await staged()).changed.map((l) => l.slice(l.indexOf("\t") + 1)),
 				async seal() {

@@ -134,19 +134,26 @@ function attachmentsSince(session: Session, last: Kept, now: Turn) {
 export type RunFacts = {
 	/** Whether the lane was checked out anew from a commit, rather than an earlier working copy moved in place. */
 	checkedOut: boolean;
+	/** Whether the working copy's commit holds `commit`. */
+	holds(commit: string): Promise<boolean>;
+	/** The target commit the lane's chain was cut from. */
+	base: string;
 	/** Whether the turn declares outputs. */
 	declaresOutputs: boolean;
 };
 
-function workingCopy(last: Turn, now: Turn, checkedOut: boolean) {
-	const same = last.commit === now.commit;
-	if (!checkedOut)
-		return same
-			? "unchanged"
-			: `was \`${last.commit}\`, now \`${now.commit}\`; \`git diff ${last.commit} ${now.commit}\` shows what changed`;
-	return same
-		? `\`${now.commit}\`, the commit your last turn ended on, checked out fresh: a file outside it, such as an ignored one, is gone`
-		: `was \`${last.commit}\`, now \`${now.commit}\` checked out fresh; \`git diff ${last.commit} ${now.commit}\` shows what changed, and a file outside it, such as an ignored one, is gone`;
+function workingCopy(last: Turn, now: Turn, run: RunFacts, holdsLast: boolean) {
+	if (last.commit === now.commit)
+		return run.checkedOut
+			? `\`${now.commit}\`, the commit your last turn ended on, checked out fresh: a file outside it, such as an ignored one, is gone`
+			: "unchanged";
+	const moved = `was \`${last.commit}\`, now \`${now.commit}\`${run.checkedOut ? " checked out fresh" : ""}`;
+	const gone = run.checkedOut
+		? ", and a file outside it, such as an ignored one, is gone"
+		: "";
+	if (!holdsLast)
+		return `${moved}, on another history that does not hold your last commit; \`git diff ${run.base} ${now.commit}\` shows what changed${gone}`;
+	return `${moved}; \`git diff ${last.commit} ${now.commit}\` shows what changed${gone}`;
 }
 
 /**
@@ -154,18 +161,19 @@ function workingCopy(last: Turn, now: Turn, checkedOut: boolean) {
  * `task` as laid out, and `run`'s facts, and the earlier copies of its changed attachments to bind read-only.
  * @throws Error as `lastTurn` does.
  */
-export function continuation(
+export async function continuation(
 	session: Session,
 	now: Turn,
 	task: string,
 	run: RunFacts,
-): { message: string; readOnly: Bind[] } {
+): Promise<{ message: string; readOnly: Bind[] }> {
 	const last = lastTurn(session);
+	const holdsLast = await run.holds(last.commit);
 	const attachments = attachmentsSince(session, last, now);
 	const lines = [
 		`- Task: ${last.task === now.task ? "unchanged" : "changed, the new text below"}.`,
 		`- Attachments: ${attachments.line}.`,
-		`- Working copy: ${workingCopy(last, now, run.checkedOut)}.`,
+		`- Working copy: ${workingCopy(last, now, run, holdsLast)}.`,
 		...(run.declaresOutputs ? ["- Outbox: empty; write each file whole."] : []),
 		"- /tmp: empty; scratch files there are gone.",
 		...(last.reply === now.reply ? [] : ["- Contract: changed."]),
