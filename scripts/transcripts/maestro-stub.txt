@@ -1,0 +1,4 @@
+## just maestro-stub publish
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+maestro-stub: 'publish' is not a maestro command.
+For code in scripts/, .maestro/ or a pack, add a case to the nearest *.test.ts and run: just test <file>
