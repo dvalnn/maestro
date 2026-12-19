@@ -266,7 +266,7 @@ export const panel = composition(
 		const reads = reviewReads({
 			change,
 			spec,
-			earlier: earlierOf("panel", earlier, earlierRound),
+			earlier: earlierOf("panel", earlier, earlierRound, owed),
 			owed,
 			excused,
 			brief,

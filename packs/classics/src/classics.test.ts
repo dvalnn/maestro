@@ -64,6 +64,7 @@ import { SECTIONS, tieredReview } from "./tiered-review";
 import {
 	SEATS as ALL_SEATS,
 	Brief,
+	Owed,
 	SEAT_TIERS,
 	Upheld,
 	Verdict,
@@ -761,10 +762,11 @@ describe("panel", () => {
 		);
 	});
 
-	test("earlier fed without earlierRound, or earlierRound without earlier, is refused", () => {
+	test("earlier fed without earlierRound, earlierRound without earlier, or owed without both, is refused", () => {
 		for (const fed of [
 			() => ({ earlier: literal([], List(Upheld)) }),
 			() => ({ earlierRound: 1 }),
+			() => ({ owed: literal([], List(Owed)) }),
 		])
 			expect(() => panelIr({}, fed)).toThrow(
 				expect.objectContaining({
@@ -1038,6 +1040,7 @@ test("a panel relays owed findings and rejects with them in its tally and review
 	const ran = await panelPerformed(
 		"owed_panel",
 		{
+			earlier: `literal([], List(Upheld))`,
 			owed: `literal([{ finding: "correctness/F9", needs: "a ruling on compatibility" }], List(Owed))`,
 		},
 		{},
@@ -2886,6 +2889,15 @@ describe("tiered_review", () => {
 			{ concertOf, heldOf, passedOf, tallyOf, tieredOf, toMarkdown },
 		);
 	}
+	test("owed fed without earlier and earlierRound is refused", () => {
+		expect(() =>
+			tieredIr({}, () => ({ owed: literal([], List(Owed)) })),
+		).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({ code: "TYPE.ports" }),
+			}),
+		);
+	});
 	const node = (ir: Ir, id: string) => ir.nodes.find((n) => n.id === id);
 	const profileOf = (ir: Ir, id: string) =>
 		(node(ir, id) as unknown as { config: { profile: string } }).config.profile;

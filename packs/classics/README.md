@@ -169,9 +169,12 @@ takes that upholding's class. The review lists under `## Duplicates` only the fi
 
 The `Tally` carries its `round`, 1 for the first. `fix_until_clean` hands it to the next review as `earlierRound`, and
 that review numbers one past it, whatever findings the round carried forward. `panel` and `tiered_review` take `earlier`
-and `earlierRound` together or not at all. The skeptic, the consolidator, the review and the next fix seat see only the
-concert id, so no id equals an earlier, owed or excused one. The tally never drops a finding for its id. It ignores an
-answer whose `finding` is no id of `earlier`.
+and `earlierRound` together or not at all, and take `owed` only with them.
+
+The skeptic, the consolidator, the review and the next fix seat see only the concert id. So, given an earlier round, no
+lens finding's id equals an earlier or owed one. `excused` takes no such guard: fed without an earlier round, it can
+share an id with a round-1 lens finding. A criterion id comes from free text, so it can equal one from another round.
+The tally never drops a finding for its id. It ignores an answer whose `finding` is no id of `earlier`.
 
 Each `Owed` finding is one answered out-of-reach, in this round or an earlier one. It is carried forward as `owed` and
 held for the owner, and the `Tally` rejects naming it. Once nothing else is upheld, `fixable` is false and the loop runs

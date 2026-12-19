@@ -211,14 +211,23 @@ export type Earlier = { upheld: Held; round: Ref<number> };
 
 /**
  * The previous round a review composition was fed as its `earlier` and `earlierRound` ports, none when neither is.
- * @throws BuildError `TYPE.ports` naming composition `id` when one is fed without the other.
+ * @throws BuildError `TYPE.ports` naming composition `id` when one is fed without the other, or when `owed` is fed with neither.
  */
 export function earlierOf(
 	id: string,
 	upheld?: Held,
 	round?: Ref<number>,
+	owed?: Ref<ValueOf<typeof Owed>[]>,
 ): Earlier | undefined {
-	if (upheld === undefined && round === undefined) return undefined;
+	if (upheld === undefined && round === undefined) {
+		if (owed !== undefined)
+			throw new BuildError({
+				code: "TYPE.ports",
+				message: `classics.${id} takes the owed port only with the earlier and earlierRound ports`,
+				hint: "Feed earlier and earlierRound with the round that held the owed findings, or leave owed unfed",
+			});
+		return undefined;
+	}
 	if (upheld === undefined || round === undefined)
 		throw new BuildError({
 			code: "TYPE.ports",
