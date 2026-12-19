@@ -1190,30 +1190,21 @@ function claimBlock({ proof }: Landed, n: number) {
 	return measured ? resultBlock(n, measured) : [`**P${n}:** not measured`];
 }
 
-/**
- * The "Proof" section: each of the spec's claims the writer did not place, in order, with its result. The tick's own,
- * so the writer's cap neither counts nor folds it. None when no claim is left to show.
- */
-function proofSection(landed: Landed, placed: ReadonlySet<string>) {
-	const left = (landed.result.spec?.proof ?? [])
+/** The spec's claims the writer did not place, in order, each with its result. None when no claim is left to show. */
+function leftClaims(landed: Landed, placed: ReadonlySet<string>) {
+	return (landed.result.spec?.proof ?? [])
 		.map((_, i) => i + 1)
-		.filter((n) => !placed.has(claimKey(n)));
-	if (!left.length) return undefined;
-	return [
-		"## Proof",
-		...left.flatMap((n) => ["", ...claimBlock(landed, n)]),
-	].join("\n");
+		.filter((n) => !placed.has(claimKey(n)))
+		.flatMap((n) => ["", ...claimBlock(landed, n)])
+		.slice(1);
 }
 
-/** The "By hand" section: each of the spec's hand runs the writer did not place, as task items the owner ticks. */
-function byHandSection(landed: Landed, placed: ReadonlySet<string>) {
-	const left = (landed.result.spec?.byHand ?? [])
+/** The spec's hand runs the writer did not place, as task items the owner ticks. */
+function leftRuns(landed: Landed, placed: ReadonlySet<string>) {
+	return (landed.result.spec?.byHand ?? [])
 		.map((h, i) => [handKey(i + 1), h] as const)
-		.filter(([key]) => !placed.has(key));
-	if (!left.length) return undefined;
-	return ["## By hand", "", ...left.map(([key, h]) => handItem(key, h))].join(
-		"\n",
-	);
+		.filter(([key]) => !placed.has(key))
+		.map(([key, h]) => handItem(key, h));
 }
 
 const SCRIPT_LANGUAGES = ["sh", "py", "ts", "js", "json"];
@@ -1420,6 +1411,7 @@ function writtenBody(landed: Landed, { text, placed }: Placed) {
 		...(placed.has(TESTS_KEY) ? [] : testsLine(landed)),
 		...dangerLine(landed, landed.pr),
 		"",
+		...leftOver(landed, placed),
 		...proofRecord(landed),
 		...testsRecord(landed),
 		...findingsRecord(landed),
@@ -1435,23 +1427,17 @@ function writtenBody(landed: Landed, { text, placed }: Placed) {
 }
 
 /**
- * The PR body of a landed slice (factory.md, Rules, Landing and PRs: PRs): the draft notice, the claims and moved
- * transcripts the writer did not place, then the writer's body with the tick's lines and folds, else `builtBody`.
+ * The PR body of a landed slice (factory.md, Rules, Landing and PRs: PRs): the draft notice, then the writer's body
+ * with the tick's lines and folds, those it did not place among them, else `builtBody`.
  */
 export function pullBody(landed: Landed) {
 	// The cap counts the writer's own lines: its evidence is placed after.
 	const written = landed.pr
 		? place(capped(landed.pr), evidenceOf(landed))
 		: undefined;
-	const placed = written?.placed ?? new Set<string>();
 	return [
 		landed.notice,
 		landed.interim && INTERIM,
-		landed.diff === undefined && proofSection(landed, placed),
-		byHandSection(landed, placed),
-		seenSection(
-			(landed.moved ?? []).filter((m) => !placed.has(seenKey(m.name))),
-		),
 		written ? writtenBody(landed, written) : builtBody(landed),
 	]
 		.filter(Boolean)
@@ -1536,18 +1522,42 @@ function pictureLines({ name, picture }: Moved) {
 /** One moved transcript: its picture, then its text diff. */
 const seenBlock = (m: Moved) => [...pictureLines(m), ...seenText(m)];
 
-/** The "What the user sees" section for the `moved` transcripts, by name; empty when none moved. */
-function seenSection(moved: readonly Moved[]) {
-	if (!moved.length) return "";
-	const shown = [...moved].sort((a, b) => (a.name < b.name ? -1 : 1));
+/**
+ * The evidence the writer placed nowhere, each kind in a fold of its own: the claims, but on a tiny change whose diff
+ * stands in for them, the hand runs and the moved transcripts.
+ */
+function leftOver(landed: Landed, placed: ReadonlySet<string>) {
+	const runs = leftRuns(landed, placed);
 	return [
-		"## What the user sees",
-		"",
+		...fold(
+			"Proof",
+			landed.diff === undefined ? leftClaims(landed, placed) : [],
+		),
+		...fold(`By hand: ${runs.length} to run`, runs),
+		...fold(
+			"What the user sees",
+			seenLines(
+				(landed.moved ?? []).filter((m) => !placed.has(seenKey(m.name))),
+			),
+		),
+	];
+}
+
+/** `lines` folded under `summary`, a blank line after it so their Markdown renders; none when there are none. */
+const fold = (summary: string, lines: readonly string[]) =>
+	lines.length
+		? [`<details><summary>${summary}</summary>`, "", ...lines, "", ...FOLD_END]
+		: [];
+
+/** The `moved` transcripts, by name, each a picture then its text; none when none moved. */
+function seenLines(moved: readonly Moved[]) {
+	if (!moved.length) return [];
+	const shown = [...moved].sort((a, b) => (a.name < b.name ? -1 : 1));
+	const lines = [
 		"The transcripts this change moved, the base's on the left, drawn in the concert's sandbox by `just pictures`.",
 		...shown.flatMap((m) => ["", ...seenBlock(m)]),
-	]
-		.join("\n")
-		.trimEnd();
+	];
+	return lines.slice(0, lines.findLastIndex((line) => line !== "") + 1);
 }
 
 /** The PR body built from the tick's data alone, in the writer's layout: what was asked, then a tiny change in full. */

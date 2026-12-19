@@ -1181,13 +1181,13 @@ test("the what-the-user-sees section holds a picture and a diff per transcript b
 			{ name: "c", picture: "https://x/c.png", diff: "" },
 		],
 	});
-	expect(body).toStartWith("## What the user sees\n");
+	expect(body).toContain("<details><summary>What the user sees</summary>\n");
 	// By name, a picture before its text, a long diff as a pointer, and a fence longer than the diff's own.
 	expect(body).toMatch(
 		/!\[a\]\(https:\/\/x\/a\.png\)\n\na as text: over 200 lines[^\n]*\n\n<details><summary>b[^\n]*<\/summary>\n\n````diff\n- old\n\+ ``` new\n````\n\n<\/details>\n\n!\[c\]\(https:\/\/x\/c\.png\)\n\n/,
 	);
 	expect(pullBody({ ...landed, moved: [] })).not.toContain(
-		"## What the user sees",
+		"What the user sees",
 	);
 	// The limit itself still shows.
 	const atLimit = Array.from({ length: 200 }, (_, i) => `+ ${i}`).join("\n");
@@ -1196,7 +1196,7 @@ test("the what-the-user-sees section holds a picture and a diff per transcript b
 	).toContain("+ 199\n```");
 });
 
-test("a PR body places the what-the-user-sees section after the draft notice and before the body, written or built", () => {
+test("a PR body folds the transcripts the writer left unplaced under the risk line, the body under the draft notice, written or built", () => {
 	const landed = {
 		issue: 5,
 		spend: [SPENT],
@@ -1205,17 +1205,17 @@ test("a PR body places the what-the-user-sees section after the draft notice and
 		notice: "Draft: x.",
 		moved: [{ name: "help", picture: "https://x/help.png" }],
 	} as const;
-	const inOrder = (body: string, bodyStart: string) =>
+	const inOrder = (body: string, bodyStart: string) => {
+		expect(body).toStartWith(`Draft: x.\n\n${bodyStart}`);
 		expect(body).toMatch(
-			new RegExp(
-				`^Draft: x\\.\\n\\n## What the user sees\\n[\\s\\S]*?\\n\\n!\\[help\\]\\(https://x/help\\.png\\)\\n\\n${bodyStart}`,
-			),
+			/\*\*Risk:\*\* low\n\n<details><summary>What the user sees<\/summary>\n\n[^\n]*\n\n!\[help\]\(https:\/\/x\/help\.png\)\n\n<br>\n\n<\/details>/,
 		);
+	};
 	inOrder(pullBody({ ...landed, pr: "## Summary" }), "## Summary");
 	inOrder(pullBody(landed), "## Verdict");
 });
 
-test("a PR body opens with the proof, one block per claim of the spec with its first line in bold, over what the user sees, and folds the script, written or built", () => {
+test("a PR body folds the claims the writer left unplaced under the risk line, one block per claim with its first line in bold, over what the user sees, and folds the script, written or built", () => {
 	const proofed = result("ready-for-agent", {
 		spec: { ...spec, proof: ["a", "b", "c"] },
 	});
@@ -1286,7 +1286,10 @@ test("a PR body opens with the proof, one block per claim of the spec with its f
 		pullBody({ ...landed, pr: "## Summary\n\nx" }),
 		pullBody(landed),
 	]) {
-		expect(body).toStartWith(`Draft: x.\n\n${proof}\n\n## What the user sees`);
+		expect(body).toStartWith("Draft: x.\n\n## ");
+		expect(body).toContain(
+			`**Risk:** low\n\n${proof.replace("## Proof", "<details><summary>Proof</summary>")}\n\n<br>\n\n</details>\n\n<details><summary>What the user sees</summary>`,
+		);
 		expect(body).not.toContain("no such claim");
 		expect(body).toContain(
 			"<details><summary>How it was measured</summary>\n\n`prove.sh`\n\n````sh\necho ```\n````\n\n`notes.md`\n\n```text\nx\n```",
@@ -1302,7 +1305,7 @@ test("a PR body opens with the proof, one block per claim of the spec with its f
 	expect(none).not.toContain("How it was measured");
 });
 
-test("a writer places evidence by marker, each piece once and past its cap; the tick shows what it did not place where it would, and leaves an unknown or repeated marker hidden", () => {
+test("a writer places evidence by marker, each piece once and past its cap; the tick folds what it did not place under the risk line, and leaves an unknown or repeated marker hidden", () => {
 	const landed: Landed = {
 		issue: 5,
 		spend: [SPENT],
@@ -1381,15 +1384,16 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	// Each once: the tick adds no tests line of its own, and the Proof and seen sections hold only what was left.
 	expect(body.split("**Tests:**").length).toBe(2);
 	expect(body.split("**P2: Two.**").length).toBe(2);
-	expect(body).toStartWith(
-		"## Proof\n\n**P1: One.**\n\n## By hand\n\n- [ ] **H2** run two. It shows: it names Gemini\n\n## What the user sees",
+	expect(body).toStartWith("## Verdict");
+	expect(body).toContain(
+		"**Risk:** low\n\n<details><summary>Proof</summary>\n\n**P1: One.**\n\n<br>\n\n</details>\n\n<details><summary>By hand: 1 to run</summary>\n\n- [ ] **H2** run two. It shows: it names Gemini\n\n<br>\n\n</details>\n\n<details><summary>What the user sees</summary>",
 	);
 	// A hand run is a task item where the writer put it, and once.
 	expect(at("**P3: Three.**")).toBeLessThan(
 		at("- [ ] **H1** run one. It shows: it ends ok"),
 	);
 	expect(body.split("**H1**").length).toBe(2);
-	expect(at("![watch]")).toBeLessThan(at("## Verdict"));
+	expect(at("![watch]")).toBeGreaterThan(at("**Risk:**"));
 	expect(body.split("![help]").length).toBe(2);
 	expect(body).toContain("<!-- evidence: P2 -->");
 	expect(body).toContain("<!-- evidence: P9 -->");

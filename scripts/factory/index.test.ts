@@ -2123,8 +2123,8 @@ describe("a build", () => {
 		// The sandbox wrote the directory: a link in it is never followed to a file of the host.
 		["only links", ["a.svg", "link:a.png", "link:a.diff"], undefined],
 	])(
-		"with %s in the slice's seen directory, the PR takes its pictures and a body that opens with the section, and with none the PR is not rewritten",
-		async (_, files, opens) => {
+		"with %s in the slice's seen directory, the PR takes its pictures and a body that folds the section, and with none the PR is not rewritten",
+		async (_, files, shown) => {
 			const seen = mkdtempSync(join(tmpdir(), "factory-seen-"));
 			const secret = join(mkdtempSync(join(tmpdir(), "factory-host-")), "s");
 			writeFileSync(secret, "+ secret\n");
@@ -2144,13 +2144,13 @@ describe("a build", () => {
 			await t.published(7, { seen });
 			expect(t.writes.filter((w) => /^(attach|rewrite)/.test(w))).toEqual([
 				...(files.includes("a.png") ? ["attach #30 a.png"] : []),
-				...(opens ? ["rewrite #30: WIP: feat: greet by name"] : []),
+				...(shown ? ["rewrite #30: WIP: feat: greet by name"] : []),
 			]);
 			const body = t.pulls.find((p) => p.number === FIRST_PULL)?.body ?? "";
-			expect(body.startsWith(`${NOTICE}\n\n## What the user sees`)).toBe(
-				opens !== undefined,
-			);
-			expect(body).toContain(opens ?? "");
+			expect(
+				body.includes("<details><summary>What the user sees</summary>"),
+			).toBe(shown !== undefined);
+			expect(body).toContain(shown ?? "");
 			expect(body.includes("![a](")).toBe(files.includes("a.png"));
 			expect(body).not.toContain("secret");
 		},
@@ -2256,7 +2256,9 @@ describe("a build", () => {
 			await t.published(7, { pr: "## Summary\n\nx", proof });
 			const body = t.opened[0]?.body ?? "";
 			expect(body.includes("**P1: size: 51%**")).toBe(shown);
-			expect(body).toContain(shown ? "## Proof" : "**P1:** not measured");
+			expect(body).toContain(
+				shown ? "<summary>Proof</summary>" : "**P1:** not measured",
+			);
 			expect(body).not.toContain("secret");
 			expect(body).toContain("`prove.sh`\n\n```sh\necho measured\n```");
 		},

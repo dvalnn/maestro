@@ -21,7 +21,7 @@ line before and after it, never inside a list:
 
 The tick swaps each marker for the evidence itself, so never restate its numbers or describe its output. A marker in
 your visible text leads; one inside your own `<details>` folds. Lead only with the pieces Built places: those that show
-the change does what was asked. Fold the rest, and the tick shows what you place nowhere in its own place.
+the change does what was asked. Fold the rest, or place it nowhere: the tick folds that after your body.
 
 Never say yourself which tests fail on the base: place the tests line. It goes in Built, after the pair it proves, only
 when a test fails or does not load on the base. Otherwise fold it, or place it nowhere.
