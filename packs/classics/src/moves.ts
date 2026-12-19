@@ -121,8 +121,8 @@ type Challenge = {
 	attached: { patches: Attachment; spec: Attachment };
 	/** The rules a finding must cite. */
 	grounds?: string;
-	/** Relays the skeptic reads after the findings. */
-	relay?: Relays;
+	/** Relays the skeptic reads after the findings; a `findings` or `checklist` key is refused, as the move owns both. */
+	relay?: Relays & { findings?: never; checklist?: never };
 	/** The checklist the lens ruled on, relayed after `relay`. */
 	checklist?: Ref<string>;
 };
