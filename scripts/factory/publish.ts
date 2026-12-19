@@ -43,7 +43,6 @@ import {
 	splitOf,
 	startOf,
 	type Tick,
-	tipOf,
 	UNCONTINUED,
 	writeSpec,
 } from "./tick";
@@ -140,20 +139,14 @@ export async function awaitsLanding(
 	return open.includes(true);
 }
 
-/** The child landing now on a batch PR, and the stack review `findings` its data still carries. */
-type OwnLanding = { number: number; findings?: string };
-
 /**
- * Whether the stack review of `split` holds its batch PR a draft: it is due or running, or it rejected and the tip's
- * encore has yet to answer it, which a landing of `own` does once its data holds no findings (factory.md, Rules,
- * Build: Stack review).
+ * Whether the stack review of `split` holds its batch PR a draft: it is due or running, it rejected and its stack fix has
+ * yet to land (factory.md, Rules, Build: Stack review), or a stack fix landed as a draft, which the owner frees.
  */
 async function awaitsReview(
 	tick: Tick,
 	split: Split,
-	sections: ReadonlyMap<number, ChildSection>,
 	head: string | undefined,
-	own?: OwnLanding,
 ) {
 	const epic = dataOf(
 		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
@@ -162,19 +155,7 @@ async function awaitsReview(
 		return true;
 	// A settled review vouches only for the head it covers; no recorded head covers none.
 	if (head !== undefined && epic.reviewHead !== head) return true;
-	if (epic.findings === undefined) return false;
-	if (own) return own.findings !== undefined;
-	const tip = tipOf(split, sections);
-	if (tip === undefined) return false;
-	const [issue, comments] = await Promise.all([
-		tick.forge.issue(tip),
-		tick.forge.comments(tip),
-	]);
-	return (
-		stateOf(issue) !== "in-review" ||
-		issue.closed !== undefined ||
-		dataOf(specCommentOf(comments)?.body ?? "").findings !== undefined
-	);
+	return epic.findings !== undefined || epic.stackFix?.draft === true;
 }
 
 /**
@@ -186,13 +167,13 @@ async function holdsDraft(
 	split: Split,
 	sections: ReadonlyMap<number, ChildSection>,
 	head: string | undefined,
-	own?: OwnLanding,
+	own?: number,
 ) {
-	const drafted = [...sections].some(([n, s]) => n !== own?.number && s.draft);
+	const drafted = [...sections].some(([n, s]) => n !== own && s.draft);
 	return (
 		drafted ||
-		(await awaitsLanding(tick, split, sections, own?.number)) ||
-		(await awaitsReview(tick, split, sections, head, own))
+		(await awaitsLanding(tick, split, sections, own)) ||
+		(await awaitsReview(tick, split, head))
 	);
 }
 
@@ -225,13 +206,12 @@ export async function armIfLow(
 async function batched(
 	tick: Tick,
 	split: Split,
-	own: OwnLanding,
+	number: number,
 	subject: string,
 	draft: boolean,
 	open: Pull | undefined,
 	commit: string,
 ): Promise<Shown> {
-	const { number } = own;
 	const { epic, filed } = split;
 	const sections = childSectionsOf(open?.body ?? "");
 	// A PR already freed is not judged again, as `retitleBatch` leaves it.
@@ -239,7 +219,7 @@ async function batched(
 		open?.title.startsWith(DRAFT_PREFIX) === false ? undefined : commit;
 	return {
 		title: (await tick.forge.issue(epic)).title,
-		draft: draft || (await holdsDraft(tick, split, sections, head, own)),
+		draft: draft || (await holdsDraft(tick, split, sections, head, number)),
 		body: (written) =>
 			batchBody(
 				new Map(sections).set(number, {
@@ -317,9 +297,13 @@ async function redraftIfMoved(
 	tick.say(`#${split.epic}'s batch PR moved as it was freed, drafted again`);
 }
 
-/** `data` of an epic whose stack review is to run again: it holds neither the review nor its findings. */
+/**
+ * `data` of an epic whose stack review is to run again: it holds neither the review nor its findings, nor the mark that
+ * they were filed.
+ */
 export const unreviewed = (data: Data): Data => ({
 	...data,
+	stackFix: data.stackFix && { ...data.stackFix, filed: undefined },
 	stackReview: undefined,
 	reviewHead: undefined,
 	findings: undefined,
@@ -350,6 +334,21 @@ async function carryReview(
 	await writeSpec(tick, epic, stateOf(issue) ?? "in-progress", {
 		...data,
 		reviewHead: to,
+	});
+}
+
+/**
+ * Records that the head of `split`'s batch PR is no stack fix commit, a child's landing having pushed past it, so its
+ * next encore folds into the head again.
+ */
+async function leaveFix(tick: Tick, split: Split | undefined) {
+	if (!split) return;
+	const data = await epicData(tick, split.epic);
+	if (!data.stackFix?.landed) return;
+	const issue = await tick.forge.issue(split.epic);
+	await writeSpec(tick, split.epic, stateOf(issue) ?? "in-progress", {
+		...data,
+		stackFix: { ...data.stackFix, landed: undefined },
 	});
 }
 
@@ -606,12 +605,13 @@ async function publish(
 ) {
 	await tick.forge.push(dir, commit, pull.head);
 	await carryReview(tick, split, entry.data.revisionBase, commit);
+	await leaveFix(tick, split);
 	const open = (await tick.forge.pulls()).find((p) => p.head === pull.head);
 	const shown = split
 		? await batched(
 				tick,
 				split,
-				{ number: entry.issue.number, findings: entry.data.findings },
+				entry.issue.number,
 				pull.title,
 				draft,
 				open,
@@ -751,7 +751,8 @@ async function checkMerge(
 }
 
 /**
- * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, on `base`.
+ * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, unless that
+ * is a stack fix commit (`onFix`), which it lands on top of as a commit of its own, on `base`.
  * When `base` moved since the slice was cut, it checks the merge in a sandboxed concert first and returns the failure.
  * @throws Error when a revision does not apply, or the spec holds no subject.
  */
@@ -761,6 +762,7 @@ async function landIn(
 	id: string,
 	dir: string,
 	base: string,
+	onFix: boolean,
 ): Promise<Landed> {
 	const { issue, data } = entry;
 	const subject = data.result?.spec?.subject;
@@ -775,9 +777,11 @@ async function landIn(
 		return "conflicted";
 	}
 	const message = `${subject}\n\nRefs: #${issue.number}\n`;
-	const merge = data.revisionBase
-		? await tick.landing.squash(dir, message)
-		: await tick.landing.describe(dir, message);
+	// A revision folds into the commit it revises, but a stack fix commit is no ticket's to fold into.
+	const merge =
+		data.revisionBase && !onFix
+			? await tick.landing.squash(dir, message)
+			: await tick.landing.describe(dir, message);
 	let commit = merge;
 	if (!data.revisionBase && moved(tour, id, base)) {
 		const checked = await checkMerge(tick, issue, merge, dir, message);
@@ -909,8 +913,12 @@ export async function land(tick: Tick, entry: Entry, id: string) {
 	const split = await splitOf(tick, issue);
 	const base =
 		data.revisionBase ?? (await startOf(tick, issue.number, split)).base;
+	const onFix =
+		!!data.revisionBase &&
+		!!split &&
+		(await epicData(tick, split.epic)).stackFix?.landed === true;
 	const landed = await inWorkspace(tick, issue.number, base, id, (dir) =>
-		landIn(tick, entry, id, dir, base),
+		landIn(tick, entry, id, dir, base, onFix),
 	);
 	if (landed === undefined) return false;
 	if (landed === "conflicted")
@@ -943,6 +951,41 @@ async function recordLanding(
 	tick.say(
 		`#${issue.number}'s slice landed as ${commit.slice(0, 12)}, to publish`,
 	);
+}
+
+/**
+ * Lands ok stack fix `id` of epic `entry` as one new commit on the head of batch PR `pull`, which the fix was cut at,
+ * after one landing check, and pushes it without force, once `recorded` has the commit. Gives the commit, `"failed"`
+ * when the check settled rejected, and false when it halted, keeping the workspace.
+ */
+export async function landFix(
+	tick: Tick,
+	{ issue }: Entry,
+	id: string,
+	pull: Pull,
+	recorded: (commit: string) => Promise<void>,
+): Promise<string | "failed" | false> {
+	const message = `fix: answer the stack review of #${issue.number}\n\nRefs: #${issue.number}\n`;
+	const landed = await inWorkspace(
+		tick,
+		issue.number,
+		pull.sha,
+		id,
+		async (dir) => {
+			if ((await tick.maestro.apply(id, dir)) === "conflicted")
+				throw new Error(
+					`the stack fix ${id} conflicts on its own base in ${dir}`,
+				);
+			const merge = await tick.landing.describe(dir, message);
+			const checked = await checkMerge(tick, issue, merge, dir, message);
+			if ("failed" in checked) return "failed";
+			// Recorded first, so a tick cut after the push finds the commit on the PR and routes it as landed.
+			await recorded(checked.commit);
+			await tick.forge.push(dir, checked.commit, pull.head);
+			return checked.commit;
+		},
+	);
+	return landed ?? false;
 }
 
 /**
@@ -1044,8 +1087,8 @@ export type Republish = {
 };
 
 /**
- * Re-creates the commits of PR `pull` in a landing workspace as `how` says, on behalf of the tip `entry` whose spec
- * subject is `subject`, checks the new tip as a landing does and force-pushes it to the PR's branch. The commits that
+ * Re-creates the commits of PR `pull` in a landing workspace as `how` says, on behalf of the tip `entry`, checks the
+ * new tip as a landing does, keeping its description and force-pushes it to the PR's branch. The commits that
  * `recreate` refuses, or that conflict, push nothing. Gives the check's failure, or the new tip; false when it halted,
  * keeping the workspace.
  */
@@ -1053,7 +1096,6 @@ export async function republish(
 	tick: Tick,
 	{ issue }: Entry,
 	pull: Pull,
-	subject: string,
 	id: string,
 	how: Republish,
 ) {
@@ -1065,12 +1107,13 @@ export async function republish(
 		async (dir) => {
 			const made = await how.recreate(dir);
 			if (typeof made === "string") return made;
+			// The check's writes fold into the new tip, so its own description stays: a stack fix commit keeps its subject.
 			const checked = await checkMerge(
 				tick,
 				issue,
 				made.commit,
 				dir,
-				`${subject}\n\nRefs: #${issue.number}\n`,
+				await tick.landing.description(dir, made.commit),
 			);
 			if ("failed" in checked) return checked;
 			await how.before?.();
@@ -1083,7 +1126,7 @@ export async function republish(
 
 /**
  * Re-creates the commits of `entry`'s PR `pull`, one for a lone PR and each child's for its `split`'s batch, which fell
- * behind `main` without a conflict, on the tick's `main` as `subject` of slice concert `id`, then checks and pushes
+ * behind `main` without a conflict, on the tick's `main` for slice concert `id`, then checks and pushes
  * them (`republish`). A low PR that is no draft is armed again. A check that settles rejected sends the ticket to
  * `ready-for-agent`, as a failed landing check does. A batch whose commits conflict in the rebase gives `"conflicted"`,
  * for a restack. False when it halted.
@@ -1092,12 +1135,11 @@ export async function rebase(
 	tick: Tick,
 	entry: Entry,
 	pull: Pull,
-	subject: string,
 	id: string,
 	split: Split | undefined,
 ) {
 	const { issue } = entry;
-	const done = await republish(tick, entry, pull, subject, id, {
+	const done = await republish(tick, entry, pull, id, {
 		base: tick.main,
 		recreate: (dir) => tick.landing.rebase(dir, pull.sha, tick.main),
 	});

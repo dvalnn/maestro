@@ -359,6 +359,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			step("describe", `describe ${dir}: ${message}`);
 			return "abc123";
 		},
+		description: async () => "kept description\n",
 		squash: async (dir, message) => {
 			step("squash", `squash ${dir}: ${message}`);
 			return "abc123";

@@ -26,6 +26,8 @@ import {
 export type { Proposal };
 /** How many red slices a ticket spends before it goes to `needs-info`. */
 export const ATTEMPTS = 2;
+/** The stack fixes an epic spends on the findings of its stack reviews. */
+export const STACK_FIXES = 2;
 
 /** A decision or exclusion of a spec: `lead` titles it, each of `points` holds one fact. */
 export type Point = { lead: string; points: string[] };
@@ -79,6 +81,20 @@ export type Restack = {
 };
 
 /**
+ * The stack fixes of an epic's batch PR: `attempts` of `STACK_FIXES` started, and the fix `running`, the concert, the
+ * PR head it is cut at and the `commit` it pushes, recorded before the push, until it is routed. `landed` holds while the PR's head is a fix commit, which a tip's encore
+ * lands on top of. `draft` holds once a landed fix was a draft, which keeps the PR a draft for the owner.
+ */
+export type StackFix = {
+	attempts: number;
+	running?: { concert: string; head: string; commit?: string };
+	landed?: true;
+	draft?: true;
+	/** Set once the findings were filed as issues for want of an open tip, so no fix starts for them. */
+	filed?: true;
+};
+
+/**
  * The publish of a landed slice, until the PR it shows is routed: the `commit` the landing made, the build concert
  * `build` that made it, and the `concert` that publishes it once started.
  */
@@ -97,9 +113,8 @@ export type Publish = { commit: string; build: string; concert?: string };
  * a fresh slice's on landing, and `conflicted` the paths that merge conflicted in. `conflict` is what the encore of a
  * fresh slice that conflicted on landing is told, until it lands. `checked` is the tail of the `just check` that failed
  * on a fresh slice's merge onto `main`, which that encore is told. Once fed it is empty, which still marks a ticket with no PR, until it lands. On an epic, `stackReview` is the stack review it
- * started and `reviewHead` the batch PR head it reads; on its child, `findings` is the stack review whose
- * findings an encore has yet to be fed, and on its epic a rejected review not yet answered. On an epic, `restack` is the
- * last restack of its batch PR. `unresolved` marks a landed slice whose review left findings upheld, which an
+ * started and `reviewHead` the batch PR head it reads, and `findings` the rejected stack review a stack fix has yet to
+ * answer. On an epic, `restack` is the last restack of its batch PR and `stackFix` its stack fixes. `unresolved` marks a landed slice whose review left findings upheld, which an
  * encore has yet to be fed. `publish` is a landed slice whose PR the tick has yet to open: its commit, its build concert
  * and the publish concert once started.
  */
@@ -127,6 +142,7 @@ export type Data = {
 	reviewHead?: string;
 	findings?: string;
 	restack?: Restack;
+	stackFix?: StackFix;
 	publish?: Publish;
 	unresolved?: true;
 };
@@ -176,6 +192,19 @@ const isRestack = (v: unknown): v is Restack =>
 	typeof v.main === "string" &&
 	(v.concert === undefined || typeof v.concert === "string") &&
 	(v.fixed === undefined || isStrings(v.fixed));
+
+const isStackFix = (v: unknown): v is StackFix =>
+	isJson(v) &&
+	isNumber(v.attempts) &&
+	(v.running === undefined ||
+		(isJson(v.running) &&
+			typeof v.running.concert === "string" &&
+			typeof v.running.head === "string" &&
+			(v.running.commit === undefined ||
+				typeof v.running.commit === "string"))) &&
+	(v.landed === undefined || v.landed === true) &&
+	(v.draft === undefined || v.draft === true) &&
+	(v.filed === undefined || v.filed === true);
 
 const isPublish = (v: unknown): v is Publish =>
 	isJson(v) &&
@@ -352,6 +381,7 @@ export function dataOf(comment: string): Data {
 		reviewHead: optional(data, "reviewHead", isString, "a commit"),
 		findings: optional(data, "findings", isString, "a concert id"),
 		restack: optional(data, "restack", isRestack, "a restack"),
+		stackFix: optional(data, "stackFix", isStackFix, "a stack fix"),
 		publish: optional(data, "publish", isPublish, "a publish"),
 		unresolved: data.unresolved === true || undefined,
 	};
@@ -821,7 +851,8 @@ export const reviewRequest = (
 		"",
 		...childLines(children, filed),
 		"",
-		`The epic's commits end with ${filed.map((n) => `\`Refs: #${n}\``).join(", ")}. The range's other commits are other tickets', there as context only.`,
+		// The epic's own number is a stack fix commit's.
+		`The epic's commits end with ${[...filed, number].map((n) => `\`Refs: #${n}\``).join(", ")}. The range's other commits are other tickets', there as context only.`,
 		"",
 	].join("\n");
 
@@ -863,6 +894,21 @@ export const restackComment = (
 		`Restacking ${head.slice(0, 12)} onto ${main.slice(0, 12)} resolved conflicts with this small fix, so the stack review does not run again. It is posted before the push, so a push that fails leaves it standing:`,
 		"",
 		fenced(diff.trim(), "diff"),
+		"",
+	]
+		.map(inert)
+		.join("\n");
+
+/**
+ * The comment saying stack fix `id` landed on the batch PR as `commit`, with the `notice` that holds its PR a draft when
+ * it has one. Agent text in it is made inert.
+ */
+export const stackFixComment = (id: string, commit: string, notice?: string) =>
+	[
+		`### Stack fix · \`${id}\``,
+		"",
+		`Landed as ${commit.slice(0, 12)}, a new commit on the batch. The stack review reads the whole batch again.`,
+		...(notice?.trim() ? ["", notice.trim()] : []),
 		"",
 	]
 		.map(inert)

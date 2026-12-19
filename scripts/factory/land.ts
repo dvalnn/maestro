@@ -40,6 +40,8 @@ export type Landing = {
 	 * empty change on it, so git sees a clean checkout at the commit, as `maestro cs apply` requires.
 	 */
 	describe(dir: string, message: string): Promise<string>;
+	/** The description of `revision` in the workspace at `dir`. */
+	description(dir: string, revision: string): Promise<string>;
 	/** Folds the change of the workspace at `dir` into its parent, described as `message`, and returns its commit id. */
 	squash(dir: string, message: string): Promise<string>;
 	/**
@@ -474,6 +476,7 @@ export function landing(
 			await run(dir, ["jj", ...as, "new"]);
 			return claim(dir, "@-");
 		},
+		description: (dir, revision) => show(dir, revision, "description"),
 		squash: async (dir, message) => {
 			await run(dir, [
 				"jj",

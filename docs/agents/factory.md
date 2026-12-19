@@ -120,8 +120,9 @@ The first step that starts a concert ends the pick; one that starts none passes 
 flowchart TD
     P(["pick"]) --> RB["rebase or restack one PR"] --> C{"code slot free?"}
     RB -->|restack starts| S
-    C -->|yes| SR{"stack review?"}
+    C -->|yes| SF{"stack fix?"}
     C -->|no| Q
+    SF -->|none| SR{"stack review?"}
     SR -->|none| E{"encore?"}
     E -->|none| SL{"build?"}
     SL -->|none| Q{"second slot free?"}
@@ -131,7 +132,8 @@ flowchart TD
     MO -->|none| TR{"triage?"}
     TR -->|none| MC{"due masterclass?"}
     MC -->|none| X
-    SR -->|starts| S(["one started"])
+    SF -->|starts| S(["one started"])
+    SR -->|starts| S
     E -->|starts| S
     SL -->|starts| S
     PB -->|starts| S
@@ -154,6 +156,7 @@ flowchart TD
     K -->|publish| PU["open the PR ⁴"]
     K -->|"stack review"| SV[["stack review"]]
     K -->|restack| RS["push, or wait by hand ³"]
+    K -->|"stack fix"| SX["commit on top, or retry, or file issues ⁵"]
     K -->|masterclass| PR["needs-approval ²"]
 ```
 
@@ -162,6 +165,8 @@ flowchart TD
 2. One issue per proposal (Rules, Masterclass).
 3. An ok restack is checked and pushed; any other leaves the PR for a rebase by hand.
 4. Whatever its outcome: the ticket moves to `in-review`.
+5. An ok fix lands as one commit, and the stack review runs again. A rejected one starts again while an attempt is left,
+   then files the findings (Rules, Build: Stack fix).
 
 A triage:
 
@@ -208,7 +213,7 @@ A stack review (Rules, Build: Stack review):
 flowchart TD
     SV{"outcome"}
     SV -->|ok| ARM["free and arm the batch PR"]
-    SV -->|rejected| FD["the tip's encore"]
+    SV -->|rejected| FD["a stack fix, then a second review"]
     SV -->|failed| HALT["halt"]
 
     classDef fault stroke:#e5534b,stroke-width:3px
@@ -230,12 +235,12 @@ what code cannot say.
     spec (Build: Stale spec), then merges as medium does.
 
   The owner merges by fast-forward: `main` takes signed commits only. A split's batch PR arms only once its stack review
-  clears it.
+  passes.
 
-- **One concert per slot.** The code slot holds a slice, its encore, a stack review or a restack. The second holds a
-  publish, a triage, its encore or a masterclass. A running concert holds its slot however many newer ones of other
-  kinds there are. A busy code slot skips the whole build step, stale bounces and dependency queueing included. An issue
-  whose own concert runs is neither triaged nor built.
+- **One concert per slot.** The code slot holds a slice, its encore, a stack fix, a stack review or a restack. The
+  second holds a publish, a triage, its encore or a masterclass. A running concert holds its slot however many newer
+  ones of other kinds there are. A busy code slot skips the whole build step, stale bounces and dependency queueing
+  included. An issue whose own concert runs is neither triaged nor built.
 - **Pick order.** Within builds and within triage, an issue the owner pinned on the forge comes first, then the rest
   oldest first; a ticket with an open dependency is skipped, a pinned one included.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
@@ -299,9 +304,9 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   version as `approved`; the re-triage is shown the approved spec, and when the planner finds it still holds, the tick
   routes it straight to `ready-for-agent`.
 - **Encore.** A ticket continues its last slice concert, so the builder keeps what it learned and is told only what
-  changed: an owner's reply, a conflict with `main`, a requested review, a stack review's findings, or a failed landing
-  check, each under its own heading in `--request` (`route.ts` builds them). A revision lands folded into its
-  `revisionBase`, so a PR keeps one commit per ticket.
+  changed: an owner's reply, a conflict with `main`, a requested review, or a failed landing check, each under its own
+  heading in `--request` (`route.ts` builds them). A revision lands folded into its `revisionBase`, so a PR keeps one
+  commit per ticket.
 - **Batch publish.** While a child's publish runs, the batch's other children take no review, rebase or rebuild: the
   settle force-pushes a commit built on the PR's head as it stands, and that would undo a revision, rebase or rebuild
   made in between. Only a batch PR's tip takes a review.
@@ -311,10 +316,19 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   a large one clears the review and runs it again.
 - **Stack review.** A split's children are reviewed as one change once each has landed on the batch PR or closed
   (`.maestro/review.ts`), to catch the seams between them. The batch PR stays a draft while the review is due, running,
-  or rejected with the tip's encore yet to land; an `ok` review arms it when every landed child is low. A `rejected` one
-  posts its review on the epic and feeds it to the tip's next encore; with the tip not open, each blocking finding is
-  filed as a `needs-triage` `kind/bug` in the milestone, with `Found by #<epic>`. `reviewHead` records the head the
-  review covers, so a push over it runs the review again.
+  or rejected with its stack fix yet to land; an `ok` review arms it when every landed child is low. A `rejected` one
+  posts its review on the epic. `reviewHead` records the head the review covers, so a push over it runs the review
+  again.
+- **Stack fix.** A `rejected` review with the batch's tip open starts a stack fix. It is a slice on the epic's tour, in
+  the code slot. It is cut at the PR's head and fed the epic's ask and the findings. It may touch any child's files. An
+  ok fix lands as one new commit on the head after one landing check, and a comment on the PR names the commit and the
+  fix's draft notice. The stack review then runs again over the whole range. A fix that lands as a draft keeps the PR a
+  draft for the owner.
+- **Stack fix limits.** While a fix runs, the batch's children take no encore, rebase, restack or rebuild, and a moved
+  head gets no fix commit. Each start spends one of the epic's two attempts, and a rejected fix starts again while one
+  is left. Findings that stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and the PR
+  stays a draft. While the head is a fix commit, an encore of the tip lands as a new commit on top. A rebase or restack
+  keeps each fix commit with its own subject.
 - **Blocked.** A blocked agent moves its ticket to `needs-info` and spends no attempt; a question comment offers
   `ready-for-agent` (continue with my answer) or `needs-triage`. Obstacles never block a ticket.
 - **Reports.** A settled slice files no issue for its obstacles or sightings: the next masterclass reads them and
@@ -381,8 +395,8 @@ What the tick writes on an issue. `<login>` is the account it acts as (`maestro-
   tick's first write and edited in place after (`specCommentOf`, `lastSpecLines`). The tick trusts the first comment
   opening with the marker, whoever wrote it, so only maintainers write that marker. Its last line is the data line
   (below), and above it `<turn>` says whose turn it is: the tick's, or the owner's with each move out of the state.
-- **Stack review comment and Restack fix comment.** A new comment on the epic or the batch PR (`restackComment` for the
-  fix), never edited but for the last line of a stack review comment.
+- **Stack review, Restack fix and Stack fix comment.** A new comment on the epic or the batch PR. Only the last line of
+  a stack review comment is ever edited. `restackComment` and `stackFixComment` build the fixes'.
 - **Question comments.** A new comment per routed triage with questions, and per question the tick itself asks, built by
   `questionOf`. Only a comment by `<login>` counts as one. Its last line says how to answer, by comment:
   - triage's questions: ``Reply `@<login> Q1: …`, then label `needs-triage`.``;
@@ -397,30 +411,31 @@ What the tick writes on an issue. `<login>` is the account it acts as (`maestro-
 The `<data>` line is one JSON object, the tick's only state; the type is `Data` in `route.ts`. The `read`, `review` and
 `revisionBase` fields are positions a later tick resumes from. A line the tick cannot read halts the tour manager.
 
-| Field          | Holds                                 | Set by                                                                         | Cleared by                                                                                                                               |
-| -------------- | ------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `concert`      | last routed concert                   | a routed settle                                                                | not cleared                                                                                                                              |
-| `triage`       | last ok triage                        | a routed or dropped ok triage                                                  | not cleared                                                                                                                              |
-| `read`         | newest comment fed                    | a triage or encore, a reply ask                                                | a failed triage                                                                                                                          |
-| `version`      | spec version                          | a routed triage                                                                | not cleared                                                                                                                              |
-| `specBase`     | `main` the triage read                | a routed triage                                                                | not cleared                                                                                                                              |
-| `approved`     | version a stale bounce took off ready | a stale bounce                                                                 | a routed triage                                                                                                                          |
-| `result`       | triage output                         | a routed triage                                                                | the owner moving the ticket in its triage                                                                                                |
-| `pending`      | labels not yet applied                | a routed triage                                                                | the labels applied                                                                                                                       |
-| `filed`        | split children                        | each child's filing, in order                                                  | a routed triage                                                                                                                          |
-| `slice`        | last build's concert                  | a build                                                                        | not cleared                                                                                                                              |
-| `publish`      | landed commit, build, publish         | a landing, a publish start                                                     | the publish settle, a build, a failure                                                                                                   |
-| `attempts`     | slices spent                          | a rejected slice, upheld findings                                              | not cleared                                                                                                                              |
-| `failure`      | last failure reason                   | a slice that does not land, a failed landing check                             | a landing, a landing conflict                                                                                                            |
-| `parked`       | unapplied settle                      | a settle moved during its run                                                  | routing it, or any other move                                                                                                            |
-| `revisionBase` | revision cut and landing commit       | an encore of a reviewed PR, a landing conflict, a failed landing check         | a landing, a fresh build, a re-triage, an infra halt                                                                                     |
-| `conflicted`   | conflicted paths                      | an encore of a conflicting PR, a landing conflict                              | as `revisionBase` is                                                                                                                     |
-| `conflict`     | encore's conflict text                | a landing conflict                                                             | as `revisionBase` is                                                                                                                     |
-| `checked`      | failed check tail                     | such a landing                                                                 | a landing, a fresh build, a retry, a halt, a re-triage                                                                                   |
-| `encore`       | concert to continue                   | a slice blocked or out of attempts, a landing conflict, a failed landing check | a retry, a landing, a parked one, a re-triage, an infra halt                                                                             |
-| `review`       | newest review fed                     | an encore of a reviewed PR                                                     | not cleared                                                                                                                              |
-| `stackReview`  | epic's stack review                   | a stack review                                                                 | a stack review that failed or passed a moved head, a draft PR off its settled review's head, a large restack fix, or unanswered findings |
-| `reviewHead`   | head the review covers                | a stack review's start, a push that keeps its review                           | a stack review that passed a head that moved, a draft PR off its settled review's head, a restack that keeps no review                   |
-| `restack`      | last restack                          | a restack, its settle                                                          | not cleared; `fixed` when its review starts, and by the next restack                                                                     |
-| `findings`     | unanswered stack review               | a rejected stack review                                                        | the encore fed them, a draft PR off its settled review's head, a restack with a large fix, or over them                                  |
-| `unresolved`   | upheld findings left                  | such a landing                                                                 | the encore fed them, a landing                                                                                                           |
+| Field          | Holds                                 | Set by                                                                         | Cleared by                                                                                                             |
+| -------------- | ------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `concert`      | last routed concert                   | a routed settle                                                                | not cleared                                                                                                            |
+| `triage`       | last ok triage                        | a routed or dropped ok triage                                                  | not cleared                                                                                                            |
+| `read`         | newest comment fed                    | a triage or encore, a reply ask                                                | a failed triage                                                                                                        |
+| `version`      | spec version                          | a routed triage                                                                | not cleared                                                                                                            |
+| `specBase`     | `main` the triage read                | a routed triage                                                                | not cleared                                                                                                            |
+| `approved`     | version a stale bounce took off ready | a stale bounce                                                                 | a routed triage                                                                                                        |
+| `result`       | triage output                         | a routed triage                                                                | the owner moving the ticket in its triage                                                                              |
+| `pending`      | labels not yet applied                | a routed triage                                                                | the labels applied                                                                                                     |
+| `filed`        | split children                        | each child's filing, in order                                                  | a routed triage                                                                                                        |
+| `slice`        | last build's concert                  | a build                                                                        | not cleared                                                                                                            |
+| `publish`      | landed commit, build, publish         | a landing, a publish start                                                     | the publish settle, a build, a failure                                                                                 |
+| `attempts`     | slices spent                          | a rejected slice, upheld findings                                              | not cleared                                                                                                            |
+| `failure`      | last failure reason                   | a slice that does not land, a failed landing check                             | a landing, a landing conflict                                                                                          |
+| `parked`       | unapplied settle                      | a settle moved during its run                                                  | routing it, or any other move                                                                                          |
+| `revisionBase` | revision cut and landing commit       | an encore of a reviewed PR, a landing conflict, a failed landing check         | a landing, a fresh build, a re-triage, an infra halt                                                                   |
+| `conflicted`   | conflicted paths                      | an encore of a conflicting PR, a landing conflict                              | as `revisionBase` is                                                                                                   |
+| `conflict`     | encore's conflict text                | a landing conflict                                                             | as `revisionBase` is                                                                                                   |
+| `checked`      | failed check tail                     | such a landing                                                                 | a landing, a fresh build, a retry, a halt, a re-triage                                                                 |
+| `encore`       | concert to continue                   | a slice blocked or out of attempts, a landing conflict, a failed landing check | a retry, a landing, a parked one, a re-triage, an infra halt                                                           |
+| `review`       | newest review fed                     | an encore of a reviewed PR                                                     | not cleared                                                                                                            |
+| `stackReview`  | epic's stack review                   | a stack review                                                                 | a failed review, a pass of a moved head, a draft PR off its review's head, a large restack fix, a landed stack fix     |
+| `reviewHead`   | head the review covers                | a stack review's start, a push that keeps its review                           | a stack review that passed a head that moved, a draft PR off its settled review's head, a restack that keeps no review |
+| `restack`      | last restack                          | a restack, its settle                                                          | not cleared; `fixed` when its review starts, and by the next restack                                                   |
+| `findings`     | stack review no fix has answered      | a rejected stack review                                                        | a landed stack fix, a draft PR off its settled review's head, or a restack with a large fix                            |
+| `stackFix`     | epic's stack fixes                    | a stack fix's start, its landing                                               | not cleared; `running` by its settle, `landed` by a landing on the head                                                |
+| `unresolved`   | upheld findings left                  | such a landing                                                                 | the encore fed them, a landing                                                                                         |

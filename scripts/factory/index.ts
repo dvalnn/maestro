@@ -62,6 +62,7 @@ import {
 	DRAFT_PREFIX,
 	epicData,
 	land,
+	landFix,
 	rebase,
 	republish,
 	retitleBatch,
@@ -96,7 +97,10 @@ import {
 	reviewComment,
 	reviewRequest,
 	type Spec,
+	STACK_FIXES,
+	type StackFix,
 	specCommentOf,
+	stackFixComment,
 	type Triage,
 	triaged,
 	unresolvedOf,
@@ -450,10 +454,13 @@ const onTour = (tick: Tick, issue: Issue) => {
 	return tick.concerts.filter((c) => c.tour === tour);
 };
 
-/** The newest triage, slice or stack review of `entry`'s tour the tick has yet to route; none while it runs. */
+/**
+ * The newest triage, slice or stack review of `entry`'s tour the tick has yet to route; none while it runs. A split
+ * epic builds no slice of its own, so its slices are stack fixes, routed by `settleFix`.
+ */
 function unrouted(tick: Tick, { issue, data }: Entry) {
 	const concert = onTour(tick, issue).find(
-		(c) => isSlice(c) || isTriage(c) || isStackReview(c),
+		(c) => (isSlice(c) && !data.filed) || isTriage(c) || isStackReview(c),
 	);
 	if (concert?.status === "running") return undefined;
 	return concert?.id === data.concert ? undefined : concert;
@@ -530,43 +537,39 @@ const findingsText = ({ review, blocking = [] }: Report) =>
 	review ?? blocking.map((b) => `- ${b}`).join("\n");
 
 /**
- * Records the findings of stack review `id` on `epic`, then feeds them to the encore of its batch PR's `tip`, or files
- * each as a report when it is not open.
+ * Says what becomes of the findings of stack review `id` of `epic`: they go to a stack fix while the `tip` of its batch
+ * PR is open and `spent` of the stack fixes leaves one, else each is filed as an issue.
  */
 async function routeFindings(
 	tick: Tick,
 	epic: Issue,
 	id: string,
 	tip: Entry | undefined,
+	spent: number,
 ) {
 	const report = await tick.maestro.report(id);
 	const review = findingsText(report);
-	if (!tip) {
+	if (tip && spent < STACK_FIXES) {
 		await ask(
 			tick,
 			epic.number,
 			reviewComment(
 				id,
 				review,
-				"The tip of its PR is not open to take them, so each finding is filed as an issue.",
+				"Its findings go to a stack fix, a new commit on top of the batch.",
 			),
 		);
-		return fileReports(tick, epic, report.blocking ?? []);
+		return;
 	}
-	const { issue, data } = tip;
+	const why = tip
+		? `The ${STACK_FIXES} stack fixes are spent`
+		: "The tip of its PR is not open to take a stack fix";
 	await ask(
 		tick,
 		epic.number,
-		reviewComment(
-			id,
-			review,
-			`Its findings go to the next encore of #${issue.number}.`,
-		),
+		reviewComment(id, review, `${why}, so each finding is filed as an issue.`),
 	);
-	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-review", {
-		...data,
-		findings: id,
-	});
+	await fileReports(tick, epic, report.blocking ?? []);
 }
 
 /** The title of the halt stack review `result` raises, none when it settled ok or rejected with a lens delivered. */
@@ -618,7 +621,13 @@ async function settleReview(
 	}
 	const rejected = result.status === "rejected";
 	if (rejected)
-		await routeFindings(tick, issue, id, await tipEntry(tick, entry, entries));
+		await routeFindings(
+			tick,
+			issue,
+			id,
+			await tipEntry(tick, entry, entries),
+			data.stackFix?.attempts ?? 0,
+		);
 	await writeSpec(tick, issue.number, state, {
 		...data,
 		concert: id,
@@ -648,8 +657,8 @@ async function headMoved(tick: Tick, entry: Entry) {
 
 /**
  * Pushes the commits of ok restack `restack` as batch PR `pull`'s. Gives `"failed"` when the concert did not settle ok,
- * the PR moved since or its tip is not open, else what the push left of the review: a batch whose review passed or was
- * answered (its PR is no draft, and no child holds findings), and whose fix is small, keeps it, and the fix is posted on the PR first, so a kill leaves a trace of it
+ * the PR moved since or its tip is not open, else what the push left of the review: a batch whose review passed (its PR
+ * is no draft), and whose fix is small, keeps it, and the fix is posted on the PR first, so a kill leaves a trace of it
  * (the push may then not have landed). Any other batch whose review ran has it cleared first, and its PR drafted, so
  * the stack review reads the restacked commits and no armed PR merges them unseen. All come before the push, so a tick
  * killed after it leaves the PR held and a tick killed before it redoes the restack. False when it halted.
@@ -673,11 +682,9 @@ async function pushRestack(
 	if (pull.sha !== head) return "moved";
 	if (!tip || !subject || !ok) return "failed";
 	const answered =
-		data.stackReview !== undefined &&
-		!heldFindings(entries, split).length &&
-		!pull.title.startsWith(DRAFT_PREFIX);
+		data.stackReview !== undefined && !pull.title.startsWith(DRAFT_PREFIX);
 	let fix: Fix | undefined;
-	const done = await republish(tick, tip, pull, subject, concert, {
+	const done = await republish(tick, tip, pull, concert, {
 		base: main,
 		recreate: async (dir) => {
 			const changes = await tick.maestro.changeset(concert);
@@ -710,7 +717,7 @@ async function pushRestack(
 					stateOf(issue) ?? "in-progress",
 					unreviewed(data),
 				);
-			await dropFindings(tick, issue.number, entries, split);
+			await dropFindings(tick, issue.number, data);
 			await retitleBatch(tick, split);
 		},
 	});
@@ -719,42 +726,27 @@ async function pushRestack(
 	return { fix, answered, commit: done.commit };
 }
 
-/** The filed children of `split` among `entries` that hold stack review findings no encore has answered. */
-const heldFindings = (entries: readonly Entry[], split: Split) =>
-	entries.filter(
-		(e) => split.filed.includes(e.issue.number) && e.data.findings,
-	);
-
 /**
- * Says on the comment of the review the children of `split` name on `epic` that their unanswered findings are dropped,
- * then clears them, as a restack's new commits get a new review. The comment goes first: a tick killed between the two
- * reruns with the findings still held, and the rewrite of the comment is idempotent.
+ * Says on the comment of epic `epic`'s stack review whose findings `data` holds that they are dropped, as a restack's
+ * new commits get a new review. The rewrite of the comment is idempotent, so a tick killed after it reruns.
  */
 async function dropFindings(
 	tick: Tick,
 	epic: number,
-	entries: readonly Entry[],
-	split: Split,
+	{ findings }: Data,
 	cause: "restacked" | "moved" = "restacked",
 ) {
-	const held = heldFindings(entries, split);
-	if (!held.length) return;
+	if (!findings) return;
 	const outcome = `Dropped: the batch ${cause === "moved" ? "moved" : "was restacked"}, and a new stack review reads it.`;
 	const comment = (await tick.forge.comments(epic)).find((c) =>
-		c.body.startsWith(`### Stack review · \`${held[0]?.data.findings}\``),
+		c.body.startsWith(`### Stack review · \`${findings}\``),
 	);
-	if (comment) {
-		const lines = comment.body.trimEnd().split("\n");
-		await tick.forge.editComment(
-			comment.id,
-			[...lines.slice(0, -1), outcome, ""].join("\n"),
-		);
-	}
-	for (const { issue, data } of held)
-		await writeSpec(tick, issue.number, stateOf(issue) ?? "in-review", {
-			...data,
-			findings: undefined,
-		});
+	if (!comment) return;
+	const lines = comment.body.trimEnd().split("\n");
+	await tick.forge.editComment(
+		comment.id,
+		[...lines.slice(0, -1), outcome, ""].join("\n"),
+	);
 	tick.say(
 		`#${epic}'s unanswered stack review findings were dropped by its ${cause === "moved" ? "move" : "restack"}`,
 	);
@@ -845,14 +837,108 @@ async function settleRestack(
 }
 
 /**
+ * Lands ok stack fix `running` of an epic as a new commit on its batch PR `pull`: the `commit`, `"failed"` when the fix
+ * did not settle ok or its landing check failed, `"moved"` when the PR's head is neither the one the fix was cut at nor
+ * the commit it recorded, and false when it halted. A PR already at the recorded commit was pushed by a tick cut
+ * before it routed the fix.
+ */
+async function landedFix(
+	tick: Tick,
+	entry: Entry,
+	fix: StackFix,
+	{ concert, head, commit }: NonNullable<StackFix["running"]>,
+	pull: Pull | undefined,
+) {
+	if ((await tick.maestro.result(concert)).status !== "ok") return "failed";
+	if (commit && pull?.sha === commit) return { commit };
+	if (pull?.sha !== head) return "moved";
+	const recorded = async (made: string) =>
+		writeSpec(tick, entry.issue.number, stateOf(entry.issue) ?? "in-progress", {
+			...entry.data,
+			stackFix: { ...fix, running: { concert, head, commit: made } },
+		});
+	const made = await landFix(tick, entry, concert, pull, recorded);
+	return typeof made === "string" && made !== "failed"
+		? { commit: made }
+		: made;
+}
+
+/**
+ * Files the findings of stack review `id` of `epic`, which its spent stack fixes left standing, as issues, and keeps
+ * its PR a draft for the owner.
+ */
+async function fileSpentFindings(tick: Tick, epic: Issue, id: string) {
+	await ask(
+		tick,
+		epic.number,
+		`The ${STACK_FIXES} stack fixes left the findings of stack review \`${id}\` standing, so each is filed as an issue.`,
+	);
+	await fileReports(tick, epic, (await tick.maestro.report(id)).blocking ?? []);
+}
+
+/**
+ * Routes the settle of the stack fix of epic `entry` (factory.md, Routing a settle): an ok one is pushed as a new commit
+ * on the batch PR, which the stack review reads again, any other pushes nothing and leaves the findings for the next
+ * fix, or for issues once the fixes are spent. False when it halted.
+ */
+async function settleFix(tick: Tick, entry: Entry, fix: StackFix) {
+	const { running } = fix;
+	if (!running) return true;
+	if (tick.concerts.find((c) => c.id === running.concert)?.status === "running")
+		return true;
+	const { issue, data } = entry;
+	const split = splitOfEpic(entry);
+	const pull = split && pullOf(await tick.forge.pulls(), issue.number, split);
+	const landed = await landedFix(tick, entry, fix, running, pull);
+	if (landed === false) return false;
+	const state = stateOf(issue) ?? "in-progress";
+	if (typeof landed === "object" && pull) {
+		const { draft, notice } = await tick.maestro.report(running.concert);
+		await tick.forge.comment(
+			pull.number,
+			stackFixComment(running.concert, landed.commit, notice),
+		);
+		await writeSpec(tick, issue.number, state, {
+			...unreviewed(data),
+			stackFix: {
+				attempts: fix.attempts,
+				landed: true,
+				draft: fix.draft || draft || undefined,
+			},
+		});
+		tick.say(
+			`#${issue.number}'s stack fix ${running.concert} landed as ${landed.commit.slice(0, 12)}`,
+		);
+		return true;
+	}
+	// Filed first: a tick cut before the write below reruns this settle, and `fileReports` skips what it filed.
+	if (landed === "failed" && fix.attempts >= STACK_FIXES && data.findings)
+		await fileSpentFindings(tick, issue, data.findings);
+	await writeSpec(tick, issue.number, state, {
+		...data,
+		stackFix: { ...fix, running: undefined },
+	});
+	tick.say(`#${issue.number}'s stack fix ${running.concert} pushed nothing`);
+	return true;
+}
+
+/** The settle of the restack or stack fix epic `entry` waits on, if it records one: whether the tick goes on. */
+function settleBatchWork(tick: Tick, entry: Entry, entries: readonly Entry[]) {
+	const { restack, stackFix } = entry.data;
+	if (restack?.concert)
+		return settleRestack(tick, entry, entries, restack, restack.concert);
+	return stackFix?.running ? settleFix(tick, entry, stackFix) : undefined;
+}
+
+/**
  * Routes one issue's newest concert the tick has not routed yet, or its parked one, its restack, or the publish of its
  * landed slice; false when it halted.
  */
 async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (entry.data.parked) return unpark(tick, entry, entry.data.parked);
-	const { restack, publish } = entry.data;
-	if (restack?.concert)
-		return settleRestack(tick, entry, entries, restack, restack.concert);
+	const batch = settleBatchWork(tick, entry, entries);
+	if (batch) return batch;
+	const { publish } = entry.data;
 	// A tick cut before it recorded its publish leaves it on the tour, cut at the commit.
 	const started =
 		publish?.concert ??
@@ -1022,7 +1108,7 @@ async function syncOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	else if (state === "in-progress" && data.filed) {
 		const split = { epic: issue.number, filed: data.filed };
 		await closeEpic(tick, issue, data.filed, entries);
-		await dropMovedReview(tick, issue, entries, split);
+		await dropMovedReview(tick, issue, split);
 		await retitleBatch(tick, split);
 	}
 }
@@ -1031,12 +1117,7 @@ async function syncOne(tick: Tick, entry: Entry, entries: Entry[]) {
  * Drops the settled stack review of epic `issue`, and its findings, when its draft batch PR is off the head the review
  * covers, as a restack drops it. A running review is left for its settle to judge.
  */
-async function dropMovedReview(
-	tick: Tick,
-	issue: Issue,
-	entries: readonly Entry[],
-	split: Split,
-) {
+async function dropMovedReview(tick: Tick, issue: Issue, split: Split) {
 	const pull = pullOf(await tick.forge.pulls(), issue.number, split);
 	if (!pull?.title.startsWith(DRAFT_PREFIX)) return;
 	// Read afresh: a landing earlier in this tick may have recorded the head the review covers.
@@ -1045,7 +1126,7 @@ async function dropMovedReview(
 		data.stackReview !== undefined && data.stackReview === data.concert;
 	if (!settled || data.reviewHead === pull.sha) return;
 	// Findings first, so a tick cut between the two reruns with the review still settled and finishes the drop.
-	await dropFindings(tick, issue.number, entries, split, "moved");
+	await dropFindings(tick, issue.number, data, "moved");
 	await writeSpec(
 		tick,
 		issue.number,
@@ -1238,29 +1319,12 @@ async function conflictsOf(tick: Tick, pull: Pull) {
 	return found;
 }
 
-/**
- * What a ticket's own record feeds the encore of its landed `concert`: its stack review's `findings`, then those its
- * own review left upheld while it is `unresolved`.
- */
-async function recorded(
-	tick: Tick,
-	concert: string,
-	{ findings, unresolved }: Data,
-) {
+/** What a ticket's own record feeds the encore of its landed `concert`: the findings its own review left upheld while it is `unresolved`. */
+async function recorded(tick: Tick, concert: string, { unresolved }: Data) {
 	const upheld = unresolved
 		? unresolvedOf((await tick.maestro.report(concert)).upheld)
 		: undefined;
-	return [
-		...(findings
-			? [
-					{
-						heading: "Stack review",
-						body: findingsText(await tick.maestro.report(findings)),
-					},
-				]
-			: []),
-		...(upheld ? [{ heading: "Unresolved review", body: upheld }] : []),
-	];
+	return upheld ? [{ heading: "Unresolved review", body: upheld }] : [];
 }
 
 /**
@@ -1289,9 +1353,8 @@ async function askedOf(
 
 /**
  * The encore of in-review `entry`'s landed concert its PR among `pulls` asks for with changes requested, a conflict
- * with `main`, its stack review's `findings` or its own `unresolved` ones, if any, and none while it conflicts in a way
- * no build can be told. It is fed each review above `review`, the conflict and the findings, moves `review` to the
- * newest, clears `findings` and `unresolved`, and records as `revisionBase` the commit the build is cut
+ * with `main` or its own `unresolved` findings, if any, and none while it conflicts in a way no build can be told. It is
+ * fed each review above `review`, the conflict and the findings, moves `review` to the newest, clears `unresolved`, and records as `revisionBase` the commit the build is cut
  * at and lands folded into, so the PR keeps one commit per ticket: the PR's head, or its merge onto `main` when they
  * conflict, with the conflicted paths as `conflicted`. A child of a `split` is revised through the split's PR.
  */
@@ -1321,7 +1384,6 @@ async function revision(
 			review: reviews.length
 				? Math.max(...reviews.map((r) => r.id))
 				: data.review,
-			findings: undefined,
 			unresolved: undefined,
 			revisionBase: conflicts?.commit ?? pull.sha,
 			conflicted: conflicts?.paths,
@@ -1331,16 +1393,18 @@ async function revision(
 }
 
 /**
- * Whether an `in-progress` child of `split` has a publish recorded, as `routeOne` settles one. Its settle force-pushes a
- * commit built on the PR's head as it stands now, which would undo a revision, rebase or rebuild made meanwhile.
+ * Whether the batch PR of `split` has work in flight that pushes to its head: an `in-progress` child with a publish
+ * recorded, as `routeOne` settles one, or a stack fix running on its epic. A settle force-pushes or lands a commit built
+ * on the PR's head as it stood, which would undo a revision, rebase or rebuild made meanwhile.
  */
-const publishing = (entries: readonly Entry[], split: Split | undefined) =>
+const inFlight = (entries: readonly Entry[], split: Split | undefined) =>
 	split !== undefined &&
 	entries.some(
 		(e) =>
-			split.filed.includes(e.issue.number) &&
-			stateOf(e.issue) === "in-progress" &&
-			e.data.publish,
+			(split.filed.includes(e.issue.number) &&
+				stateOf(e.issue) === "in-progress" &&
+				e.data.publish) ||
+			(e.issue.number === split.epic && e.data.stackFix?.running),
 	);
 
 /**
@@ -1355,7 +1419,7 @@ async function revise(tick: Tick, entries: Entry[]) {
 	const pulls = await tick.forge.pulls();
 	for (const entry of reviewed) {
 		const split = await splitOf(tick, entry.issue);
-		if (publishing(entries, split)) continue;
+		if (inFlight(entries, split)) continue;
 		const perform = await revision(tick, entry, pulls, split);
 		if (!perform) continue;
 		await startBuild(tick, entry, perform, split);
@@ -1389,11 +1453,99 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
 		const pull = await reviewDue(tick, entry);
-		if (!pull || publishing(entries, splitOfEpic(entry))) continue;
+		if (!pull || inFlight(entries, splitOfEpic(entry))) continue;
 		await reviewEpic(tick, entry, pull.sha);
 		return false;
 	}
 	return true;
+}
+
+/**
+ * The split of in-progress epic `entry` whose settled stack review rejected and awaits a stack fix: one is left and no
+ * work is in flight on its batch PR.
+ */
+function awaitsFix(entry: Entry, entries: readonly Entry[]) {
+	const { issue, data } = entry;
+	const split = splitOfEpic(entry);
+	const settled =
+		data.stackReview !== undefined && data.stackReview === data.concert;
+	if (!split || !data.findings || !settled || stateOf(issue) !== "in-progress")
+		return undefined;
+	if ((data.stackFix?.attempts ?? 0) >= STACK_FIXES || data.stackFix?.filed)
+		return undefined;
+	return inFlight(entries, split) ? undefined : split;
+}
+
+/**
+ * Files the findings of epic `entry`'s rejected stack review, whose stack fix cannot run since the tip of its batch PR
+ * is no longer open, and marks them `filed` so no tick files them again.
+ */
+async function fileUnfixed(tick: Tick, { issue, data }: Entry, id: string) {
+	await ask(
+		tick,
+		issue.number,
+		`The tip of the batch PR is not open to take a stack fix, so each finding of stack review \`${id}\` is filed as an issue.`,
+	);
+	await fileReports(
+		tick,
+		issue,
+		(await tick.maestro.report(id)).blocking ?? [],
+	);
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
+		...data,
+		stackFix: { attempts: 0, ...data.stackFix, filed: true },
+	});
+}
+
+/**
+ * Starts the stack fix of the first epic whose stack review rejected (factory.md, Rules, Build: Stack fix): a slice on
+ * the epic's tour, cut at its batch PR's head and fed the epic's ask and the review's findings. It spends one of the
+ * epic's attempts. True when it started none.
+ */
+async function stackFix(tick: Tick, entries: Entry[]) {
+	for (const entry of entries) {
+		if (!idle(tick, entry.issue)) continue;
+		const split = awaitsFix(entry, entries);
+		if (!split || !entry.data.findings) continue;
+		if (!(await tipEntry(tick, entry, entries))) {
+			await fileUnfixed(tick, entry, entry.data.findings);
+			continue;
+		}
+		const pull = pullOf(await tick.forge.pulls(), entry.issue.number, split);
+		if (!pull) continue;
+		await startFix(tick, entry, pull.sha);
+		return false;
+	}
+	return true;
+}
+
+/** Starts the stack fix of epic `entry` at the batch PR head `head`, and records it; halts on a refusal. */
+async function startFix(tick: Tick, entry: Entry, head: string) {
+	const { issue, data } = entry;
+	if (!data.result || !data.findings) return;
+	const review = reviewRequest(
+		issue,
+		data.result.children ?? [],
+		data.filed ?? [],
+	);
+	const findings = findingsText(await tick.maestro.report(data.findings));
+	const concert = await startSlice(tick, issue, {
+		request: encoreRequest(review, [
+			{ heading: "Stack review", body: findings },
+		]),
+		risk: data.result.risk,
+		base: head,
+	});
+	if (concert === undefined) return;
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
+		...data,
+		stackFix: {
+			...data.stackFix,
+			attempts: (data.stackFix?.attempts ?? 0) + 1,
+			running: { concert, head },
+		},
+	});
+	tick.say(`fixing #${issue.number}'s stack: concert ${concert}`);
 }
 
 /**
@@ -1580,7 +1732,7 @@ async function buried(
 ) {
 	const pull = split && pullOf(await tick.forge.pulls(), number, split);
 	if (!pull || !childSectionsOf(pull.body).has(number)) return false;
-	if (publishing(entries, split)) return true;
+	if (inFlight(entries, split)) return true;
 	if (split && tipOf(split, childSectionsOf(pull.body)) === number)
 		return false;
 	tick.say(
@@ -1806,7 +1958,7 @@ async function rebaseEntry(
 	pulls: readonly Pull[],
 ) {
 	const split = await splitOf(tick, entry.issue);
-	if (publishing(entries, split)) return undefined;
+	if (inFlight(entries, split)) return undefined;
 	const pull = await behindPull(tick, entry, pulls, split);
 	const subject = entry.data.result?.spec?.subject;
 	const { concert } = entry.data;
@@ -1818,7 +1970,7 @@ async function rebaseEntry(
 			? restackBatch(tick, entries, pull, split)
 			: undefined;
 	if (await revision(tick, entry, pulls, split)) return undefined;
-	const rebased = await rebase(tick, entry, pull, subject, concert, split);
+	const rebased = await rebase(tick, entry, pull, concert, split);
 	if (rebased !== "conflicted") return rebased;
 	if (split) return restackBatch(tick, entries, pull, split);
 	waitsForHand(tick, pull);
@@ -1894,7 +2046,7 @@ const stepsFor = (busy: Slots) => [
 	route,
 	sync,
 	rebaseBehind,
-	...(busy.code ? [] : [stackReview, build]),
+	...(busy.code ? [] : [stackFix, stackReview, build]),
 	...(busy.second ? [] : [publishDue, overdueMasterclass, triage, masterclass]),
 ];
 
