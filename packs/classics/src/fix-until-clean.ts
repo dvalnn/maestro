@@ -9,7 +9,7 @@ import {
 	use,
 } from "@maestro/sdk";
 import { briefOf } from "./code";
-import { fix, type Reads } from "./moves";
+import { type Earlier, fix } from "./moves";
 import { repairUntilGreen } from "./repair";
 import { tieredReview } from "./tiered-review";
 import { atLeastOne, Brief, PACK, Sightings } from "./types";
@@ -52,9 +52,7 @@ export const fixUntilClean = composition(
 			carried: typeof session,
 			given: typeof brief,
 			seen: typeof sightings,
-			before?: Required<
-				Pick<Reads, "earlier" | "answers" | "owed" | "excused">
-			> & { reviewed: typeof lane },
+			before?: { earlier: Earlier; reviewed: typeof lane },
 		) => {
 			const gate = use(
 				repairUntilGreen,
@@ -75,9 +73,9 @@ export const fixUntilClean = composition(
 					...(before && {
 						earlier: before.earlier.upheld,
 						earlierRound: before.earlier.round,
-						answers: before.answers,
-						owed: before.owed,
-						excused: before.excused,
+						answers: before.earlier.answers,
+						owed: before.earlier.owed,
+						excused: before.earlier.excused,
 						since: before.reviewed,
 					}),
 				},
@@ -100,10 +98,13 @@ export const fixUntilClean = composition(
 					next.brief,
 					next.sightings,
 					{
-						earlier: { upheld: s.out.upheld, round: s.out.round },
-						answers: fixed.out.answers,
-						owed: s.out.owner,
-						excused: s.out.excused,
+						earlier: {
+							upheld: s.out.upheld,
+							round: s.out.round,
+							answers: fixed.out.answers,
+							owed: s.out.owner,
+							excused: s.out.excused,
+						},
 						reviewed: s.out.lane,
 					},
 				);

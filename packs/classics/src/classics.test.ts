@@ -67,6 +67,8 @@ import { SECTIONS, tieredReview } from "./tiered-review";
 import {
 	SEATS as ALL_SEATS,
 	Brief,
+	Excused,
+	FixAnswers,
 	Owed,
 	SEAT_TIERS,
 	Upheld,
@@ -792,13 +794,35 @@ describe("panel", () => {
 		for (const fed of [
 			() => ({ earlier: literal([], List(Upheld)) }),
 			() => ({ earlierRound: 1 }),
-			() => ({ owed: literal([], List(Owed)) }),
 		])
 			expect(() => panelIr({}, fed)).toThrow(
 				expect.objectContaining({
 					diagnostic: expect.objectContaining({ code: "TYPE.ports" }),
 				}),
 			);
+		expect(() =>
+			panelIr({}, () => ({ owed: literal([], List(Owed)) })),
+		).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(/\bowed\b/u),
+				}),
+			}),
+		);
+	});
+
+	test("panel refuses excused without an earlier round and names the port", () => {
+		expect(
+			() => void panelIr({}, () => ({ excused: literal([], List(Excused)) })),
+		).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(/\bexcused\b/u),
+				}),
+			}),
+		);
 	});
 });
 
@@ -2965,10 +2989,39 @@ describe("tiered_review", () => {
 			tieredIr({}, () => ({ owed: literal([], List(Owed)) })),
 		).toThrow(
 			expect.objectContaining({
-				diagnostic: expect.objectContaining({ code: "TYPE.ports" }),
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(/\bowed\b/u),
+				}),
 			}),
 		);
 	});
+	test("answers without an earlier round is refused by name", () => {
+		expect(
+			() => void tieredIr({}, () => ({ answers: literal([], FixAnswers) })),
+		).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(/\banswers\b/u),
+				}),
+			}),
+		);
+	});
+
+	test("tiered_review refuses excused without an earlier round and names the port", () => {
+		expect(
+			() => void tieredIr({}, () => ({ excused: literal([], List(Excused)) })),
+		).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(/\bexcused\b/u),
+				}),
+			}),
+		);
+	});
+
 	const node = (ir: Ir, id: string) => ir.nodes.find((n) => n.id === id);
 	const profileOf = (ir: Ir, id: string) =>
 		(node(ir, id) as unknown as { config: { profile: string } }).config.profile;

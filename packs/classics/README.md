@@ -186,7 +186,8 @@ id stands. So does one it does not uphold and names a duplicate of an upheld id 
 takes that upholding's class. The review lists under `## Duplicates` only the findings merged.
 
 `fix_until_clean` hands the `Tally`'s `round` to the next review as `earlierRound`, which numbers one past it. `panel`
-and `tiered_review` take `earlier` and `earlierRound` together or not at all, and take `owed` only with them.
+and `tiered_review` take `earlier` and `earlierRound` together or not at all. They take `answers`, `owed` and `excused`
+only with them, and refuse a carried port fed alone by name.
 
 The skeptic, the consolidator, the review and the next fix seat see only the concert id. So, given an earlier round, no
 lens finding's id equals an earlier or owed one. The tally never drops or doubles a finding for its id: it fails, naming
@@ -218,7 +219,8 @@ holds no sighting as a finding: it stays a sighting for the masterclass.
 ## Moves
 
 The moves are documented in TSDoc in `src/moves.ts`: `challenged` (a lens and its `challenge` as one review member),
-`challenge`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads` and `tally`.
+`challenge`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads` and `tally`. `reviewReads`
+takes the fix seat's `answers`, the `owed` findings and the `excused` declines only inside its `earlier` round.
 
 ## Contracts
 

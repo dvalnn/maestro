@@ -219,56 +219,66 @@ const attachmentsOf = (
 	spec: { artifact: spec, hint: SPEC_HINT },
 });
 
-/** A previous round: the findings it upheld and its number. */
-export type Earlier = { upheld: Held; round: Ref<number> };
+/** What a review carries from the round before it, beside its findings. */
+type Carried = {
+	/** The fix seat's answers to the earlier findings, which the lenses and the consolidator read and the tally keys on. */
+	answers?: Ref<ValueOf<typeof FixAnswers>>;
+	/** The findings an earlier round's tally held for the owner, which the lenses and the consolidator read and the tally carries forward. */
+	owed?: Ref<ValueOf<typeof Owed>[]>;
+	/** The declines an earlier round's consolidator accepted, which the lenses and the consolidator read and the tally carries forward. */
+	excused?: Ref<ValueOf<typeof Excused>[]>;
+};
+
+/** A previous round: the findings it upheld, its number, and what it carries. */
+export type Earlier = { upheld: Held; round: Ref<number> } & Carried;
 
 /**
- * The previous round a review composition was fed as its `earlier` and `earlierRound` ports, none when neither is.
- * @throws BuildError `TYPE.ports` naming composition `id` when one is fed without the other, or when `owed` is fed with neither.
+ * The previous round a review composition was fed as its `earlier` and `earlierRound` ports, with the carried ports fed,
+ * none when neither is.
+ * @throws BuildError `TYPE.ports` naming composition `id` when one is fed without the other, or when a carried port is fed with neither.
  */
 export function earlierOf(
 	id: string,
-	upheld?: Held,
-	round?: Ref<number>,
-	owed?: Ref<ValueOf<typeof Owed>[]>,
+	{
+		earlier,
+		earlierRound,
+		...carried
+	}: { earlier?: Held; earlierRound?: Ref<number> } & Carried,
 ): Earlier | undefined {
-	if (upheld === undefined && round === undefined) {
-		if (owed !== undefined)
+	if (earlier === undefined && earlierRound === undefined) {
+		const fed = Object.keys(carried).filter(
+			(port) => carried[port as keyof Carried] !== undefined,
+		);
+		if (fed.length)
 			throw new BuildError({
 				code: "TYPE.ports",
-				message: `classics.${id} takes the owed port only with the earlier and earlierRound ports`,
-				hint: "Feed earlier and earlierRound with the round that held the owed findings, or leave owed unfed",
+				message: `classics.${id} takes the ${fed.join(" and ")} port${fed.length > 1 ? "s" : ""} only with the earlier and earlierRound ports`,
+				hint: `Feed earlier and earlierRound with the round that ${fed.join(" and ")} came from, or leave ${fed.join(" and ")} unfed`,
 			});
 		return undefined;
 	}
-	if (upheld === undefined || round === undefined)
+	if (earlier === undefined || earlierRound === undefined)
 		throw new BuildError({
 			code: "TYPE.ports",
 			message: `classics.${id} takes the earlier and earlierRound ports together`,
 			hint: "Feed earlier with the previous round's upheld findings and earlierRound with its round, or neither",
 		});
-	return { upheld, round };
+	return { upheld: earlier, round: earlierRound, ...carried };
 }
 
 /** What a review's lenses read, from `reviewReads`, and what its tally reads back. */
 export type Reads = {
 	/** The lane version under review. */
 	change: Ref<string>;
-	/** The previous round: its findings, which the lenses and the consolidator read and the tally keys on, and its number, which numbers this round one past it. */
+	/** The previous round: its findings, which the lenses and the consolidator read and the tally keys on, its number, which numbers this round one past it, and what it carries. */
 	earlier?: Earlier;
-	/** The fix seat's answers to the `earlier` findings, which the lenses and the consolidator read and the tally keys on. */
-	answers?: Ref<ValueOf<typeof FixAnswers>>;
-	/** The findings an earlier round's tally held for the owner, which the lenses and the consolidator read and the tally carries forward. */
-	owed?: Ref<ValueOf<typeof Owed>[]>;
-	/** The declines an earlier round's consolidator accepted, which the lenses and the consolidator read and the tally carries forward. */
-	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
 	/** The sightings of the seats before the review, which the consolidator alone reads, of those on files the change touched. */
 	sightings?: Ref<ValueOf<typeof Sightings>>;
 	/** The patches of the whole change, which the selector of a tiered review counts and picks its checklist from, and the tally picks the sightings by. */
 	wholePatches: Ref<ArtifactRef>;
 	attached: { patches: Attachment; spec: Attachment };
-	/** What a lens reads beside its lane: the `earlier` findings, the `answers`, the `owed`, the `excused` and the `brief`, when given. */
+	/** What a lens reads beside its lane: the `earlier` findings, its `answers`, `owed` and `excused`, and the `brief`, when given. */
 	relay: Relays;
 	/** What every review seat reads beside its lane: the `brief`, when given. */
 	common: Relays;
@@ -279,25 +289,12 @@ export function reviewReads(review: {
 	change: Ref<string>;
 	spec: Ref<ArtifactRef>;
 	earlier?: Earlier;
-	answers?: Ref<ValueOf<typeof FixAnswers>>;
-	owed?: Ref<ValueOf<typeof Owed>[]>;
-	excused?: Ref<ValueOf<typeof Excused>[]>;
 	brief?: Ref<ValueOf<typeof Brief>>;
 	sightings?: Ref<ValueOf<typeof Sightings>>;
 	/** A lane version `change` extends: the patches are then those after it alone. */
 	since?: Ref<string>;
 }): Reads {
-	const {
-		change,
-		spec,
-		earlier,
-		answers,
-		owed,
-		excused,
-		brief,
-		sightings,
-		since,
-	} = review;
+	const { change, spec, earlier, brief, sightings, since } = review;
 	const wholePatches = changeset(change, { label: "patches" }).out.changeset;
 	const patches = since
 		? changeset(change, { label: "fix-patches", since }).out.changeset
@@ -306,9 +303,6 @@ export function reviewReads(review: {
 	return {
 		change,
 		earlier,
-		answers,
-		owed,
-		excused,
 		brief,
 		sightings,
 		wholePatches,
@@ -317,7 +311,13 @@ export function reviewReads(review: {
 			spec,
 			since ? FIX_PATCHES_HINT : undefined,
 		),
-		relay: { upheld: earlier?.upheld, answers, owed, excused, ...common },
+		relay: {
+			upheld: earlier?.upheld,
+			answers: earlier?.answers,
+			owed: earlier?.owed,
+			excused: earlier?.excused,
+			...common,
+		},
 		common,
 	};
 }
@@ -369,9 +369,10 @@ export function tally(
 		tier?: Ref<Tier>;
 	},
 ) {
-	const { change, answers, owed, excused, brief, attached, common } = reads;
+	const { change, brief, attached, common } = reads;
 	const earlier = reads.earlier?.upheld;
 	const earlierRound = reads.earlier?.round;
+	const { answers, owed, excused } = reads.earlier ?? {};
 	const { label = "upheld" } = settles;
 	const uncounted = Object.keys(groups).filter(
 		(g) => groups[g]?.counts === false,

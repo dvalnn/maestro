@@ -196,10 +196,13 @@ export const tieredReview = composition(
 		const reads = reviewReads({
 			change,
 			spec,
-			earlier: earlierOf("tiered_review", earlier, earlierRound, owed),
-			answers,
-			owed,
-			excused,
+			earlier: earlierOf("tiered_review", {
+				earlier,
+				earlierRound,
+				answers,
+				owed,
+				excused,
+			}),
 			brief,
 			sightings,
 			since,
