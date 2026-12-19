@@ -18,7 +18,11 @@ const TRIAGE: Kind = {
 	pack: "triage",
 	composition: "triage",
 };
-const SLICE: Kind = { file: "slice.ts", pack: "slice", composition: "slice" };
+export const SLICE: Kind = {
+	file: "slice.ts",
+	pack: "slice",
+	composition: "slice",
+};
 const PUBLISH: Kind = {
 	file: "publish.ts",
 	pack: "publish",

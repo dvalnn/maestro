@@ -25,6 +25,7 @@ import {
 	isTriage,
 	listConcerts,
 	masterclassTour,
+	SLICE,
 	type Slots,
 	startPublish,
 	startRange,
@@ -59,6 +60,7 @@ import {
 import {
 	armIfLow,
 	awaitsLanding,
+	carryFix,
 	DRAFT_PREFIX,
 	epicData,
 	land,
@@ -768,15 +770,17 @@ const keeps = ({ answered, fix }: Pushed) => answered && fix.small;
  */
 function afterRestack(data: Data, restack: Restack, pushed?: Pushed): Data {
 	const { head, main } = restack;
-	if (pushed && keeps(pushed)) {
+	if (!pushed) return { ...data, restack: { head, main } };
+	// The restack rewrote the head's commit, which is the stack fix commit when the head was.
+	const carried = carryFix(data, head, pushed.commit);
+	if (keeps(pushed)) {
 		// A small fix is a reviewed push: the review covers its commit as it covered the head it fixed.
 		const reviewHead =
 			data.reviewHead === head ? pushed.commit : data.reviewHead;
-		return { ...data, reviewHead, restack: { head, main } };
+		return { ...carried, reviewHead, restack: { head, main } };
 	}
-	if (!pushed) return { ...data, restack: { head, main } };
 	const fixed = pushed.answered ? pushed.fix.files : undefined;
-	return { ...unreviewed(data), restack: { head, main, fixed } };
+	return { ...unreviewed(carried), restack: { head, main, fixed } };
 }
 
 /**
@@ -838,16 +842,17 @@ async function settleRestack(
 }
 
 /**
- * Lands ok stack fix `running` of an epic as a new commit on its batch PR `pull`: the `commit`, `"failed"` when the fix
- * did not settle ok or its landing check failed, `"moved"` when the PR's head is neither the one the fix was cut at nor
- * the commit it recorded, and false when it halted. A PR already at the recorded commit was pushed by a tick cut
+ * Lands ok stack fix `running`, concert `concert`, of an epic as a new commit on its batch PR `pull`: the `commit`,
+ * `"failed"` when the fix did not settle ok or its landing check failed, `"moved"` when the PR's head is neither the one
+ * the fix was cut at nor the commit it recorded, or moved as the fix was pushed, and false when it halted. A PR already at the recorded commit was pushed by a tick cut
  * before it routed the fix.
  */
 async function landedFix(
 	tick: Tick,
 	entry: Entry,
 	fix: StackFix,
-	{ concert, head, commit }: NonNullable<StackFix["running"]>,
+	{ head, commit }: NonNullable<StackFix["running"]>,
+	concert: string,
 	pull: Pull | undefined,
 ) {
 	if ((await tick.maestro.result(concert)).status !== "ok") return "failed";
@@ -859,7 +864,7 @@ async function landedFix(
 			stackFix: { ...fix, running: { concert, head, commit: made } },
 		});
 	const made = await landFix(tick, entry, concert, pull, recorded);
-	return typeof made === "string" && made !== "failed"
+	return typeof made === "string" && made !== "failed" && made !== "moved"
 		? { commit: made }
 		: made;
 }
@@ -885,42 +890,82 @@ async function fileSpentFindings(tick: Tick, epic: Issue, id: string) {
 async function settleFix(tick: Tick, entry: Entry, fix: StackFix) {
 	const { running } = fix;
 	if (!running) return true;
-	if (tick.concerts.find((c) => c.id === running.concert)?.status === "running")
+	const concert = running.concert ?? startedFix(tick, entry);
+	if (concert === undefined) return settledNothing(tick, entry, fix);
+	if (tick.concerts.find((c) => c.id === concert)?.status === "running")
 		return true;
-	const { issue, data } = entry;
+	const { issue } = entry;
 	const split = splitOfEpic(entry);
 	const pull = split && pullOf(await tick.forge.pulls(), issue.number, split);
-	const landed = await landedFix(tick, entry, fix, running, pull);
+	const landed = await landedFix(tick, entry, fix, running, concert, pull);
 	if (landed === false) return false;
-	const state = stateOf(issue) ?? "in-progress";
-	if (typeof landed === "object" && pull) {
-		const { draft, notice } = await tick.maestro.report(running.concert);
-		await tick.forge.comment(
-			pull.number,
-			stackFixComment(running.concert, landed.commit, notice),
-		);
-		await writeSpec(tick, issue.number, state, {
-			...unreviewed(data),
-			stackFix: {
-				attempts: fix.attempts,
-				landed: true,
-				draft: fix.draft || draft || undefined,
-			},
-		});
-		tick.say(
-			`#${issue.number}'s stack fix ${running.concert} landed as ${landed.commit.slice(0, 12)}`,
-		);
-		return true;
-	}
+	if (typeof landed === "object" && pull)
+		return recordLandedFix(tick, entry, fix, pull, concert, landed.commit);
+	return settledNothing(tick, entry, fix, concert);
+}
+
+/**
+ * Routes a stack fix of epic `entry` that pushed nothing, its `concert` if it started one: its attempt stays spent, and
+ * the standing findings are filed once the attempts are.
+ */
+async function settledNothing(
+	tick: Tick,
+	{ issue, data }: Entry,
+	fix: StackFix,
+	concert?: string,
+) {
 	// Filed first: a tick cut before the write below reruns this settle, and `fileReports` skips what it filed.
-	if (landed === "failed" && fix.attempts >= STACK_FIXES && data.findings)
+	if (fix.attempts >= STACK_FIXES && data.findings)
 		await fileSpentFindings(tick, issue, data.findings);
-	await writeSpec(tick, issue.number, state, {
+	const routed = concert ? [...(fix.routed ?? []), concert] : fix.routed;
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
 		...data,
-		stackFix: { ...fix, running: undefined },
+		stackFix: { ...fix, routed, running: undefined },
 	});
-	tick.say(`#${issue.number}'s stack fix ${running.concert} pushed nothing`);
+	tick.say(
+		`#${issue.number}'s stack fix ${concert ?? "that never started"} pushed nothing`,
+	);
 	return true;
+}
+
+/** Says on `pull` that stack fix `concert` of epic `entry` landed as `commit`, and records it, so the stack review runs again. */
+async function recordLandedFix(
+	tick: Tick,
+	{ issue, data }: Entry,
+	fix: StackFix,
+	pull: Pull,
+	concert: string,
+	commit: string,
+) {
+	const { draft, notice } = await tick.maestro.report(concert);
+	await tick.forge.comment(
+		pull.number,
+		stackFixComment(concert, commit, notice),
+	);
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
+		...unreviewed(data),
+		stackFix: {
+			attempts: fix.attempts,
+			routed: [...(fix.routed ?? []), concert],
+			landed: commit,
+			draft: fix.draft || draft || undefined,
+		},
+	});
+	tick.say(
+		`#${issue.number}'s stack fix ${concert} landed as ${commit.slice(0, 12)}`,
+	);
+	return true;
+}
+
+/**
+ * The concert of the stack fix of epic `entry` that a tick cut before it recorded it left on the tour: an epic builds
+ * no slice of its own, so the newest slice that was not on the tour when the fix started. None when the fix never started.
+ */
+function startedFix(tick: Tick, { issue, data }: Entry) {
+	const routed = data.stackFix?.routed ?? [];
+	// No base is compared: maestro lists none for a concert whose config cannot be read.
+	return onTour(tick, issue).find((c) => isSlice(c) && !routed.includes(c.id))
+		?.id;
 }
 
 /** The settle of the restack or stack fix epic `entry` waits on, if it records one: whether the tick goes on. */
@@ -1115,12 +1160,12 @@ async function syncOne(tick: Tick, entry: Entry, entries: Entry[]) {
 }
 
 /**
- * Drops the settled stack review of epic `issue`, and its findings, when its draft batch PR is off the head the review
- * covers, as a restack drops it. A running review is left for its settle to judge.
+ * Drops the settled stack review of epic `issue`, and its findings, when its batch PR, draft or freed, is off the head
+ * the review covers, as a restack drops it. A running review is left for its settle to judge.
  */
 async function dropMovedReview(tick: Tick, issue: Issue, split: Split) {
 	const pull = pullOf(await tick.forge.pulls(), issue.number, split);
-	if (!pull?.title.startsWith(DRAFT_PREFIX)) return;
+	if (!pull) return;
 	// Read afresh: a landing earlier in this tick may have recorded the head the review covers.
 	const data = await epicData(tick, issue.number);
 	const stack = stackReviewOf(data);
@@ -1500,6 +1545,12 @@ async function fileUnfixed(tick: Tick, { issue, data }: Entry, id: string) {
 	});
 }
 
+/** The head of epic `entry`'s batch PR `split` when it is the one its rejected review read; a head it did not read is for a new review, not a fix. */
+async function reviewedHead(tick: Tick, entry: Entry, split: Split) {
+	const head = pullOf(await tick.forge.pulls(), entry.issue.number, split)?.sha;
+	return head === entry.data.reviewHead ? head : undefined;
+}
+
 /**
  * Starts the stack fix of the first epic whose stack review rejected (factory.md, Rules, Build: Stack fix): a slice on
  * the epic's tour, cut at its batch PR's head and fed the epic's ask and the review's findings. It spends one of the
@@ -1514,9 +1565,9 @@ async function stackFix(tick: Tick, entries: Entry[]) {
 			await fileUnfixed(tick, entry, entry.data.findings);
 			continue;
 		}
-		const pull = pullOf(await tick.forge.pulls(), entry.issue.number, split);
-		if (!pull) continue;
-		await startFix(tick, entry, pull.sha);
+		const head = await reviewedHead(tick, entry, split);
+		if (head === undefined) continue;
+		await startFix(tick, entry, head);
 		return false;
 	}
 	return true;
@@ -1532,6 +1583,28 @@ async function startFix(tick: Tick, entry: Entry, head: string) {
 		data.filed ?? [],
 	);
 	const findings = findingsText(await tick.maestro.report(data.findings));
+	const state = stateOf(issue) ?? "in-progress";
+	// The slices already on the tour are earlier fixes, so recovery never takes one of them for this fix.
+	// Read from the epic's own tour: the tick's snapshot holds only the newest concerts of the milestone.
+	// Only slices are listed, so the reviews of the tour never push an earlier fix out of the window.
+	const earlier = (
+		await tick.maestro.concerts(
+			tourOf(tick.milestone, issue.number),
+			100,
+			SLICE,
+		)
+	).map((c) => c.id);
+	const started = {
+		...data,
+		stackFix: {
+			...data.stackFix,
+			routed: [...new Set([...(data.stackFix?.routed ?? []), ...earlier])],
+			attempts: (data.stackFix?.attempts ?? 0) + 1,
+			running: { head },
+		},
+	};
+	// Recorded first, so a tick cut after the slice starts finds it on the tour.
+	await writeSpec(tick, issue.number, state, started);
 	const concert = await startSlice(tick, issue, {
 		request: encoreRequest(review, [
 			{ heading: "Stack review", body: findings },
@@ -1540,13 +1613,9 @@ async function startFix(tick: Tick, entry: Entry, head: string) {
 		base: head,
 	});
 	if (concert === undefined) return;
-	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
-		...data,
-		stackFix: {
-			...data.stackFix,
-			attempts: (data.stackFix?.attempts ?? 0) + 1,
-			running: { concert, head },
-		},
+	await writeSpec(tick, issue.number, state, {
+		...started,
+		stackFix: { ...started.stackFix, running: { concert, head } },
 	});
 	tick.say(`fixing #${issue.number}'s stack: concert ${concert}`);
 }

@@ -318,17 +318,22 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   (`.maestro/review.ts`), to catch the seams between them. The batch PR stays a draft while the review is due, running,
   or rejected with its stack fix yet to land; an `ok` review arms it when every landed child is low. A `rejected` one
   posts its review on the epic. `reviewHead` records the head the review covers, so a push over it runs the review
-  again.
-- **Stack fix.** A `rejected` review with the batch's tip open starts a stack fix. It is a slice on the epic's tour, in
-  the code slot. It is cut at the PR's head and fed the epic's ask and the findings. It may touch any child's files. An
-  ok fix lands as one new commit on the head after one landing check, and a comment on the PR names the commit and the
-  fix's draft notice. The stack review then runs again over the whole range. A fix that lands as a draft keeps the PR a
-  draft for the owner.
-- **Stack fix limits.** While a fix runs, the batch's children take no encore, rebase, restack or rebuild, and a moved
-  head gets no fix commit. Each start spends one of the epic's two attempts, and a rejected fix starts again while one
-  is left. Findings that stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and the PR
-  stays a draft. While the head is a fix commit, an encore of the tip lands as a new commit on top. A rebase or restack
-  keeps each fix commit with its own subject.
+  again. A freed PR whose head moved is a draft again, and its review and findings are dropped.
+- **Stack fix.** A `rejected` review with the batch's tip open starts a stack fix, unless the PR's head is not the one
+  the review covers. It is a slice on the epic's tour, in the code slot. It is cut at the PR's head and fed the epic's
+  ask and the findings. It may touch any child's files. An ok fix lands as one new commit on the head after one landing
+  check, and a comment on the PR names the commit and the fix's draft notice. The stack review then runs again over the
+  whole range. A fix that lands as a draft keeps the PR a draft for the owner.
+- **Stack fix push.** The push holds only while the PR is still at the head the fix was cut at. A push that finds the
+  head moved lands nothing, and the fix counts as one that pushed nothing.
+- **Stack fix limits.** While a fix runs, the batch's children take no encore, rebase, restack or rebuild. Each start
+  spends one of the epic's two attempts. It is recorded with its head before the slice starts, so a cut tick finds the
+  slice on the tour. A rejected fix, a fix that pushed nothing and a start with no slice each start again while an
+  attempt is left. Findings that stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and
+  the PR stays a draft.
+- **Stack fix commit.** An encore of the tip that revises the recorded fix commit lands as a new commit on top. An
+  encore of any other head folds into it. A rebase or restack keeps each fix commit with its own subject, and carries
+  the record to the rewritten commit.
 - **Blocked.** A blocked agent moves its ticket to `needs-info` and spends no attempt; a question comment offers
   `ready-for-agent` (continue with my answer) or `needs-triage`. Obstacles never block a ticket.
 - **Reports.** A settled slice files no issue for its obstacles or sightings: the next masterclass reads them and
@@ -433,9 +438,9 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | `checked`      | failed check tail                     | such a landing                                                                 | a landing, a fresh build, a retry, a halt, a re-triage                                                                 |
 | `encore`       | concert to continue                   | a slice blocked or out of attempts, a landing conflict, a failed landing check | a retry, a landing, a parked one, a re-triage, an infra halt                                                           |
 | `review`       | newest review fed                     | an encore of a reviewed PR                                                     | not cleared                                                                                                            |
-| `stackReview`  | epic's stack review                   | a stack review                                                                 | a failed review, a pass of a moved head, a draft PR off its review's head, a large restack fix, a landed stack fix     |
-| `reviewHead`   | head the review covers                | a stack review's start, a push that keeps its review                           | a stack review that passed a head that moved, a draft PR off its settled review's head, a restack that keeps no review |
+| `stackReview`  | epic's stack review                   | a stack review                                                                 | a failed review, a pass of a moved head, a batch PR off its review's head, a large restack fix, a landed stack fix     |
+| `reviewHead`   | head the review covers                | a stack review's start, a push that keeps its review                           | a stack review that passed a head that moved, a batch PR off its settled review's head, a restack that keeps no review |
 | `restack`      | last restack                          | a restack, its settle                                                          | not cleared; `fixed` when its review starts, and by the next restack                                                   |
-| `findings`     | stack review no fix has answered      | a rejected stack review                                                        | a landed stack fix, a draft PR off its settled review's head, or a restack with a large fix                            |
-| `stackFix`     | epic's stack fixes                    | a stack fix's start, its landing                                               | not cleared; `running` by its settle, `landed` by a landing on the head                                                |
+| `findings`     | stack review no fix has answered      | a rejected stack review                                                        | a landed stack fix, a batch PR off its settled review's head, or a restack with a large fix                            |
+| `stackFix`     | epic's stack fixes                    | a stack fix's start, its landing                                               | not cleared; `running` by its settle, `landed` (the fix commit) by a landing on the head                               |
 | `unresolved`   | upheld findings left                  | such a landing                                                                 | the encore fed them, a landing                                                                                         |

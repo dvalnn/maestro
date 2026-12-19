@@ -44,6 +44,12 @@ export type Issue = {
 	closed?: number;
 };
 export type Comment = { id: number; body: string; author: string };
+/**
+ * How a push replaces its branch: `"force"` whatever it held, `"fast-forward"` only as a descendant of it, or
+ * `{ lease }` whatever it held only while it is still at commit `lease`.
+ */
+export type PushMode = "force" | "fast-forward" | { lease: string };
+
 /** A pull request and its diffstat. */
 export type Pull = {
 	number: number;
@@ -140,14 +146,14 @@ export type Forge = {
 	/** The open issues `issue` depends on. */
 	blockers(issue: number): Promise<number[]>;
 	/**
-	 * Pushes `commit` of the checkout at `dir` as `branch` over HTTPS, replacing what the branch held, or, when `force` is
-	 * false, only as a fast-forward of it. `signal` kills the push.
+	 * Pushes `commit` of the checkout at `dir` as `branch` over HTTPS as `mode` says. `signal` kills the push.
+	 * @throws Error when git refuses it.
 	 */
 	push(
 		dir: string,
 		commit: string,
 		branch: string,
-		force?: boolean,
+		mode: PushMode,
 		signal?: AbortSignal,
 	): Promise<void>;
 	/** Opens a pull request and returns its number. */
@@ -312,28 +318,38 @@ async function call(
 }
 
 /**
- * Pushes `refspec` from the checkout at `dir` to the `origin` forge over HTTPS as the tick's account.
+ * Pushes `commit` from the checkout at `dir` as `branch` to the `origin` forge over HTTPS as the tick's account.
  * @throws Error with git's message when the push fails.
  */
 async function push(
 	creds: () => Promise<Credentials>,
 	dir: string,
-	refspec: string,
+	commit: string,
+	branch: string,
+	mode: PushMode,
 	signal?: AbortSignal,
 ) {
+	const ref = `refs/heads/${branch}`;
+	// A leased push names no `+`: it would override the lease and force over whatever the branch holds.
+	const refspec = `${mode === "force" ? "+" : ""}${commit}:${ref}`;
+	const lease =
+		typeof mode === "object" ? [`--force-with-lease=${ref}:${mode.lease}`] : [];
 	const { host, owner, repo, token } = await creds();
 	const basic = Buffer.from(`${token}:`).toString("base64");
 	// The header goes through git's environment, so the token reaches no argv, config file or remote URL.
-	await run(["git", "push", `https://${host}/${owner}/${repo}.git`, refspec], {
-		cwd: dir,
-		signal,
-		env: {
-			GIT_TERMINAL_PROMPT: "0",
-			GIT_CONFIG_COUNT: "1",
-			GIT_CONFIG_KEY_0: "http.extraHeader",
-			GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+	await run(
+		["git", "push", ...lease, `https://${host}/${owner}/${repo}.git`, refspec],
+		{
+			cwd: dir,
+			signal,
+			env: {
+				GIT_TERMINAL_PROMPT: "0",
+				GIT_CONFIG_COUNT: "1",
+				GIT_CONFIG_KEY_0: "http.extraHeader",
+				GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+			},
 		},
-	});
+	);
 }
 
 function object(value: unknown, what: string): Json {
@@ -625,13 +641,8 @@ export function forge(
 				.filter((b) => text(b, "state") === "open")
 				.map((b) => num(b, "number"));
 		},
-		push: (dir, commit, branch, force = true, signal) =>
-			push(
-				creds,
-				dir,
-				`${force ? "+" : ""}${commit}:refs/heads/${branch}`,
-				signal,
-			),
+		push: (dir, commit, branch, mode, signal) =>
+			push(creds, dir, commit, branch, mode, signal),
 		openPull: async (pull) =>
 			num(object(await api("POST", "/pulls", pull), "pull"), "number"),
 		editPull: async (pull, title, body) => {

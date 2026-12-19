@@ -138,7 +138,10 @@ export function fakeForge(
 			(blocking[n] ?? []).filter(
 				(b) => issues.find((i) => i.number === b)?.open ?? true,
 			),
-		push: async (dir, commit, branch) => {
+		push: async (dir, commit, branch, mode) => {
+			const held = heads[branch] ?? pulls.find((p) => p.head === branch)?.sha;
+			if (typeof mode === "object" && held !== mode.lease)
+				throw new Error(`forge: push of ${commit} refused, ${branch} moved`);
 			write(`push ${commit} as ${branch} from ${dir}`);
 			heads[branch] = commit;
 		},

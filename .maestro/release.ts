@@ -286,7 +286,7 @@ export async function pushBump(
 		() => true,
 		() => false,
 	);
-	if (!held) await forge.push(tree, commit, "main", false, ctx.signal);
+	if (!held) await forge.push(tree, commit, "main", "fast-forward", ctx.signal);
 	return { commit };
 }
 

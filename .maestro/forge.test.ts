@@ -51,7 +51,9 @@ const recording = (answer: (url: string) => [number, unknown]) => {
 const signedIn = { MAESTRO_TM_TOKEN: TOKEN };
 
 test("a push gives git the token through its environment config only", async () => {
-	await withShims(() => forge(signedIn).push(dir, "abc123", "maestro-tm/i7"));
+	await withShims(() =>
+		forge(signedIn).push(dir, "abc123", "maestro-tm/i7", "force"),
+	);
 	const basic = Buffer.from(`${TOKEN}:`).toString("base64");
 	const args = readFileSync(argv, "utf8");
 	expect(args).toBe(
@@ -63,8 +65,19 @@ test("a push gives git the token through its environment config only", async () 
 	expect(holders).toEqual([`GIT_CONFIG_VALUE_0=Authorization: Basic ${basic}`]);
 });
 
+test("a leased push names the head it expects, so git refuses it when the branch holds another", async () => {
+	await withShims(() =>
+		forge(signedIn).push(dir, "abc123", "maestro-tm/i7", { lease: "def456" }),
+	);
+	expect(readFileSync(argv, "utf8")).toBe(
+		"push\n--force-with-lease=refs/heads/maestro-tm/i7:def456\nhttps://forge.example/owner/repo.git\nabc123:refs/heads/maestro-tm/i7\n",
+	);
+});
+
 test("a push that may not force gives git a refspec without the +, so only a fast-forward lands", async () => {
-	await withShims(() => forge(signedIn).push(dir, "abc123", "main", false));
+	await withShims(() =>
+		forge(signedIn).push(dir, "abc123", "main", "fast-forward"),
+	);
 	expect(readFileSync(argv, "utf8")).toBe(
 		"push\nhttps://forge.example/owner/repo.git\nabc123:refs/heads/main\n",
 	);
@@ -86,7 +99,7 @@ test("a push its signal kills before git sends the update pushes nothing", async
 			dir,
 			"abc123",
 			"main",
-			false,
+			"fast-forward",
 			kill.signal,
 		);
 		setTimeout(() => kill.abort(), 200);

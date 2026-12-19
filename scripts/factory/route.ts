@@ -81,14 +81,19 @@ export type Restack = {
 };
 
 /**
- * The stack fixes of an epic's batch PR: `attempts` of `STACK_FIXES` started, and the fix `running`, the concert, the
- * PR head it is cut at and the `commit` it pushes, recorded before the push, until it is routed. `landed` holds while the PR's head is a fix commit, which a tip's encore
- * lands on top of. `draft` holds once a landed fix was a draft, which keeps the PR a draft for the owner.
+ * The stack fixes of an epic's batch PR: `attempts` of `STACK_FIXES` started, and the fix `running`, the PR head it is
+ * cut at, recorded before its `concert` starts, and the `commit` it pushes, recorded before the push, until it is
+ * routed. `routed` holds the slice concerts that are no running fix's: those of the fixes already routed, and any on the
+ * tour when a fix started. `landed` is the fix commit that is the PR's head, which a
+ * tip's encore revising it lands on top of; `true` is a flag written before the commit was recorded, which holds
+ * until a fix or a child landing replaces it. `draft` holds once a landed fix was a draft, which keeps the PR a draft
+ * for the owner.
  */
 export type StackFix = {
 	attempts: number;
-	running?: { concert: string; head: string; commit?: string };
-	landed?: true;
+	running?: { head: string; concert?: string; commit?: string };
+	routed?: string[];
+	landed?: string | true;
 	draft?: true;
 	/** Set once the findings were filed as issues for want of an open tip, so no fix starts for them. */
 	filed?: true;
@@ -198,11 +203,15 @@ const isStackFix = (v: unknown): v is StackFix =>
 	isNumber(v.attempts) &&
 	(v.running === undefined ||
 		(isJson(v.running) &&
-			typeof v.running.concert === "string" &&
 			typeof v.running.head === "string" &&
+			(v.running.concert === undefined ||
+				typeof v.running.concert === "string") &&
 			(v.running.commit === undefined ||
 				typeof v.running.commit === "string"))) &&
-	(v.landed === undefined || v.landed === true) &&
+	(v.routed === undefined || isStrings(v.routed)) &&
+	(v.landed === undefined ||
+		v.landed === true ||
+		typeof v.landed === "string") &&
 	(v.draft === undefined || v.draft === true) &&
 	(v.filed === undefined || v.filed === true);
 

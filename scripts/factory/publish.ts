@@ -29,6 +29,7 @@ import {
 	type ProofRow,
 	type Publish,
 	pullBody,
+	type StackFix,
 	specCommentOf,
 	stackReviewOf,
 	unresolvedOf,
@@ -140,23 +141,25 @@ export async function awaitsLanding(
 	return open.includes(true);
 }
 
+/** A batch PR's `head`, and whether the PR is `freed` of its draft title. */
+type Standing = { head: string; freed: boolean };
+
 /**
- * Whether the stack review of `split` holds its batch PR a draft: it is due or running, it rejected and its stack fix has
- * yet to land (factory.md, Rules, Build: Stack review), or a stack fix landed as a draft, which the owner frees.
+ * Whether the stack review of `split` holds its batch PR a draft: it is due or running, it covers another head than
+ * `at.head`, it rejected and its stack fix has yet to land (factory.md, Rules, Build: Stack review), or a stack fix
+ * landed as a draft, which the owner frees and the review no longer holds.
  */
-async function awaitsReview(
-	tick: Tick,
-	split: Split,
-	head: string | undefined,
-) {
+async function awaitsReview(tick: Tick, split: Split, at: Standing) {
 	const epic = dataOf(
 		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
 	);
 	const stack = stackReviewOf(epic);
 	if (stack.kind !== "settled") return true;
 	// A settled review vouches only for the head it covers; no recorded head covers none.
-	if (head !== undefined && stack.head !== head) return true;
-	return epic.findings !== undefined || epic.stackFix?.draft === true;
+	if (stack.head !== at.head) return true;
+	return (
+		!at.freed && (epic.findings !== undefined || epic.stackFix?.draft === true)
+	);
 }
 
 /**
@@ -167,14 +170,16 @@ async function holdsDraft(
 	tick: Tick,
 	split: Split,
 	sections: ReadonlyMap<number, ChildSection>,
-	head: string | undefined,
+	at: Standing,
 	own?: number,
 ) {
+	// A freed PR is judged by its review alone, so a draft fix the owner freed stays freed.
+	if (at.freed) return awaitsReview(tick, split, at);
 	const drafted = [...sections].some(([n, s]) => n !== own && s.draft);
 	return (
 		drafted ||
 		(await awaitsLanding(tick, split, sections, own)) ||
-		(await awaitsReview(tick, split, head))
+		(await awaitsReview(tick, split, at))
 	);
 }
 
@@ -215,12 +220,13 @@ async function batched(
 ): Promise<Shown> {
 	const { epic, filed } = split;
 	const sections = childSectionsOf(open?.body ?? "");
-	// A PR already freed is not judged again, as `retitleBatch` leaves it.
-	const head =
-		open?.title.startsWith(DRAFT_PREFIX) === false ? undefined : commit;
+	const at = {
+		head: commit,
+		freed: open?.title.startsWith(DRAFT_PREFIX) === false,
+	};
 	return {
 		title: (await tick.forge.issue(epic)).title,
-		draft: draft || (await holdsDraft(tick, split, sections, head, number)),
+		draft: draft || (await holdsDraft(tick, split, sections, at, number)),
 		body: (written) =>
 			batchBody(
 				new Map(sections).set(number, {
@@ -243,9 +249,11 @@ export async function retitleBatch(tick: Tick, split: Split) {
 	const pull = (await tick.forge.pulls()).find((p) => p.head === head);
 	if (!pull) return;
 	const sections = childSectionsOf(pull.body);
-	// A PR already freed is not judged again: a later move of its head is left alone.
-	const gated = pull.title.startsWith(DRAFT_PREFIX) ? pull.sha : undefined;
-	const draft = await holdsDraft(tick, split, sections, gated);
+	const freed = !pull.title.startsWith(DRAFT_PREFIX);
+	const draft = await holdsDraft(tick, split, sections, {
+		head: pull.sha,
+		freed,
+	});
 	const epicTitle = (await tick.forge.issue(split.epic)).title;
 	const title = titled(epicTitle, draft);
 	if (title === pull.title) return;
@@ -313,11 +321,21 @@ export async function epicData(tick: Tick, epic: number) {
 	return dataOf(specCommentOf(await tick.forge.comments(epic))?.body ?? "");
 }
 
+/** `data` with the stack fix commit `from` replaced by its rewrite `to`; other data is kept. */
+export const carryFix = (data: Data, from: string, to: string): Data => ({
+	...data,
+	stackFix: data.stackFix && {
+		...data.stackFix,
+		landed: data.stackFix.landed === from ? to : data.stackFix.landed,
+	},
+});
+
 /**
- * Records `to` as the head that the settled stack review of `split`'s epic covers, when a deliberate push moved the
- * batch PR from `from`, the head it covered. A lone PR has no split and records nothing. A push from any other head records nothing, so the gate holds it.
+ * Records `to` as the head that the settled stack review of `split`'s epic covers, and as the stack fix commit, when a
+ * deliberate push moved the batch PR from `from`, the head each held. A lone PR has no split and records nothing. A
+ * push from any other head records nothing, so the gate holds it.
  */
-async function carryReview(
+async function carryHead(
 	tick: Tick,
 	split: Split | undefined,
 	from: string | undefined,
@@ -327,11 +345,13 @@ async function carryReview(
 	const { epic } = split;
 	const data = await epicData(tick, epic);
 	const stack = stackReviewOf(data);
-	if (stack.kind !== "settled" || stack.head !== from) return;
+	const reviewed = stack.kind === "settled" && stack.head === from;
+	const fix = data.stackFix?.landed === from;
+	if (!reviewed && !fix) return;
 	const issue = await tick.forge.issue(epic);
 	await writeSpec(tick, epic, stateOf(issue) ?? "in-progress", {
-		...data,
-		reviewHead: to,
+		...carryFix(data, from, to),
+		reviewHead: reviewed ? to : data.reviewHead,
 	});
 }
 
@@ -601,8 +621,8 @@ async function publish(
 	{ draft, seen, ...pull }: NewPull & Omit<PullText, "title" | "body">,
 	split: Split | undefined,
 ) {
-	await tick.forge.push(dir, commit, pull.head);
-	await carryReview(tick, split, entry.data.revisionBase, commit);
+	await tick.forge.push(dir, commit, pull.head, "force");
+	await carryHead(tick, split, entry.data.revisionBase, commit);
 	await leaveFix(tick, split);
 	const open = (await tick.forge.pulls()).find((p) => p.head === pull.head);
 	const shown = split
@@ -900,6 +920,10 @@ export async function reencore(
 	);
 }
 
+/** Whether `base` is the stack fix commit `landed` records; a `true` flag holds no commit, so any base is. */
+const isFixCommit = (landed: StackFix["landed"], base: string) =>
+	landed === true || (landed !== undefined && landed === base);
+
 /**
  * Lands ok slice `id` of `entry` in a fresh workspace on its base (`main`, or its split's PR head) and records its
  * commit as the `publish` the ticket waits on, in `in-progress`; a fresh slice that conflicts with it goes back to
@@ -914,7 +938,10 @@ export async function land(tick: Tick, entry: Entry, id: string) {
 	const onFix =
 		!!data.revisionBase &&
 		!!split &&
-		(await epicData(tick, split.epic)).stackFix?.landed === true;
+		isFixCommit(
+			(await epicData(tick, split.epic)).stackFix?.landed,
+			data.revisionBase,
+		);
 	const landed = await inWorkspace(tick, issue.number, base, id, (dir) =>
 		landIn(tick, entry, id, dir, base, onFix),
 	);
@@ -952,9 +979,28 @@ async function recordLanding(
 }
 
 /**
+ * Pushes stack fix `commit` from `dir` to batch PR `pull` while it is still at `pull.sha`. Gives the commit, or
+ * `"moved"` when the PR's head moved.
+ * @throws Error when the push fails with the head unchanged.
+ */
+async function pushFix(tick: Tick, dir: string, commit: string, pull: Pull) {
+	try {
+		await tick.forge.push(dir, commit, pull.head, { lease: pull.sha });
+	} catch (error) {
+		// A refused lease and any other failed push look alike, so the PR's head tells them apart.
+		const now = (await tick.forge.pulls()).find((p) => p.head === pull.head);
+		if (now?.sha === pull.sha) throw error;
+		// The forge took the push and the connection dropped after: the fix landed.
+		return now?.sha === commit ? commit : "moved";
+	}
+	return commit;
+}
+
+/**
  * Lands ok stack fix `id` of epic `entry` as one new commit on the head of batch PR `pull`, which the fix was cut at,
- * after one landing check, and pushes it without force, once `recorded` has the commit. Gives the commit, `"failed"`
- * when the check settled rejected, and false when it halted, keeping the workspace.
+ * after one landing check, and pushes it only while the PR is still at that head, once `recorded` has the commit. Gives
+ * the commit, `"failed"` when the check settled rejected, `"moved"` when the push found the PR's head moved, and false
+ * when it halted, keeping the workspace.
  */
 export async function landFix(
 	tick: Tick,
@@ -962,7 +1008,7 @@ export async function landFix(
 	id: string,
 	pull: Pull,
 	recorded: (commit: string) => Promise<void>,
-): Promise<string | "failed" | false> {
+): Promise<string | "failed" | "moved" | false> {
 	const message = `fix: answer the stack review of #${issue.number}\n\nRefs: #${issue.number}\n`;
 	const landed = await inWorkspace(
 		tick,
@@ -979,8 +1025,7 @@ export async function landFix(
 			if ("failed" in checked) return "failed";
 			// Recorded first, so a tick cut after the push finds the commit on the PR and routes it as landed.
 			await recorded(checked.commit);
-			await tick.forge.push(dir, checked.commit, pull.head);
-			return checked.commit;
+			return pushFix(tick, dir, checked.commit, pull);
 		},
 	);
 	return landed ?? false;
@@ -1115,7 +1160,7 @@ export async function republish(
 			);
 			if ("failed" in checked) return checked;
 			await how.before?.();
-			await tick.forge.push(dir, checked.commit, pull.head, true);
+			await tick.forge.push(dir, checked.commit, pull.head, "force");
 			return checked;
 		},
 	);
@@ -1147,7 +1192,7 @@ export async function rebase(
 		await reencore(tick, entry, id, done.failed);
 		return true;
 	}
-	await carryReview(tick, split, pull.sha, done.commit);
+	await carryHead(tick, split, pull.sha, done.commit);
 	if (!pull.title.startsWith(DRAFT_PREFIX))
 		await armIfLow(
 			tick,
