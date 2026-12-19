@@ -1727,6 +1727,30 @@ describe("heldOf", () => {
 		]);
 	});
 
+	test("refuses a skeptic's ruling on an id none of its lens's findings has, naming the id and the lens", () => {
+		const ruled = (id: string, holds: boolean) => () =>
+			held(
+				{
+					lenses: {
+						results: [
+							ok({
+								lens: { findings: [F1] },
+								skeptic: { rulings: [{ id, holds, why: "w" }] },
+							}),
+						],
+						names: ["correctness"],
+					},
+				},
+				undefined,
+				1,
+			);
+		expect(ruled("correctness/R2-F1", true)).not.toThrow();
+		for (const id of ["correctness/F1", "other/R2-F1"])
+			for (const holds of [true, false])
+				for (const part of [id, "correctness", "lens or earlierRound"])
+					expect(ruled(id, holds)).toThrow(part);
+	});
+
 	test("holds the findings its skeptic's rulings hold, each with that why", () => {
 		const { held: kept } = one([
 			ok({

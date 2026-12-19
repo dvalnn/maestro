@@ -250,6 +250,22 @@ export function concertOf({
 	};
 }
 
+/**
+ * Refuses a skeptic's ruling on an id that is none of `findings`' concert ids, holding or not.
+ * @throws Error naming the first such id and `lens`, and that the challenge's `lens` or `earlierRound` differs from the review's.
+ */
+function requireRulingsMatch(
+	lens: string,
+	findings: readonly { id: string }[],
+	rulings: ValueOf<typeof Rulings>,
+) {
+	const stray = rulings.find((r) => !findings.some((f) => f.id === r.id));
+	if (stray)
+		throw new Error(
+			`the skeptic of lens '${lens}' ruled on '${stray.id}', which is none of its findings' concert ids\nThe challenge's lens or earlierRound differs from the review's: give challenge the same ones`,
+		);
+}
+
 type HeldBy = { held: Held[]; sightings: Sighting[] };
 
 /**
@@ -276,6 +292,7 @@ function heldBy(
 		lens,
 		earlierRound,
 	});
+	requireRulingsMatch(lens, findings, member.skeptic.rulings);
 	const held = findings.flatMap((f) => {
 		const ruling = member.skeptic.rulings.find((r) => r.id === f.id && r.holds);
 		return ruling ? [{ ...f, lens, why: ruling.why }] : [];

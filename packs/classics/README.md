@@ -192,6 +192,9 @@ The skeptic, the consolidator, the review and the next fix seat see only the con
 lens finding's id equals an earlier or owed one. The tally never drops or doubles a finding for its id: it fails, naming
 the id, on a collision. It ignores an answer whose `finding` is no id of `earlier`.
 
+A skeptic's ruling on an id that is none of its lens's concert ids fails the review at its held node. The error names
+the id and the lens. It says the `lens` or `earlierRound` given to `challenge` differs from the review's.
+
 Each `Owed` finding is one answered out-of-reach, in this round or an earlier one. So is a decline with no consolidator
 in the next review; its `needs` gives the finding's location, issue and the fix seat's reason. It is carried forward as
 `owed` and held for the owner, and the `Tally` rejects naming it. Once nothing else is upheld, `fixable` is false and
