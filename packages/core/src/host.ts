@@ -262,6 +262,11 @@ export interface HostText {
 export interface HostResources {
 	/** Frees what the host holds for the settled concert `concert`, such as the files it keeps for it. */
 	release(concert: string, setup: HostSetup): Awaitable<void>;
+	/**
+	 * Frees what the host can make again for the settled concert `concert`, such as prepared working copies, and keeps
+	 * what reading, forking or resuming it needs.
+	 */
+	dropWork?(concert: string, setup: HostSetup): Awaitable<void>;
 	/** The bytes the host holds on disk for `concert`. */
 	usage(concert: string, setup: HostSetup): Awaitable<number>;
 }

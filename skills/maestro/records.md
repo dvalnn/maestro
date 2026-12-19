@@ -45,11 +45,13 @@ How to read what a concert left: its instances, their outputs and artifacts, and
 
 A lane version is written `<concert id>.<node instance>`, such as `01a15170-e9ec-7089-81d3-c7af21271198.test`; a
 `perform` prints one as a `lane` output, and `ls <id>` names each instance. A later composition takes one as a `Lane`
-param and can fork it, read it or make it a changeset, never extend it. Lanes stay until their concert is pruned.
+param and can fork it, read it or make it a changeset, never extend it. Lane versions stay until their concert is
+pruned.
 
-A lane's working tree is `hosts/repo/<target id>/lanes/<concert id>/<instance>/work` under the data root, under the last
-instance that extended it, URL-encoded (`loop[0]/repair` is `loop%5B0%5D%2Frepair`). Earlier versions are sealed in the
-host's git store.
+While its concert runs, a lane's working tree is `hosts/repo/<target id>/lanes/<concert id>/<instance>/work` under the
+data root, under the last instance that extended it, URL-encoded (`loop[0]/repair` is `loop%5B0%5D%2Frepair`). Versions
+are sealed in the host's git store. The working tree goes when its concert settles, and a fork, a read or a resume
+checks it out again.
 
 ## Data root
 

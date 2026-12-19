@@ -367,9 +367,26 @@ async function conduct(
 	}
 	// Instances remove their own scratch, except a failed code node's, which stays for inspection.
 	await rmdir(dirs.scratch).catch(() => undefined);
+	await dropWork(options, id);
 	await keepDiskUse(options, [id, entered.encore]);
 	options.record.finish(id, result, Date.now());
 	return result;
+}
+
+/**
+ * Has each host drop what it can make again for the settling concert `concert`. Never the concert an encore continues,
+ * which a resume may be running. A host that fails keeps what it holds, and the concert settles as it would have.
+ */
+async function dropWork(options: Opened, concert: string) {
+	for (const host of options.hosts)
+		try {
+			await host.resources?.dropWork?.(
+				concert,
+				hostSetup(host, options.config, options.roots),
+			);
+		} catch {
+			// Its disk use is measured with what it kept.
+		}
 }
 
 /**

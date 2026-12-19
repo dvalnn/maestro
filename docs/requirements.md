@@ -202,8 +202,9 @@ Priority: **Must** is required. **Should** is wanted and may slip. **May** is op
 - **HOST-11 (Must).** The host's compose-time hook enforces lane rules and bind validity.
 - **HOST-12 (Should).** The host owns the `target`, `profiles` and `sandbox` config namespaces.
 - **HOST-13 (Must).** A lane ref param type names a lane version left by an earlier concert, written
-  `<concert id>.<node instance id>`. Across concerts it can only be forked, read or made into a changeset. Lanes stay on
-  disk until `prune` removes them, and `ls` shows their disk use (D-27).
+  `<concert id>.<node instance id>`. Across concerts it can only be forked, read or made into a changeset. Lane versions
+  stay until `prune` removes them, and `ls` shows their disk use (D-27). A lane's working tree is at its path only while
+  its concert runs, and a fork or a read checks it out again later.
 - **HOST-14 (Must).** An apply node applies one changeset to a lane, three-way by default or clean only. A clean apply
   yields a new lane version. A conflict is rejected naming the files and leaves a version, holding conflict markers
   where git can write them, for an agent to extend and resolve.

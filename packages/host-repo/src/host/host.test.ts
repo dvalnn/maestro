@@ -2475,9 +2475,10 @@ describe("perform", () => {
 		expect(reason).toMatch(/SIGKILL$/);
 	});
 
-	test("usage counts a concert's lanes and sessions, and release frees them", async () => {
+	// Seam: a performed concert's lane files, retained versions and session, and host resource usage.
+	test("settle drops the lane directories but leaves versions and sessions for later use", async () => {
 		const { host } = stubHost(() => [
-			{ write: "big.txt", content: "x".repeat(64 * 1024) },
+			{ write: "hello.txt", content: "hi\n" },
 			OK,
 		]);
 		const ir = irOf(
@@ -2500,13 +2501,62 @@ describe("perform", () => {
 		const { id, result } = await performed(host, ir, config);
 		expect(result.outcome).toBe("ok");
 		const setup = setupOf(config);
-		expect(await host.resources?.usage(id, setup)).toBeGreaterThan(64 * 1024);
+		const { root, lanes } = openTarget(setup.store, config.values.target.repo);
+		const dir = join(root, "lanes", id, "x");
+		expect(existsSync(dir)).toBe(false);
+		const read = await lanes.read(`${id}.x`, "later.read");
+		const fork = await lanes.fork(`${id}.x`, "later.fork");
+		expect(readFileSync(join(read.dir, "hello.txt"), "utf8")).toBe("hi\n");
+		expect(readFileSync(join(fork.dir, "hello.txt"), "utf8")).toBe("hi\n");
+		const patch = await changed(config, config.values.target.repo, `${id}.x`);
+		expect(patch.split("\n")).toContain("+hi");
+		expect(openSession(root, `${id}.x`).id).toBe(`${id}.x`);
+		expect(await host.resources?.usage(id, setup)).toBeGreaterThan(0);
 		await host.resources?.release(id, setup);
 		expect(await host.resources?.usage(id, setup)).toBe(0);
-		const root = openTarget(setup.store, config.values.target.repo).root;
 		expect(readdirSync(join(root, "sessions"))).toEqual([]);
 		expect(() => openSession(root, `${id}.x`)).toThrow(`${id}.x`);
 	});
+
+	// Seam: the lane files of an encore and its earlier concert after the encore settles.
+	test("settling an encore leaves the encored concert's lane directories alone", async () => {
+		const { host } = stubHost(() => [OK]);
+		const ir = irOf(
+			host,
+			[
+				{
+					id: "x",
+					kind: "agent",
+					config: agentOn(fresh),
+					literals: { prompt: "go" },
+				},
+			],
+			"x",
+		);
+		const config = configOf(toyTarget());
+		const first = await performed(host, ir, config);
+		expect(first.result.outcome).toBe("ok");
+		const { root } = openTarget(
+			setupOf(config).store,
+			config.values.target.repo,
+		);
+		const original = join(root, "lanes", first.id, "x", "work");
+		// An older concert can still have a working copy when its encore starts.
+		mkdirSync(original, { recursive: true });
+		const marker = join(original, "kept.txt");
+		writeFileSync(marker, "keep me\n");
+		const encoreConfig = {
+			...config,
+			values: { ...config.values, concurrency: 2 },
+		};
+		const encore = await performed(host, ir, encoreConfig, {
+			encore: first.id,
+		});
+		expect(encore.result.outcome).toBe("ok");
+		expect(readFileSync(marker, "utf8")).toBe("keep me\n");
+		expect(existsSync(join(root, "lanes", encore.id, "x"))).toBe(false);
+	});
+
 	test("a malformed session record and an older store's session files are released with their concert", async () => {
 		const { host } = stubHost(() => [OK]);
 		const ir = irOf(

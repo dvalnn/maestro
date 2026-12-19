@@ -4815,6 +4815,19 @@ export const differingReasons = composition(
 		);
 	});
 
+	test("a host that cannot drop a concert's work as it settles leaves its outcome and keeps its disk use", async () => {
+		const w = await world();
+		const host = hostOf(ECHO, {
+			usage: () => 2048,
+			dropWork: () => Promise.reject(new Error("EBUSY")),
+		});
+		const performed = await w.call(["perform", ...GREET], { hosts: [host] });
+		expect(performed.code).toBe(0);
+		const [row] = json(await w.call(["ls", "--json"], { hosts: [host] }));
+		expect(row).toMatchObject({ status: "ok" });
+		expect(row.diskUse).toBeGreaterThanOrEqual(2048);
+	});
+
 	test("a host that cannot measure a concert leaves ls and prune working, and prune says why", async () => {
 		const w = await world();
 		const host = hostOf(ECHO, {
@@ -5479,6 +5492,32 @@ describe("prune", () => {
 		expect(await ids(w)).toEqual([id]);
 	});
 
+	test("prune --work keeps a concert a host cannot drop, or whose snapshot is gone, and exits 1", async () => {
+		const w = await world();
+		const host = hostOf(ECHO, {
+			dropWork: () => Promise.reject(new Error("boom")),
+		});
+		const id = idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
+		const dropped = await w.call(["prune", "--work", id, "--yes", "--json"], {
+			hosts: [host],
+		});
+		expect(dropped.code).toBe(1);
+		expect(json(dropped)).toEqual({
+			pruned: [],
+			freed: 0,
+			failures: [{ id, reason: "host 'fake' could not drop it: boom" }],
+		});
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET snapshot = NULL WHERE id = ?", [id]);
+		db.close();
+		const refused = await w.call(["prune", "--work", id, "--yes", "--json"], {
+			hosts: [hostOf()],
+		});
+		expect(refused.code).toBe(1);
+		expect(json(refused)).toMatchObject({ pruned: [], failures: [{ id }] });
+		expect(await ids(w)).toEqual([id]);
+	});
+
 	// Transcript: what prune prints on stderr for a concert it keeps.
 	test("tells the user to fix a host's release failure, and a refused snapshot is left without that line", async () => {
 		await fixed(async () => {
@@ -5515,6 +5554,24 @@ describe("prune", () => {
 				hosts: [hostOf()],
 			});
 			expect(unfit.code).not.toBe(0);
+			const dropper = hostOf(ECHO, {
+				dropWork: () =>
+					Promise.reject(new Error("cannot drop\nCheck x, then retry")),
+			});
+			const kept = await w.call(["perform", ...GREET], { hosts: [dropper] });
+			const keptId = idOf(kept);
+			const rehearsed = await w.call(["prune", "--work", keptId, "-n"], {
+				hosts: [dropper],
+			});
+			const asked: string[] = [];
+			const dropped = await w.call(["prune", "--work", keptId], {
+				hosts: [dropper],
+				confirm: async (question) => {
+					asked.push(question);
+					return true;
+				},
+			});
+			expect(dropped.code).toBe(1);
 			await transcript(
 				new URL("./transcripts/prune-kept.txt", import.meta.url),
 				[
@@ -5532,6 +5589,16 @@ describe("prune", () => {
 						name: "maestro prune, the concert's config snapshot no longer composes",
 						columns: 80,
 						shown: unfit.err,
+					},
+					{
+						name: "maestro prune --work -n, on stderr",
+						columns: 80,
+						shown: rehearsed.err,
+					},
+					{
+						name: "maestro prune --work, its question and a host that cannot drop the concert",
+						columns: 80,
+						shown: [...asked, dropped.err].join("\n"),
 					},
 				],
 			);

@@ -331,8 +331,12 @@ lanes: it continues sessions, not lanes (D-27).
 ## Lanes
 
 A lane is an isolated working copy cut from a target at a base. Every node's lane output is an immutable version. Lanes
-live in the host store, under `<data root>/hosts/repo/<target id>/`. They stay on disk until `prune`, and `ls` shows
+live in the host store, under `<data root>/hosts/repo/<target id>/`. Lane versions stay until `prune`, and `ls` shows
 their disk use.
+
+A lane's working tree is at its path only while its concert runs. As the concert settles, the host drops each of its
+lane directories, working copy and git directory. It leaves those of the concert an encore continues. A fork, a read or
+a changeset reads the store, and an extend checks the version out again and runs the prepare.
 
 ```mermaid
 flowchart LR

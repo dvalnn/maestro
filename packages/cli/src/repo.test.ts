@@ -1,7 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	existsSync,
 	mkdirSync,
+	readdirSync,
 	readFileSync,
 	renameSync,
 	rmSync,
@@ -159,6 +161,7 @@ test("a missing target.repo exits 2 when -c gave it, and 1 when a config file di
 	expect(filed.err).toContain("does not exist");
 });
 
+// Seam: ls reports the settled concert's disk use; a lane ref works until full prune.
 test("a lane ref names a version by the instance id ls shows, ls shows its disk use and prune frees it", async () => {
 	const w = await repoWorld();
 	const marked = await w.call(["perform", join(REPO, "mark.ts")]);
@@ -184,7 +187,7 @@ test("a lane ref names a version by the instance id ls shows, ls shows its disk 
 		json(await w.call(["ls", "--json"])).find(
 			(r: { id: string }) => r.id === id,
 		)?.diskUse;
-	expect(await diskOf()).toBeGreaterThan(64 * 1024);
+	expect(await diskOf()).toBeLessThan(64 * 1024);
 	expect(await w.call(["prune", id, "--yes"])).toMatchObject({ code: 0 });
 	expect(await diskOf()).toBeUndefined();
 	expect(
@@ -1433,6 +1436,77 @@ describe("changeset", () => {
 		db.run(sql, args);
 		db.close();
 	};
+
+	// Seam: prune --work JSON and exit status, ls's retained disk use, and cs show/apply on the kept concert.
+	test("prune --work measures afresh and keeps the concert and its changeset", async () => {
+		const w = await edited();
+		const { id } = w;
+		const store = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
+		const [target = ""] = readdirSync(store);
+		const lane = join(store, target, "lanes", id, "edit");
+		// An older concert on disk still has its working copy and per-lane git directory.
+		for (const part of ["work", "git"]) {
+			mkdirSync(join(lane, part), { recursive: true });
+			writeFileSync(join(lane, part, "legacy"), "x".repeat(128 * 1024));
+		}
+		const shown = await w.cs("show", id);
+		expect(shown.code).toBe(0);
+		expect(shown.out.split("\n")).toContain("+edited");
+
+		const diskUse = async () => {
+			const listing = await w.call(["ls", "--json"]);
+			expect(listing.code).toBe(0);
+			return json(listing).find((row: { id: string }) => row.id === id)
+				?.diskUse;
+		};
+		const freshUse = async () => {
+			amend(w, "UPDATE concerts SET disk_use = NULL WHERE id = ?", [id]);
+			const dry = await w.call(["prune", id, "--dry-run", "--json"]);
+			expect(dry.code).toBe(0);
+			return json(dry).wouldFree;
+		};
+		const before = await freshUse();
+		amend(w, "UPDATE concerts SET disk_use = 1 WHERE id = ?", [id]);
+		const excluded = await w.call([
+			"prune",
+			"--work",
+			"--status",
+			"failed",
+			"--dry-run",
+			"--json",
+		]);
+		expect(excluded.code).toBe(0);
+		expect(json(excluded).wouldPrune).toEqual([]);
+		const dry = await w.call(["prune", "--work", "--all", "-n", "--json"]);
+		expect(dry.code).toBe(0);
+		expect(json(dry)).toMatchObject({
+			pruned: [],
+			wouldPrune: [{ id, bytes: before }],
+		});
+		expect(typeof json(dry).wouldFree).not.toBe("number");
+		expect(await diskUse()).toBe(1);
+		for (const part of ["work", "git"]) {
+			expect(readFileSync(join(lane, part, "legacy"), "utf8")).toBe(
+				"x".repeat(128 * 1024),
+			);
+		}
+
+		const pruned = await w.call(["prune", "--work", id, "--yes", "--json"]);
+		expect(pruned.code).toBe(0);
+		expect(existsSync(lane)).toBe(false);
+		const recorded = await diskUse();
+		const after = await freshUse();
+		expect(recorded).toBe(after);
+		expect(before).toBeGreaterThan(after);
+		expect(json(pruned)).toMatchObject({
+			pruned: [id],
+			freed: before - after,
+			failures: [],
+		});
+		expect(await w.cs("show", id)).toMatchObject({ code: 0, out: shown.out });
+		expect((await w.cs("apply", id)).code).toBe(0);
+		expect(a(w.target)).toBe("edited\n");
+	});
 
 	/** Performs a composition of two changeset steps, `firstSet` then `laterSet`, whose result makes none. */
 	async function twoSets(w: World, name: string) {

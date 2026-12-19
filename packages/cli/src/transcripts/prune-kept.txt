@@ -15,3 +15,15 @@ concert 01a154df-b99f-7ad8-8887-8772f0ceca8e kept: concert rrsrssxk predates con
 pruned 0, freed 0 B
 concert 01a154df-b99f-73be-85a0-a093bd8d72a8 kept: !delete on 'retired.missing', which nothing beneath sets
 Set that key, or !delete it, with -c on a resume or encore of concert upzpzqwo, or perform its composition anew
+
+## maestro prune --work -n, on stderr
+───────────────────────────────────────────────────────────────────────────────┐
+would delete the working copies of 1 concert
+
+## maestro prune --work, its question and a host that cannot drop the concert
+───────────────────────────────────────────────────────────────────────────────┐
+Delete the working copies of 1 concert?
+pruned 0, freed 0 B
+concert 01a154df-b99f-77ae-8ba2-a2e1655d6527 kept: host 'fake' could not drop it: cannot drop
+Check x, then retry
+Fix that, then prune it again

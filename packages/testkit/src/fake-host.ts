@@ -42,6 +42,8 @@ export type FakeScript = {
 	release?: HostResources["release"];
 	/** The bytes the host reports holding for a concert. 0 by default. */
 	usage?: HostResources["usage"];
+	/** Called with the concert and the host's setup when its concert settles. Drops nothing by default. */
+	dropWork?: HostResources["dropWork"];
 };
 
 /**
@@ -60,6 +62,7 @@ export function fakeHost(script: FakeScript = {}): Host {
 		resources: {
 			release: script.release ?? (() => {}),
 			usage: script.usage ?? (() => 0),
+			dropWork: script.dropWork ?? (() => {}),
 		},
 		param: (type, text) => {
 			const match = type === FAKE_HANDLE ? HANDLE.exec(text) : null;

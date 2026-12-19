@@ -471,6 +471,11 @@ is no age cutoff, and `--status running` is refused. `prune --all` selects every
 leaves running ones out. It takes no concert ids or filters, and it asks first and keeps a concert it cannot release, as
 a filtered prune does.
 
+`prune --work` takes the same selection and flags. It deletes only what each host can make again, such as the lane
+working copies an older concert still holds. The concert, its artifacts, sessions and lane versions stay. It measures
+each concert afresh, never reading the size the record keeps, and records the size after. `freed` is the size before
+minus the size after. Its dry run lists each concert's fresh size and gives no `wouldFree`.
+
 ## Config
 
 Layers, lowest first: the defaults, `$XDG_CONFIG_HOME/maestro/config.yaml`, the nearest `.maestro/config.yaml`, the

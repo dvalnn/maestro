@@ -349,6 +349,7 @@ Flags:
       --composition <pack.name>  Only this composition, as <pack>.<composition>
       --tour <slug>              Only this tour and the tours under it (epic matches epic.story)
       --workspace <name>         Only this workspace
+      --work                     Delete only the working copies hosts hold, and keep the concerts
       --yes                      Do not ask before deleting
   -n, --dry-run                  List the concerts it would prune, and prune nothing; one per line,
                                  full id first, no header
@@ -358,6 +359,8 @@ Examples:
   maestro prune --before 7d -n
   # Prune them
   maestro prune --before 7d
+  # Free the working copies of every concert, keeping the concerts
+  maestro prune --work --all
 
 Common flags: --color, --debug, -h/--help (see 'maestro --help')
 
@@ -653,6 +656,18 @@ Flags:
                                  this
                                  workspa
                                  ce
+      --work                     Delete
+                                 only
+                                 the
+                                 working
+                                 copies
+                                 hosts
+                                 hold,
+                                 and
+                                 keep
+                                 the
+                                 concert
+                                 s
       --yes                      Do not
                                  ask
                                  before
@@ -680,5 +695,7 @@ Examples:
   maestro prune --before 7d -n
   # Prune them
   maestro prune --before 7d
+  # Free the working copies of every concert, keeping the concerts
+  maestro prune --work --all
 
 Common flags: --color, --debug, -h/--help (see 'maestro --help')

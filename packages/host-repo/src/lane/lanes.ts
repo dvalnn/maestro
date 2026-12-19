@@ -98,6 +98,11 @@ export interface Lanes {
 	changeset(v: Version, since?: Version): Promise<Changeset>;
 	/** Lane bytes on disk for a concert: its working copies and their git directories. The shared store is not counted. */
 	diskUse(concert: string): Promise<number>;
+	/**
+	 * Removes the working copy and git directory of each of a concert's lanes. Its versions stay, so a fork, a read, a
+	 * changeset or an extend still finds them; an extend checks its version out again.
+	 */
+	drop(concert: string): Promise<void>;
 	/** Removes a concert's lanes and versions, and returns the lane bytes freed. Forks other concerts made keep their content. */
 	prune(concert: string): Promise<number>;
 }
@@ -273,6 +278,7 @@ const LANES_NAMES: Names = {
 	commits: ([, , at]) => `record the target commits as ${at}`,
 	changeset: ([v]) => `read the changeset of ${v}`,
 	diskUse: ([concert]) => `measure the disk use of concert ${concert}`,
+	drop: ([concert]) => `drop the lane directories of concert ${concert}`,
 	prune: ([concert]) => `prune concert ${concert}`,
 };
 
@@ -725,6 +731,10 @@ export function openLanes(options: LanesOptions): Lanes {
 		return bytesOnDisk(concertDir(concert));
 	}
 
+	async function drop(concert: string) {
+		rmSync(concertDir(concert), { recursive: true, force: true });
+	}
+
 	async function checkedOutAt(at: Version, commit: string, base: string) {
 		await checkout(at, commit);
 		return checkedOutLane(at, commit, base);
@@ -807,10 +817,11 @@ export function openLanes(options: LanesOptions): Lanes {
 				return { base, patches: splitMbox(mbox) };
 			},
 			diskUse,
+			drop,
 			async prune(concert) {
 				const freed = await diskUse(concert);
+				await drop(concert);
 				await deleteRefs(await refsUnder(`refs/maestro/${enc(concert)}/`));
-				rmSync(concertDir(concert), { recursive: true, force: true });
 				return freed;
 			},
 		},

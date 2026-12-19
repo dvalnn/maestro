@@ -33,7 +33,12 @@ import {
 	SESSION_TYPE,
 } from "./config";
 import { baseOf } from "./lane-input";
-import { concertUsage, releaseConcert, releaseExtensions } from "./store";
+import {
+	concertUsage,
+	dropWork,
+	releaseConcert,
+	releaseExtensions,
+} from "./store";
 import { repoText } from "./text";
 import { needsRepo, validateRepo } from "./validate";
 
@@ -213,6 +218,7 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 		resume: (concert, setup) => releaseExtensions(setup.store, concert),
 		resources: {
 			release: (concert, setup) => releaseConcert(setup.store, concert),
+			dropWork: (concert, setup) => dropWork(setup.store, concert),
 			usage: (concert, setup) => concertUsage(setup.store, concert),
 		},
 	};

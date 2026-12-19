@@ -57,6 +57,10 @@ filter.
 It keeps a concert whose config snapshot is missing, unreadable or no longer composes. It releases what the hosts hold
 under that config, so it cannot prune the concert without it.
 
+`maestro prune --work` takes the same selection and flags, and deletes only the lane working copies that an older
+concert still holds. The concert, its artifacts, sessions and lane versions stay, and `cs show` still prints its
+changeset. It measures each concert afresh and reports what it freed.
+
 Give one task's concerts a tour at perform time, so `ls --tour <slug>` finds them (and tours under it, `epic` matching
 `epic.story`) and `prune --tour <slug> --yes` clears them. `maestro tour set <slug> <id>...` and
 `maestro tour clear <id>...` change it later.
