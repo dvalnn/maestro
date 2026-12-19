@@ -619,6 +619,7 @@ describe("a tick", () => {
 				issue(7, "ready-for-agent", { concert: "c1", triage: "c1", result }),
 				unlabelled,
 				elsewhere,
+				issue(70, "in-progress"),
 			],
 			[],
 			{},
@@ -4517,6 +4518,45 @@ describe("a split's children", () => {
 			...want,
 		});
 	});
+
+	const intake: [string, Sibling, boolean, number[]][] = [
+		["an earlier child landed on the PR", ["in-review"], true, []],
+		["an earlier child still building", ["in-progress"], false, []],
+		[
+			"an earlier child whose landing awaits its encore",
+			["in-review", { unresolved: true }],
+			false,
+			[],
+		],
+		["a blocker outside the split", ["in-review"], false, [12]],
+	];
+	test("holds a stale #7 while an earlier child outside the milestone is open", async () => {
+		const outside = {
+			...child(5, "in-review"),
+			milestone: OTHER_MILESTONE_ID,
+		};
+		const t = setup([epicOf([5, 7]), outside, child(7, "needs-triage")]);
+		t.blocking[7] = [5];
+		await t.run();
+		expect(stateOf(t.find(7))).toBe("needs-triage");
+	});
+
+	test.each(intake)(
+		"re-triages a stale #7 only when %s lets it",
+		async (_, first, triaged, blockers) => {
+			const t = setup([
+				epicOf([5, 7]),
+				child(5, ...first),
+				child(7, "needs-triage"),
+				issue(12, "in-progress"),
+			]);
+			t.pulls.push(pullOf(31, 9));
+			t.blocking[7] = [5, ...blockers];
+			await t.run();
+			// A picked child with nothing new to feed asks for a reply, which moves it to needs-info.
+			expect(stateOf(t.find(7))).toBe(triaged ? "needs-info" : "needs-triage");
+		},
+	);
 
 	test.each([false, true])(
 		"land on one PR, a section and a Closes for each, a draft until the stack review the last landing makes due clears (draft landing: %p), never armed by a landing",

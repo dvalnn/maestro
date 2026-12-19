@@ -290,9 +290,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Dependencies.** A dependency is a forge "blocked by" link, a split's children or not, that sets triage and build
   order: a spec is written, and built, against real `main`. Triage skips an intake ticket while any of its dependencies
   is open, and a build skips a ready ticket likewise. A dependency is freed when it closes, merged or not, or when its
-  link is removed. A ready ticket waiting says so in its spec comment's last line, as `queued, waiting on #12, #14`. A
-  split's children build in order, each on the one before it: a child waits for each earlier open child that has not
-  landed on the batch PR.
+  link is removed. A split's earlier child is also freed, at triage as at build, once it has landed on the batch PR. A
+  ready ticket waiting says so in its spec comment's last line, as `queued, waiting on #12, #14`. A split's children
+  build in order, each on the one before it: a child waits for each earlier open child that has not landed on the batch
+  PR.
 - **Stale spec.** A fresh build first asks whether `main` changed any of its spec's `touches` since `specBase`. If so
   the tick posts a question comment naming each changed file, moves the ticket to `needs-triage` and records the spec's
   version as `approved`; the re-triage is shown the approved spec, and when the planner finds it still holds, the tick

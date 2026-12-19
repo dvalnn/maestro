@@ -1590,7 +1590,7 @@ async function buried(
 }
 
 /**
- * The open issues ready `entry` waits on, in order: its forge blockers, and for a `split`'s child each earlier sibling
+ * The open issues `entry`, a ready or an intake ticket, waits on, in order: its forge blockers, and for a `split`'s child each earlier sibling
  * that is open and has not landed on the split's PR or is `unresolved` (factory.md, Rules, Build: Dependencies). A
  * blocker that is an earlier sibling is freed by that rule alone.
  */
@@ -1662,7 +1662,7 @@ const proposedMore = (last: Triage | undefined): boolean =>
 	(last?.spec !== undefined && !isBrief(last.spec));
 
 /**
- * Starts triage of the first intake issue with no open dependency, pinned ones first, on its ask and the comments since
+ * Starts triage of the first intake issue that waits on nothing (`waitingOn`), pinned ones first, on its ask and the comments since
  * the last triage read that it is fed and the unread sightings, an encore of its last triage when it has one, respecced when that triage proposed a split or a spec that is
  * not a brief, then records the newest comment it considered; halts on a refusal. A re-triage with nothing new to feed asks
  * for a reply instead. True only when it started nothing, so a masterclass may follow.
@@ -1673,7 +1673,12 @@ async function triage(tick: Tick, entries: Entry[]) {
 			.filter((e) => !e.data.pending && idle(tick, e.issue))
 			.map((e) => e.issue),
 		await tick.forge.pinned(),
-		async (n) => (await tick.forge.blockers(n)).length === 0,
+		async (n) => {
+			const candidate = entries.find((e) => e.issue.number === n);
+			if (!candidate) return false;
+			const split = await splitOf(tick, candidate.issue);
+			return (await waitingOn(tick, candidate, entries, split)).length === 0;
+		},
 	);
 	const entry = entries.find((e) => e.issue === issue);
 	if (!entry) {
