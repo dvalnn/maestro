@@ -80,9 +80,10 @@ and contracts. `@maestro/classics/code` exports its code-node functions alone.
   relays them to the consolidator. `challenged` makes a lens and its skeptic one member, counting the lens's sightings
   when the skeptic stands down.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Sighting`,
-  `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`.
-- Code-node functions: `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`, `ruledOf`, `passedOf`,
-  `tallyOf`, `tieredOf`, `gateOf`, `resultOf` and `answerOf`.
+  `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Promotion`, `Masterclass`, with `KINDS`
+  and `TARGET`.
+- Code-node functions: `settle`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`, `ruledOf`,
+  `passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf` and `answerOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
 - Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`,

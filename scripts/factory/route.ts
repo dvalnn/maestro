@@ -1,8 +1,7 @@
+import { KINDS, type Promotion as Proposal } from "@maestro/classics";
 import { tokensOf, validator } from "@maestro/ir";
 import type { Comment } from "../../.maestro/forge";
 import { isJson, type Json } from "../../.maestro/json";
-import type { Promotion as Proposal } from "../../.maestro/masterclass";
-import { KINDS } from "../../.maestro/masterclass/kinds";
 import type { Risk } from "../../.maestro/triage/risk";
 import {
 	type Child,

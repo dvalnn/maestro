@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { Masterclass } from "@maestro/classics";
 import type { CodeContext } from "@maestro/sdk";
 import { readJson } from "@maestro/sdk/stdlib";
-import { Masterclass, settle } from "./masterclass";
 import PLANNER from "./masterclass/prompts/planner.md" with { type: "text" };
 import {
 	call,
@@ -170,72 +170,6 @@ test("compose seats the planner with the lessons and the backlog attached, the l
 	const attached = planner?.config.attachments ?? {};
 	expect(Object.keys(attached).sort()).toEqual(["backlog", "lessons"]);
 	expect(attached.lessons?.hint).toStartWith("first, ");
-});
-
-/** `settle` on `proposals` over lessons `text`. */
-function settled(text: string, ...proposals: object[]) {
-	const file = join(mkdtempSync(join(scratch, "settle-")), "lessons.md");
-	writeFileSync(file, text);
-	return settle(
-		{
-			masterclass: { proposals: proposals as Masterclass["proposals"] },
-			lessons: { path: file, contentHash: "sha256:0" },
-		},
-		{ path: (ref) => ref.path } as CodeContext,
-	).masterclass.proposals;
-}
-const marked =
-	"## c1 · t · read\n\n- a\n\n## c2 · t · read\n\n- b\n\n## c3 · t\n\n- c\n";
-
-test("settle drops an unnamed id and a repeat, keeps the order, drops a proposal left with none", () => {
-	const out = settled(
-		"# Lessons\n\n## c2 · t\n\n- a\n- z1 · t\n\n## c1 · t\n\n- b\n\n### z2 · t\n  ## z3 · t\n",
-		{ ...one, concerts: ["c2", "zz", "z1", "z2", "z3", "c1", "c2"] },
-		{ ...one, concerts: ["zz"] },
-	);
-	expect(out.map((p) => p.concerts)).toEqual([["c2", "c1"]]);
-});
-
-test("settle drops a proposal that cites only read concerts or none", () => {
-	const out = settled(
-		marked,
-		{ ...one, title: "old", concerts: ["c1", "c2"] },
-		{ ...one, title: "none", concerts: [] },
-		{ ...one, title: "new", concerts: ["c3"] },
-	);
-	expect(out.map((p) => p.title)).toEqual(["new"]);
-});
-
-test("settle counts the read concerts of a proposal that cites a new one", () => {
-	const out = settled(marked, { ...one, concerts: ["c1", "c2", "c3"] });
-	expect(out.map((p) => p.concerts)).toEqual([["c1", "c2", "c3"]]);
-});
-
-test("settle counts a concert the reports name and the lessons do not, and keeps a cluster mixing read and fresh", () => {
-	const dir = mkdtempSync(join(scratch, "settle-reports-"));
-	const lessonsFile = join(dir, "lessons.md");
-	const reportsFile = join(dir, "reports.md");
-	writeFileSync(lessonsFile, "## c1 · t · read\n\n- a\n");
-	writeFileSync(reportsFile, "## c1 · t · read\n\n- x\n\n## c2 · t\n\n- y\n");
-	const bug = { ...one, kind: "bug", lessons: [], reports: ["y"] };
-	const out = settle(
-		{
-			masterclass: {
-				proposals: [
-					{ ...bug, title: "fresh", concerts: ["c2"] },
-					{ ...bug, title: "mixed", concerts: ["c1", "c2"] },
-					{ ...bug, title: "read", concerts: ["c1"] },
-				] as Masterclass["proposals"],
-			},
-			lessons: { path: lessonsFile, contentHash: "sha256:0" },
-			reports: { path: reportsFile, contentHash: "sha256:0" },
-		},
-		{ path: (ref) => ref.path } as CodeContext,
-	).masterclass.proposals;
-	expect(out.map((p) => [p.title, p.concerts])).toEqual([
-		["fresh", ["c2"]],
-		["mixed", ["c1", "c2"]],
-	]);
 });
 
 /** The masterclass CLI with separate lessons and reports, and a scripted planner reply. */

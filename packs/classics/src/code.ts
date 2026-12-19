@@ -12,6 +12,9 @@ import {
 	type Settled,
 	type ValueOf,
 } from "@maestro/sdk";
+
+export { settle } from "./masterclass";
+
 import { linesOf } from "./patch";
 import { task } from "./prompt";
 import {

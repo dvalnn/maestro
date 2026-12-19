@@ -17,6 +17,7 @@ export {
 	toMarkdown,
 } from "./code";
 export { fixUntilClean, maxFixes } from "./fix-until-clean";
+export { KINDS, Masterclass, Promotion, TARGET } from "./masterclass";
 export {
 	challenge,
 	challengeConcerted,
