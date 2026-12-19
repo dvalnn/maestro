@@ -23,7 +23,7 @@ export const fixUntilClean = composition(
 	"fix_until_clean",
 	{
 		pack: PACK,
-		doc: "Repair a lane until the target's checks pass, then review it by tiered review; while the review upholds findings, fix them in the builder's session and gate and review again, up to maxFixes times, and stop once only findings the fix seat answered out-of-reach remain. Each review's consolidator rules on the sightings of the seats since the review before it. Ends in the last review's Tally.",
+		doc: "Repair a lane until the target's checks pass, then review it by tiered review; while the review upholds findings, fix them in the builder's session and gate and review again, up to maxFixes times, and stop once only findings held for the owner remain: those the fix seat answered out-of-reach, and its declines no consolidator rules on. Each review's consolidator rules on the sightings of the seats since the review before it. Ends in the last review's Tally.",
 		ports: {
 			lane: Lane,
 			session: Session,

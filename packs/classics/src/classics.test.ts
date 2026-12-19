@@ -1310,56 +1310,23 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		expect(ran.fixes).toHaveLength(3);
 	});
 
-	test("a review advances the round after a rejected decline carries only the original finding", async () => {
-		const ran = await fixes({
-			"fix_until_clean/tiered_review/lens/lens/findings.json": [F1],
-			"fix_until_clean/tiered_review/lens/lens/verdict": "rejected F1",
-			"fix_until_clean/fixes[0]/fix/answers.json": [
-				{ finding: "lens/F1", answer: "declined", why: "not a bug" },
-			],
-			"fix_until_clean/fixes[1]/tiered_review/lens[lens]/lens/findings.json": [
-				F1,
-			],
-			"fix_until_clean/fixes[1]/tiered_review/lens[lens]/lens/verdict":
-				"rejected F1",
-		});
-		const tally = async (step: number) => {
-			const { out, code } = await maestro([
-				"ls",
-				ran.id,
-				`fix_until_clean/fixes[${step}]/tiered_review/upheld`,
-				"--json",
-			]);
-			expect(code).toBe(0);
-			return JSON.parse(out).outputs;
-		};
-		expect(await tally(1)).toMatchObject({ upheld: [{ id: "lens/R3-F1" }] });
-		expect(await tally(0)).toMatchObject({ upheld: [{ id: "lens/F1" }] });
-		const prompt = await maestro([
-			"art",
-			"show",
-			ran.id,
-			"fix_until_clean/fixes[1]/fix",
-			"staged/prompt.md",
-		]);
-		expect(prompt.code).toBe(0);
-		const upheld = prompt.out
-			.split(/^## /m)
-			.find((section) => section.startsWith("upheld\n"));
-		expect(upheld).toMatch(/^(?:- | {2})id: lens\/F1$/m);
-	});
-
-	test("stops after the round whose fix answers out-of-reach to the only finding upheld", async () => {
-		const ran = await fixes({
-			"fix_until_clean/tiered_review/lens/lens/findings.json": [{ ...F1 }],
-			"fix_until_clean/tiered_review/lens/lens/verdict": "rejected F1",
-			"fix_until_clean/fixes/fix/answers.json": [
-				{ finding: "lens/F1", answer: "out-of-reach", why: "needs a ruling" },
-			],
-		});
-		expect(ran.code).toBe(3);
-		expect(ran.fixes).toHaveLength(1);
-	});
+	test.each([
+		["out-of-reach", "needs a ruling"],
+		["declined", "not a bug"],
+	])(
+		"stops after the round whose fix answers %s to the only finding upheld",
+		async (answer, why) => {
+			const ran = await fixes({
+				"fix_until_clean/tiered_review/lens/lens/findings.json": [{ ...F1 }],
+				"fix_until_clean/tiered_review/lens/lens/verdict": "rejected F1",
+				"fix_until_clean/fixes/fix/answers.json": [
+					{ finding: "lens/F1", answer, why },
+				],
+			});
+			expect(ran.code).toBe(3);
+			expect(ran.fixes).toHaveLength(1);
+		},
+	);
 });
 
 describe("build_then_review", () => {
@@ -2341,7 +2308,7 @@ describe("tallyOf", () => {
 		outputs: {
 			review: string;
 			upheld: { id: string; lens: string }[];
-			owner: { finding: string }[];
+			owner: { finding: string; needs: string }[];
 			excused: { finding: string; why: string }[];
 			fixable: boolean;
 		};
@@ -2454,27 +2421,48 @@ describe("tallyOf", () => {
 		);
 	});
 
-	test("a decline no verdict rules on upholds the earlier finding again, with no verdict or one that omits it", () => {
-		const base = {
-			...carried,
-			earlier: earlierOf("F1"),
-			held: [],
-			answers: [answer("correctness/F1", "declined", "the spec says so")],
-		};
-		const omitted = tallyOf({ ...base, verdict: verdict() }, ctx()) as Settled;
-		const bare = tallyOf(base, ctx()) as Settled;
-		for (const out of [omitted, bare])
-			expect(out).toMatchObject({
-				outcome: "rejected",
-				reason: "1 upheld (1 declined): correctness/F1",
-				outputs: { fixable: true },
-			});
-		expect(readFileSync(omitted.outputs.review, "utf8")).toContain(
+	test("a decline the verdict omits upholds the earlier finding again", () => {
+		const out = tallyOf(
+			{
+				...carried,
+				earlier: earlierOf("F1"),
+				held: [],
+				answers: [answer("correctness/F1", "declined", "the spec says so")],
+				verdict: verdict(),
+			},
+			ctx(),
+		) as Settled;
+		expect(out).toMatchObject({
+			outcome: "rejected",
+			reason: "1 upheld (1 declined): correctness/F1",
+			outputs: { fixable: true, owner: [] },
+		});
+		expect(readFileSync(out.outputs.review, "utf8")).toContain(
 			"  - Rejected: the consolidator ruled nothing on it",
 		);
-		expect(bare.outputs.upheld).toMatchObject([
-			{ why: "Decline rejected: no consolidator ruled on it" },
-		]);
+	});
+
+	test("a decline with no consolidator goes to the owner with its location, issue and reason, not upheld", () => {
+		const out = tallyOf(
+			{
+				...carried,
+				earlier: earlierOf("F1"),
+				held: [],
+				ruled: [],
+				answers: [answer("correctness/F1", "declined", "the spec says so")],
+			},
+			ctx(),
+		) as Settled;
+		const review = readFileSync(out.outputs.review, "utf8");
+		expect(review).toContain("## Needs the owner");
+		expect(review).not.toContain("## Declined");
+		expect(out.outputs.upheld).toEqual([]);
+		expect(out.outputs.fixable).toBe(false);
+		const [owed] = out.outputs.owner;
+		expect(out.outputs.owner).toHaveLength(1);
+		expect(owed?.finding).toBe("correctness/F1");
+		for (const part of ["a.ts:1", "breaks Reuse", "the spec says so"])
+			expect(owed?.needs).toContain(part);
 	});
 
 	test("a first-round verdict's classes all become new on original, and a revived persisting finding keeps no raises", () => {

@@ -460,23 +460,19 @@ type Decline = {
 	reason: string;
 };
 
-/** The declines `answers` holds, each with `rulings`' ruling on it, rejected when it has none. */
+/** The declines `answers` holds, each with `verdict`'s ruling on it, rejected when it has none; none without a `verdict`. */
 const declinesOf = (
 	answers: Answer[],
-	rulings?: ValueOf<typeof Verdict>["declines"],
+	verdict?: ValueOf<typeof Verdict>,
 ): Decline[] =>
-	answers
+	(verdict ? answers : [])
 		.filter((a) => a.answer === "declined")
 		.map((a) => {
-			const ruling = rulings?.find((d) => d.finding === a.finding);
+			const ruling = verdict?.declines.find((d) => d.finding === a.finding);
 			return {
 				finding: a.finding,
 				accepted: ruling?.accepted ?? false,
-				why:
-					ruling?.why ??
-					(rulings
-						? "the consolidator ruled nothing on it"
-						: "no consolidator ruled on it"),
+				why: ruling?.why ?? "the consolidator ruled nothing on it",
 				reason: a.why,
 			};
 		});
@@ -618,12 +614,26 @@ function reviewOf(
 	return file;
 }
 
-/** `owed`, then each of `answers` that is out-of-reach. */
-const ownerOf = (owed: Owed[], answers: Answer[]): Owed[] => [
+/** What the owner is asked on a decline no consolidator rules on: the finding of `f` and the fix seat's `reason`. */
+const unruledNeeds = (f: Held, reason: string) =>
+	`a ruling on the fix seat's decline of the finding at \`${f.where}\`: ${f.issue}. The fix seat's reason: ${reason}`;
+
+/** An answer with the `earlier` finding it names. */
+type Asked = { answer: Answer; finding: Held };
+
+/**
+ * `owed`, then each of `asked` that is out-of-reach and, when no consolidator sits (`ruled` is false), each that is a
+ * decline.
+ */
+const ownerOf = (owed: Owed[], asked: Asked[], ruled: boolean): Owed[] => [
 	...owed,
-	...answers
-		.filter((a) => a.answer === "out-of-reach")
-		.map((a) => ({ finding: a.finding, needs: a.why })),
+	...asked.flatMap(({ answer: a, finding: f }) => {
+		if (a.answer === "out-of-reach")
+			return [{ finding: a.finding, needs: a.why }];
+		return a.answer === "declined" && !ruled
+			? [{ finding: a.finding, needs: unruledNeeds(f, a.why) }]
+			: [];
+	}),
 ];
 
 /** Each criterion of `verdict` ruled not checked, by its id and evidence. */
@@ -735,14 +745,15 @@ function standingOf(
  *   upheld one, then each criterion it rules not met that no upheld finding it names in `shownBy` shows, a `review`
  *   rendered from it, the `verdict` itself and the criteria it rules not checked as `unchecked`, which never reject. A criterion's finding is the consolidator's, under its concert id in `round`.
  * - A finding is never dropped for its id: the consolidator alone rules on a decline and on a re-raise.
- * - Each finding `answers` has declined that the verdict rejects or rules nothing on, or that has no verdict, upholds
+ * - Each finding `answers` has declined that the verdict rejects or rules nothing on upholds
  *   the `earlier` finding under its earlier id; a held finding that `duplicates` names a duplicate of it is merged into it, so it counts once, when it is revived or a merge target.
  * - A verdict rules on each of `sightings` as on a held finding; without one, none stands.
  * - Given `ruled` with no ruling in it, every held finding stands, the `verdict` has no criteria and `unchecked` is empty.
  * - An answer whose `finding` is no id of `earlier` is ignored.
  * - Each finding is answered once, by the first answer `answers` gives it.
  * - A revived finding's `why` is the consolidator's reason for rejecting its decline.
- * - `owner` is `owed` and each finding `answers` gives out-of-reach, once. The `review` lists them under
+ * - `owner` is `owed`, each finding `answers` gives out-of-reach and, with no verdict, each it declines, once, the decline's
+ *   `needs` giving its location, issue and the fix seat's reason. The `review` lists them under
  *   `## Needs the owner`, and the declines it rules on under `## Declined`. A criterion an `owner` finding shows is not
  *   raised as the consolidator's own.
  * - `excused` is the `excused` given and each decline the verdict accepts, once. Seats are told not to raise or uphold
@@ -789,18 +800,19 @@ export function tallyOf(
 		verdict,
 		round,
 	);
-	const known = answers.filter(
-		(a, i) =>
-			previous.some((f) => f.id === a.finding) &&
-			answers.findIndex((o) => o.finding === a.finding) === i,
-	);
-	const declines = declinesOf(known, verdict?.declines);
+	const asked = answers.flatMap((answer, i) => {
+		const finding = previous.find((f) => f.id === answer.finding);
+		const first = answers.findIndex((o) => o.finding === answer.finding) === i;
+		return finding && first ? [{ answer, finding }] : [];
+	});
+	const known = asked.map((k) => k.answer);
+	const declines = declinesOf(known, verdict);
 	const revived = revivedOf(declines, previous);
 	const ruledOn = verdict ? [...held, ...candidatesOf(sightings)] : held;
 	const { stands, merged } = verdict
 		? standingOf(ruledOn, verdict, revived, round)
 		: { stands: [...revived, ...held], merged: [] };
-	const owner = ownerOf(owed, known);
+	const owner = ownerOf(owed, asked, verdict !== undefined);
 	const shows = new Set([
 		...stands.map((f) => f.id),
 		...owner.map((o) => o.finding),

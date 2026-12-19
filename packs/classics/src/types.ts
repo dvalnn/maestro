@@ -97,7 +97,7 @@ export const FixAnswer = Struct({
 /** A fix seat's answers, one per finding upheld. */
 export const FixAnswers = List(FixAnswer);
 
-/** A finding the fix seat could not act on, and what it needs, held for the owner. */
+/** A finding the fix seat could not act on, or declined with no consolidator to rule on it, and what it needs, held for the owner. */
 export const Owed = Struct({ finding: Text(), needs: Text() });
 
 /** A finding whose decline a consolidator accepted, and its why. */
@@ -203,7 +203,7 @@ export const Upheld = Json<
 
 /**
  * The ports a review settles to: the lane and the builder's session it carries, the findings upheld, `delivered`, how
- * many lenses delivered a review, `round`, the review's round, 1 for the first, `owner`, every finding a fix seat answered out-of-reach in this round or an earlier
+ * many lenses delivered a review, `round`, the review's round, 1 for the first, `owner`, every finding a fix seat answered out-of-reach, or declined with no consolidator to rule on it, in this round or an earlier
  * one, `excused`, every decline a consolidator accepted in this round or an earlier one, with its why, and
  * `fixable`, whether a fix round can still act: no lens delivered, or a finding is upheld.
  */
