@@ -1136,23 +1136,18 @@ function findingsRecord({ upheld }: Landed) {
 /** `text` as one code span: a backtick would end it, so it is swapped for a quote. */
 const code = (text: string) => `\`${oneLine(text).replaceAll("`", "'")}\``;
 
-const GUARDS_NAMED = 3;
-
 /** `singular` when `n` is 1, else `plural`. */
 const one = (n: number, singular: string, plural: string) =>
 	n === 1 ? singular : plural;
 
 /**
- * The visible line on the change's new or edited tests: how many fail on the base and pass here, how many new ones
- * do not load there, and the ones that pass on both and are new, which guard nothing, by name up to GUARDS_NAMED. None when the
- * check found no test to sort.
+ * The visible line on the change's new or edited tests: how many fail on the base and pass here, how many new ones do
+ * not load there, and how many new ones pass on both; the fold names them. None when the check found no test to sort.
  */
 function testsLine({ guards }: Landed) {
 	if (!guards) return [];
 	const { red, unloaded, green } = guards;
 	if (!red.length && !unloaded.length && !green.length) return [];
-	const named = green.slice(0, GUARDS_NAMED).map((t) => code(t.name));
-	const more = green.length - named.length;
 	const parts = [
 		red.length
 			? `${red.length} new or edited ${one(red.length, "test fails on the base and passes", "tests fail on the base and pass")} here.`
@@ -1160,7 +1155,7 @@ function testsLine({ guards }: Landed) {
 		unloaded.length &&
 			`${unloaded.length} ${one(unloaded.length, "does", "do")} not load on the base.`,
 		green.length &&
-			`${green.length} ${one(green.length, "passes", "pass")} on both: ${named.join(", ")}${more > 0 ? ` and ${more} more` : ""}.`,
+			`${green.length} new ${one(green.length, "test passes", "tests pass")} on both.`,
 	];
 	return [`**Tests:** ${parts.filter(Boolean).join(" ")}`, ""];
 }
@@ -1321,6 +1316,9 @@ function sectionsOf(pr: string) {
 	return sections.filter((section) => section.lines.length);
 }
 
+/** The line that opens the fold of the writer's sections past the cap. */
+const WRITER_FOLD = "<details><summary>More from the writer</summary>";
+
 /**
  * The writer's `pr` within VISIBLE_MAX visible lines: its `## ` sections in order while they fit, the first always, the
  * rest folded after them under "More from the writer". A body within the cap is unchanged.
@@ -1338,7 +1336,7 @@ function capped(pr: string) {
 	const trim = (sections: Section[]) =>
 		sections.map((s) => s.lines.join("\n").trimEnd());
 	const fold = [
-		"<details><summary>More from the writer</summary>",
+		WRITER_FOLD,
 		"",
 		...trim(rest.slice(over)).flatMap((section) => [section, ""]),
 		...FOLD_END,
@@ -1348,14 +1346,32 @@ function capped(pr: string) {
 		.trimEnd();
 }
 
-function dangerLine({ risk, result }: Landed, pr = "") {
-	// A writer's Merge line that calls the door one-way has said it: the plan's line shows only when they differ.
-	const door = /^\*\*Merge:\*\* one-way door/im.test(pr)
+/** A writer's Merge line, its door and blast radius grouped: up to the full stop that ends them, or the line's end. */
+const MERGE = /^(\*\*Merge:\*\*.*?)(?=\. |\.?$)/;
+
+/** The index of the Merge line among `lines` that shows: outside a fence and above the writer's fold; -1 when none. */
+function shownMerge(lines: readonly string[]) {
+	let fenced = false;
+	for (const [i, line] of lines.entries()) {
+		if (line === WRITER_FOLD) return -1;
+		const fence = line.trim().startsWith("```");
+		if (!fenced && !fence && MERGE.test(line)) return i;
+		fenced = fenced !== fence;
+	}
+	return -1;
+}
+
+/**
+ * The risk when the writer shows no `merge` line to carry it, then the planner's contract as the one-way door unless
+ * that line calls the door one-way: the plan's line shows only when they differ.
+ */
+function dangerLine({ risk, result }: Landed, merge?: string) {
+	const door = merge?.startsWith("**Merge:** one-way door")
 		? undefined
 		: result.contract;
 	return [
-		`**Risk:** ${risk}`,
-		...(door ? ["", `**One-way door:** ${oneLine(door)}`] : []),
+		...(merge === undefined ? [`**Risk:** ${risk}`, ""] : []),
+		...(door ? [`**One-way door:** ${oneLine(door)}`, ""] : []),
 	];
 }
 
@@ -1456,19 +1472,22 @@ function place(pr: string, evidence: ReadonlyMap<string, string>) {
 type Placed = ReturnType<typeof place>;
 
 /**
- * The writer's body, capped to VISIBLE_MAX lines and with its evidence placed, then the tests line unless the writer
- * placed it, the risk, the planner's contract as the one-way door unless the writer's Merge line says it, then the
- * folds: the tests, findings upheld, the plan, the review's agents and the spend under its total; the closing line last.
+ * The writer's body, capped to VISIBLE_MAX lines, its evidence placed and the risk on the Merge line it shows; then the
+ * tests line unless the writer placed it, `dangerLine`, then the folds: the tests, findings upheld, the plan, the review's agents and the spend under its total; the closing line last.
  */
 function writtenBody(landed: Landed, { text, placed }: Placed) {
 	const { spend } = landed;
 	const total = `${elapsed(sum(spend, (s) => s.elapsedMs))}, ${shorthand(tokenTotal(spend))} tokens`;
+	const lines = text.split("\n");
+	const at = shownMerge(lines);
+	const merge = lines[at];
+	if (merge !== undefined)
+		lines[at] = merge.replace(MERGE, `$1 · ${landed.risk} risk`);
 	return [
-		text,
+		lines.join("\n"),
 		"",
 		...(placed.has(TESTS_KEY) ? [] : testsLine(landed)),
-		...dangerLine(landed, landed.pr),
-		"",
+		...dangerLine(landed, merge),
 		...leftOver(landed, placed),
 		...proofRecord(landed),
 		...testsRecord(landed),

@@ -735,19 +735,31 @@ test("a PR body names the planner's contract as the one-way door", () => {
 		risk: "high",
 		result: { ...ready, contract: "the --json flag" },
 	} as const;
-	// A writer that calls the door one-way has said it; one that does not leaves the plan's line to say it.
-	expect(
-		pullBody({
-			...landed,
-			pr: "**Merge:** one-way door · cli. Scripts break.",
-		}),
-	).not.toContain("**One-way door:**");
-	expect(
-		pullBody({
-			...landed,
-			pr: "No one-way door here.\n\n**Merge:** two-way door · cli. Nothing.",
-		}),
-	).toContain("**One-way door:** the --json flag");
+	// A writer that calls the door one-way has said it; one that does not leaves the plan's line to say it. Either Merge
+	// line carries the risk after its blast radius, in place of the tick's Risk line.
+	const oneWay = pullBody({
+		...landed,
+		pr: "**Merge:** one-way door · cli. Scripts break.",
+	});
+	expect(oneWay).toStartWith(
+		"**Merge:** one-way door · cli · high risk. Scripts break.\n\n<details>",
+	);
+	const twoWay = pullBody({
+		...landed,
+		pr: "No one-way door here.\n\n**Merge:** two-way door · cli. Nothing.",
+	});
+	expect(twoWay).toContain(
+		"**Merge:** two-way door · cli · high risk. Nothing.\n\n**One-way door:** the --json flag",
+	);
+	// The Merge line that shows decides: not one inside a fence, and the radius may hold a full stop.
+	const fenced = pullBody({
+		...landed,
+		pr: "```md\n**Merge:** one-way door · <radius>. x\n```\n\n**Merge:** two-way door · docs/a.md. Nothing.",
+	});
+	expect(fenced).toContain("```md\n**Merge:** one-way door · <radius>. x\n```");
+	expect(fenced).toContain(
+		"**Merge:** two-way door · docs/a.md · high risk. Nothing.\n\n**One-way door:**",
+	);
 });
 
 test("a PR body from the writer keeps its sections up to 40 visible lines and folds the rest, then the risk, the spend folded, and closes last", () => {
@@ -787,6 +799,11 @@ test("a PR body from the writer keeps its sections up to 40 visible lines and fo
 	expect(pullBody({ ...landed, pr: section("A", 50) })).toStartWith(
 		`${section("A", 50)}\n\n**Risk:**`,
 	);
+	// A Merge line folded away leaves the risk on a line of its own, where it shows.
+	const merge = "## Shape\n\n**Merge:** two-way door · cli. Nothing.";
+	expect(
+		pullBody({ ...landed, pr: `${section("A", 50)}\n\n${merge}` }),
+	).toContain(`${merge}\n\n<br>\n\n</details>\n\n**Risk:** low`);
 	// Exactly 40 visible lines is within the cap.
 	const exact = `${section("A", 19)}\n\n${section("B", 19)}`;
 	expect(pullBody({ ...landed, pr: exact })).toStartWith(
@@ -860,14 +877,11 @@ test("a written PR body says which new or edited tests fail on the base, past th
 		green: ["g1", "g2", "g3", "g4", "g5"].map(t),
 	});
 	const line = (text: string) => /^\*\*Tests:\*\*.*$/m.exec(text)?.[0] ?? "";
-	// The counts and the first three green names, in the line between the writer's body and the risk line.
+	// The counts and no names, in the line between the writer's body and the risk line.
 	expect(line(all)).toMatch(/\b2 new or edited/);
 	expect(line(all)).toMatch(/\b2 do not load/);
-	expect(line(all)).toMatch(/\b5 pass on both/);
-	expect(line(all)).toMatch(/2 more/);
-	for (const named of ["g1", "g2", "g3"])
-		expect(line(all)).toContain(`\`${named}\``);
-	for (const hidden of ["g4", "g5", "r1", "u1"])
+	expect(line(all)).toMatch(/\b5 new tests pass on both\.$/);
+	for (const hidden of ["g1", "r1", "u1"])
 		expect(line(all)).not.toContain(hidden);
 	expect(all.indexOf("x\n")).toBeLessThan(all.indexOf("**Tests:**"));
 	expect(all.indexOf("**Tests:**")).toBeLessThan(all.indexOf("**Risk:**"));
@@ -889,7 +903,7 @@ test("a written PR body says which new or edited tests fail on the base, past th
 	);
 	expect(single).toContain("<summary>Tests: 1 fails on the base</summary>");
 	const greenOnly = line(body({ red: [], unloaded: [], green: [t("g1")] }));
-	expect(greenOnly).toContain("`g1`");
+	expect(greenOnly).toContain("1 new test passes on both.");
 	expect(greenOnly).not.toMatch(/\d+ new or edited/);
 	for (const none of [undefined, { red: [], unloaded: [], green: [] }])
 		expect(body(none)).not.toContain("Tests:");

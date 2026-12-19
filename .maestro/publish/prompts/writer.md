@@ -57,8 +57,8 @@ Specced:
 
 **Built:**
 
-**Before:** <the first part of Asked: what failed or was missing>
-**After:** <what now holds>
+**Before:** <one sentence: the first part of Asked, what failed or was missing>
+**After:** <one sentence: what now holds>
 
 <!-- evidence: P1 -->
 
@@ -91,10 +91,10 @@ Direct is the same, except **Asked** is the issue's ask. A hand brief with no re
 ## Verdict
 
 - **Built** answers each part of Asked, one outcome it names, its "so that" included. Each part is a pair under the one
-  `**Built:**` label: **Before:** what failed or was missing, **After:** what now holds, one short line each. Show it on
-  a line of its own after the pair. That is a placed marker, a test by file and case as pseudocode of its inputs and
-  outcome, or the code that meets it. List nothing the change kept or left alone, unless a part of Asked is that it
-  stays.
+  `**Built:**` label. **Before:** says what failed or was missing, and **After:** what now holds, in one sentence each.
+  Every pair has its evidence on a line of its own after it. That is a placed marker, a test by file and case as
+  pseudocode of its inputs and outcome, or the code that meets it. List nothing the change kept or left alone, unless a
+  part of Asked is that it stays.
 - Cite only runs that are attached. Never paste or describe terminal output a transcript holds: place it. A requirement
   has no test of its own by default: name a test only where one exists.
 - A part nothing measured keeps its pair. Its evidence is the line
