@@ -91,6 +91,14 @@ describe("fresh", () => {
 		expect(readFileSync(join(applied, "new.txt"), "utf8")).toBe("new\n");
 	});
 
+	test("a lane's change list gives paths as written", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		const lane = await lanes.fresh("main", "c1.build");
+		const path = "café\tcase.txt";
+		writeFileSync(join(lane.dir, path), "new\n");
+		expect(await lane.changes()).toEqual([path]);
+	});
+
 	test("standing says whether the working copy holds a commit, is held by it, or neither holds the other", async () => {
 		const target = toyTarget();
 		const lanes = openLanes({ target, root: tmp("root") });

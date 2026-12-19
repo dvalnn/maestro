@@ -240,11 +240,13 @@ export type SeatOptions<
 	reply?: P;
 	/** Names of `target.checks` the agent may run. */
 	checks?: string[];
+	/** Glob patterns, relative to the repository root, of the paths the agent may change; any path when absent. */
+	writes?: string[];
 };
 
 /**
  * What a call of a seat adds: the task and the lane, the session it continues, attachments, relays, outputs and typed
- * reply fields, and checks.
+ * reply fields, checks and write patterns.
  */
 export type SeatCall<
 	C extends Outputs,
@@ -266,6 +268,8 @@ export type SeatCall<
 	reply?: R;
 	/** Names of `target.checks` the agent may run, beside the seat's. */
 	checks?: string[];
+	/** Glob patterns of the paths the agent may change, beside the seat's. */
+	writes?: string[];
 };
 
 /** The names of `a` then those of `b` not in `a`, or nothing when there are none. */
@@ -277,7 +281,7 @@ function union(a: string[] = [], b: string[] = []): string[] | undefined {
 /**
  * Seat `name` (ADR 0013), as a function that emits a `repo.agent` node (see the host-repo README) per call: a coding
  * agent running the seat's profile on `task` in its lane. A call's outputs and reply fields add to the seat's, the call's winning on a
- * name, and its checks add to the seat's.
+ * name, and its checks and write patterns add to the seat's.
  */
 export function seat<
 	S extends Outputs = Record<never, never>,
@@ -299,6 +303,7 @@ export function seat<
 			out: callOut,
 			reply: callReply = {},
 			checks,
+			writes,
 			...common
 		} = call;
 		const out: Outputs = { ...standing.out, ...callOut };
@@ -351,6 +356,7 @@ export function seat<
 				verdict: standing.verdict,
 				encore: standing.encore,
 				checks: union(standing.checks, checks),
+				writes: union(standing.writes, writes),
 				...config,
 			}),
 		}) as Result<AgentOut<Omit<S, keyof C> & C, M, Omit<P, keyof R> & R>>;

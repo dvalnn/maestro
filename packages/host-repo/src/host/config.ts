@@ -171,6 +171,13 @@ const OUTBOX_FILE = {
 	pattern: "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
 };
 
+// A glob relative to the repository root: not empty, not absolute, no leading `./`, no `..` segment and no `\`, which
+// Bun's glob reads as an escape. Bun matches neither `./x` nor an escaped separator against a changed path.
+const WRITE_PATTERN = {
+	type: "string",
+	pattern: "^(?!/)(?!\\./)(?!(.*/)?\\.\\.(/|$))[^\\\\]+$",
+} as const;
+
 const CURRENT_AGENT_CONFIG = {
 	type: "object",
 	required: ["profile", "seat", "lane"],
@@ -182,6 +189,7 @@ const CURRENT_AGENT_CONFIG = {
 		verdict: { type: "boolean" },
 		encore: { type: "boolean" },
 		checks: { type: "array", items: NAME, uniqueItems: true },
+		writes: { type: "array", items: WRITE_PATTERN, uniqueItems: true },
 		attachments: {
 			type: "object",
 			propertyNames: { pattern: PORT_NAME },
@@ -313,6 +321,8 @@ export type AgentConfig = {
 	/** `false` starts the agent fresh in an encore, not continuing its counterpart's session. */
 	encore?: boolean;
 	checks?: string[];
+	/** Glob patterns, relative to the repository root, of the paths the agent may change; any path when absent or empty. */
+	writes?: string[];
 	attachments?: Record<string, Attachment>;
 	/** Values inlined in the task in this order, each at the input port of its name, with the schema of its type. */
 	relay?: { name: string; schema: JsonSchema }[];

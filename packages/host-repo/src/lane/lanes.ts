@@ -50,7 +50,7 @@ export interface Lane {
 	 * (it is an ancestor of `commit`), or `apart` when neither holds the other.
 	 */
 	standing(commit: string): Promise<Standing>;
-	/** The lane-relative files `seal` would record a change to, as git spells them. */
+	/** The lane-relative files `seal` would record a change to, as written: git never quotes them. */
 	changes(): Promise<string[]>;
 	/**
 	 * Records the working copy's content as the node instance's version. Ignored files are left out, and a nested
@@ -644,14 +644,14 @@ export function openLanes(options: LanesOptions): Lanes {
 		const staged = async () => {
 			await git([...wt, "add", "-A"], idx);
 			const tree = await value([...wt, "write-tree"], idx);
-			const changed = await lines(lg, [
+			const fields = await nulFields(lg, [
 				"diff-tree",
 				"-r",
 				"--no-renames",
 				head,
 				tree,
 			]);
-			return { tree, changed };
+			return { tree, changed: diffEntries(fields) };
 		};
 		return guarded<Lane>(
 			{
@@ -664,13 +664,12 @@ export function openLanes(options: LanesOptions): Lanes {
 					if (await isAncestor(commit, current)) return "holds";
 					return (await isAncestor(current, commit)) ? "held" : "apart";
 				},
-				changes: async () =>
-					(await staged()).changed.map((l) => l.slice(l.indexOf("\t") + 1)),
+				changes: async () => (await staged()).changed.map((e) => e.path),
 				async seal() {
 					const { tree, changed } = await staged();
 					const nested = changed
-						.filter((l) => l.split(" ")[1] === "160000")
-						.map((l) => l.split("\t")[1]);
+						.filter((e) => e.mode === GITLINK)
+						.map((e) => e.path);
 					if (nested.length)
 						throw new Error(
 							`${at}: nested repository at ${nested.join(", ")}; its files cannot be sealed. Remove its .git directory`,
@@ -855,14 +854,22 @@ type LaneGit = {
 	at: Version;
 };
 
-const lines = async (l: LaneGit, args: string[], stdin?: string) =>
-	(await value([...l.wt, ...args], l.idx, stdin)).split("\n").filter(Boolean);
-
 /** Paths as written: `-z` output is never quoted. */
 const nulFields = async (l: LaneGit, args: string[], stdin?: string) =>
 	(await git([...l.wt, ...args, "-z"], l.idx, stdin))
 		.split("\0")
 		.filter(Boolean);
+
+const GITLINK = "160000";
+
+/**
+ * The entries of `-z` `diff-tree --no-renames` output, which gives each as a `:<old mode> <new mode> <old sha> <new sha>
+ * <status>` field, then its path.
+ */
+const diffEntries = (fields: string[]) =>
+	fields.flatMap((f, i) =>
+		i % 2 ? [] : [{ mode: f.split(" ")[1], path: fields[i + 1] ?? "" }],
+	);
 
 /**
  * The files a patch touches, a rename giving both names.

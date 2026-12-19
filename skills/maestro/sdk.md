@@ -72,6 +72,8 @@ A code node that settles `failed` keeps its scratch directory, its log saying `s
 - `encore: false`: its agents start fresh in an encore.
 - `out`: declared outputs. `reply`: typed reply fields every call gives. `checks`: names from `target.checks` the agent
   may run with its `check <name>` command.
+- `writes`: glob patterns relative to the repository root, such as `tests/**`, of the paths the agent may change. A
+  change outside them fails the agent and seals no version.
 
 A call takes `task`, `lane` and the common options, and may add:
 
@@ -82,7 +84,7 @@ A call takes `task`, `lane` and the common options, and may add:
   any other typed value as YAML.
 - `relay` and `attachments` take Refs, never a param itself. A file param goes through a code node that reads it with
   `ctx.path` and returns its text; any other plain value through `literal(value, type)`.
-- outputs and checks.
+- outputs, checks and `writes`, each added to the seat's.
 - `reply`: `{ name: type }`, typed fields of the agent's envelope beside `report`. Each is an output of its type, which
   the host validates, correcting the agent, at most twice, when it is off the type. Structured data goes here, Markdown
   and large files in outbox files. A name is none of `report`, `blocked`, `outcome`, the status ports `ok` and `reason`,

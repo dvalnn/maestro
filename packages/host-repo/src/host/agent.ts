@@ -93,7 +93,13 @@ import {
 	replyKind,
 } from "./frame";
 import { artifactInput, textInput } from "./inputs";
-import { lanePorts, readOnlyBinds, versionAt, withLane } from "./lane-input";
+import {
+	changeList,
+	lanePorts,
+	readOnlyBinds,
+	versionAt,
+	withLane,
+} from "./lane-input";
 import { type Live, liveInstances } from "./live";
 import {
 	keepLatest,
@@ -636,24 +642,44 @@ const runtimeOf = ({ harness, model, thinking }: Runtime) => ({
 	thinking,
 });
 
+/** The version a lane sealed, absent for a lane the agent reads, or why it refused to seal. */
+type Sealed = { version?: string } | { refused: string };
+
+/**
+ * Seals `lane` when every changed path matches a pattern of `writes`, or with no `writes`; else seals nothing and names
+ * the paths outside them, as many as `changeList` lists.
+ */
+async function sealWithin(lane: Lane, writes: string[] = []): Promise<Sealed> {
+	const globs = writes.map((pattern) => new Bun.Glob(pattern));
+	const outside = globs.length
+		? (await lane.changes()).filter((path) => !globs.some((g) => g.match(path)))
+		: [];
+	if (!outside.length) return { version: await lane.seal() };
+	return {
+		refused: `changed paths outside its write scope ${writes.join(", ")}: ${changeList(outside)}. Widen the seat's or the call's \`writes\`, or tell the agent to leave those paths alone`,
+	};
+}
+
+/** What every result of an instance's run holds in its enrichment: its session, runtime and profile. */
+const ranOf = ({ profile, fallback }: Staging, session: Session) => ({
+	session: session.id,
+	sessionDir: session.dir,
+	...runtimeOf(profile.fields.runtime),
+	profile,
+	...(fallback !== undefined && { encoreFresh: fallback }),
+});
+
 /**
  * The node result of `turns`, its enrichment holding the report once there is one. Once the agent gave an envelope that
- * is not blocked, and readable outputs, `seal` seals its lane.
+ * is not blocked, and readable outputs, `seal` seals its lane; it fails when `seal` refuses.
  */
 async function settle(
 	staging: Staging,
 	turns: Turns,
-	seal: () => Promise<string | undefined>,
+	seal: () => Promise<Sealed>,
 ): Promise<HostNodeResult> {
-	const { profile, fallback } = staging;
 	const { metrics, session } = turns;
-	const ran = {
-		session: session.id,
-		sessionDir: session.dir,
-		...runtimeOf(profile.fields.runtime),
-		profile,
-		...(fallback !== undefined && { encoreFresh: fallback }),
-	};
+	const ran = ranOf(staging, session);
 	if ("failure" in turns)
 		return {
 			outcome: "failed",
@@ -681,7 +707,10 @@ async function settle(
 	const { fields } = turns.envelope;
 	if (Object.keys(fields).length > 0)
 		writeFileSync(join(staging.staged, "outputs.yaml"), yamlOf(fields));
-	const version = await seal();
+	const sealed = await seal();
+	if ("refused" in sealed)
+		return { outcome: "failed", reason: sealed.refused, metrics, enrichment };
+	const { version } = sealed;
 	const outputs = {
 		report,
 		staged: staging.staged,
@@ -857,7 +886,7 @@ function sessionOf(
 	};
 }
 
-/** What the frame tells an agent of `config` running `profile` about its run: its checks `named`. */
+/** What the frame tells an agent of `config` running `profile` about its run: its checks `named` and its write scope. */
 function toldOf(
 	config: AgentConfig,
 	profile: Unsettled,
@@ -868,6 +897,7 @@ function toldOf(
 	return {
 		lane: config.lane.mode === "read" ? "read" : "write",
 		checks: named.map(([name, spec]) => [name, spec.hint]),
+		writes: config.writes,
 		out: Object.values(config.out ?? {}),
 		kind: replyKind(config.verdict, config.reply, sightings),
 		sessions:
@@ -1095,7 +1125,7 @@ async function execute(
 			keptLatest(turns.session);
 			const settled = withEnvironment(
 				await settle(staging, turns, async () =>
-					read ? undefined : lane.seal(),
+					read ? {} : sealWithin(lane, config.writes),
 				),
 				harness.environment,
 				observed,

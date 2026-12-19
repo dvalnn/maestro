@@ -22,7 +22,7 @@ import type { TargetStore } from "./store";
 export const baseOf = (setup: RepoSetup, base?: string) =>
 	base ?? setup.target?.base ?? DEFAULT_BASE;
 
-/** How many changed files a refused `target.prepare` names. */
+/** How many changed files a refusal names. */
 const LISTED_CHANGES = 10;
 const PREPARE = "target.prepare";
 
@@ -78,7 +78,7 @@ type InstanceRun = {
 };
 
 /** The changed files `files` as a refusal names them, up to `LISTED_CHANGES`. */
-function changeList(files: string[]): string {
+export function changeList(files: string[]): string {
 	const more = files.length - LISTED_CHANGES;
 	const named = files.slice(0, LISTED_CHANGES).join(", ");
 	return more > 0 ? `${named} and ${more} more` : named;

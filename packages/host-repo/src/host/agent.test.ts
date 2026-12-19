@@ -772,6 +772,145 @@ describe("agent probe", () => {
 	});
 });
 
+const patchesOf = (dir: unknown) =>
+	readdirSync(String(dir))
+		.filter((f) => f.endsWith(".patch"))
+		.map((f) => readFileSync(join(String(dir), f), "utf8"))
+		.join("");
+
+describe("agent write scope", () => {
+	// Scope is checked at pre-flight and does not change the declared ports.
+	const scoped = (
+		ir: ReturnType<typeof irOf>,
+		id: string,
+		config: { writes: string[]; verdict?: boolean },
+	) => ({
+		...ir,
+		nodes: ir.nodes.map((node) =>
+			node.id === id && "config" in node
+				? { ...node, config: { ...node.config, ...config } }
+				: node,
+		),
+	});
+
+	test.each([
+		["an ok reply", false, OK],
+		["a rejected verdict", true, reply({ outcome: "rejected", report: DONE })],
+	] as const)(
+		"out-of-scope changes prevent sealing after %s and stay in a partial",
+		async (_, verdict, finalReply) => {
+			const target = toyTarget({
+				"src/a.ts": "original\n",
+				"src/deleted.ts": "deleted\n",
+				"src/moved-in.ts": "move in\n",
+				"tests/moved-out.ts": "move out\n",
+			});
+			const config = configOf(target);
+			const { host } = stubHost(() => [
+				{ write: "src/a.ts", content: "outside\n" },
+				{ write: "src/new.ts", content: "untracked\n" },
+				{ write: "tests/new.ts", content: "inside\n" },
+				{
+					sh: "rm /lane/src/deleted.ts && mv /lane/src/moved-in.ts /lane/tests/ && mv /lane/tests/moved-out.ts /lane/src/",
+				},
+				finalReply,
+			]);
+			const run = performed(
+				host,
+				scoped(lone(host), "x", { verdict, writes: ["tests/**"] }),
+				config,
+			);
+			await expect(run).resolves.toMatchObject({
+				result: {
+					outcome: "failed",
+					reason: carrying(
+						"src/a.ts",
+						"src/deleted.ts",
+						"src/moved-in.ts",
+						"src/moved-out.ts",
+						"src/new.ts",
+					),
+				},
+			});
+			const { id, instances } = await run;
+			expect(instances[0]?.outputs?.lane).toBeUndefined();
+			await expect(changed(config, target, `${id}.x`)).rejects.toThrow();
+			const partialDir = instances[0]?.enrichment?.partial;
+			expect(partialDir).toEqual(expect.any(String));
+			const partial = patchesOf(partialDir);
+			expect(partial).toContain("+outside");
+			expect(partial).toContain("+inside");
+		},
+	);
+
+	test("an agent is told its write patterns and seals permitted changes without ignored files", async () => {
+		const path = "tests/café\tcase.ts";
+		const target = toyTarget({
+			[path]: "original\n",
+			".gitignore": "scratch/\n",
+		});
+		const config = configOf(target);
+		let instructions = "";
+		const { host } = stubHost((request) => {
+			instructions = readFileSync(request.instructions ?? "", "utf8");
+			return [
+				{ write: path, content: "permitted edit\n" },
+				{ write: "scratch/ignored", content: "ignored edit\n" },
+				OK,
+			];
+		});
+		const run = performed(
+			host,
+			scoped(lone(host), "x", { writes: ["tests/**", "docs/*.md"] }),
+			config,
+		);
+		await expect(run).resolves.toMatchObject({ result: { outcome: "ok" } });
+		const { id } = await run;
+		const patch = await changed(config, target, `${id}.x`);
+		expect(patch).toContain("+permitted edit");
+		expect(patch).not.toContain("+ignored edit");
+		expect(instructions).toContain("tests/**");
+		expect(instructions).toContain("docs/*.md");
+	});
+
+	test("a write scope does not check or seal changes on a read lane", async () => {
+		const { host } = stubHost((request) =>
+			request.instance === "look"
+				? [{ write: "a.txt", content: "read lane draft\n" }, OK]
+				: [OK],
+		);
+		const ir = irOf(
+			host,
+			[
+				{
+					id: "build",
+					kind: "agent",
+					config: agentOn(fresh),
+					literals: { prompt: "go" },
+				},
+				{
+					id: "look",
+					kind: "agent",
+					config: agentOn({ mode: "read" }),
+					literals: { prompt: "look" },
+					lane: "build",
+				},
+			],
+			"look",
+		);
+		const target = toyTarget();
+		const config = configOf(target);
+		const run = performed(
+			host,
+			scoped(ir, "look", { writes: ["tests/**"] }),
+			config,
+		);
+		await expect(run).resolves.toMatchObject({ result: { outcome: "ok" } });
+		const { id } = await run;
+		await expect(changed(config, target, `${id}.look`)).rejects.toThrow();
+	});
+});
+
 describe("agent partial work", () => {
 	const edit = (content: string): StubStep => ({
 		write: "a.txt",
@@ -791,12 +930,6 @@ describe("agent partial work", () => {
 
 	const partialOf = (instances: { enrichment?: Record<string, unknown> }[]) =>
 		instances[0]?.enrichment?.partial;
-
-	const patchesOf = (dir: unknown) =>
-		readdirSync(String(dir))
-			.filter((f) => f.endsWith(".patch"))
-			.map((f) => readFileSync(join(String(dir), f), "utf8"))
-			.join("");
 
 	test.each([
 		["a harness failure", [edit("lost\n"), fault(false)]],

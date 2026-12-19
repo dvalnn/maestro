@@ -21,7 +21,8 @@ An agent node takes a `task` (text staged by the host, with no argument-length l
 (`fresh`, `fork`, `extend` or `read`, see Lanes), typed outputs (a JSON file with a schema, or Markdown), `reply` fields
 (see Envelope), `relay` values (each inlined in the task under `## <name>`), `attachments` (each with a required `hint`,
 mounted read-only at `/in/<name>`[^mount]), the checks it may run, and optionally a `session` to continue (see
-Sessions), `verdict` and `encore: false`. The seat call's options are in the TSDoc of `@maestro/host-repo-sdk`.
+Sessions), `verdict` and `encore: false`. Its `writes` limits the paths it may change (see Write scope). The seat call's
+options are in the TSDoc of `@maestro/host-repo-sdk`.
 
 [^mount]:
     A file mounts at `/in/<name>.<ext>`, `<ext>` its source's extension (a name has no dot); a source without one and a
@@ -122,6 +123,7 @@ The staged system-prompt file holds the profile's instructions, when it has any,
 | Section           | Says                                                        |
 | ----------------- | ----------------------------------------------------------- |
 | `## Working copy` | the lane's write state, what git allows, the shell[^wc]     |
+| `## Write scope`  | each `writes` pattern, on a lane the agent changes          |
 | `## Checks`       | each check as `check <name>` with its `hint`[^frame-checks] |
 | `## Context`      | only under a `handoff` policy[^frame-context]               |
 | `## Reply`        | the output contract, each JSON schema pretty-printed        |
@@ -216,6 +218,19 @@ It runs the check in `/lane` under the check's timeout, sets the check's `env` i
 fresh `MAESTRO_CHECK_OUTPUT` discarded with the run, prints the tail of the output and ends by the exit table above.
 Pre-flight refuses an agent given a check with no `hint`. The agent's sandbox gets the checks' binds, which bind paths
 cannot scope to one command.
+
+### Write scope
+
+An agent's `writes` is a list of glob patterns relative to the repository root, such as `tests/**`, matched with Bun's
+glob. A seat's and a call's lists are unioned, and an empty union means no scope. Pre-flight refuses an entry that is
+empty, absolute, starts with `./`, holds a `..` segment or holds a `\`, naming its position in `writes`. Bun's glob
+matches no changed path against a leading `./`, and reads a `\` as an escape.
+
+An agent with a scope may seal a lane it does not `read`. Before it does, the host matches each changed path against the
+patterns. It matches an added, modified, deleted or untracked file by its path as written, and a renamed file by both
+paths. A path that matches none fails the agent with a reason naming the first ten such paths and how many more. No
+version is sealed, and the changes stay as a partial (see Partials). A file the repository ignores is never sealed, so
+the scope does not check it.
 
 ## Context policy
 
@@ -353,7 +368,8 @@ keeps its output. An extend of a version whose working copy is gone checks the v
 An agent that fails, is blocked or is cancelled after changing a lane it does not `read` first keeps those changes as a
 changeset directory (no message) under `partials/` in the target's store, named as `partial` in its enrichment. It is no
 lane version, so a re-run starts from its input; a later failed run replaces it, and
-`maestro cs show|apply --node <instance> --partial` reads it for manual recovery.
+`maestro cs show|apply --node <instance> --partial` reads it for manual recovery. An agent that changes a path outside
+its write scope fails, so it keeps a partial too.
 
 ### Lane refs
 

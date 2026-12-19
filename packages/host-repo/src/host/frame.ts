@@ -208,6 +208,8 @@ export type Run = {
 	lane?: "write" | "read";
 	/** The checks it may run, by name, each with its hint. */
 	checks: [name: string, hint: string][];
+	/** The glob patterns of the paths it may change; any path when absent or empty. */
+	writes?: string[];
 	/** The files it writes in the outbox. */
 	out: Output[];
 	kind: ReplyKind;
@@ -239,6 +241,15 @@ const workingCopy = (lane: Run["lane"]) =>
 		SHELL,
 	]);
 
+const WRITES =
+	"Change only paths that match one of these patterns, relative to the repository root. A change to any other path fails your run and records no version, so restore such a file before you finish.";
+
+function writeScope({ writes = [], lane }: Run) {
+	if (lane !== "write" || !writes.length) return [];
+	const lines = writes.map((pattern) => `- \`${pattern}\``);
+	return section("Write scope", [[WRITES, ...lines].join("\n")]);
+}
+
 function checks({ checks, lane }: Run) {
 	if (!checks.length) return [];
 	const lead = lane === "write" ? `${CHECKS} ${VERIFY}` : CHECKS;
@@ -268,12 +279,13 @@ export function reply({ out, kind }: Run): string[] {
 
 /**
  * The host's frame of an agent's run, appended to its profile's instructions: `# Your run`, then its working copy,
- * checks, context and reply, each section left out when it has nothing to say.
+ * write scope, checks, context and reply, each section left out when it has nothing to say.
  */
 export const frame = (run: Run): string =>
 	[
 		"# Your run",
 		...workingCopy(run.lane),
+		...writeScope(run),
 		...checks(run),
 		...contextSection(run),
 		...reply(run),

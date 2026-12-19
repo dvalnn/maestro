@@ -120,11 +120,10 @@ Priority: **Must** required; **Should** wanted, may slip; **May** optional.
 - **HOST-14 (Must).** An apply node applies one changeset to a lane, three-way by default or clean only; a conflict is
   rejected and leaves a version for an agent to resolve.
 - **HOST-15 (Should).** An agent can run the target's named checks it names, through the `check` command in its sandbox.
-
-> > > > > > > conflict 1 of 1 ends
-
 - **HOST-16 (Must).** A target can name `prepare` and `sparse`, both applied to every working copy the host checks out
   from a commit.
+- **HOST-17 (Should).** An agent's `writes` patterns limit the paths it may change. A change outside them fails the
+  agent and seals no version ([Write scope](../packages/host-repo/README.md#write-scope)).
 
 ### CLI (CLI)
 

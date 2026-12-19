@@ -80,6 +80,41 @@ const scoped = (host: Host) =>
 	);
 
 describe("compose", () => {
+	test.each(["", "/tests/**", "tests/../src/**", "./tests/**", "tests\\**"])(
+		"pre-flight refuses write pattern %j and names its position",
+		(pattern) => checkWritePattern(pattern),
+	);
+
+	async function checkWritePattern(pattern: string) {
+		const { host } = stubHost(() => [OK]);
+		const agent = agentOn(fresh);
+		const ir = irOf(
+			host,
+			[{ id: "a", kind: "agent", config: agent, literals: { prompt: "go" } }],
+			"a",
+		);
+		const composed = await compose({
+			ir: {
+				...ir,
+				nodes: ir.nodes.map((node) => ({
+					...node,
+					config: { ...agent, writes: ["tests/**", pattern] },
+				})),
+			},
+			config: configOf(toyTarget()),
+			roots: ROOTS,
+			core: CORE_CONFIG,
+			packs: {},
+			hosts: [host],
+			loadCode: noCode,
+			caps: {},
+		});
+		expect(composed.ok).toBe(false);
+		expect(composed.ok ? [] : composed.diagnostics).toContainEqual(
+			expect.objectContaining({ node: "a", message: carrying("'writes.1'") }),
+		);
+	}
+
 	test("a double extension and a session crossing harnesses are HOST errors, with no harness run", async () => {
 		const target = toyTarget();
 		const { host, requests } = stubHost(() => [OK]);

@@ -66,6 +66,7 @@ test("a read-lane frame keeps a draft in the working copy and omits the verify l
 	const text = frame({
 		lane: "read",
 		checks: [["all", "every test"]],
+		writes: ["tests/**"],
 		out: [{ file: "findings.md", format: "markdown" }],
 		kind: VERDICT,
 	});

@@ -706,6 +706,26 @@ describe("seat", () => {
 	});
 	const critic = seat("critic", { profile: "acme/critic", encore: false });
 
+	test("a call adds its write patterns to the seat's scope", () => {
+		const standing = { profile: "builder", writes: ["tests/**"] };
+		const builder = seat("builder", standing);
+		const calls = composition("scoped", { examples: [{}] }, () => {
+			const call = {
+				label: "scoped",
+				task: "build",
+				lane: fresh(),
+				writes: ["docs/**"],
+			};
+			return builder(call).out.lane;
+		});
+		const node = nodeOf(buildIr(calls), "scoped");
+		const writes = node && "config" in node ? node.config?.writes : undefined;
+		expect(Array.isArray(writes) ? [...writes].sort() : writes).toEqual([
+			"docs/**",
+			"tests/**",
+		]);
+	});
+
 	test("calls emit agents running the seat's own profile, or the one it names, with its outputs and checks added to", async () => {
 		const calls = composition("calls", { examples: [{}] }, () => {
 			const first = reviewer({ label: "first", task: "look", lane: fresh() });
