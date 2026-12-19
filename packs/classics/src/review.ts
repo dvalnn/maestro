@@ -173,7 +173,11 @@ export const panel = composition(
 					type: "object",
 					additionalProperties: { type: "string" },
 				},
-				{ default: ROLES },
+				{
+					default: ROLES,
+					description:
+						"The lenses to rule through, by name: a map of lens name to task text, as panel_review's but named by task text, not by lens name",
+				},
 			),
 			checklists: Json<Record<string, string>>(
 				{
@@ -186,10 +190,25 @@ export const panel = composition(
 						"The checklist each lens rules on, by lens name: its task is its role, then this, then the closing instructions; a name that is no lens is ignored",
 				},
 			),
-			skeptics: Bool({ default: true }),
-			consolidate: Bool({ default: true }),
-			grounds: Text({ default: "" }),
-			checks: List(Text(), { default: [] }),
+			skeptics: Bool({
+				default: true,
+				description:
+					"A skeptic rules on each lens's findings; false leaves the consolidator to rule on all of them unverified",
+			}),
+			consolidate: Bool({
+				default: true,
+				description:
+					"A consolidator rules on the held findings; false needs a session",
+			}),
+			grounds: Text({
+				default: "",
+				description:
+					"The rules a finding must cite, held by the skeptics and the consolidator",
+			}),
+			checks: List(Text(), {
+				default: [],
+				description: "The target checks the lenses may run, by name",
+			}),
 			gated,
 		},
 	},

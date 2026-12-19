@@ -56,26 +56,21 @@ lists them; every other flag is in `maestro <verb> --help`.
 `--out`.
 
 - `<c>` is `<pack>.<composition>`, a `.ts` or `.js` composition file, or a `.json` IR file.
-- `maestro compose --concert <id> [--plan|--graph|--json]` shows the plan a concert was performed from, under its
-  recorded config, from any folder.
-- Params are kebab-case flags: `maxRepairs` is `--max-repairs <value>`; a boolean is `--strict` or `--no-strict`. A
-  param with no flag takes its value from config (a pack's only), then its default.
-- Compose alone falls back on the composition's first example set for params no flag or config gives (an optional one
-  only when no optional param is given), so it composes with no flags. Perform never does, and refuses a missing
-  required param with `CFG.required`.
+- Params are kebab-case flags: `maxRepairs` is `--max-repairs <value>`; a boolean is `--strict` or `--no-strict`.
+- Compose alone falls back on the composition's first example set for params no flag or config gives, so it composes
+  with no flags. Perform never does, and refuses a missing required param with `CFG.required`.
 - Output: `<name>: <count> node instances, <count> repo.agent`, with `up to` where a group or loop bounds it.
   Diagnostics go to stderr as `<code>: <message>`, then the hint, which is the fix.
 - `--plan` adds every node with its kind and count, and each agent's node, seat, profile, harness, model and thinking;
-  `--json` carries the same as `agents`. `--graph` prints a Mermaid flowchart.
-- `--out plan.json` saves the IR, a bare file's code beside it as `plan.bundle.js`. `maestro perform plan.json` performs
-  exactly that IR, taking no param flags.
+  `--json` carries the same as `agents`.
+- `--out plan.json` saves the IR; `maestro perform plan.json` performs exactly that IR, taking no param flags.
+  `maestro compose --concert <id>` shows the plan a concert was performed from.
 
 ## Perform
 
 `maestro perform <c> [param flags] [--tour <slug>] [--title <text>]` pre-flights, then performs the plan as a concert. A
 perform that refuses prints why and exits non-zero.
 
-- SIGINT or SIGTERM cancels the concert, which settles `failed`.
 - Stderr: `concert <id>` once it starts; when it settles, a `concert <short id>  <outcome>  <elapsed>` row, then
   `at <instance>` and `reason <reason>` when not `ok`.
 - Stdout, piped: one `<port>  <value>` line per result output. A scalar prints as is, any other value as compact JSON,
@@ -83,8 +78,7 @@ perform that refuses prints why and exits non-zero.
   `lane`; a `failed` one shows none.
 - `--json`: `{ id, status, resultNode, resultExpansion, reason, outputs, metrics, tokens, artifacts }`. `artifacts` is
   the concert's artifact directory; an artifact output is `{ path, contentHash, producer }`, `path` relative to it.
-- `--tour <slug>` (else `MAESTRO_TOUR`) puts the concert on a tour: dot-separated segments of lower-case words joined by
-  hyphens, such as `epic.story`, at most 64 characters. `--title <text>` labels it in `ls`.
+- `--tour <slug>` (else `MAESTRO_TOUR`) puts the concert on a tour, `--title <text>` labels it in `ls`.
 
 ## Follow
 
@@ -92,13 +86,6 @@ An `<id>` is a concert's full id, its short id (8 letters from `k` to `z`, as `l
 other concert's starts with.
 
 - `maestro wait <id> --timeout <duration>` prints what `perform` prints once the concert settles and exits with its
-  code. On the timeout it exits 124. At an approval hold it exits 4 at once, with `approvals` in `--json`. A duration is
-  a whole number and one unit: `500ms`, `90s`, `15m`, `12h`, `7d`.
-- `maestro approval` lists the open approval requests of every concert. `maestro approval <id> ok` or
-  `maestro approval <id> reject "<reason>"` rules on the one the concert holds at; `--instance <name>` picks one of
-  several. A refused ruling exits 1 and says why.
-- `maestro ls` lists concerts, newest first; `ls --help` lists its filters, such as `--status running` and `--tour`, and
-  `--all` lists every match instead of the newest 20.
+  code: 124 on the timeout, 4 at an approval hold, with `approvals` in `--json`.
 - `maestro watch <id>` piped prints JSON Lines, one per instance state change, ending with a `{"type":"concert",...}`
-  line holding `wait --json`'s document. `--events` gives one line per event; `--events --instance <id>` keeps one
-  instance's, or everything under a group or scope. It takes no timeout: bound it as `timeout 90s maestro watch <id>`.
+  line holding `wait --json`'s document. It takes no timeout: bound it as `timeout 90s maestro watch <id>`.

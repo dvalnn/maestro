@@ -25,7 +25,7 @@ import {
 } from "./transitions";
 
 export type { Proposal };
-/** How many red slices a ticket spends before it goes to `needs-info` (factory.md, Rules, Build: Attempts). */
+/** How many red slices a ticket spends before it goes to `needs-info`. */
 export const ATTEMPTS = 2;
 
 /** A decision or exclusion of a spec: `lead` titles it, each of `points` holds one fact. */

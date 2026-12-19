@@ -141,7 +141,7 @@ config (for a composition's own tunables)
 [Home](docs/architecture.md#9-workers-and-code-nodes) _Avoid_: script, step
 
 **Pack**: A package of compositions, prompts, schemas, code nodes and params for one domain.
-[Home](docs/architecture.md#13-packs) _Avoid_: plugin
+[Home](docs/architecture.md#11-packs) _Avoid_: plugin
 
 ### Graph
 
@@ -222,7 +222,8 @@ host.
 **Host setup**: What the engine gives a host in its hooks: its config namespaces' values and its own store under the
 data root.
 
-**Operator**: A person or a conductor who composes and performs through the CLI. [Home](docs/requirements.md#actors)
+**Operator**: A person or a conductor who composes and performs through the CLI.
+[Home](docs/architecture.md#2-system-context)
 
 **Conductor**: An agent session that drives the CLI as the operator. [Home](docs/architecture.md#2-system-context)
 
@@ -256,7 +257,8 @@ config may rebind it. [Home](docs/sdk-spec.md#repo-host-sdk)
 **Seat call**: A composition's use of a seat, giving one agent node its task, lane, attachments, relays, declared
 outputs and reply fields. [Home](docs/sdk-spec.md#repo-host-sdk)
 
-**Work agent**: An agent that does the work: it finishes `ok` or is blocked, and never rejects.
+**Work agent**: An agent that does the work, as against a verdict agent.
+[Home](docs/adr/0012-blocked-agents-fail-and-only-verdict-agents-reject.md)
 
 **Verdict agent**: An agent that rules on work, marked `verdict` on its node: `ok`, `rejected`, or blocked.
 
@@ -282,8 +284,8 @@ node.
 **Checklist**: The items an agent must rule on one by one, written into its task by the composition: each item met, or
 broken with where. _Avoid_: skill, which names a harness's own agent-picked guidance
 
-**Attachment**: A named artifact an agent reads, mounted read-only and listed in its task with its `hint`, type and
-size; the agent must read it. [Home](packages/host-repo/README.md#staging) _Avoid_: ref
+**Attachment**: A named artifact an agent reads, mounted read-only and listed in its task.
+[Home](packages/host-repo/README.md#staging) _Avoid_: ref
 
 **Sighting**: A defect or smell in the target outside the task's scope, listed in an agent's report with where it is and
 what it breaches, for a masterclass to cluster and raise. Unlike an Obstacle, it did not slow the agent.

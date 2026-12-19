@@ -10,6 +10,7 @@ performed.
    - `claude`: `CLAUDE_CODE_OAUTH_TOKEN`, made by `claude setup-token`, in the environment or as a line of
      `$XDG_CONFIG_HOME/maestro/.env` (default `~/.config/maestro/.env`).
    - `pi`: logged in by running `pi` once; its config in `~/.pi/agent`.
+   - `agy` (Antigravity): logged in with `DBUS_SESSION_BUS_ADDRESS=disabled: agy`, so its token is a file.
 
    A setup whose profiles are all stub needs no harness. Done when each command answers.
 

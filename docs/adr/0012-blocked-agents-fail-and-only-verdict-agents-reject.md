@@ -20,9 +20,9 @@ The rule is:
 - **Unfinished work is never passed on.** A failed agent's changes are kept for manual recovery as a partial changeset,
   outside the lane chain, which `maestro cs show|apply --node <id> --partial` reads; no node, retry or resume takes it
   as a lane.
-- **A verdict agent gives exactly one of a verdict and blocked.** An envelope with both or neither, or a work agent's
-  with an `outcome`, gets the usual correction turn.
-- **The contract states only the fields of the agent's kind**, and the bar for blocked in the same words for both.
+- **A verdict agent gives exactly one of a verdict and blocked, and the contract states only the fields of the agent's
+  kind**: the envelope table and its correction turns are in the
+  [host-repo README](../../packages/host-repo/README.md#envelope).
 
 ## Considered options
 

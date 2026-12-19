@@ -38,9 +38,6 @@ How to read what a concert left: its instances, their outputs and artifacts, and
   are several; `maestro art show <id> <instance> <file>` prints one, so it pipes. A file is its artifact's basename plus
   any inner path, such as `staged/prompt.md`. `--path` prints paths instead. An instance with no artifacts exits 1.
 
-`art` and `watch --instance` take an instance as `ls <id>` prints it, or a unique ending of whole segments, such as
-`repair` for `loop[0]/repair`. An ambiguous ending is a usage error listing the matches.
-
 ## Lane refs
 
 A lane version is written `<concert id>.<node instance>`, such as `01a15170-e9ec-7089-81d3-c7af21271198.test`; a

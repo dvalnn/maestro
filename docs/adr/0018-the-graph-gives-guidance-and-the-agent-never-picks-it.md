@@ -39,7 +39,7 @@ The rule is:
 
 ## Consequences
 
-- The `skills` profile field, its lookup roots and the frame's `## Skills` section go before a stable release ships
-  them; a pack's guidance files stay as the source its instructions are written from.
+- The `skills` profile field is gone: resolution refuses it, with `instructions` as the fix. A pack's guidance files
+  stay as the source its instructions are written from.
 - A shadow of a pack profile copies the namespace files its instructions list.
 - Mid-task injection of guidance between tool calls is deferred, not rejected: both harnesses can host it.

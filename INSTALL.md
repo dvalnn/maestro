@@ -122,22 +122,11 @@ target:
     test: "bun test"
 ```
 
-To spend nothing first, add a preset that moves every profile to the built-in `stub` harness, then run with
-`--preset stub`; `build_then_repair`, `panel_review` and `review_change` end ok, the last two with a tally that upholds
-nothing:
-
-```yaml
-# .maestro/presets/stub.yaml
-profiles:
-  "*": { runtime: !replace { harness: stub } }
-```
-
-Compose to check the composition, then perform:
-
-```sh
-maestro compose classics.build_then_repair --request "<what to build>"
-maestro perform classics.build_then_repair --request "<what to build>"
-```
+To spend nothing first, add the `stub` preset from the [host-repo README](packages/host-repo/README.md#stub-harness) as
+`.maestro/presets/stub.yaml` and run with `--preset stub`. Then `maestro compose` and `maestro perform`
+`classics.build_then_repair --request "<what to build>"`, as the README's [Quick start](README.md#quick-start) does.
+Under the stub, `build_then_repair`, `panel_review` and `review_change` end ok, the last two with a tally that upholds
+nothing.
 
 ## 5. Upgrade
 

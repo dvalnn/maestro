@@ -26,15 +26,16 @@ model call, performs it in isolated lanes, and hands back a changeset you decide
 - **No spend before pre-flight.** The plan names its bound, such as `up to 7 repo.agent`, before anything runs.
 - **Your checkout stays yours.** Agents and checks work in lanes; applying the result is your call.
 - **Bounded loops.** Repair rounds, fan-outs and escalations are capped in the composition, not by hope.
-- **Mix model families.** Each profile picks its harness and model, Claude Code or pi, so a skeptic can challenge a
-  reviewer from another family.
+- **Mix model families.** Each profile picks its harness and model, Claude Code, pi or Antigravity, so a skeptic can
+  challenge a reviewer from another family.
 - **Ready-made compositions.** The `classics` pack ships `build_then_repair`, `build_then_review`, `panel_review`,
   `review_change`, and `task` and `check`, one agent on one prompt or the target's checks alone.
 - **Agents can drive it.** A release installs a `maestro` skill for Claude Code, Codex and pi.
 
 ## Install
 
-maestro runs on Linux x64 with glibc, and needs bubblewrap, bash, git 2.40 or newer, and a harness: Claude Code or pi.
+maestro runs on Linux x64 with glibc, and needs bubblewrap, bash, git 2.40 or newer, and a harness: Claude Code, pi or
+Antigravity (`agy`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/dvalnn/maestro/next/install.sh | sh

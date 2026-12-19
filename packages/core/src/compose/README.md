@@ -1,11 +1,12 @@
 # compose
 
-For engine contributors: what `compose(input)` checks, in which order, and which step emits which diagnostic.
+For engine contributors: what `compose(input)` checks and in which order. It also names the step that emits each
+diagnostic.
 
 `compose(input)` implements pre-flight
-([architecture: Lifecycle of a concert](../../../../docs/architecture.md#4-lifecycle-of-a-concert), CORE-07). It spends
-nothing: it checks an IR against its config and hosts, expands the groups whose items are plain values and bounds the
-result. It calls no author code, writes nothing and starts no host node (NFR-02, ADR 0009). It returns
+([architecture: Lifecycle of a concert](../../../../docs/architecture.md#4-lifecycle-of-a-concert), CORE-07). It checks
+an IR against its config and hosts, expands the groups whose items are plain values and bounds the result. It spends
+nothing, calls no author code, writes nothing and starts no host node (NFR-02, ADR 0009). It returns
 `{ ok: true, plan }`, or `{ ok: false, diagnostics }` when any check gives an error; an error from step 3, 4 or 5 comes
 with the `plan` as far as it got, so a caller can show a composition's gaps beside its graph. The plan is `Plan` of
 `@maestro/ir`, described in its [README](../../../ir/README.md#plan). Two hosts that register one node kind make
@@ -13,37 +14,27 @@ with the `plan` as far as it got, so a caller can show a composition's gaps besi
 
 ## Input
 
-| Field      | Holds                                                                                              |
-| ---------- | -------------------------------------------------------------------------------------------------- |
-| `ir`       | IR that `parseIr` accepted.                                                                        |
-| `config`   | The layered config: its values, and each value's source (`../config`).                             |
-| `roots`    | The directories each host's setup names.                                                           |
-| `core`     | The config schemas the engine owns, by top-level key.                                              |
-| `packs`    | Each installed pack's claims: its id, then its compositions' ids, then each one's param names.     |
-| `hosts`    | The installed hosts.                                                                               |
-| `loadCode` | Resolves a worker reference to its function (ADR 0008), once per reference per compose.            |
-| `caps`     | Caps by name: `instances` caps the node-instance total, any other name the total of a named count. |
-
-No value gets its schema defaults. `format` is an annotation only: neither compose nor perform validates it.
+`ComposeInput` is documented in `compose/index.ts`. `loadCode` resolves a worker reference to its function (ADR 0008),
+once per reference per compose. No value gets its schema defaults. `format` is an annotation only: neither compose nor
+perform validates it.
 
 ## Steps
 
 Errors from expansion and a host's `validate` do not stop compose; the bounds' `BOUND.cap` errors are added only when no
 error came before.
 
-1. Checks, in this order; an error stops compose here, before anything is loaded:
+1. Checks, in this order. An error stops compose here, before anything is loaded. The checks:
    - edge types, artifact markers and type owners;
    - config, each diagnostic at the file and line that set the key (D-24);
-   - host nodes against their kinds: the kind, the `config` and the ports
+   - host nodes against their kinds, the `config` and the ports
      ([architecture: Host interface](../../../../docs/architecture.md#6-host-interface)).
-2. Loading, through `loadCode`, of every function the IR names: each code node's worker and each `parMap` or `parFind`
-   key function, once per reference. One that does not load is a `SCOPE.export` error (ADR 0008), and compose stops
-   here, before anything is called.
+2. Loading, through `loadCode`, of every function the IR names. One that does not load is a `SCOPE.export` error (ADR
+   0008), and compose stops here.
 3. [Expansion](#expansion).
 4. Each host's `validate(graph, setup)`. Its codes get the `HOST.` prefix. One that throws or rejects gives a
    `HOST.validate` error naming the host.
 5. The plan's bounds, from the expansion, against `caps`. Beside each host's counts, `approvals` counts the instances of
-   approval nodes, so the plan says how often the concert may hold (ADR 0021).
+   approval nodes (ADR 0021).
 
 ### Expansion
 
@@ -101,10 +92,9 @@ The prefixes are catalogued in [sdk-spec: Diagnostics catalogue](../../../../doc
 | `BOUND.cap`     | expand, bounds | A total of the plan's bounds, or of its bounds so far while expanding, is over its cap.    |
 
 [^claims]:
-    A top-level key belongs to core, an installed host or an installed pack. Under a pack's id, a key names one of its
-    compositions, and under that, one of its params (D-17). A key only an unused host claims is ignored (D-24), as is a
-    file or preset key under a composition the concert does not use. A `-c` key there is `CFG.unreached`: neither the
-    root nor any scope names that composition of that pack.
+    A top-level key belongs to core, an installed host or an installed pack (D-17, D-24). A `-c` key under a composition
+    the concert does not use is `CFG.unreached`: neither the root nor any scope names it. A file or preset key there is
+    ignored.
 
 [^pack]: Or a pack's value, or a composition's under it, is not a mapping.
 
@@ -125,5 +115,4 @@ The prefixes are catalogued in [sdk-spec: Diagnostics catalogue](../../../../doc
 
 [^keys]:
     Keys come from `itemKey` ([Expansion paths](../../../ir/README.md#expansion-paths)), so an item keyed by its index
-    and a primitive item with that value collide too. The hint is to give the group a key function, whose duplicate keys
-    fail it at perform.
+    and a primitive item with that value collide too. The hint is to give the group a key function.

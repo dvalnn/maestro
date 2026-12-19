@@ -5,8 +5,8 @@ status: accepted
 # A concert holds at an approval node until an operator rules
 
 A release publishes: it pushes `main`, creates the forge release and closes the milestone. None of that can be taken
-back, so the owner must say go between the candidate and the publish. Today that go lives in a skill's step list,
-outside any concert. The graph cannot show it, compose cannot bound it, and the record does not hold it.
+back, so the owner must say go between the candidate and the publish. That go lives in a skill's step list, outside any
+concert. The graph cannot show it, compose cannot bound it, and the record does not hold it.
 
 The rule is:
 
@@ -15,23 +15,19 @@ The rule is:
   dependent reads the node's status ports or follows a `control` edge.
 - **An approval settles by a ruling.** A ruling is `ok`, or `rejected` with a reason. A `rejected` ruling is a negative
   verdict by ADR 0012, and its reason is the concert's root cause by the result rule.
-- **The node holds as `running`.** The executor writes an approval request to the record store and emits one `awaiting`
-  event. It then polls the store at a named interval until a ruling lands. There is no fifth state, and the node has no
-  timeout of its own: the concert's `limits.timeout` ends a hold as it halts any running instance. A held instance takes
-  no place under the concurrency cap.
+- **The node holds as `running`, with no fifth state.** It writes a request, emits one `awaiting` event and polls the
+  record for the ruling ([architecture: Approval hold](../architecture.md#approval-hold)).
 - **`kill` ends a hold.** A killed concert settles the held instance `failed`, as it settles any running instance.
 - **One `Records` method writes a ruling.** The first ruling wins and a second one is refused. A settled or killed
   instance refuses a ruling. A ruling counts only for the resume key the request was made under.
-- **A resume asks again unless the instance is reused.** A recorded `ok` approval whose resume key still matches is
-  reused by CORE-09. Any other resume replaces the request, so a ruling given on old inputs never passes new ones.
 - **Compose bounds approvals.** The plan reports `up to N approvals`, so an operator knows before any spend how often
   the concert can hold. The count is named `approvals`, and a cap of that name bounds it.
-- **One CLI verb lists and rules.** `maestro approval` lists the open requests. Given a concert id it rules. Any other
-  front-end is out of scope.
+- **One CLI verb lists and rules.** `maestro approval` lists the open requests, and given a concert id it rules. Any
+  other front-end is out of scope.
 
 ## Why a node kind
 
-NFR-09 asks for a reason. A hold needs four things that no code node has:
+NFR-09 asks for a reason. A hold needs four things no code node has:
 
 - a row that another process can list and answer;
 - an event that a renderer can draw;
@@ -62,7 +58,7 @@ The engine gives a code node none of them, so each author would write all four b
   `--detach`.
 - A held concert waits until it is ruled, killed or past its `limits.timeout`. `wait` returns the hold exit code, 4, as
   soon as the concert holds.
-- An operator is a person or a conductor (requirements, Actors). The engine cannot tell them apart, so an approval
-  proves that an operator ruled, not that a person did.
+- An operator is a person or a conductor ([architecture 2](../architecture.md#2-system-context)). The engine cannot tell
+  them apart, so an approval proves that an operator ruled, not that a person did.
 - `ok` reuse means a resume after a publish step failed does not ask the owner again for the same candidate.
 - The IR gains a kind in a new minor version, and a reader of an older minor refuses it (ADR 0004).

@@ -12,8 +12,9 @@ Which kind of doc owns a topic:
 - **`docs/architecture.md`**: runtime behaviour across packages, summarised, linking down to package READMEs.
 - **`docs/sdk-spec.md`**: what an author writes and can rely on. Engine internals link out.
 - **`docs/requirements.md`**: requirements by id, citing decisions by id.
-- **`docs/rulings.md`**: the decision register (D-nn, R-nn), one line of decision plus its why.
-- **`docs/adr/`**: a decision that weighed alternatives.
+- **`docs/rulings.md`**: the decision register (D-nn, R-nn), one line of decision plus its why, and a rejected option
+  where one line holds it.
+- **`docs/adr/`**: a decision whose alternatives need more than a line.
 - **`.maestro/`** prompts and presets: the factory's formats and risk presets. Docs describe the flow and link in.
 - **`GLOSSARY.md`**: one-line definitions and the naming rule. A rule inside an entry moves to its home.
 
@@ -84,7 +85,7 @@ home; no repo doc links into them for its facts.
 | Install, first run, upgrade, uninstall      | `INSTALL.md`             | CLI README                   |
 | Perform, detach, closing block              | `packages/cli/README.md` | implementation-loop          |
 | Watch, ls, artifact, changeset, agent show  | `packages/cli/README.md` | render-text README           |
-| Resume, encore, kill, prune, tours          | `packages/cli/README.md` | architecture                 |
+| Kill, prune, tours, resume and encore flags | `packages/cli/README.md` | architecture                 |
 | Listing and ruling on approvals             | `packages/cli/README.md` | ADR 0021                     |
 | Short ids and naming instances              | `packages/cli/README.md` | glossary, render-text README |
 | Output conventions (`--json`, color, pager) | `packages/cli/README.md` |                              |
@@ -109,7 +110,7 @@ home; no repo doc links into them for its facts.
 | Review depth tiers                                              | `packs/classics/`, `.maestro/presets/`        | factory                                |
 | Tick install, `.env`, flags, exit codes                         | `scripts/factory/README.md`                   | factory                                |
 | Issue shape, brief and report                                   | `docs/agents/issue-tracker.md`                | implementation-loop                    |
-| Hand-driven slice loop, release review                          | `docs/agents/implementation-loop.md`          | CLAUDE.md, release skill               |
+| Hand-driven slice loop, release review                          | `docs/agents/implementation-loop.md`          | `.claude/hooks/after-compact.sh`       |
 | Transcripts: output held in committed files, and their pictures | `packages/transcript/README.md`               | architecture, `.maestro/areas/cli.md`  |
 | Replay bench: tickets, arms, metrics, the owner's call          | `docs/agents/bench.md`                        |                                        |
 | Commit messages                                                 | `CLAUDE.md`                                   | jj skill                               |

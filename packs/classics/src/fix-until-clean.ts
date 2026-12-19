@@ -34,7 +34,12 @@ export const fixUntilClean = composition(
 		params: {
 			maxFixes,
 			checks: repairUntilGreen.params.checks,
-			grounds: Optional(Text()),
+			grounds: Optional(
+				Text({
+					description:
+						"Forwarded to tiered_review when set: the rules a finding must cite",
+				}),
+			),
 		},
 	},
 	(

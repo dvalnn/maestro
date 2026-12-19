@@ -1,5 +1,5 @@
 // Starting the tick's concerts and recognising them: each kind is named once here, with the argv its start builds
-// (factory.md, Rules, Policy: Tick base, Tour and title).
+// (factory.md, Rules, Landing and PRs: Tick base).
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Issue } from "../../.maestro/forge";
@@ -109,7 +109,7 @@ export async function listConcerts(
 		);
 }
 
-/** The tour of `issue`'s concerts in `milestone` (factory.md, Rules, Policy: Tour and title). */
+/** The tour of `issue`'s concerts in `milestone`. */
 export const tourOf = (milestone: string, issue: number) =>
 	`${milestone}.i${issue}`;
 

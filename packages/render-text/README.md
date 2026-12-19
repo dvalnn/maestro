@@ -2,8 +2,7 @@
 
 For anyone changing how a plan or a running concert is drawn as text, and for readers of `maestro watch` or
 `compose --graph` output. A `Plan`, or the IR and the record's events, goes in and a string comes out; the package
-imports `@maestro/ir` alone and needs no terminal. Architecture's [Rendering](../../docs/architecture.md#11-rendering)
-summarises both forms.
+imports `@maestro/ir` alone and needs no terminal.
 
 | Entry point                    | Gives                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------- |
@@ -14,17 +13,13 @@ summarises both forms.
 
 ## Static forms
 
-| Export          | Returns                                                                                                        |
-| --------------- | -------------------------------------------------------------------------------------------------------------- |
-| `summary(plan)` | One line, such as `fanout: up to 16 node instances`                                                            |
-| `listing(plan)` | Each node with its kind, instance count and expansions, then the bounds and any warnings                       |
-| `render(plan)`  | A Mermaid flowchart of the whole graph, as [Drawing rules](#drawing-rules) draws it                            |
-| `flow(plan)`    | A Mermaid flowchart of the authored flow (experimental), as [Flow drawing rules](#flow-drawing-rules) draws it |
+`summary` and `listing` give text. `render` (the whole graph) and `flow` (the authored flow, experimental) give Mermaid
+flowcharts.
 
 ### Drawing rules
 
-`render` draws every node and edge. Guards and ordering edges are the IR's `control` edges: `render` draws both dashed,
-`flow` draws guards dashed and ordering edges solid.
+`render` draws every node and edge. Guards and ordering edges are the IR's `control` edges: `render` draws both dashed;
+`flow` draws guards dashed, ordering edges solid.
 
 | Element                      | Drawn as                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------ |
@@ -59,8 +54,8 @@ summarises both forms.
 [^test]: The body node a loop's `test`, or a `find`'s or `parFind`'s `cond`, reads.
 
 Every edge counts toward the bars, guards and ordering edges included, except a group's reads of its own body and the
-dashed `next`, `test` and member edges, which are drawn direct. Each bar is declared inside its node's subgraph. Bars
-need Mermaid 11.3 or later. A key list is cut at 40 characters. The plans the tests draw are ir's `fixtures/plans`.
+dashed `next`, `test` and member edges, which are drawn direct. Each bar is declared inside its node's subgraph and
+needs Mermaid 11.3 or later. A key list is cut at 40 characters. The plans the tests draw are ir's `fixtures/plans`.
 
 A plan whose `planner` is guarded on the triager's ruling being `plan`, drawn by `render`:
 
@@ -81,7 +76,7 @@ flowchart TD
 
 ### Flow drawing rules
 
-`flow` draws less than `render`.
+`flow` draws less than `render`:
 
 | Element                    | Drawn as                                                                    |
 | -------------------------- | --------------------------------------------------------------------------- |
@@ -138,25 +133,15 @@ flowchart TD
 
 ### Frame
 
-`headBlock(ir, seen, view)` is the first three lines of the frame alone, each cut as `frame` cuts them;
-`maestro perform` redraws it on stderr while it waits, as [Performing](../cli/README.md#performing) says.
+`headBlock(ir, seen, view)` is the frame's first three lines alone, each cut as `frame` cuts them; `maestro perform`
+redraws it on stderr while it waits, as [Performing](../cli/README.md#performing) says.
 
 `frame(ir, seen, view, agents)` is the plain view: a header, `now`, `last`, the rows and a footer of counts and tokens.
-On a narrow terminal the header cuts its label and title with `…`, then leaves them out. It keeps the short id, status
-and elapsed time while they fit. No hint points at the whole title. A footer whose counts do not fit in words counts by
-glyph, as `● 1 · ✓ 1 · ! 1`, and drops its leading rule before it cuts a count.
+`src/transcripts/watch-frame.txt` holds it whole and at each narrow width. The header cuts its label and title with `…`,
+then leaves them out, keeping the short id, status and elapsed time while they fit. A footer whose counts do not fit in
+words counts by glyph, as `● 1 · ✓ 1 · ! 1`, and drops its leading rule before it cuts a count.
 
-```text
-● fixtures.fanout-fanin-loop  "greeting"  kswoykny   running  1m04s
-now   ● topics[b] › draft   1m02s   tool bash {"command":"ls"}
-last  ! topics[c] › draft   failed   flaky
-▾ ✓ topics      parMap     ok       12s    3/3 items · 1 running · 1 ok · 1 failed
-  ▸ ● draft ×3  fake.task  running  1m03s  c !  a ✓  b ●
-▸ ○ refine      scope      pending         refine-until-done
-── 1 running · 1 ok · 1 failed ──────────────────────────────────────────────────────────
-```
-
-`last` is the latest `failed` instance; a later `rejected` one never takes its place.
+`last` is the latest `failed` instance; a later `rejected` one never replaces it.
 
 The rows draw the authored shape, each node once:
 
@@ -205,14 +190,6 @@ scroll that reaches the newest line tails again; any other scroll stops tailing.
 `@maestro/render-text/inspect` shows the part of the record that belongs to one row: a title and summary, which gives a
 settled agent's own one-line `summary`, then its events, which `navigated` draws in place of the tree when `nav.inspect`
 is set.
-
-### Helpers
-
-| Export                      | Returns                                                                      |
-| --------------------------- | ---------------------------------------------------------------------------- |
-| `agentText(actor, metrics)` | The agent column: the actor, then `compact` tokens as `15.5k tok`            |
-| `shortId(id)`               | A concert's short id; the derivation is the [CLI README](../cli/README.md)'s |
-| `closingBlock(...)`         | How a settled concert ended, in one label column                             |
 
 ## Glyphs and color
 

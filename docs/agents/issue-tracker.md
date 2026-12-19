@@ -5,7 +5,7 @@ For agents and the owner: where issues live, their shape, and how a slice report
 in `.claude/settings.json`). Never `gh` or `glab`; `fj --help` lists the commands. What `fj` cannot do goes through the
 `forgejo` skill's `forge.py api`.
 
-`.scratch/` is untracked working space for drafts and the session handoff; nothing in it is an issue.
+`.scratch/` is untracked working space for drafts and the session handoff, never an issue.
 
 ## The issue
 
@@ -28,21 +28,13 @@ in `.claude/settings.json`). Never `gh` or `glab`; `fj --help` lists the command
 
 ## Commands
 
-`fj` has a verb for issues, labels, comments and search. Two things its help cannot say:
+`fj` has a verb for issues, labels, comments and search. What its help cannot say:
 
 - `fj issue edit <n> body` opens an editor; prefer a comment once work has started.
 - `fj issue search --labels` filters by label, and `--state all` includes closed issues.
 
-The rest goes through `forge.py`:
-
-```
-forge.py api GET /milestones                         # ids for the releases
-forge.py api PATCH /issues/<n> '{"milestone": <id>}'
-forge.py api POST /issues/<n>/dependencies '{"owner": "tiago", "repo": "maestro", "index": <blocker>}'
-```
-
-`forge.py` is `.claude/skills/forgejo/scripts/forge.py`, agent tooling; the tour manager calls the REST API itself, in
-`.maestro/forge.ts`.
+Milestones, dependencies and any other API call go through the `forgejo` skill's `forge.py`; the tour manager calls the
+REST API itself, in `.maestro/forge.ts`.
 
 ## When a skill says "publish to the issue tracker"
 
@@ -66,14 +58,4 @@ The report is the closing comment, in this order:
    pack manifest) or two-way, then the **blast radius** in a few words.
 4. **Derived, not ruled**, **Review triage** and **Loop**: the tables `implementation-loop.md` requires.
 
-No file inventory and no walk through the diff; the diff is one click away.
-
-## Wayfinding operations
-
-- **Map.** One issue labelled `wayfinder:map`, with its own milestone.
-- **Ticket.** A child of the map: a `Map: #N` line opens its body, it sits on the map's milestone, and it carries a
-  `wayfinder:<type>` label beside its `kind/` and `state/` labels.
-- **Claim.** `forge.py api PATCH /issues/<n> '{"assignees": ["tiago"]}'`.
-- **Blocking.** Native dependencies, the `POST /issues/<n>/dependencies` line above.
-- **Frontier.** `fj issue search --labels wayfinder:<type>`, filtered to open, unassigned tickets whose blockers are
-  closed (`forge.py api GET /issues/<n>/dependencies`).
+Leave out a file inventory and a walk through the diff; the diff is one click away.

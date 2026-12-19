@@ -5,11 +5,12 @@ runtime.
 
 ## Runtime
 
-| Harness  | `model`                                          | `thinking`             |
-| -------- | ------------------------------------------------ | ---------------------- |
-| `claude` | an alias such as `sonnet`, or a full model id    | passed as `--effort`   |
-| `pi`     | `provider/model`, such as `anthropic/claude-...` | passed as `--thinking` |
-| `stub`   | any string; `none` by convention                 | ignored                |
+| Harness       | `model`                                                               | `thinking`             |
+| ------------- | --------------------------------------------------------------------- | ---------------------- |
+| `claude`      | an alias such as `sonnet`, or a full model id                         | passed as `--effort`   |
+| `pi`          | `provider/model`, such as `anthropic/claude-...`                      | passed as `--thinking` |
+| `antigravity` | a Gemini model id with the effort in it, such as `gemini-4-neon-high` | refused                |
+| `stub`        | any string; `none` by convention                                      | ignored                |
 
 maestro passes model and thinking through unchecked: confirm an id with the harness's own CLI. Per field, `-c` and
 `--preset` beat the config files' `profiles`, which beat the profile's own `profile.yaml`, so `--preset stub` always

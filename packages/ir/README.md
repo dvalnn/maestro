@@ -1,12 +1,12 @@
 # @maestro/ir
 
 For anyone who emits IR in any language, implements an engine or renderer over it, or imports the package's shared
-contracts. Read it for the IR format, the plan and event formats, and the helpers every consumer shares.
+contracts. Read it for the IR format, the plan format, and the helpers every consumer shares.
 
-The IR is the language-neutral, versioned JSON form of a graph. It is the contract between emitters (the TypeScript SDK,
-or any other language) and the engine. ir also holds the data formats maestro emits and what the SDK, core and renderers
-must all see, since the SDK imports nothing else and renderers import ir alone. It depends on nothing beyond Ajv. ir
-fixes only the formats: how compose computes a plan and how perform produces events are not fixed here.
+The IR is the language-neutral, versioned JSON form of a graph, the contract between emitters (the TypeScript SDK, or
+any other language) and the engine. ir also holds what the SDK, core and renderers must all see, since the SDK imports
+nothing else and renderers import ir alone. It depends on nothing beyond Ajv and fixes only formats, not how compose
+computes a plan or perform produces events.
 
 Contents:
 
@@ -28,7 +28,7 @@ const result = parseIr(JSON.parse(text));
 if (!result.ok) console.error(result.diagnostics); // [{ code, severity, message, hint, path }]
 ```
 
-`parseIr` never throws on bad input. It runs its checks in order and returns the first failure's diagnostics. Between
+`parseIr` never throws on bad input: it runs its checks in order and returns the first failure's diagnostics. Between
 the schema and the structural rules it resolves [shared schemas](#shared-schemas), so the IR it returns holds every port
 schema inline and no `schemas` table:
 
@@ -51,36 +51,28 @@ flowchart LR
 
 Red nodes are the failing exits, each returning `error` diagnostics.
 
-`Diagnostic` is the one diagnostic type of ir, the SDK and core: `code`, `severity`, `message` and `hint` (the next
-step), plus optional `node`, `scope`, `source` and `path` (a JSON Pointer). Without those four it is about the whole IR.
-`unset` is set when config left a setting out: each entry is one missing setting, listing the key paths (`KeyPath`) that
-could set it, any one of which does. `layer` (`LayerName`) names the config layer that set the faulted value, `flag` for
-a param flag or a `-c`, and `concert` is the short id of the recorded concert whose snapshot set the value; the CLI
-picks its exit code from them. Every diagnostic `parseIr` returns is an `error` with a hint and a path, and one whose
-path points into a node with a string `id` also names that node in `node`.
+`Diagnostic` (`src/types.ts`) is the one diagnostic type of ir, the SDK and core. Every diagnostic `parseIr` returns is
+an `error` with a hint and a path, and one whose path points into a node with a string `id` also names that node in
+`node`.
 
 Refs: CORE-17.
 
 ## Versioning
 
-`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.5`, and emits `1.5`.
+`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.5`, and emits `1.5`. The rationale is in
+[ADR 0004](../../docs/adr/0004-ir-flat-graph-and-version-policy.md).
 
 - **Minor** changes are additive and optional: a new optional field, or a new value where readers already reject the
-  unknown. A new engine node kind is such a value. IR written for `1.n` keeps its meaning under every later `1.m`. A
-  breaking change to the node config of a host that ships with maestro also bumps the minor, and that host refuses a
-  node of the older shape by name.
-- A minor that adds a field or a node kind also gates it on the version. The schema refuses it under an older
-  `irVersion` with an `IR.schema` diagnostic at the field or the node. So a writer that stamps an old version on a new
-  shape fails its own round-trip.
+  unknown, such as a new engine node kind. IR written for `1.n` keeps its meaning under every later `1.m`. A breaking
+  change to the node config of a host that ships with maestro also bumps the minor, and that host refuses a node of the
+  older shape by name.
+- A minor that adds a field or a node kind also gates it on the version: the schema refuses it under an older
+  `irVersion` with an `IR.schema` diagnostic at the field or the node.
 - **Major** changes are anything else: a removed or renamed field, a new required field, a changed meaning, a new edge
   kind.
-- A reader that supports `M.n` accepts `M.0` to `M.n`, and nothing else. It rejects another major, and a newer minor,
-  with an `IR.version` diagnostic and a hint. Both checks come before the schema check, so IR of another major gets one
-  clear error.
-- A 1.2 IR cannot be read by a 1.1 maestro, and the hint tells the operator to upgrade maestro. The rationale is in
-  [ADR 0004](../../docs/adr/0004-ir-flat-graph-and-version-policy.md).
-- The schema's `irVersion` enum lists exactly the versions this package reads. It is bumped together with `IR_VERSION`,
-  and a test checks that the two agree.
+- A reader that supports `M.n` accepts `M.0` to `M.n`. It rejects another major, and a newer minor, with an `IR.version`
+  diagnostic and a hint, before the schema check.
+- The schema's `irVersion` enum lists exactly the versions this package reads, bumped together with `IR_VERSION`.
 - A reader gates a later minor's meaning with `readsFrom(irVersion, minor)`. It compares the minor as a number, so 1.10
   is later than 1.5.
 - Any change to the IR updates the schema, the fixtures, `IR_VERSION` and the [Changelog](#changelog).
@@ -104,8 +96,8 @@ Refs: CORE-16, ADR 0004, D-30.
 
 Nodes and scopes share one id space. An id is a path of `[A-Za-z0-9_-]` segments joined by `/`. Anything inside a scope
 or a group has the id `<enclosing id>/<segment>`, so every proper prefix of an id is a declared scope or group node, its
-parent is the id minus the last segment, and that last segment is its name. Scopes are for renderers and diagnostics and
-do not change execution. Groups do.
+parent is the id minus the last segment, and that last segment is its name. Scopes serve renderers and diagnostics and
+do not change execution; groups do.
 
 Every schema inside the IR is a JSON Schema document that the IR treats as opaque, except for the `x-maestro-type`
 annotation that names artifacts and host types ([Type markers and ArtifactRef](#type-markers-and-artifactref)). Edge
@@ -137,24 +129,13 @@ The rationale is in [ADR 0020](../../docs/adr/0020-port-schemas-are-named-once-i
 
 ### Nodes
 
-Common fields: `id`, `kind`, `source` (`file`, `line`, `column`), `in` and `out` (port name to schema), and `literals`
-(port name to a plain value).
+Common fields: `id`, `kind`, `source`, `in` and `out` (port name to schema), and `literals` (port name to a plain
+value). The own fields of each kind are in `ir.schema.json`: `code` (`worker`, `fanin`[^fanin], `timeout`[^timeout]),
+`assert`, `approval` (a non-empty `prompt`[^approval]) and a group kind ([Groups](#groups)). Any kind with a dot is a
+host kind, `<host>.<kind>`, with an optional opaque `config` object.
 
-| Kind            | Own fields                                                                                    |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| `code`          | `worker` `{runtime, module, export, codeHash}`, optional `fanin`[^fanin], `timeout`[^timeout] |
-| `assert`        | `message`, `onFail` (`rejected` or `failed`). The condition is an input port.                 |
-| `approval`      | `prompt`, a non-empty string[^approval]. Its inputs are what the operator rules on.           |
-| a group kind    | See [Groups](#groups).                                                                        |
-| `<host>.<kind>` | Any kind with a dot is a host kind, with an optional opaque `config` object.                  |
-
-A worker's `module` is relative to the IR file's directory, and a test checks each fixture worker module's hash.
-`codeHash` takes one of two forms, and the schema pairs each with its module both ways:
-
-- `sha256:` plus 64 lowercase hex digits, the hash of the module file's bytes. The same form as an artifact's
-  `contentHash`.
-- `maestro:stdlib@<semver>` (`major.minor.patch`, optional pre-release and build parts), only on the reserved module
-  `maestro:stdlib`, and that module takes no other form. The version is the building SDK's and informational.
+A worker's `module` is relative to the IR file's directory. `codeHash` is `sha256:` plus 64 lowercase hex digits, the
+hash of the module file's bytes, or `maestro:stdlib@<semver>` on the reserved module `maestro:stdlib` alone.
 
 Every node also has two implicit outputs, its status ports `ok` and `reason`, whose schemas are `IMPLICIT_OUT`. They,
 and `outcome`, may not be declared in `out`. `outputValue(settled, outputs, port)` reads any port of a settled node,
@@ -164,25 +145,18 @@ Refs: D-16, D-08, ADR 0008, ADR 0021.
 
 ### Groups
 
-A group's body is the nodes whose nearest enclosing group is the group. The body is a template that is instantiated per
-item or iteration. What a group does when it runs is in
-[architecture: Execution model](../../docs/architecture.md#7-execution-model). Every group has:
+A group's body is the nodes whose nearest enclosing group is the group, a template instantiated per item or iteration.
+What a group does when it runs is in [architecture: Execution model](../../docs/architecture.md#7-execution-model).
+Every group has:
 
 - `members`: result name to body node id. A member's value is its one entry's outputs, or a record of each entry's
   outputs by result name when it has several. A `parMap` and a `map` may have several. A `find`, a `parFind` and a
   `loop` take exactly one, because their ports mirror that member's outputs, and a `fold` exactly `first` and `step`.
   Allowing more later is a minor change.
 - `cardinality`: `{ "exact": n }` or `{ "upTo": n }`.
-- `inner`: ports the body reads, in addition to `in` and `out`.
-
-| Kind      | `in`                | `inner`                        | `out`        | Own fields                   |
-| --------- | ------------------- | ------------------------------ | ------------ | ---------------------------- |
-| `parMap`  | `items`[^items]     | `item`                         | `results`    | `items`, `key`, `onError`    |
-| `map`     | `items`[^items]     | `item`                         | `results`    | `items`, `onError`           |
-| `find`    | `items`[^items]     | `item`                         | member[^out] | `items`, `cond`              |
-| `parFind` | `items`[^items]     | `item`                         | member[^out] | `items`, `key`, `cond`       |
-| `fold`    | `items`[^items]     | `item`, `index`, state[^state] | member[^out] | `items`, `first`, `tolerate` |
-| `loop`    | initial state[^out] | `index`, state[^state]         | member[^out] | `test`, `tolerate`           |
+- `inner`: ports the body reads, in addition to `in` and `out`. A `parMap`, `map`, `find` and `parFind` give the body
+  `item`; a `fold` gives `item` and `index`; a `loop` gives `index`. A `fold` and a `loop` also give their state ports.
+- `out`: `results` for a `parMap` and a `map`; every other kind mirrors its member's outputs.
 
 Field shapes and rules:
 
@@ -229,9 +203,6 @@ A dependent starts only after every upstream it has an edge from is `ok`, unless
 - one is a control edge whose own `tolerate` says so, or any other edge into a `loop` whose `tolerate` says so;
 - or each reads a status port, `ok` or `reason`.
 
-An output a node declares but did not produce, as when it rejected without outputs, is never a crash. A data edge from
-it skips its reader, with that node as the cause. A guard, a `cond` or a loop `test` that reads it reads not true.
-
 The edge source decides which ports a group exposes. Seen from inside its body, a group exposes `inner`. From anywhere
 else, it exposes `out` and the implicit outputs.
 
@@ -267,18 +238,8 @@ type Settled<T> =
 type SkipCause = "upstream" | "guard" | "cancelled" | "no-items";
 ```
 
-A skip's `cause` says why it skipped, so a fan-in node can tell a stood-down skip from a fault without parsing the
-reason ([ADR 0023](../../docs/adr/0023-a-skip-names-its-cause.md)):
-
-| Cause       | The instance skipped because                                                   |
-| ----------- | ------------------------------------------------------------------------------ |
-| `upstream`  | an input is unavailable: an upstream settled other than `ok`, or rejected bare |
-| `guard`     | its own `when` guard is not true, whatever made it so                          |
-| `cancelled` | a sibling ended its group (ADR 0006)                                           |
-| `no-items`  | its group had no items                                                         |
-
-The executor sets a cause on every skip under IR 1.5 and later, and none under older IR. A skip with no cause settled
-under older IR, or was kept by a resume.
+A skip's `cause` lets a fan-in node tell a stood-down skip from a fault without parsing the reason. The causes and when
+the executor sets one are in [ADR 0023](../../docs/adr/0023-a-skip-names-its-cause.md).
 
 `worstOutcome(outcomes)` is the one rule wherever several outcomes collapse into one: `failed` > `rejected` >
 `skipped` > `ok`, and an empty input is `ok`. It decides a member with several results and a `parMap` or `map` with
@@ -341,8 +302,7 @@ type ArtifactRef = {
 `artifactRefSchema` is its JSON Schema, closed to these fields and enforcing the path, hash and expansion rules. Every
 boundary that reads a reference parses it against this one definition. `ARTIFACT_TYPES` are the names whose runtime
 value is an `ArtifactRef`: every core type. `artifactsAsRefs(schema)` replaces each subschema one of them marks with
-`artifactRefSchema`, so a validator checks a port's runtime value rather than the file's content. The marker walkers are
-under [Marker walkers](#marker-walkers).
+`artifactRefSchema`, so a validator checks a port's runtime value rather than the file's content.
 
 Refs: ADR 0007.
 
@@ -350,8 +310,8 @@ Refs: ADR 0007.
 
 ### Plan
 
-compose produces the plan. It is JSON, and `Plan` in `src/plan.ts` is its type. In V1 it is output only: perform takes
-the IR, not a plan, so the plan carries no format version.
+compose produces the plan, as JSON typed `Plan` in `src/plan.ts`. It is output only: perform takes the IR, not a plan,
+so the plan carries no format version.
 
 | Field         | Holds                                                                     |
 | ------------- | ------------------------------------------------------------------------- |
@@ -405,65 +365,24 @@ A plan for a `parMap` over two topics, then a loop, with a host that counts one 
 
 Refs: D-23.
 
-### Events
-
-`ConcertEvent` is one entry of a concert's event stream: the `NodeInstance` it is about (`node` and `expansion`), `seq`
-(orders all events of a store and is the cursor to read after), `at` (epoch milliseconds) and an `EventBody`, told apart
-by `type`:
-
-| `type`     | Carries                                       | Means                                               |
-| ---------- | --------------------------------------------- | --------------------------------------------------- |
-| `running`  |                                               | The instance started.                               |
-| `settled`  | `outcome`, optional `reason` and `enrichment` | It settled.                                         |
-| `reused`   |                                               | A resume kept its `ok` record from before.          |
-| `awaiting` |                                               | An approval waits for a ruling, still `running`.    |
-| `progress` | `event` (a `HostEvent`)                       | Its host emitted `event`, stored as given.          |
-| `log`      | `line`                                        | Its worker wrote `line`, or its cancel hook failed. |
-
-`HostEvent` and `Enrichment` are open JSON records that the host owns and the engine stores as given.
-
-Refs: CORE-10.
-
 ## Package API
-
-### Graph index
-
-`indexGraph(ir)` returns the lookups the structural rules use (nodes, scopes, parents, ancestors, enclosing groups,
-group bodies and edges by id), with `isGroup(node)` and `boundOf(cardinality)`, a group's most iterations.
 
 ### Expansion paths
 
 A node instance is a node id plus its expansion path: one `[key]` per enclosing group, outermost first, and empty
-outside groups. A `parMap` or `parFind` contributes its item's key, any other group its iteration index, so the path of
-a node in a `loop` inside a `parMap` reads `[risk][2]`. The runtime meaning is in
-[architecture: Execution model](../../docs/architecture.md#7-execution-model).
-
-- `itemKey(item, index)` is a `parMap` or `parFind` item's key: a string, number, boolean or `null` item is keyed by its
-  value, any other item by its index. Each character outside `[A-Za-z0-9_.-]` becomes `_`. Keys that come out equal are
-  duplicates, so `3` and `"3"` collide; the caller reports them. `firstDuplicate(keys)` finds the first repeat.
-- `formatExpansion(keys)` builds the path and throws on a key outside that alphabet. `parseExpansion(path)` returns the
-  keys, or `undefined` for anything else. A key may be empty (`[]`), as `itemKey("")` is.
-- `formatInstance(instance, groups)` merges an instance into one name, each key right after its group's id within the
-  node id, given the node's enclosing groups: `lens/skeptic` in the parMap `lens` shows as `lens[risk]/skeptic`.
+outside groups. A `parMap` or `parFind` contributes its item's key, any other group its iteration index, so a node in a
+`loop` inside a `parMap` reads `[risk][2]`. The runtime meaning is in
+[architecture: Execution model](../../docs/architecture.md#7-execution-model). `itemKey`, `formatExpansion`,
+`parseExpansion` and `formatInstance` build and read the path (`src/expansion.ts`). `itemKey` turns each character
+outside `[A-Za-z0-9_.-]` to `_`.
 
 Refs: D-18.
 
-### Marker walkers
-
-`findMarked(schema, value)` returns each marked subschema whose value is present, never descending into a marked
-subschema, and follows `properties`, `additionalProperties`, `items`, `prefixItems` and local `$ref`s; `schemaMarkers`
-and `unreachableMarkers` list every marker and those `findMarked` cannot reach. An unreachable marker is a compose
-error, a `TYPE` diagnostic in pre-flight, not a silent gap.
-
 ### Code-function contract
 
-`src/code-function.ts` is the code-function contract, kept in one module so it can leave ir in one step:
-
-- `Context`: what core gives every node instance, and `CodeContext`: `Context` plus `env`, `signal` and `log(line)`.
-- `TS_RUNTIME`: `"ts"`, the runtime name of the in-process TypeScript worker.
-- `Rejection`: a code function's negative verdict, `{ outcome: "rejected", reason, outputs? }`, which
-  `reject(reason, outputs?)` builds. `outputs`, when given, are the node's full outputs, checked against its `out` like
-  an `ok` node's. No node declares an `outcome` or `reason` port, so a rejection never reads as outputs.
+`src/code-function.ts` holds the code-function contract in one module, so it can leave ir in one step: `Context`,
+`CodeContext`, `TS_RUNTIME` and `Rejection`, a code function's negative verdict (built by `reject(reason, outputs?)`).
+Its `outputs`, when given, are the node's full outputs, checked against its `out` like an `ok` node's.
 
 Refs: ADR 0007, ADR 0008, CORE-14.
 
@@ -476,12 +395,6 @@ Refs: ADR 0007, ADR 0008, CORE-14.
 [^timeout]:
     Whole milliseconds, from 1 to `MAX_TIMEOUT` (the longest timer delay), that an instance may take before it settles
     `failed`. None when absent.
-
-[^items]: Unless `items` is a literal.
-
-[^out]: The member's outputs. A `loop`'s initial state has the shape of its member's outputs.
-
-[^state]: The previous iteration's member outputs, `ok` and `reason`.
 
 [^scope-pack]: The pack that declares the scope's composition. Absent, any pack's.
 

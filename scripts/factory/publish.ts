@@ -689,7 +689,7 @@ async function attachMoved(forge: Forge, dir: string, pull: number) {
 /**
  * Writes `entry`'s landed slice `concert` back: `in-review` with its PR `pull`. A slice whose review left `upheld`
  * findings spends an attempt as a rejected one does, and while one is left the ticket is marked `unresolved`, for an
- * encore to take them (factory.md, Rules, Build: Attempts).
+ * encore to take them.
  */
 async function record(
 	tick: Tick,

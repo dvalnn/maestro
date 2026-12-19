@@ -5,8 +5,8 @@ shows. Judge a change by this table, not by anecdote.
 
 ## Tickets
 
-Six fixed tickets, each replayed fresh as a new concert on its original base and presets, under tour `bench`. Swap one
-out only with a note in this doc naming the ticket and why.
+Six fixed tickets, each replayed as a fresh concert on its original base and presets, under tour `bench`. Swap one out
+only with a note here naming the ticket and why.
 
 | Ticket | Risk   | Catalogue rows[^rows] |
 | ------ | ------ | --------------------- |
@@ -17,9 +17,7 @@ out only with a note in this doc naming the ticket and why.
 | #382   | high   |                       |
 | #953   | high   |                       |
 
-The six replaced #246, #334, #336, #360, #335 and #138 in December 2026. Those old requests held the forge's status
-card, and #336's brief lacked its spec. Their bases had also drifted far from `main`'s docs. #1119 is the control: its
-original converged with no fix round.
+#1119 is the control: its original converged with no fix round.
 
 [^rows]:
     Rows of the factory failure catalogue: 1 test gaps found by mutation, 2 fix rounds that hit the cap unresolved, 3
@@ -33,7 +31,7 @@ One list of tickets; a replay runs the stage the change touches:
 - A slice change replays `slice` from the spec recorded on the ticket, on its original presets.
 - A triage change replays triage from the ticket first, then `slice` from the new spec.
 
-A ticket's recorded files, kept in one directory for every arm:
+A ticket's recorded files, in one directory shared by every arm:
 
 - `<ticket>.md`: the request the original slice concert took, or the new spec's request after a triage replay.
 - `<ticket>.base`: the commit the original slice concert was cut from.
@@ -64,7 +62,7 @@ An arm is one run per ticket under one `.maestro/` setup.
 - The baseline is `main`'s `.maestro/`. Record it once per `main` revision and reuse it for every change judged against
   that revision. Name it for the revision, such as `main-54cebcdb`.
 - A change's arm is the checkout holding the change. Name it for the change.
-- A ticket whose two arms differ by one fix round or less is run again.
+- Run a ticket again when its two arms differ by one fix round or less.
 - Live history is never a baseline: records from before the resume over-count fix count tokens twice.
 
 ## Running an arm
@@ -83,9 +81,8 @@ those again. The arm is one tour segment, so it holds no dot. Flags after `--` g
 bun scripts/bench.ts table [--json]
 ```
 
-It prints one row per concert on tour `bench`, the table `maestro ls --tour bench` lists, one row per run, by arm,
-ticket, then start. A concert still running shows `-` under `converged`. A concert with no tester map shows `-` under
-`pinned`, `deferred` and `untestable`.
+It prints one row per concert on tour `bench`, by arm, ticket, then start. A concert still running shows `-` under
+`converged`; one with no tester map shows `-` under `pinned`, `deferred` and `untestable`.
 
 ## Metrics
 
@@ -106,16 +103,6 @@ ticket, then start. A concert still running shows `-` under `converged`. A conce
     The review selector's classes, by `classOf` in `@maestro/classics`. A path the default ignore globs match counts in
     neither column. A test glob wins over a source glob. A path matching neither, such as a `.txt` transcript or a
     `.json` fixture, counts in neither. A code fixture counts by its file type.
-
-### Not in the table yet
-
-A column ships with the feature that records it.
-
-- Upheld findings by catalogue row, tagged by an agent pass over each run's `upheld` output.
-- The rest of the tester's columns:
-  - tests the builder overruled as tester mistakes;
-  - `blocked` runs, each read as a spec flaw or a tester mistake;
-  - duplicated or vacuous tests a lens flagged, advisory ones included (catalogue row 7).
 
 ## The owner's call
 

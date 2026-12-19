@@ -1054,7 +1054,7 @@ async function dropMovedReview(
 	);
 }
 
-/** Syncs each issue (factory.md, One tick: sync). */
+/** Syncs each issue (factory.md, One tick). */
 async function sync(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) await syncOne(tick, entry, entries);
 	return true;
@@ -1822,7 +1822,7 @@ async function rebaseEntry(
 
 /**
  * Rebases the PR of the oldest in-review ticket whose PR to `main` fell behind it without a conflict, where an encore
- * would start nothing for it (factory.md, Rules, Build: Behind main, Restack); true unless it halted or started a restack.
+ * would start nothing for it; true unless it halted or started a restack.
  */
 async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	const reviewed = entries

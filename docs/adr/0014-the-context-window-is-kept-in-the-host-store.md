@@ -22,7 +22,7 @@ The decision:
   window.
 - **The record.** Rejected: pre-flight cannot reach the record, which belongs to a concert, and the record stays
   harness-agnostic.
-- **Probing at pre-flight.** Rejected (D42): pre-flight stays free of spend, and a probe starts the harness.
+- **Probing at pre-flight.** Rejected: pre-flight stays free of spend, and a probe starts the harness.
 
 ## Consequences
 

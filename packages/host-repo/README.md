@@ -17,19 +17,11 @@ The host contributes:
 
 ### Agent node
 
-| Input         | Meaning                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------- |
-| task          | text staged by the host, with no argument-length limit                                  |
-| profile, seat | the profile by name and the seat it fills                                               |
-| lane          | `fresh`, `fork`, `extend` or `read` (see Lanes)                                         |
-| outputs       | typed declarations: a JSON file with a schema, or Markdown                              |
-| `reply`       | typed fields of the agent's envelope, each with a JSON schema (see Envelope)            |
-| `relay`       | typed values or Markdown outputs, each inlined in the task under `## <name>`            |
-| `attachments` | named artifacts, each with a required `hint`, mounted read-only at `/in/<name>`[^mount] |
-| checks        | the named checks it may run                                                             |
-| `session`     | optional: continue a session (see Sessions)                                             |
-| `verdict`     | marks a verdict agent                                                                   |
-| `encore`      | `false` starts it fresh in an encore                                                    |
+An agent node takes a `task` (text staged by the host, with no argument-length limit), a profile and seat, a `lane`
+(`fresh`, `fork`, `extend` or `read`, see Lanes), typed outputs (a JSON file with a schema, or Markdown), `reply` fields
+(see Envelope), `relay` values (each inlined in the task under `## <name>`), `attachments` (each with a required `hint`,
+mounted read-only at `/in/<name>`[^mount]), the checks it may run, and optionally a `session` to continue (see
+Sessions), `verdict` and `encore: false`. The seat call's options are in the TSDoc of `@maestro/host-repo-sdk`.
 
 [^mount]:
     A file mounts at `/in/<name>.<ext>`, `<ext>` its source's extension (a name has no dot); a source without one and a
@@ -165,9 +157,8 @@ Read-only files your task needs. Read a file whole; browse and grep a directory.
 ```
 
 A file shows its lines and size, a directory its file count and size, then lists one level, capped at
-`MAX_LISTED_ENTRIES` (12) before `… N more entries`. A file whose mounted name has no extension also shows its
-artifact's declared format (`markdown`, `json`) first, when it has one; a file inside a directory listing shows its
-extension as its type. The host measures them at mount time.
+`MAX_LISTED_ENTRIES` before `… N more entries`. A file without an extension also shows its artifact's declared format
+first. The host measures them at mount time.
 
 ### Outbox
 
@@ -179,7 +170,7 @@ schema, in an `ok` reply that is not blocked, gets the same correction turns as 
 
 ### Envelope
 
-The agent's final reply is its **envelope**.
+The agent's final reply is its **envelope**:
 
 | Agent   | Envelope                                                             |
 | ------- | -------------------------------------------------------------------- |
@@ -193,11 +184,11 @@ The agent's final reply is its **envelope**.
   it breaches. It rides the enrichment too, so a blocked or failed agent keeps it.
 - `fields` are the typed fields the seat call declares with `reply`, each named for its output port and given a JSON
   schema (`reply: { map: TestMap }`). The host's reply template shows each schema, and the envelope is checked against
-  them. Every field is required unless the agent is blocked, a rejection included. A field's name is none of the
-  envelope's `report`, `blocked` or `outcome`, the status ports `ok` or `reason`, the agent's `lane`, `staged` or
-  `session`, and no output's. A valid field is the output of its name.
-- A rejection missing a field is corrected like any malformed envelope and then fails, where a rejection with declared
-  files missing ends `rejected` with no outputs: its fields are what the next seat acts on.
+  them. Every field is required unless the agent is blocked, a rejection included. A field's name must not collide with
+  a reserved one, as [sdk-spec: Repo host SDK](../../docs/sdk-spec.md#repo-host-sdk) lists. A valid field is the output
+  of its name.
+- A rejection missing a field is corrected like any malformed envelope and then fails: its fields are what the next seat
+  acts on.
 - A malformed envelope, such as one with a key its kind does not list, a work agent's with an `outcome`, a field missing
   or off its schema, a verdict agent's with neither, or one both blocked and giving a verdict, gets at most two
   correction turns in the same session, then `failed`. Declared-file problems draw on the same two.
@@ -237,8 +228,6 @@ A profile takes an optional `context: { strategy, at, max }` (AT-07). Without on
 | `max`      | a whole number of at least 1, required for `handoff`: the most resets (or compactions) |
 
 ### Handoff
-
-Red is a failure, dotted the move that ends in one; the labels say the same.
 
 ```mermaid
 flowchart LR
@@ -390,8 +379,8 @@ Flags and exit codes are in the [CLI README](../cli/README.md) and `--help`.
 
 ## Profiles and prompts
 
-A **profile** is a named agent setup, and a seat names one. A composition sets no model: a seat names a profile, and
-config gives the profile its runtime (ADR 0013).
+A **profile** is a named agent setup. A composition sets no model: a seat names a profile, and config gives the profile
+its runtime (ADR 0013).
 
 ### Fields
 
@@ -414,20 +403,13 @@ directory is a valid path. The profiles digest covers the shared files a winning
 
 A list under `instructions` is joined in order into the system prompt, so profiles of one namespace share a file
 (`[instructions.md, ../testing.md]`) without copying it. A listed path outside the namespace directory is refused by
-name at resolution, so a shadow made by copying a pack's `profiles/` keeps the files its instructions list.
+name at resolution.
 
-Config may set or append `instructions` files from anywhere, as an alternative to shadowing a pack's `profiles/`:
-
-```yaml
-profiles:
-  classics/builder:
-    instructions: !append [.maestro/instructions/builder.md]
-```
-
-A relative path resolves against its config layer's base directory (see the CLI README, Config). A file that is missing
-or no file is refused at pre-flight. The refusal names `profiles.<name>.instructions`, the path and the config line. The
-profiles digest covers a config-set instruction file only inside the winning profile's directory. One elsewhere, such as
-the workspace's `.maestro/instructions/`, is left out, so an edit to it does not change the digest.
+Config may set or append (`!append`) `instructions` files from anywhere, as an alternative to shadowing a pack's
+`profiles/`. A relative path resolves against its config layer's base directory (see the CLI README, Config). A file
+that is missing or no file is refused at pre-flight. The refusal names `profiles.<name>.instructions`, the path and the
+config line. The profiles digest covers a config-set instruction file only inside the winning profile's directory. One
+elsewhere, such as the workspace's `.maestro/instructions/`, is left out, so an edit to it does not change the digest.
 
 `harnessExtras` names the **harness extras**: one directory, in the harness's own layout, that the harness adapter
 copies into the config dir it owns for the session, the one way past the baseline. The host binds nothing for it; the
@@ -440,8 +422,7 @@ adapter picks where the copy goes and when.
   sit in the namespace directory. The profiles digest covers the extras directory that wins, its files and the text of
   its links, when it sits inside the namespace directory, whether the file or config sets it; never one outside it.
 - At pre-flight, a harness without an extras check refuses the field, naming `profiles.<name>.harnessExtras` and the
-  harness; pi and claude have one. A harness with one refuses an entry named like a file its adapter writes itself. A
-  directory inside the lanes is refused as a read-only bind there is.
+  harness; pi and claude have one, and refuse an entry named like a file their adapter writes itself.
 - A session records the extras path its profile gave when it started, and each run in it, after a handoff or a continue,
   is given that path, never its current profile's: the agent can write its harness's config dir, but not the record.
 
@@ -469,8 +450,7 @@ profile's own `profile.yaml`, so `--preset stub` always means no spend. A seat n
 name; `seats.<pack>/<composition id>/<seat>` in config rebinds it to another. Resolution happens at pre-flight and again
 on a resume.
 
-`maestro agent ls` lists every profile and the root that wins it, and `maestro agent show` prints what one resolves to
-and the layer behind each value. `maestro agent probe` is under Harness adapters.
+`maestro agent ls` and `maestro agent show` list and resolve profiles; `maestro agent probe` is under Harness adapters.
 
 ### Limits
 
@@ -491,8 +471,8 @@ compose. Passing one cancels the agent and ends it `failed` with a reason naming
 
 ### Prompts
 
-An agent reads two messages, each top to bottom, general before specific. Each layer has one home, and no layer restates
-another's text.
+An agent reads two messages, each top to bottom, general before specific. Each layer has one home and restates no other
+layer's text.
 
 | Layer       | From                                                             | Holds                                                                          |
 | ----------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------ |
@@ -605,18 +585,10 @@ an agent names only checks config has.
 
 ### Checks
 
-A check is a shell line, a list of them, or the long form `{ run, hint, timeout, readOnly, writable, env }`:
-
-| Field      | Holds                                                                      |
-| ---------- | -------------------------------------------------------------------------- |
-| `run`      | the line or lines                                                          |
-| `hint`     | what an agent is told the check covers; required for a check an agent runs |
-| `timeout`  | a duration such as `10m` (ms, s, m, h or d)[^timeout]                      |
-| `readOnly` | host paths bound read-only at their own paths                              |
-| `writable` | host paths bound read-write at their own paths                             |
-| `env`      | environment variables for that check                                       |
-
-[^timeout]: None means no limit, in the agent's `check` command as on the node.
+A check is a shell line, a list of them, or the long form `{ run, hint, timeout, readOnly, writable, env }`. `hint` is
+what an agent is told the check covers, and is required for a check an agent runs. `timeout` is a duration such as `10m`
+(ms, s, m, h or d); none means no limit, in the agent's `check` command as on the node. `readOnly` and `writable` bind
+host paths at their own paths, and `env` sets variables for that check.
 
 A toolchain, cache or lock file shared across lanes goes in `readOnly` or `writable`. Each line runs in its own `sh -c`,
 so shell variables and `cd` do not carry to the next; the exit codes are in Check node. A check judging only the change
@@ -690,13 +662,7 @@ The `antigravity` harness runs Gemini models through Google's `agy` CLI, on a Go
 
 - agy reads its token from `~/.gemini/antigravity-cli/antigravity-oauth-token`, written by the login in
   [INSTALL](../../INSTALL.md#1-requirements). A run without that file fails before agy starts.
-- agy's home is `agy-home` in the session dir, kept across the session's runs. Of the user's `~/.gemini`, only the token
-  file reaches it, bound read-write so a refresh writes through.
-- The adapter writes a `maestro` agent into that home. It offers `view_file`, `run_command`, `write_to_file` and
-  `replace_file_content`, which agy joins with `manage_task`. It loads nothing else, and its body is the instructions.
-- agy reports tools under its own names, such as `write_file` for `write_to_file`.
-- agy mints its own conversation id. The adapter keeps the first one in the session dir, and later runs resume it.
-- Usage comes from each agent response, since agy's final total spans the whole conversation.
+- Of the user's `~/.gemini`, only the token file reaches the agent, bound read-write so a refresh writes through.
 - The effort is part of the model id, as in `gemini-4-neon-high`, so pre-flight refuses `runtime.thinking`. agy reports
   no window, so pre-flight refuses a `compact` policy.
 - agy's self-update is off, through `AGY_CLI_DISABLE_AUTO_UPDATE=1`.
@@ -738,7 +704,7 @@ loaded beyond it and each one in it not loaded.
 ## Stub harness
 
 The built-in `stub` harness rehearses a composition with no spend: it proves config, profiles, lanes and checks before
-any agent runs. Select it with a preset that gives every seat the `stub` runtime, so `--preset stub` means no spend:
+any agent runs. A preset giving every seat the `stub` runtime selects it, so `--preset stub` means no spend:
 
 ```yaml
 profiles:
@@ -778,15 +744,10 @@ Environment variables rehearse a branch a placeholder never takes. A resume need
 
 ## Validation rules
 
-The host checks these at compose, naming the offending node, profile or path:
-
-- Lane rule (HOST-02): [Lanes](#lanes).
-- Session rule: [Sessions](#sessions).
-- Existing profiles, harnesses and checks, and an agent naming only checks config has: [Configuration](#configuration).
-- Binds: [Sandbox](#sandbox).
-- A check an agent runs has a `hint`: [Agent-run checks](#agent-run-checks).
-- `roles` in config, and an agent node naming a `role` (an IR or concert built before profiles), are refused
-  (HOST.legacy): profiles replace them; perform the composition anew.
+The host checks these at compose, naming the offending node, profile or path: the rules in [Lanes](#lanes),
+[Sessions](#sessions), [Configuration](#configuration), [Sandbox](#sandbox) and [Agent-run checks](#agent-run-checks),
+and a refusal of config `roles` (`HOST.roles`) and of an agent node naming a `role` (`HOST.legacy`): profiles replace
+roles, so perform the composition anew.
 
 The classics pack's review compositions take their models from the profiles in config. Picking different model families
 for a lens and its skeptic is guidance in its README, not a check.

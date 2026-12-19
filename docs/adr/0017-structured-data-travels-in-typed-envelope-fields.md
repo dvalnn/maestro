@@ -14,15 +14,11 @@ The rule is:
 - **A seat call declares typed fields of the agent's envelope** with `reply: { name: type }`, each type a JSON schema
   the SDK takes from an SDK type. The field sits beside `report` in the envelope, and its value arrives as the output of
   its name.
-- **The host validates the fields with the envelope**, and a field missing or off its schema gets the envelope's
-  correction turns, in the same session, then fails the node.
-- **A field is required unless the agent is blocked**, a rejection included. Blocked agents end `failed` with no outputs
-  (ADR 0012). A rejection missing a field is corrected and then fails, where a rejection missing a declared file ends
-  `rejected` with no outputs, because a rejection's fields are what the next seat acts on.
-- **The reply template lists each field with its schema**, so the contract the agent reads and the check the host runs
-  are one declaration.
-- **A field's name is none of the envelope's keys, the status ports or an agent's own ports**, nor an output's: it would
-  share a port.
+- **The host validates the fields with the envelope, a field is required unless the agent is blocked, the reply template
+  lists each with its schema, and a name may not collide with a port**
+  ([host-repo README: Envelope](../../packages/host-repo/README.md#envelope)). A rejection missing a field is corrected
+  and then fails, where a rejection missing a declared file ends `rejected` with no outputs, because a rejection's
+  fields are what the next seat acts on.
 - **The practice is guidance through API design, not mechanism.** Structured data is a typed field, Markdown is an
   outbox file, and a large or browsed file of any format is an outbox file. Nothing refuses another choice. The table is
   in the host-repo README ([Handing work on](../../packages/host-repo/README.md#handing-work-on)).

@@ -1,16 +1,14 @@
 # Implementation loop
 
 For the conductor and the agents it dispatches: how a slice goes from brief to `main` by hand. The conductor may skip a
-step for a slice where it cannot pay off, and says why in one line of the slice report.
+step that cannot pay off for a slice, and says why in one line of the slice report.
 
 ## Ground rules
 
 1. **Read first.** `docs/README.md`, the docs map, then the home doc of what the slice touches: `requirements.md`,
    `architecture.md`, `sdk-spec.md`. `GLOSSARY.md` is authoritative for terms.
-2. **Domain-free core (CORE-12).** No domain words in `ir`, `core`, `sdk`, `testkit` or `render-text`, which the lint in
-   `just check` enforces, nor in `cli` outside its host modules `hosts`, `agent` and `changeset`, and its own tests and
-   fixtures (R-10). `cli` may say `run` and `build`. The same lint refuses an import of `@maestro/host-repo` in `cli`
-   outside those host modules and its tests and fixtures.
+2. **Domain-free core (CORE-12).** No domain words in `ir`, `core`, `sdk`, `testkit` or `render-text`, and a host import
+   stays out of `cli` (R-10); `just check` lints both.
 3. **Lean (NFR-09).** A new node kind, edge kind or SDK primitive needs a written justification in the slice report. The
    default is a code node or a stdlib helper.
 4. **Do not guess.** A question the docs settle is derived; anything else goes to the owner ("Owner calls" below). A
@@ -58,7 +56,7 @@ A slice run as the slice composition adds `Leave your changes uncommitted; maest
    and its review but no PR body, pictures, guards or proof;
    `maestro perform .maestro/publish.ts --revs <commit>^! --spec <file> --upheld <file>` gives them for a landed commit.
 
-3. **Mechanical gate** (conductor). The conductor runs `just check` itself. Anything a linter can check stays in Biome.
+3. **Mechanical gate** (conductor). Runs `just check` itself. Anything a linter can check stays in Biome.
 4. **Review** (one fresh read-only subagent, the other model from the implementer, at high effort). Runs the
    `code-review` skill from the slice's base change. Standards are `CODING_STANDARDS.md`, Spec is the brief, its
    requirement IDs and the ADRs. It also asks, of every changed file:
@@ -80,14 +78,13 @@ A slice run as the slice composition adds `Leave your changes uncommitted; maest
    whole stack, for what no slice's review can show: a seam between two slices, a caller one slice changed and another
    left behind, one concept two slices each define. Findings follow steps 4 and 5, and each fix lands on the slice that
    owns its code. The tour manager runs its own on a factory epic (`factory.md`, Rules, Build: Stack review).
-7. **Release review** (one opus read-only subagent, once all of a release's slices are on `main`, before the release is
-   cut). Reads the release's combined diff against `architecture.md` and the ADRs for what no single slice can show: one
-   concept defined twice, drift at the seams between slices, a decision buried in code. Findings follow steps 4 and 5.
-   Accepted findings become issues in the release's milestone, and their fixes land as their own changes.
+7. **Release review.** `.maestro/release.ts` runs it when the release is cut (the `release` skill): the release's
+   combined diff against `architecture.md` and the ADRs, for what no single slice can show. Findings follow steps 4 and
+   5; accepted ones become issues in the release's milestone and land as their own changes.
 
 ## Owner calls
 
-A question a brief or a session meets is derived or raised.
+Every question a brief or a session meets is derived or raised.
 
 - **Derive** when one quotable line decides it (an ADR, a requirement ID, a ruling or a coding-ladder rung) and a worked
   example in `sdk-spec.md` or `architecture.md` agrees. If the text and its purpose disagree, raise the defect.
@@ -103,9 +100,9 @@ A question a brief or a session meets is derived or raised.
   reversal cost (cheap or contract) and where it landed. A contract-setting slice shows it before dispatch, any other
   slice in its report. Weak derivations come as one list the owner can strike from.
 
-- **A rare edge case** becomes a backlog issue, fixed now only when dead simple.
+- **File a rare edge case** as a backlog issue, fixed now only when dead simple.
 - **Show a brief before dispatch.**
-- **Record no ruling** while the owner is only discussing.
+- **Record a ruling** only on the owner's decision, never on discussion.
 - **Report every auto-mode classifier block**: the tool, the reason label and what was attempted.
 
 ## Log
@@ -117,7 +114,7 @@ Each slice report gets a `Loop` table. The release review reports its row to the
 
 [^1]: Model and effort, then tokens and wall time from the agent's completion notice.
 
-The Spend column is the evidence for the effort levels in steps 2 and 4: a release review compares what each level cost
+The Spend column is the evidence for the effort levels in steps 2 and 4: a release review compares each level's cost
 against what it caught, and the owner keeps, shifts or drops a level.
 
 ## Revisiting a step
