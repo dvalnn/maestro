@@ -5293,6 +5293,21 @@ describe("a split's children", () => {
 		expect(data.stackReview).toBe("r1");
 	});
 
+	test("a landing over a freed PR that moved keeps a review that started as it was armed", async () => {
+		const { data } = await revised(SETTLED, "sha9", (t) => {
+			movesOnArm(t);
+			const { arm } = t.forge;
+			// A review of another concert starts while the PR is armed.
+			t.forge.arm = async (n) => {
+				await arm(n);
+				const spec = specAt(t.find(9));
+				if (spec)
+					spec.body = spec.body.replace('"concert":"r1"', '"concert":"c0"');
+			};
+		});
+		expect(data.stackReview).toBe("r1");
+	});
+
 	test("a new PR a landing opens at the covered head, and a hand push moves as it is armed, gets the draft prefix back", async () => {
 		const { t, data } = await revised(
 			SETTLED,
@@ -5624,6 +5639,13 @@ describe("a stack review", () => {
 		expect(t.writes.filter((w) => w.startsWith("file"))).toHaveLength(2);
 		await t.run();
 		expect(t.writes.filter((w) => w.startsWith("file"))).toHaveLength(2);
+	});
+
+	test("starts no stack fix while the epic's review still runs", async () => {
+		const t = rejectedEpic({ concert: "c0" });
+		t.reports.r1 = FINDINGS;
+		await t.run();
+		expect(t.starts.map(started)).not.toContain("perform slice.ts");
 	});
 
 	test("starts no encore, rebase or second stack fix while a stack fix runs", async () => {

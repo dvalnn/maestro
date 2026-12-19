@@ -30,6 +30,7 @@ import {
 	type Publish,
 	pullBody,
 	specCommentOf,
+	stackReviewOf,
 	unresolvedOf,
 } from "./route";
 import { message } from "./text";
@@ -151,10 +152,10 @@ async function awaitsReview(
 	const epic = dataOf(
 		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
 	);
-	if (epic.stackReview === undefined || epic.stackReview !== epic.concert)
-		return true;
+	const stack = stackReviewOf(epic);
+	if (stack.kind !== "settled") return true;
 	// A settled review vouches only for the head it covers; no recorded head covers none.
-	if (head !== undefined && epic.reviewHead !== head) return true;
+	if (head !== undefined && stack.head !== head) return true;
 	return epic.findings !== undefined || epic.stackFix?.draft === true;
 }
 
@@ -279,10 +280,8 @@ async function redraftIfMoved(
 	const now = (await tick.forge.pulls()).find((p) => p.head === freed.head);
 	if (!now || now.sha === freed.sha) return;
 	const covered = await epicData(tick, split.epic);
-	const settled =
-		covered.stackReview !== undefined &&
-		covered.stackReview === covered.concert;
-	if (!settled || covered.reviewHead !== freed.sha) return;
+	const stack = stackReviewOf(covered);
+	if (stack.kind !== "settled" || stack.head !== freed.sha) return;
 	await tick.forge.editPull(now.number, titled(epicTitle, true), now.body);
 	const epic = await tick.forge.issue(split.epic);
 	const data = dataOf(
@@ -327,9 +326,8 @@ async function carryReview(
 	if (!split || from === undefined) return;
 	const { epic } = split;
 	const data = await epicData(tick, epic);
-	const settled =
-		data.stackReview !== undefined && data.stackReview === data.concert;
-	if (!settled || data.reviewHead !== from) return;
+	const stack = stackReviewOf(data);
+	if (stack.kind !== "settled" || stack.head !== from) return;
 	const issue = await tick.forge.issue(epic);
 	await writeSpec(tick, epic, stateOf(issue) ?? "in-progress", {
 		...data,

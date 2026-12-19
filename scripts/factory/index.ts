@@ -101,6 +101,7 @@ import {
 	type StackFix,
 	specCommentOf,
 	stackFixComment,
+	stackReviewOf,
 	type Triage,
 	triaged,
 	unresolvedOf,
@@ -682,7 +683,7 @@ async function pushRestack(
 	if (pull.sha !== head) return "moved";
 	if (!tip || !subject || !ok) return "failed";
 	const answered =
-		data.stackReview !== undefined && !pull.title.startsWith(DRAFT_PREFIX);
+		stackReviewOf(data).kind !== "none" && !pull.title.startsWith(DRAFT_PREFIX);
 	let fix: Fix | undefined;
 	const done = await republish(tick, tip, pull, concert, {
 		base: main,
@@ -1122,9 +1123,8 @@ async function dropMovedReview(tick: Tick, issue: Issue, split: Split) {
 	if (!pull?.title.startsWith(DRAFT_PREFIX)) return;
 	// Read afresh: a landing earlier in this tick may have recorded the head the review covers.
 	const data = await epicData(tick, issue.number);
-	const settled =
-		data.stackReview !== undefined && data.stackReview === data.concert;
-	if (!settled || data.reviewHead === pull.sha) return;
+	const stack = stackReviewOf(data);
+	if (stack.kind !== "settled" || stack.head === pull.sha) return;
 	// Findings first, so a tick cut between the two reruns with the review still settled and finishes the drop.
 	await dropFindings(tick, issue.number, data, "moved");
 	await writeSpec(
@@ -1435,7 +1435,11 @@ async function revise(tick: Tick, entries: Entry[]) {
 async function reviewDue(tick: Tick, entry: Entry) {
 	const { issue, data } = entry;
 	const split = splitOfEpic(entry);
-	if (stateOf(issue) !== "in-progress" || !split || data.stackReview)
+	if (
+		stateOf(issue) !== "in-progress" ||
+		!split ||
+		stackReviewOf(data).kind !== "none"
+	)
 		return undefined;
 	const pull = pullOf(await tick.forge.pulls(), issue.number, split);
 	if (!pull) return undefined;
@@ -1467,8 +1471,7 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 function awaitsFix(entry: Entry, entries: readonly Entry[]) {
 	const { issue, data } = entry;
 	const split = splitOfEpic(entry);
-	const settled =
-		data.stackReview !== undefined && data.stackReview === data.concert;
+	const settled = stackReviewOf(data).kind === "settled";
 	if (!split || !data.findings || !settled || stateOf(issue) !== "in-progress")
 		return undefined;
 	if ((data.stackFix?.attempts ?? 0) >= STACK_FIXES || data.stackFix?.filed)

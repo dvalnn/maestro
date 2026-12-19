@@ -572,17 +572,30 @@ function buildLines({ attempts, failure, slice }: Data) {
 	];
 }
 
-/** What runs in `in-progress`: an epic's stack review until routed, else the children it builds, else its landed slice's publish, else its slice. */
-function running({
-	slice,
-	attempts,
-	filed,
-	concert,
+/** An epic's stack review: none, running (started, not yet routed) or settled (`stackReview` equals `concert`); `head` is the recorded `reviewHead`. */
+export type StackReview =
+	| { kind: "none" }
+	| { kind: "running" | "settled"; concert: string; head: string | undefined };
+
+/** Parses the flat `stackReview`, `reviewHead` and `concert` keys; an absent or empty `stackReview` is no review. */
+export function stackReviewOf({
 	stackReview,
-	publish,
-}: Data) {
-	if (stackReview && stackReview !== concert)
-		return `stack review \`${stackReview}\` running`;
+	reviewHead,
+	concert,
+}: Pick<Data, "stackReview" | "reviewHead" | "concert">): StackReview {
+	if (!stackReview) return { kind: "none" };
+	return {
+		kind: stackReview === concert ? "settled" : "running",
+		concert: stackReview,
+		head: reviewHead,
+	};
+}
+
+/** What runs in `in-progress`: an epic's stack review until routed, else the children it builds, else its landed slice's publish, else its slice. */
+function running({ slice, attempts, filed, publish, ...review }: Data) {
+	const stack = stackReviewOf(review);
+	if (stack.kind === "running")
+		return `stack review \`${stack.concert}\` running`;
 	if (publish)
 		return `publish of \`${publish.commit.slice(0, 12)}\` ${publish.concert ? "running" : "queued"}`;
 	return filed
