@@ -277,6 +277,107 @@ describe("a bare file", () => {
 		expect((await composed(ir, file)).ok).toBe(true);
 	});
 
+	// Seam: worker references and diagnostics from building a bare file.
+	test("names helpers by distinct relative paths and takes the sorted first export", async () => {
+		const dir = await scratch();
+		await Bun.write(
+			join(dir, "a.dir/tool.ts"),
+			"export function zeta() { return {}; } export { zeta as alpha };",
+		);
+		await Bun.write(
+			join(dir, "a.dir/tool.js"),
+			"export function second() { return {}; }",
+		);
+		await Bun.write(
+			join(dir, "z/tool.ts"),
+			`export { zeta as alias } from "../a.dir/tool.ts";
+export function third() { return {}; }`,
+		);
+		const entry = join(dir, "tools.ts");
+		await Bun.write(
+			entry,
+			`import { code, composition } from "@maestro/sdk";
+import { alias, third } from "./z/tool.ts";
+import { second } from "./a.dir/tool.js";
+export const tools = composition("tools", { examples: [{}] }, () => {
+	code(alias);
+	code(second);
+	return code(third);
+});`,
+		);
+		const result = (await openFile(entry)).build("tools", {});
+		expect(result.ok).toBe(true);
+		const refs = refsOf(built(result));
+		expect(refs.map((ref) => ref.export).toSorted()).toEqual([
+			"a%2Edir/tool%2Ejs.second",
+			"a%2Edir/tool%2Ets.alpha",
+			"z/tool%2Ets.third",
+		]);
+		expect(refs.map((ref) => ref.module)).toEqual([
+			"tools.ts",
+			"tools.ts",
+			"tools.ts",
+		]);
+	});
+
+	test("refuses a code function that neither the entry nor its relative modules export", async () => {
+		const dir = await scratch();
+		await Bun.write(join(dir, "helper.ts"), 'export const text = "hello";');
+		const entry = join(dir, "private.ts");
+		await Bun.write(
+			entry,
+			`import { code, composition, Text } from "@maestro/sdk";
+import { text } from "./helper.ts";
+function local() { return { text }; }
+export const hidden = composition("hidden", { examples: [{}] }, () =>
+	code(local, { out: { text: Text() } }),
+);`,
+		);
+		const result = (await openFile(entry)).build("hidden", {});
+		expect(result.ok ? [] : result.diagnostics.map((d) => d.code)).toContain(
+			"SCOPE.export",
+		);
+	});
+
+	test("names a helper by its path from the file when reached through a symlinked directory", async () => {
+		const dir = await scratch();
+		await Bun.write(
+			join(dir, "real/lib/util.ts"),
+			"export function tally() { return {}; }",
+		);
+		await Bun.write(
+			join(dir, "real/t.ts"),
+			`import { code, composition } from "@maestro/sdk";
+import { tally } from "./lib/util.ts";
+export const t = composition("t", { examples: [{}] }, () => code(tally));`,
+		);
+		await symlink(join(dir, "real"), join(dir, "link"));
+		const ir = built((await openFile(join(dir, "link/t.ts"))).build("t", {}));
+		expect(refsOf(ir).map((ref) => ref.export)).toEqual([
+			"lib/util%2Ets.tally",
+		]);
+	});
+
+	test("exports only the file's own names when it imports no relative module", async () => {
+		const dir = await scratch();
+		const entry = join(dir, "solo.ts");
+		await Bun.write(
+			entry,
+			`import { code, composition } from "@maestro/sdk";
+export function one() { return {}; }
+export const solo = composition("solo", { examples: [{}] }, () => code(one));`,
+		);
+		const { text = "" } = await openFile(entry);
+		const encoded = Buffer.from(text).toString("base64");
+		const namespace = await import(`data:text/javascript;base64,${encoded}`);
+		expect(Object.keys(namespace).toSorted()).toEqual([
+			"build",
+			"describe",
+			"one",
+			"solo",
+		]);
+	});
+
 	test("keeps the text it bundled, which its codeHash names", async () => {
 		const file = await openFile(join(FIXTURES, "hello.ts"));
 		const ir = built(file.build("hello", {}));

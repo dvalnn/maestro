@@ -1350,6 +1350,20 @@ export const listFlags = composition(
 				err: expect.stringMatching(/ {2}ok {2}\S+$/),
 			});
 	});
+
+	// Seam: compose --out and perform's exit codes, and the saved IR's run output.
+	test("runs a relative module's function from a saved IR without an entry re-export", async () => {
+		const w = await world();
+		const source = join(FIXTURES, "imported.ts");
+		const out = join(w.root, "out", "imported.json");
+		const saved = await w.call(["compose", source, "--out", out], {
+			hosts: [],
+		});
+		expect(saved.code).toBe(0);
+		const run = await w.call(["perform", out, "--json"], { hosts: [] });
+		expect(run.code).toBe(0);
+		expect(json(run)).toMatchObject({ outputs: { text: "hello!" } });
+	});
 });
 
 const CURSOR_CODE = new RegExp(`(${ESC}\\[\\d*[FJ])`);

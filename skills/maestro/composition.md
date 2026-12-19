@@ -25,8 +25,8 @@ Done when the file composes and a stub concert of it settles as intended.
 - Import `@maestro/sdk`, `@maestro/host-repo-sdk`, `node:` builtins and relative files. The binary resolves the two SDK
   imports to its own copies, so no install step.
 - A prompt longer than a line is a Markdown file in `.maestro/<id>/prompts/`, by [prompts.md](prompts.md).
-- A code node's function is exported by the composition file itself, or compose fails it. To run one from a relative
-  file, re-export it: `import { tally } from "./lib/util"; export { tally };`.
+- A code node's function is exported by the composition file or by a relative file it imports, or compose fails it.
+  `import { tally } from "./lib/util";` then `code(tally, ...)` needs no re-export. In a pack, the entry exports it.
 
 ## The build model
 
@@ -99,7 +99,7 @@ Codes show under `--json`; human output leads with `error:` and the message.
 | ----------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | `REF.value`       | A Ref used as a plain value while building              | Lift it as the hint says, or use a code node                                        |
 | `REF.bool`        | A guard or condition that is not a `Ref<Bool>`          | Pass a Bool output, such as `check.ok`                                              |
-| `SCOPE.export`    | A function given to `code` is not a named export        | `export` it from the file and pass it by name                                       |
+| `SCOPE.export`    | A function given to `code` is not a named export        | `export` it from the file or a relative file it imports, and pass it by name        |
 | `SCOPE.duplicate` | Two `loop` or `allSettled` calls in one scope           | Give one a `label`                                                                  |
 | `CFG.examples`    | No example set                                          | Add `examples: [{ ... }]`                                                           |
 | `HOST.lane`       | A version extended twice                                | `fork` it in all but one of them                                                    |

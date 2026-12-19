@@ -28,6 +28,7 @@ import {
 	build,
 	buildNamed,
 	describe as describeExports,
+	glue,
 } from "./loader";
 
 const task = (inputs: Record<string, unknown> = {}) =>
@@ -372,6 +373,33 @@ describe("a bundle's entry", () => {
 			message: carrying("'stamp'"),
 		});
 	});
+});
+
+// Seam: the module namespace of a pack bundle built with the SDK's glue.
+test("a pack bundle does not export its entry's private imports", async () => {
+	const dir = `${import.meta.dir}/fixtures`;
+	const entry = `${dir}/pack-entry.js`;
+	const bundle = await Bun.build({
+		entrypoints: [entry],
+		files: {
+			[entry]: glue("./pack-author.js"),
+			[`${dir}/pack-author.js`]:
+				'import { helper } from "./pack-helper.js"; export const value = helper();',
+			[`${dir}/pack-helper.js`]: 'export const helper = () => "hello";',
+		},
+		target: "bun",
+		format: "esm",
+	});
+	const [output] = bundle.outputs;
+	if (!output) throw new Error("the pack did not bundle");
+	const encoded = Buffer.from(await output.text()).toString("base64");
+	const namespace = await import(`data:text/javascript;base64,${encoded}`);
+	expect(Object.keys(namespace).toSorted()).toEqual([
+		"build",
+		"describe",
+		"value",
+	]);
+	expect(namespace.value).toBe("hello");
 });
 
 describe("byte stability", () => {

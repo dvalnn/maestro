@@ -49,7 +49,9 @@ loader's form is `sha256:` and the hex SHA-256 of:
 
 - a pack: its entry file's bytes, the whole bundle. `module` is the entry's path relative to the pack directory.
 - a bare composition file: the file bundled in memory, its SDK import mapped to the engine's. `module` is the file's
-  name.
+  name. The bundle also exports the namespace of each relative script module the file bundles, under its path relative
+  to the file with each `.` written as `%2E`. A function the file does not export is named through one, as
+  `lib/util%2Ets.tally`, and among several such names the first in sorted order wins.
 - an IR file: the module file's bytes. `module` is relative to the IR file's directory.
 
 The loader imports the bytes it hashed, so what runs is what the hash names. A pack entry or IR-file module that imports
@@ -81,12 +83,15 @@ Ref, run during build and are not code nodes.
   type either way.
 - **`codeHash` from `fn.toString()`.** Changes only with the function's own text. Rejected: blind to the helpers it
   calls, so a changed helper lets a resume reuse stale results.
+- **A relative module of a bare file as its own `module`**, such as `lib/util.ts`. Rejected: each helper would need its
+  own bundle and `codeHash`, and the bundle `compose --out` saves could not serve it.
 - **The SDK resolves packs itself**, from a pack entry namespace the build context hands it. Ties the SDK to the pack
   format, and bare files, hand-written IR and functions taken from another pack each need a rule inside the SDK.
 
 ## Consequences
 
-- Authors export every function a code node runs. A field read is `ref.get(path)`, and anything else is a `code` node.
+- Authors export every function a code node runs, from a pack's entry or from a bare file or a relative module it
+  imports. A field read is `ref.get(path)`, and anything else is a `code` node.
 - SDK tests resolve through a test resolver. The loader's rules are tested where the loader lands.
 - The worker reply gains an additive field for the stdlib version it ran (CORE-14), so older workers stay valid and the
   resume key and the record can key on it.

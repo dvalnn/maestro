@@ -412,15 +412,29 @@ export const bundlerMessage = (logs: readonly BundlerLog[]) =>
 		.join("; ");
 
 /**
- * The source of a bundle's entry over `entry`, the authored module's import specifier: it exports what `entry`
- * exports, plus `describe()` and `build(name, params, context)` through the bundle's own SDK copy (ADR 0002).
+ * The export name of the module at `path`, relative to the entry: the path with `/` separators, each `%` written as
+ * `%25` and each `.` as `%2E`, so it never holds a `.` and never clashes with an identifier (ADR 0008).
  */
-export function glue(entry: string): string {
+const moduleExportName = (path: string): string =>
+	path.replaceAll("%", "%25").replaceAll(".", "%2E");
+
+/**
+ * The source of a bundle's entry over `entry`, the authored module's import specifier: it exports what `entry`
+ * exports, plus `describe()` and `build(name, params, context)` through the bundle's own SDK copy (ADR 0002). It also
+ * exports the namespace of each module in `modules`, given by its `/`-separated path relative to the entry, under
+ * its `moduleExportName`; a pack's entry passes none.
+ */
+export function glue(entry: string, modules: readonly string[] = []): string {
 	const from = JSON.stringify(entry);
+	const namespaces = modules.map(
+		(path) =>
+			`export * as ${JSON.stringify(moduleExportName(path))} from ${JSON.stringify(`./${path}`)};`,
+	);
 	return [
 		`import { buildNamed, describe as described } from "${pkg.name}/loader";`,
 		`import * as authored from ${from};`,
 		`export * from ${from};`,
+		...namespaces,
 		"export const describe = () => described(authored);",
 		"export const build = (name, params, context) => buildNamed(authored, name, params, context);",
 		"",

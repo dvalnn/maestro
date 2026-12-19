@@ -2,7 +2,7 @@ import { cp, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SDK_VERSION } from "@maestro/sdk/loader";
-import { bundled } from "../loader";
+import { glued } from "../loader";
 
 export const FIXTURES = import.meta.dir;
 export const DEMO = join(FIXTURES, "demo");
@@ -37,7 +37,7 @@ export async function packOf(
 	dir: string,
 	over: Record<string, unknown> = {},
 ): Promise<string> {
-	await Bun.write(join(dir, ENTRY), await bundled(source));
+	await Bun.write(join(dir, ENTRY), (await glued(source)).text);
 	const manifest = {
 		id: "demo",
 		version: "1.0.0",

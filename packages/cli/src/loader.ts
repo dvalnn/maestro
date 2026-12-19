@@ -215,6 +215,9 @@ const sdkPath = (specifier: string, embedded: Record<string, string>) => {
 	return path in embedded ? path : Bun.resolveSync(specifier, import.meta.dir);
 };
 
+/** A bundle's text, and the source files it took in, keyed by their path relative to the working directory. */
+type Bundled = { text: string; inputs: Bun.BuildMetafile["inputs"] };
+
 /**
  * `entry` bundled in memory, `files` standing over the disk, its SDK imports the engine's own.
  * @throws Error when it does not bundle.
@@ -222,7 +225,7 @@ const sdkPath = (specifier: string, embedded: Record<string, string>) => {
 async function bundle(
 	entry: string,
 	files: Record<string, string>,
-): Promise<string> {
+): Promise<Bundled> {
 	try {
 		const embedded = await embeddedSdks();
 		const out = await Bun.build({
@@ -230,6 +233,7 @@ async function bundle(
 			files: { ...files, ...embedded },
 			target: "bun",
 			format: "esm",
+			metafile: true,
 			// Without whitespace, Bun writes each source path as a comment, and the hash would follow the cwd.
 			minify: { whitespace: true },
 			plugins: [
@@ -244,8 +248,8 @@ async function bundle(
 			],
 		});
 		const [output] = out.outputs;
-		if (!output) throw new Error("the bundler wrote nothing");
-		return await output.text();
+		if (!output || !out.metafile) throw new Error("the bundler wrote nothing");
+		return { text: await output.text(), inputs: out.metafile.inputs };
 	} catch (error) {
 		throw new Error(
 			error instanceof AggregateError
@@ -292,7 +296,8 @@ async function openModule(dir: string, module: string): Promise<Opened> {
 				`module '${module}' imports '${outside.join("', '")}', which its codeHash does not cover\nBundle it, e.g. through \`maestro compose --out\``,
 			);
 		const namespace =
-			namespaces.get(hash) ?? bundle(file, { [file]: text }).then(imported);
+			namespaces.get(hash) ??
+			bundle(file, { [file]: text }).then((b) => imported(b.text));
 		namespaces.set(hash, namespace);
 		return namespace;
 	};
@@ -361,6 +366,26 @@ const importFailure = (error: unknown, message: string): Error => {
 	return diagnostic ? new Diagnosed([diagnostic]) : new Error(message);
 };
 
+/** Whether `name` reaches into a relative module's namespace, whose export name holds a `%` (ADR 0008). */
+const inModule = (name: string) => name.split(".")[0]?.includes("%");
+
+/**
+ * The name a worker reference gives function `fn`, among its `names` in a bundle: the entry's own name, else the
+ * first in sorted order of a relative module's names.
+ * @throws Error when the entry exports `fn` under two names.
+ */
+function exportNameOf(
+	fn: unknown,
+	names: readonly string[],
+): string | undefined {
+	const own = names.filter((name) => !inModule(name)).toSorted();
+	if (own.length > 1)
+		throw new Error(
+			`function '${(fn as { name?: string }).name}' is exported under two names, '${own.join("' and '")}'`,
+		);
+	return own[0] ?? names.toSorted()[0];
+}
+
 type Entry = {
 	describe: () => unknown;
 	build: (name: string, params: unknown, context: unknown) => unknown;
@@ -399,12 +424,7 @@ function bundleOf(
 		);
 	const names = namesOf(namespace);
 	const resolveCode = (fn: unknown): WorkerRef | undefined => {
-		const found = (names.get(fn) ?? []).toSorted();
-		if (found.length > 1)
-			throw new Error(
-				`function '${(fn as { name?: string }).name}' is exported under two names, '${found.join("' and '")}'`,
-			);
-		const [name] = found;
+		const name = exportNameOf(fn, names.get(fn) ?? []);
 		return name === undefined
 			? undefined
 			: {
@@ -561,20 +581,71 @@ export async function openPack(
 	return bundle;
 }
 
+/** The extension of a script module, which can export a code node's function. */
+const SCRIPT = /\.[cm]?[jt]sx?$/;
+
+/** Whether the import specifier `specifier` is relative. */
+const isRelative = (specifier = "") => /^\.\.?\//.test(specifier);
+
 /**
- * The bundle of the composition file `file`, made in memory behind the SDK's glue, its SDK imports the engine's own.
- * @throws CliError with the usage exit when it does not bundle.
+ * The script modules the bundle of composition file `file` took in through relative imports from it, `inputs` being the
+ * bundle's: each by its `/`-separated path relative to `real`, the real path of `file`'s directory, since the bundler
+ * names modules by their real paths. Sorted, `file` left out.
  */
-export async function bundled(file: string): Promise<string> {
+function relativeModules(
+	file: string,
+	real: string,
+	inputs: Bun.BuildMetafile["inputs"],
+): string[] {
+	const dir = dirname(file);
+	const glue = Object.keys(inputs).find(
+		(key) => resolve(key) === join(dir, GLUE_FILE),
+	);
+	const root = inputs[glue ?? ""]?.imports.find(
+		(i) => i.original === `./${basename(file)}`,
+	)?.path;
+	const reached = new Set(root === undefined ? [] : [root]);
+	for (const key of reached)
+		for (const { path, original, external } of inputs[key]?.imports ?? [])
+			if (!external && isRelative(original)) reached.add(path);
+	return [...reached]
+		.filter((key) => key !== root && SCRIPT.test(key))
+		.map((key) => relative(real, resolve(key)).split(sep).join("/"))
+		.toSorted();
+}
+
+/**
+ * The composition file `file` bundled in memory behind the SDK's glue, which also exports the namespace of each of
+ * `modules`, its SDK imports the engine's own. A pack's build passes no `modules`, so its entry exports what `file` does.
+ * @throws CliError with the failure exit when it does not bundle.
+ */
+export async function glued(
+	file: string,
+	modules: readonly string[] = [],
+): Promise<Bundled> {
 	const entry = join(dirname(file), GLUE_FILE);
+	const source = glue(`./${basename(file)}`, modules);
 	try {
-		return await bundle(entry, { [entry]: glue(`./${basename(file)}`) });
+		return await bundle(entry, { [entry]: source });
 	} catch (error) {
 		throw failure(
 			`cannot bundle ${file}: ${messageOf(error)}`,
 			"Fix the file or its imports",
 		);
 	}
+}
+
+/**
+ * The bundle of the bare composition file `file`: glued with each relative script module it bundles, so a code node
+ * can run a function only such a module exports (ADR 0008).
+ * @throws CliError with the failure exit when it does not bundle.
+ */
+export async function bundled(file: string): Promise<string> {
+	const plain = await glued(file);
+	const real = await realpath(dirname(file));
+	const modules = relativeModules(file, real, plain.inputs);
+	if (modules.length === 0) return plain.text;
+	return (await glued(file, modules)).text;
 }
 
 /**

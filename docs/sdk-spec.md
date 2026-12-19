@@ -47,8 +47,9 @@ and declares no examples.
   fragments it rules by. A fragment joins as a whole paragraph, never spliced into a sentence. `fill(text, values)` from
   `@maestro/classics` replaces each `{name}` with a one-line value and throws on a `{name}` without a value or a value
   without a `{name}`. A branch on a flag stays TypeScript choosing which files to join.
-- A code node's function is exported by the composition file itself, or compose refuses it with `SCOPE.export`;
-  re-export a relative file's function with `export { tally }`.
+- A code node's function is exported by the composition file itself or by a relative file it imports, or compose refuses
+  it with `SCOPE.export`. The file's own export names it first. Else the IR names the relative file's export, such as
+  `lib/util%2Ets.tally`, taking the first name in sorted order.
 
 ## Types
 
