@@ -154,6 +154,9 @@ names the command that shows more; piped output never has it.
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
 - **Notes.** `ls` marks a concert whose instances have notes with `•` after its status. Under its table, `ls <concert>`
   lists the notes its hosts give the current instances, such as an agent's `Obstacles` and `Lessons`.
+- **Reports.** `ls --report <field>`, such as `ls --tour epic --report sightings`, lists each entry of that field across
+  the concerts `ls` lists. A line holds the concert's short id, the instance and the entry, as compact JSON when it is
+  no string. It takes no `<concert>`; `ls <concert> <instance> --json` reads one instance's report.
 
 In `--json` documents a field with no value is left out, except `reason` and `resultNode`, which are `null` then:
 
@@ -193,6 +196,12 @@ In `--json` documents a field with no value is left out, except `reason` and `re
     concert's artifact directory, which `wait --json` names.
   - An agent adds `session`, `{id, dir}`, and `environment`, `{faults}`: the faults of its latest environment report, by
     part.
+- `ls --report <field> --json` is a list with one `{concert, node, instance, entry}` item per entry of that report
+  field. It reads the reports of the concerts `ls` with the same filters, `--limit` or `--all` lists. Items are newest
+  concert first, then instances in graph order, then report order. `concert` is the concert's `id`, `instance` the
+  `name` that `ls <concert> <instance>` takes, and `entry` the entry as the report holds it: an agent's gap is a string,
+  its sighting an object. A field that holds one value, such as `summary`, gives one item. A stale instance, or one with
+  no such field, gives none, and none at all gives `[]`.
 - `ls <concert>`, `wait`, `watch` and `perform` carry `metrics`, each metric name's total over the concert, and
   `tokens`, the concert's total as the `tokens` column counts it. `ls <concert>` also carries `elapsedMs`,
   `settledAt - startedAt`, or the time since `startedAt` while the concert runs.

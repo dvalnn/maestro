@@ -1474,6 +1474,22 @@ function shapeOf(value: unknown, path = ""): string[] {
 	return lines.length ? [...new Set(lines)].sort() : [`${path}: ${empty}`];
 }
 
+/** `ls --report findings --json` after a concert whose step found a gap, as a string, and a sighting, as an object. */
+async function reportsOf(w: Awaited<ReturnType<typeof world>>) {
+	const host: Host = {
+		...hostOf({
+			...ECHO,
+			enrichment: { findings: ["A gap", { text: "A sighting", path: "p" }] },
+		}),
+		text: {
+			report: (e) => ({ findings: e.findings }),
+			reportFields: { findings: "What the step found" },
+		},
+	};
+	await w.call(["perform", ...GREET], { hosts: [host] });
+	return w.call(["ls", "--report", "findings", "--json"], { hosts: [host] });
+}
+
 const START = Date.UTC(2026, 0, 5, 9);
 
 /** The commands a plain root help lists. */
@@ -2452,6 +2468,37 @@ describe("usage errors", () => {
 	);
 
 	// Seam: usage exits and the exact flag tokens named in operator-facing diagnostics.
+	// Seam: `ls --report` usage exit codes and the values and commands named on stderr.
+	test("ls --report refuses an undeclared field and names the accepted fields", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf(),
+			text: {
+				reportFields: { summary: "What it did", findings: "What it found" },
+			},
+		};
+		const refused = await w.call(["ls", "--report", "invented"], {
+			hosts: [host],
+		});
+		expect(refused.code).toBe(2);
+		expect(refused.err).toMatch(/\binvented\b/);
+		expect(refused.err).toMatch(/\bsummary\b/);
+		expect(refused.err).toMatch(/\bfindings\b/);
+	});
+
+	test("ls --report refuses a concert argument and points to the instance report command", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf(),
+			text: { reportFields: { summary: "What it did" } },
+		};
+		const deps = { hosts: [host] };
+		const id = idOf(await w.call(["perform", ...GREET], deps));
+		const refused = await w.call(["ls", id, "--report", "summary"], deps);
+		expect(refused.code).toBe(2);
+		expect(refused.err).toContain("maestro ls <concert> <instance> --json");
+	});
+
 	test("ls refuses --all with --limit and names both flags", async () => {
 		const w = await world();
 		for (const flags of [
@@ -2941,6 +2988,20 @@ describe("usage errors", () => {
 			sections.push(await help(100, verb));
 		// At 40 columns the tables wrap their descriptions under their column.
 		sections.push(await help(40), await help(40, "prune"));
+		const reporting: Host = {
+			...hostOf(),
+			text: { reportFields: { summary: "What the step did" } },
+		};
+		sections.push({
+			name: "maestro ls --help, with a host that declares report fields",
+			columns: 100,
+			shown: (
+				await w.call(["ls", "--help"], {
+					hosts: [reporting],
+					terminal: () => ({ columns: 100, rows: 40 }),
+				})
+			).out,
+		});
 		await transcript(
 			new URL("./transcripts/help.txt", import.meta.url),
 			sections,
@@ -3000,6 +3061,11 @@ describe("usage errors", () => {
 			},
 			await shape("config <concert>", "config", id),
 			await shape("ls nope", "ls", "nope"),
+			{
+				name: "the shape of maestro ls --report findings --json",
+				columns: 100,
+				shown: shapeOf(json(await reportsOf(w))).join("\n"),
+			},
 			{
 				name: "the config keys of maestro config demo.greet --json",
 				columns: 100,
@@ -3432,13 +3498,24 @@ describe("the record", () => {
 	// Seam: ls tables, JSON arrays and exit codes over the operator's record store.
 	test("ls --all lists every match newest first without an older-concerts hint", async () => {
 		const w = await world();
+		const host: Host = {
+			...fakeHost({
+				steps: {
+					first: [{ ...FIRST, enrichment: { summary: "Checked" } }],
+					"echo/echo": [{ outcome: "failed", reason: "flaky" }],
+				},
+			}),
+			text: {
+				report: (e) =>
+					e.summary === undefined ? undefined : { summary: e.summary },
+				reportFields: { summary: "What the step did" },
+			},
+		};
 		const failed: string[] = [];
 		for (let i = 0; i < 21; i++) {
 			const performed = await w.call(
 				["perform", ...GREET, "--tour", "history"],
-				{
-					hosts: [hostOf({ outcome: "failed", reason: "flaky" })],
-				},
+				{ hosts: [host] },
 			);
 			expect(performed.code).toBe(1);
 			failed.unshift(idOf(performed));
@@ -3467,6 +3544,24 @@ describe("the record", () => {
 			const rows: { id: string }[] = json(listed);
 			expect(Array.isArray(rows)).toBe(true);
 			expect(rows.map((row) => row.id)).toEqual(expected);
+		}
+		const report = [
+			"ls",
+			"--status",
+			"failed",
+			"--report",
+			"summary",
+			"--json",
+		];
+		for (const [flags, expected] of [
+			[[], failed.slice(0, 20)] as const,
+			[["--all"], failed] as const,
+		]) {
+			const listed = await w.call([...report, ...flags], { hosts: [host] });
+			expect(listed.code).toBe(0);
+			expect(
+				json(listed).map((item: { concert: string }) => item.concert),
+			).toEqual(expected);
 		}
 	});
 
@@ -4754,6 +4849,30 @@ export const differingReasons = composition(
 			{ node: "rounds/finish", name: "rounds[0]/finish" },
 			{ node: "rounds/finish_not", name: "rounds[0]/finish_not" },
 		]);
+		const reports = await w.call(["ls", "--report", "summary", "--json"], {
+			hosts: [
+				{
+					...host,
+					text: {
+						...host.text,
+						reportFields: { summary: "What the step did" },
+					},
+				},
+			],
+		});
+		expect(reports.code).toBe(0);
+		expect(
+			json(reports)
+				.filter((item: { node: string }) => item.node === "rounds/fan/worker")
+				.map((item: { concert: string; instance: string }) => [
+					item.concert,
+					item.instance,
+				])
+				.sort(),
+		).toEqual([
+			[id, "rounds[0]/fan[lens]/worker"],
+			[id, "rounds[0]/fan[risk]/worker"],
+		]);
 	});
 
 	test("ls --json accepts an instance name from the listing and details only that named instance", async () => {
@@ -5051,9 +5170,6 @@ export const differingReasons = composition(
 		const doc = json(await w.call(["ls", id, "--json"], { hosts: [host] }));
 		expect(doc.instances[0]).not.toHaveProperty("notes");
 		expect(await detail([hostOf()])).not.toHaveProperty("report");
-		expect((await w.call(["ls", "--help"], { hosts: [host] })).out).toContain(
-			"\n\nReports\n  maestro ls <concert> <instance> --json | jq .report\n  summary  what it did\n\nExamples:",
-		);
 		const rows = json(await w.call(["ls", "--json"], { hosts: [host] }));
 		expect(rows.map((r: { notes: object }) => r.notes)).toEqual([
 			{},
@@ -5082,6 +5198,216 @@ export const differingReasons = composition(
 		const stale = await detail([host]);
 		expect(stale).not.toHaveProperty("report");
 		expect(stale).not.toHaveProperty("outputs");
+	});
+
+	// Seam: `ls --report` output and exit codes over recorded concerts and their host reports.
+	test("ls --report lists entries from the selected concerts in concert, graph and report order", async () => {
+		const w = await world();
+		const first = {
+			text: "Review this first",
+			node: "host value",
+			extra: [null, 3],
+		};
+		const second = { text: "Also review this" };
+		const echo = { text: "Last step" };
+		const host: Host = {
+			...fakeHost({
+				steps: {
+					first: [{ ...FIRST, enrichment: { findings: [first, second] } }],
+					"echo/echo": [{ ...ECHO, enrichment: { findings: [echo] } }],
+				},
+			}),
+			text: {
+				report: (e) => ({ findings: e.findings }),
+				reportFields: { findings: "What the step found" },
+			},
+		};
+		const deps = { hosts: [host] };
+		const perform = async (tour: string) => {
+			const result = await w.call(["perform", ...GREET, "--tour", tour], deps);
+			expect(result.code).toBe(0);
+			return idOf(result);
+		};
+		const older = await perform("epic");
+		const newer = await perform("epic");
+		await perform("other");
+		const db = new Database(join(w.root, "data/maestro/record.db"));
+		db.run(
+			"UPDATE instances SET stale = 1 WHERE concert = ? AND node = 'echo/echo'",
+			[older],
+		);
+		db.close();
+
+		const args = ["ls", "--tour", "epic", "--report", "findings", "--json"];
+		const newestEntries = [
+			{ concert: newer, node: "first", instance: "first", entry: first },
+			{ concert: newer, node: "first", instance: "first", entry: second },
+			{ concert: newer, node: "echo/echo", instance: "echo/echo", entry: echo },
+		];
+		const all = await w.call([...args, "--all"], deps);
+		expect(all.code).toBe(0);
+		expect(json(all)).toEqual([
+			...newestEntries,
+			{ concert: older, node: "first", instance: "first", entry: first },
+			{ concert: older, node: "first", instance: "first", entry: second },
+		]);
+		const limited = await w.call([...args, "--limit", "1"], deps);
+		expect(limited.code).toBe(0);
+		expect(json(limited)).toEqual(newestEntries);
+	});
+
+	test("ls --report lists a single value once and leaves out absent reports and fields", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf({ ...ECHO, enrichment: { summary: "Checked the record" } }),
+			text: {
+				report: (e) =>
+					e.summary === undefined ? undefined : { summary: e.summary },
+				reportFields: {
+					summary: "What the step did",
+					findings: "What it found",
+				},
+			},
+		};
+		const deps = { hosts: [host] };
+		const concert = idOf(await w.call(["perform", ...GREET], deps));
+		const summary = await w.call(["ls", "--report", "summary", "--json"], deps);
+		expect(summary.code).toBe(0);
+		expect(json(summary)).toEqual([
+			{
+				concert,
+				node: "echo/echo",
+				instance: "echo/echo",
+				entry: "Checked the record",
+			},
+		]);
+		const args = ["ls", "--report", "findings"];
+		const empty = await w.call([...args, "--json"], deps);
+		expect(empty.code).toBe(0);
+		expect(json(empty)).toEqual([]);
+		const human = await w.call(args, deps);
+		expect(human.code).toBe(0);
+		expect(human.err.trim()).not.toBe("");
+	});
+
+	test("ls --report prints one line per entry and a dim command to read cut entries whole", async () => {
+		const w = await world();
+		const finding = { text: `${"A finding with detail. ".repeat(12)}\nEnd.` };
+		const host: Host = {
+			...hostOf({ ...ECHO, enrichment: { findings: ["Checked", finding] } }),
+			text: {
+				report: (e) =>
+					e.findings === undefined ? undefined : { findings: e.findings },
+				reportFields: { findings: "What the step found" },
+			},
+		};
+		const deps = { hosts: [host] };
+		const id = idOf(
+			await w.call(["perform", ...GREET, "--tour", "epic"], deps),
+		);
+		await w.call(["perform", ...GREET, "--tour", "other"], deps);
+		const args = ["ls", "--report", "findings", "--tour", "epic", "--all"];
+		const piped = await w.call(args, deps);
+		expect(piped.code).toBe(0);
+		const row = new RegExp(
+			`^${RegExp.escape(shortOf(id))}\\s+echo/echo\\s+(.+)$`,
+		);
+		const rows = piped.out.split("\n").slice(1);
+		expect(rows.map((line) => row.exec(line.trimEnd())?.[1])).toEqual([
+			"Checked",
+			JSON.stringify(finding),
+		]);
+
+		const terminal = () => ({ columns: 80, rows: 24 });
+		const cut = await w.call([...args, "--color"], { ...deps, terminal });
+		expect(cut.code).toBe(0);
+		const lines = cut.out.split("\n");
+		const cutRow = stripVTControlCharacters(lines[2] ?? "");
+		expect(Bun.stringWidth(cutRow)).toBeLessThanOrEqual(80);
+		const hint = cut.out.trimEnd().split("\n").at(-1)?.trimStart() ?? "";
+		expect(hint).toStartWith(`${ESC}[2m`);
+		const command =
+			stripVTControlCharacters(hint).match(/\bmaestro\s+.+$/)?.[0] ?? "";
+		const {
+			exitCode,
+			words: [program, ...flags],
+		} = shellWords(command);
+		expect(exitCode).toBe(0);
+		expect(program).toBe("maestro");
+		expect(flags).toContain("--json");
+		const full = await w.call(flags, deps);
+		expect(full.code).toBe(0);
+		expect(json(full)).toEqual([
+			{
+				concert: id,
+				node: "echo/echo",
+				instance: "echo/echo",
+				entry: "Checked",
+			},
+			{ concert: id, node: "echo/echo", instance: "echo/echo", entry: finding },
+		]);
+	});
+
+	// Transcript: the `ls --report` table, whole and cut to a terminal.
+	test("ls --report prints its table as transcripts/ls-report.txt shows", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf({
+				...ECHO,
+				enrichment: {
+					findings: [
+						"The spec names a flag the code no longer has",
+						{ text: "A sighting", path: "packages/cli/src/records.ts" },
+					],
+				},
+			}),
+			text: {
+				report: (e) => ({ findings: e.findings }),
+				reportFields: {
+					findings: "What the step found",
+					gaps: "What the step lacked",
+				},
+			},
+		};
+		const shown = async (columns: number) => ({
+			name: `maestro ls --report findings --tour epic, ${columns} columns`,
+			columns,
+			shown: (
+				await w.call(["ls", "--report", "findings", "--tour", "epic"], {
+					hosts: [host],
+					terminal: () => ({ columns, rows: 24 }),
+				})
+			).out,
+		});
+		const sections = await fixed(async () => {
+			await w.call(["perform", ...GREET, "--tour", "epic"], { hosts: [host] });
+			const none = async (field: string, args: string[]) => ({
+				name: `maestro ls --report ${[field, ...args].join(" ")}, none held`,
+				columns: 80,
+				shown: (
+					await w.call(["ls", "--report", field, ...args], {
+						hosts: [host],
+					})
+				).err,
+			});
+			const drawn = [
+				await shown(120),
+				await shown(60),
+				await none("gaps", []),
+				await none("gaps", ["--all"]),
+				await none("findings", ["--tour", "other"]),
+			];
+			await w.call(["perform", ...GREET, "--tour", "epic"], { hosts: [host] });
+			return [
+				...drawn,
+				await none("gaps", ["--limit", "1"]),
+				await none("gaps", ["--tour", "epic", "--limit", "1"]),
+			];
+		});
+		await transcript(
+			new URL("./transcripts/ls-report.txt", import.meta.url),
+			sections,
+		);
 	});
 
 	test("an ambiguous prefix of the id or of the short id lists at most five short ids, then how many more", async () => {

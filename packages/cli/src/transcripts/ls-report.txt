@@ -1,0 +1,37 @@
+## maestro ls --report findings --tour epic, 120 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert   instance   entry
+rrsrssxk  echo/echo  The spec names a flag the code no longer has
+rrsrssxk  echo/echo  {"text":"A sighting","path":"packages/cli/src/records.ts"}
+
+## maestro ls --report findings --tour epic, 60 columns
+───────────────────────────────────────────────────────────┐
+concert   instance   entry
+rrsrssxk  echo/echo  The spec names a flag the code no long…
+rrsrssxk  echo/echo  {"text":"A sighting","path":"packages/…
+Full entries: maestro ls --report findings --tour epic --limit 20 --json
+
+## maestro ls --report gaps, none held
+───────────────────────────────────────────────────────────────────────────────┐
+no listed concert holds a 'gaps' entry
+No recorded concert holds one yet
+
+## maestro ls --report gaps --all, none held
+───────────────────────────────────────────────────────────────────────────────┐
+no listed concert holds a 'gaps' entry
+No recorded concert holds one yet
+
+## maestro ls --report findings --tour other, none held
+───────────────────────────────────────────────────────────────────────────────┐
+no listed concert holds a 'findings' entry
+Drop a filter
+
+## maestro ls --report gaps --limit 1, none held
+───────────────────────────────────────────────────────────────────────────────┐
+no listed concert holds a 'gaps' entry
+Add --all to read every concert
+
+## maestro ls --report gaps --tour epic --limit 1, none held
+───────────────────────────────────────────────────────────────────────────────┐
+no listed concert holds a 'gaps' entry
+Drop a filter, or add --all to read every concert

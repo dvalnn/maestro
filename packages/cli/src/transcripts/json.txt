@@ -202,6 +202,15 @@ error: string
 exit: number
 ok: boolean
 
+## the shape of maestro ls --report findings --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+[].concert: string
+[].entry.path: string
+[].entry.text: string
+[].entry: string
+[].instance: string
+[].node: string
+
 ## the config keys of maestro config demo.greet --json
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 concurrency

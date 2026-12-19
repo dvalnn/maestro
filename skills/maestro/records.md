@@ -19,6 +19,8 @@ How to read what a concert left: its instances, their outputs and artifacts, and
   `artifacts` to its row. An agent's adds `session` and its `environment` faults. `outputs` are an agent's reply fields,
   also in its `staged/outputs.yaml`, or a code node's values. `inputs` are the values a leaf was fed on its wired ports;
   literal ports are in the IR. An artifact is its path in the concert's artifact directory.
+- `maestro ls --report <field> --json`, such as `--report sightings`, gives each entry of that report field across the
+  concerts `ls` lists, as `{concert, node, instance, entry}`; add `--tour`, `--all` or another filter to choose them.
 - `maestro config <id> --json` gives the params, presets, `-c` flags, limits and config a concert was performed under.
 
 ## What each node leaves

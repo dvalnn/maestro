@@ -232,8 +232,8 @@ export interface HostText {
 	 */
 	notes?(enrichment: Enrichment): Record<string, string[]>;
 	/**
-	 * An instance's full report as one opaque JSON object, for `ls <concert> <instance> --json`. Called on a current settled instance's
-	 * enrichment; undefined when it has none.
+	 * An instance's full report as one opaque JSON object, for `ls <concert> <instance> --json` and, a field at a time,
+	 * `ls --report`. Called on a current settled instance's enrichment; undefined when it has none.
 	 */
 	report?(enrichment: Enrichment): Record<string, unknown> | undefined;
 	/**
@@ -247,7 +247,7 @@ export interface HostText {
 	 * out.
 	 */
 	details?(enrichment: Enrichment): Record<string, unknown>;
-	/** What each field of the objects `report` gives means, in one short line each, for `ls --help`. */
+	/** What each field of the objects `report` gives means, in one short line each, for `ls --help`; the fields `ls --report` takes. */
 	readonly reportFields?: Readonly<Record<string, string>>;
 	/** An instance's one-line summary of what it did. Called on a settled instance's enrichment. */
 	summary?(enrichment: Enrichment): string | undefined;

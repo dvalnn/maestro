@@ -120,6 +120,11 @@ const LS_OPTIONS = {
 		type: "boolean",
 		desc: "Show every concert that matches, newest first",
 	},
+	report: {
+		type: "string",
+		arg: "field",
+		desc: "One row per entry of this report field in the listed concerts",
+	},
 } as const satisfies Options;
 
 /**
@@ -244,11 +249,47 @@ function noteCounts(
 	return counts;
 }
 
+/** The report fields the loaded hosts declare, each once. */
+const reportFieldsOf = (hosts: Deps["hosts"]) => [
+	...new Set(hosts.flatMap((h) => Object.keys(h.text?.reportFields ?? {}))),
+];
+
 /**
- * The concert `ls` is to show, if any, and the filter and limit of the list.
- * @throws ArgumentError for more than one concert, and CliError, a usage error, for a bad filter or limit.
+ * The report field `--report` names, if given.
+ * @throws CliError, a usage error, beside a concert, or for a field no loaded host declares.
  */
-function lsChecked(values: Values, positionals: readonly string[]) {
+function reportFieldOf(
+	values: Values,
+	id: string | undefined,
+	hosts: Deps["hosts"],
+): string | undefined {
+	const field = textOf(values, "report");
+	if (field === undefined) return undefined;
+	if (id !== undefined)
+		throw usageError(
+			"--report lists entries across concerts, and takes no <concert>",
+			"Read one instance's report with 'maestro ls <concert> <instance> --json'",
+		);
+	const fields = reportFieldsOf(hosts);
+	if (!fields.includes(field))
+		throw usageError(
+			`--report ${shellArg(field)} is no report field a loaded host declares`,
+			fields.length > 0
+				? `Use one of: ${fields.join(", ")}`
+				: "No loaded host declares a report field",
+		);
+	return field;
+}
+
+/**
+ * The concert `ls` is to show, if any, the report field to list, and the filter and limit of the list.
+ * @throws ArgumentError for more than one concert, and CliError, a usage error, for a bad filter, limit or report field.
+ */
+function lsChecked(
+	values: Values,
+	positionals: readonly string[],
+	hosts: Deps["hosts"],
+) {
 	const [id, instance, ...rest] = positionals;
 	if (rest.length > 0)
 		throw new ArgumentError(
@@ -257,8 +298,9 @@ function lsChecked(values: Values, positionals: readonly string[]) {
 		);
 	if (id === undefined && instance !== undefined)
 		throw new ArgumentError("takes an instance after a concert", NAME_CONCERT);
+	const report = reportFieldOf(values, id, hosts);
 	const query = { ...filterOf(values), limit: limitOf(values) };
-	return { id, instance, query };
+	return { id, instance, report, query };
 }
 
 /**
@@ -284,7 +326,7 @@ async function reportHelp(args: readonly string[], deps: Deps) {
 	if (!fields.length) return NOTED_HELP;
 	const color = colorOf(deps, peek(COMMON, args)).out;
 	const rows = fields.map(([field, what]) => [`  ${field}`, what]);
-	return `${NOTED_HELP}\n\n${paint("bold", "Reports", color)}\n  maestro ls <concert> <instance> --json | jq .report\n${table(rows, false, wrapping(columnsOf(deps)))}`;
+	return `${NOTED_HELP}\n\n${paint("bold", "Reports:", color)}\n  maestro ls <concert> <instance> --json | jq .report\n  maestro ls --report <field> --tour <tour> --json\n${table(rows, false, wrapping(columnsOf(deps)))}`;
 }
 
 export const ls: Command = {
@@ -316,14 +358,17 @@ export const ls: Command = {
 			{
 				options: LS_OPTIONS,
 				fix: "Flags are listed in 'maestro ls --help'",
-				check: lsChecked,
+				check: (values, positionals) =>
+					lsChecked(values, positionals, deps.hosts),
 			},
 			args,
 			deps,
-			async (stored, { id, instance, query }) =>
-				id === undefined
+			async (stored, { id, instance, report, query }) => {
+				if (id !== undefined) return instancesOf(stored, id, instance);
+				return report === undefined
 					? listed(stored, query)
-					: instancesOf(stored, id, instance),
+					: reportListed(stored, query, report);
+			},
 		),
 };
 
@@ -357,9 +402,12 @@ function none({ session: { deps }, json }: Stored, filtered: boolean) {
 	return EXIT.ok;
 }
 
-function listed(stored: Stored, query: ConcertFilter) {
-	const { session, store, values, json } = stored;
-	const color = colorOf(session.deps, values).out;
+/** Whether `query` sets a filter beside its limit. */
+const isFiltered = ({ limit: _, ...filter }: ConcertFilter) =>
+	Object.values(filter).some((v) => v !== undefined);
+
+/** The concerts `ls` lists for `query`, newest first, and whether the limit left older ones out. */
+function concertsListed(store: Records, query: ConcertFilter) {
 	// `query.limit` is undefined under `--all`, which fetches every match and cuts none.
 	const { limit } = query;
 	const fetched = store.concerts({
@@ -367,15 +415,17 @@ function listed(stored: Stored, query: ConcertFilter) {
 		limit: limit === undefined ? undefined : limit + 1,
 	});
 	const concerts = limit === undefined ? fetched : fetched.slice(0, limit);
+	return { concerts, older: fetched.length > concerts.length };
+}
+
+function listed(stored: Stored, query: ConcertFilter) {
+	const { session, store, values, json } = stored;
+	const color = colorOf(session.deps, values).out;
+	const { limit } = query;
+	const { concerts, older } = concertsListed(store, query);
 	const marked = session.deps.terminal !== undefined;
 	const columns = columnsOf(session.deps);
-	if (concerts.length === 0) {
-		const { limit: _, ...filter } = query;
-		return none(
-			stored,
-			Object.values(filter).some((v) => v !== undefined),
-		);
-	}
+	if (concerts.length === 0) return none(stored, isFiltered(query));
 	const short = shortIds(store.ids());
 	const counts = noteCounts(stored, concerts);
 	const rows = concerts.map((c) =>
@@ -420,20 +470,109 @@ function listed(stored: Stored, query: ConcertFilter) {
 	);
 	const shown = color ? highlighted(short, rows, text) : text;
 	const more =
-		!json &&
-		session.deps.terminal &&
-		limit !== undefined &&
-		fetched.length > limit
+		!json && session.deps.terminal && limit !== undefined && older
 			? `\n${olderHint(values, limit, color)}`
 			: "";
 	session.deps.stdout(json ? jsonOf(rows, session.deps) : shown + more);
 	return EXIT.ok;
 }
 
-/** `ls` with the filters of `values` and `limit`, or `--all`, as JSON: the listing whose values a cut table cut. */
-function fullListing(values: Values, limit: number | undefined): string {
+/**
+ * `ls` with the filters of `values` and `limit`, or `--all`, as JSON, led by `lead`'s words: the listing whose values a
+ * cut table cut.
+ */
+function fullListing(
+	values: Values,
+	limit: number | undefined,
+	lead = "",
+): string {
 	const bound = limit === undefined ? "--all" : `--limit ${limit}`;
-	return `maestro ls${filterWords(values)} ${bound} --json`;
+	return `maestro ls${lead}${filterWords(values)} ${bound} --json`;
+}
+
+/** One entry of a report field of a concert's instance, as `ls --report` lists it. */
+type ReportItem = {
+	concert: string;
+	node: string;
+	instance: string;
+	entry: unknown;
+};
+
+/** The entries of each current instance's report `field` in `concerts`, in concert, graph and report order. */
+function reportItems(
+	{ store, session }: Stored,
+	concerts: readonly ConcertRecord[],
+	field: string,
+): ReportItem[] {
+	return concerts.flatMap((concert) => {
+		const hostText = hostTextOf(session.deps.hosts, concert.ir);
+		return instancesInOrder(store, concert).flatMap((i) => {
+			const report = i.stale
+				? undefined
+				: reportOf(i.enrichment, i.node, hostText);
+			const value = report?.[field];
+			if (value === undefined) return [];
+			const entries = Array.isArray(value) ? value : [value];
+			return entries.map((entry) => ({
+				concert: concert.id,
+				node: i.node,
+				instance: i.name,
+				entry,
+			}));
+		});
+	});
+}
+
+/** `ls --report <field>`: each entry of `field` in the reports of the concerts `ls` lists for `query`. */
+function reportListed(stored: Stored, query: ConcertFilter, field: string) {
+	const { session, store, json } = stored;
+	const { deps } = session;
+	const { concerts, older } = concertsListed(store, query);
+	const items = reportItems(stored, concerts, field);
+	if (json) deps.stdout(jsonOf(items, deps));
+	else if (items.length === 0) {
+		deps.stderr(`no listed concert holds a '${field}' entry`);
+		deps.stderr(widerRead(isFiltered(query), older));
+	} else deps.stdout(reportTable(stored, items, field, query.limit));
+	return EXIT.ok;
+}
+
+/** What to do when the listed concerts hold no entry: drop a filter, when one is set, or read the `older` concerts the limit left out. */
+function widerRead(filtered: boolean, older: boolean): string {
+	const ways = [
+		...(filtered ? ["drop a filter"] : []),
+		...(older ? ["add --all to read every concert"] : []),
+	];
+	const [first = "", ...rest] = ways;
+	return ways.length === 0
+		? "No recorded concert holds one yet"
+		: `${first[0]?.toUpperCase()}${first.slice(1)}${rest.map((w) => `, or ${w}`).join("")}`;
+}
+
+/** The `ls --report` table: a row per item, its entry on one line, as compact JSON when it is no string. */
+function reportTable(
+	{ session, store, values }: Stored,
+	items: readonly ReportItem[],
+	field: string,
+	limit: number | undefined,
+): string {
+	const color = colorOf(session.deps, values).out;
+	const short = shortIds(store.ids());
+	const rows = items.map((item) => ({ id: item.concert }));
+	const text = fittedTable(
+		[
+			["concert", "instance", "entry"],
+			...items.map(({ concert, instance, entry }) => [
+				short.label(concert, false),
+				instance,
+				flat(typeof entry === "string" ? entry : JSON.stringify(entry)),
+			]),
+		],
+		color,
+		giving(columnsOf(session.deps), [{ column: 2, floor: 5 }]),
+		`Full entries: ${fullListing(values, limit, ` --report ${shellArg(field)}`)}`,
+	);
+	return color ? highlighted(short, rows, text) : text;
 }
 
 /** The ` --<filter> <value>` words of the filters `values` sets. */
