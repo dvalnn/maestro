@@ -1,5 +1,5 @@
 /// <reference path="./md.d.ts" />
-import { copyFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { Report, Sighting } from "@maestro/host-repo-sdk";
 import { yamlOf } from "@maestro/host-repo-sdk/yaml";
@@ -12,9 +12,7 @@ import {
 	type Settled,
 	type ValueOf,
 } from "@maestro/sdk";
-
-export { settle } from "./masterclass";
-
+import type { Masterclass, Promotion } from "./masterclass";
 import { linesOf } from "./patch";
 import { task } from "./prompt";
 import {
@@ -58,6 +56,109 @@ export function copyMarkdown(
 	const copy = join(ctx.scratch, basename(source));
 	copyFileSync(source, copy);
 	return { file: copy };
+}
+
+/** The concerts `files` have a heading for, and those an earlier masterclass read. */
+function concertsIn(files: readonly string[]) {
+	const headings = files.flatMap((f) => [...f.matchAll(/^## (.+?) · (.*)$/gm)]);
+	const idsOf = (matches: RegExpMatchArray[]) =>
+		new Set(matches.map((m) => m[1]));
+	const named = idsOf(headings);
+	const alreadyRead = idsOf(headings.filter((m) => m[2]?.endsWith(" · read")));
+	return { named, alreadyRead };
+}
+
+/**
+ * The planner's proposals, each citing only concerts `lessons` or `reports` names, less any that cites no concert but
+ * those an earlier masterclass read.
+ */
+export function settle(
+	{
+		masterclass,
+		lessons,
+		reports,
+	}: {
+		masterclass: Masterclass;
+		lessons: ArtifactRef;
+		reports?: ArtifactRef;
+	},
+	ctx: CodeContext,
+): {
+	masterclass: Masterclass;
+} {
+	const { named, alreadyRead } = concertsIn(
+		[lessons, reports].flatMap((f) =>
+			f ? [readFileSync(ctx.path(f), "utf8")] : [],
+		),
+	);
+	const proposals = masterclass.proposals
+		.map((p) => {
+			const concerts = [...new Set(p.concerts)].filter((id) => named.has(id));
+			return { ...p, concerts };
+		})
+		// Dropped, not refused: docs/agents/factory.md#masterclass.
+		.filter((p) => p.concerts.some((id) => !alreadyRead.has(id)));
+	return { masterclass: { proposals } };
+}
+
+/** The longest file name, in UTF-8 bytes, most file systems hold in one path component. */
+const NAME_BYTES = 255;
+
+/** `text` cut to at most `bytes` UTF-8 bytes, before any character that would straddle the cut. */
+function cutTo(text: string, bytes: number) {
+	let cut = "";
+	for (const char of text) {
+		if (Buffer.byteLength(cut + char) > bytes) break;
+		cut += char;
+	}
+	return cut;
+}
+
+/**
+ * The file name of the proposal at `position` from 1 on `target`: the position padded to `width`, then the target
+ * with each `/` and NUL as `-` and no trailing `/`, cut to fit {@link NAME_BYTES}, then `.md`.
+ */
+function proposalName(position: number, width: number, target: string) {
+	const prefix = `${String(position).padStart(width, "0")}-`;
+	const stem = target.replace(/\/+$/, "").replace(/[/\0]/g, "-");
+	const room = NAME_BYTES - Buffer.byteLength(`${prefix}.md`);
+	return `${prefix}${cutTo(stem, room)}.md`;
+}
+
+const bullets = (texts: readonly string[] = []) =>
+	texts.length ? texts.map((t) => `- ${t}`).join("\n") : "-";
+
+/** `proposal` as Markdown: its title as the heading, a field list, its body, then its merged lessons and reports. */
+const proposalMarkdown = (p: Promotion) =>
+	[
+		`# ${p.title}`,
+		[
+			`- Kind: ${p.kind ?? "enhancement"}`,
+			`- Target: \`${p.target}\``,
+			`- Concerts: ${p.concerts.join(", ")}`,
+			"- After: -",
+		].join("\n"),
+		p.body,
+		`## Lessons\n\n${bullets(p.lessons)}`,
+		`## Reports\n\n${bullets(p.reports)}`,
+	].join("\n\n");
+
+/**
+ * The settled `masterclass` with `after` empty on every proposal, as no forge files them, and as one Markdown file
+ * per proposal in its order, named by `proposalName`.
+ */
+export function proposalsOf(
+	{ masterclass }: { masterclass: Masterclass },
+	ctx: CodeContext,
+): { files: string[]; masterclass: Masterclass } {
+	const proposals = masterclass.proposals.map((p) => ({ ...p, after: [] }));
+	const width = Math.max(2, String(proposals.length).length);
+	const files = proposals.map((p, i) => {
+		const file = join(ctx.scratch, proposalName(i + 1, width, p.target));
+		writeFileSync(file, `${proposalMarkdown(p)}\n`);
+		return file;
+	});
+	return { files, masterclass: { proposals } };
 }
 
 /** The request as a Markdown file, then `## map` and `## overrules` as YAML for each one given. */

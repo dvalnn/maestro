@@ -9,19 +9,28 @@ export {
 	gateOf,
 	heldOf,
 	passedOf,
+	proposalsOf,
 	resultOf,
 	ruledOf,
+	settle,
 	specOf,
 	tallyOf,
 	tieredOf,
 	toMarkdown,
 } from "./code";
 export { fixUntilClean, maxFixes } from "./fix-until-clean";
-export { KINDS, Masterclass, Promotion, TARGET } from "./masterclass";
+export {
+	KINDS,
+	Masterclass,
+	masterclass,
+	Promotion,
+	TARGET,
+} from "./masterclass";
 export {
 	challenge,
 	challengeConcerted,
 	challenged,
+	fileOf,
 	fix,
 	inConcert,
 	reviewReads,

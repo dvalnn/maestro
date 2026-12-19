@@ -30,6 +30,7 @@ among its own nodes. The exports are in `src/index.ts`. `@maestro/classics/code`
 | `review_change`     | Rules on a change through the lenses its size picks, on a checklist from the paths it touches, then tallies | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`                       |
 | `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                             |
 | `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                |
+| `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                    | `planner`                                                                           |
 
 ¹ Under `classics.build.testFirst`.
 
@@ -61,9 +62,25 @@ result; with `--write`, the `outcome` node carries the changeset and the reply. 
 target's base. It settles as its worst check: failed when one cannot run, else rejected when one rejects. It keeps the
 checks' log and output directory in every outcome.
 
+`masterclass` runs its `planner` in a read lane on the target's base and leaves no changeset. It reads `--lessons`, and
+`--reports` and `--backlog` when given, each under `## <concert id> · <tour>` headings, with ` · read` ending the
+heading of a concert an earlier masterclass read. The planner merges them into `Promotion`s and drops one that the
+backlog's open work already covers. `settle` then drops a proposal that cites no unread concert, as the `Masterclass`
+contract says. A target that starts with `/` or holds `..` fails the planner's reply.
+
+The `proposals` node writes one Markdown file per kept proposal, in the planner's order, to the `files` output. Each
+file holds the proposal's title, kind, target, body, lessons, reports, concerts and `after`. The node also outputs the
+kept proposals as a `Masterclass`. It files no issue, so `after` is empty in both, with or without `--backlog`.
+
+A file's name is the proposal's position from 1, then `-`, then its target, then `.md`, as `01-docs-adr.md` for
+`docs/adr/`. The position is two digits, wider past 99 proposals. The name writes each `/` and each NUL of the target as
+`-`, and drops a trailing `/`. A name longer than 255 bytes cuts its target part, before any character the cut would
+split, and keeps the position and `.md`.
+
 ```sh
 maestro perform classics.task --prompt "Explain this diff" --revs HEAD^! --attach notes.md
 maestro perform classics.check --revs main..feature
+maestro perform classics.masterclass --lessons lessons.md --reports reports.md --backlog backlog.md
 ```
 
 ## Patterns
@@ -198,7 +215,7 @@ holds no sighting as a finding: it stays a sighting for the masterclass.
 ## Moves
 
 The moves are documented in TSDoc in `src/moves.ts`: `challenged` (a lens and its `challenge` as one review member),
-`challenge`, `inConcert`, `challengeConcerted`, `fix`, `sealedBase`, `reviewReads` and `tally`.
+`challenge`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads` and `tally`.
 
 ## Contracts
 
@@ -221,11 +238,12 @@ The moves are documented in TSDoc in `src/moves.ts`: `challenged` (a lens and it
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
-Code-node values: `settle`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`, `ruledOf`,
-`passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf`, `answerOf`, `classOf`, `lensLead` and `gated`. `TARGET` is the
-pattern a proposal's `target` matches. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and
-`LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and
-`maxFixes` are the params of those names, for a composition built on the pack to reuse.
+Code-node values: `settle`, `proposalsOf`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`,
+`ruledOf`, `passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf`, `answerOf`, `classOf`, `lensLead` and `gated`.
+`TARGET` is the pattern a proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders,
+`LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an
+integer param of at least 1. `maxRepairs` and `maxFixes` are the params of those names, for a composition built on the
+pack to reuse.
 
 ## Seats and profiles
 
@@ -243,18 +261,21 @@ pattern a proposal's `target` matches. `fill` fills prompt placeholders, `LENSES
 | `skeptic`           | `classics/skeptic`      | `rulings`        | `instructions.md`               |
 | `consolidator`      | `classics/consolidator` | `verdict`        | `instructions.md`               |
 | `scout`             | `classics/scout`        | `answers`        | `instructions.md`               |
-| `planner`           | `classics/planner`      | `plan`           | `instructions.md`               |
+| `planner`           | `classics/planner`      | `plan`[^planner] | `instructions.md`               |
 | `agent`             | `classics/agent`        | the call's       | `instructions.md`               |
+
+[^planner]: `masterclass` adds a `masterclass` reply field, and reads no `plan`.
 
 [^lens]:
     Each lens's task holds a checklist drawn from `skills/`, which it rules on item by item; `LENSES` holds the tasks.
 
-`scout` and `planner` serve no composition of the pack; they are seats for compositions built on it. No profile attaches
-guidance: each seat's instructions carry what its one job needs, and `builder` and `tester` share `profiles/testing.md`
-([ADR 0018](../../docs/adr/0018-the-graph-gives-guidance-and-the-agent-never-picks-it.md)). The text under `skills/` is
-the source those instructions and checklists are written from, adapted from Matt Pocock's skills under the MIT license
-in `skills/LICENSE`, each copy recorded in `skills/UPSTREAM.md`; no profile reads it. A profile may name files anywhere
-inside its namespace directory, here `profiles/`; copy the whole `profiles/` to shadow the pack.
+`scout` serves no composition of the pack, and `planner` only `masterclass`; both are seats for compositions built on
+it. No profile attaches guidance: each seat's instructions carry what its one job needs, and `builder` and `tester`
+share `profiles/testing.md` ([ADR 0018](../../docs/adr/0018-the-graph-gives-guidance-and-the-agent-never-picks-it.md)).
+The text under `skills/` is the source those instructions and checklists are written from, adapted from Matt Pocock's
+skills under the MIT license in `skills/LICENSE`, each copy recorded in `skills/UPSTREAM.md`; no profile reads it. A
+profile may name files anywhere inside its namespace directory, here `profiles/`; copy the whole `profiles/` to shadow
+the pack.
 
 Config can add to a profile's `instructions` from anywhere (see the host-repo README, Profiles).
 

@@ -193,6 +193,29 @@ function checkOverrides(checks: Record<string, string>) {
 	return ["-c", `target.checks=!replace ${JSON.stringify(named)}`];
 }
 
+test("classics.masterclass plans its read-only planner with Markdown inputs", async () => {
+	await stubPreset();
+	const notes = join(root, "course-notes.md");
+	await Bun.write(notes, "# Lessons\n");
+	const { agents, nodes } = await composeEntry([
+		"classics.masterclass",
+		"--preset",
+		"stub",
+		"--lessons",
+		notes,
+	]);
+	expect(agents).toContainEqual(
+		expect.objectContaining({ node: "planner", profile: "classics/planner" }),
+	);
+	expect(ofKind(nodes, "repo.agent")).toContainEqual(
+		expect.objectContaining({
+			id: "planner",
+			config: expect.objectContaining({ lane: { mode: "read" } }),
+		}),
+	);
+	expect(ofKind(nodes, "repo.changeset")).toEqual([]);
+});
+
 describe("classics.task", () => {
 	beforeAll(stubPreset);
 	const stub = ["--preset", "stub"];

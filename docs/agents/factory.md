@@ -351,7 +351,11 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 ### Masterclass
 
 A masterclass performs `.maestro/masterclass.ts` on the factory runs' lessons and reports and proposes issues from them.
-Due, overdue and the inputs are constants in `scripts/factory/masterclass.ts`.
+It shares `Promotion`, `Masterclass` and `settle` with the classics pack's `masterclass` entry, which a project with no
+forge performs to write each proposal as a Markdown file instead. The factory's masterclass does not perform that entry.
+The entry's prompt repeats this one's clustering and diagnosis rules
+([classics README](../../packs/classics/README.md#entries)). Due, overdue and the inputs are constants in
+`scripts/factory/masterclass.ts`.
 
 - **Stale proposals.** A proposal citing no unread concert is dropped, not refused, so one stale proposal never fails
   the masterclass.

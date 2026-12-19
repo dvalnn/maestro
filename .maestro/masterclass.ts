@@ -1,10 +1,10 @@
-import { Masterclass, planner, sealedBase } from "@maestro/classics";
+import { fileOf, Masterclass, planner, sealedBase } from "@maestro/classics";
 import { settle } from "@maestro/classics/code";
 import { read } from "@maestro/host-repo-sdk";
 import { code, composition, Markdown, Optional } from "@maestro/sdk";
 import PLANNER from "./masterclass/prompts/planner.md" with { type: "text" };
 import PLAIN from "./prompts/_plain.md" with { type: "text" };
-import { fileOf, task } from "./shared";
+import { task } from "./shared";
 
 // ADR 0008: a code node's function must be exported by its composition file.
 export * from "@maestro/classics/code";

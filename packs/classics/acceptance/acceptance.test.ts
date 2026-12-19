@@ -1,11 +1,22 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { valuesLayer } from "@maestro/core/config";
 import type { Roots } from "@maestro/core/host";
 import type { CodeEntry } from "@maestro/core/node";
-import { openRecord, perform } from "@maestro/core/perform";
+import {
+	concertDirs,
+	openRecord,
+	perform,
+	stagedRef,
+} from "@maestro/core/perform";
 import { repoHost } from "@maestro/host-repo";
 import {
 	type HarnessRequest,
@@ -13,12 +24,16 @@ import {
 	type StubStep,
 	stubHarness,
 } from "@maestro/host-repo/harness";
+import { parseIr, TS_RUNTIME } from "@maestro/ir";
 import { type CodeContext, composition, use } from "@maestro/sdk";
+import { buildNamed, describe as describeEntries } from "@maestro/sdk/loader";
 import * as stdlib from "@maestro/sdk/stdlib";
 import { buildIr, stubConcert } from "@maestro/testkit";
 import { until } from "@maestro/transcript";
 import * as classicsCode from "../src/code";
 import { fixUntilClean } from "../src/fix-until-clean";
+import * as classics from "../src/index";
+import type { Promotion } from "../src/masterclass";
 import { requestOf } from "../src/moves";
 import CHECKLIST from "../src/prompts/checklist.md" with { type: "text" };
 import { buildThenRepair } from "../src/repair";
@@ -160,6 +175,207 @@ test("a trace's files are its last check's, and its target is clean only as setu
 	rmSync(join(target, "stray"));
 	git(target, "branch", "stray");
 	expect((await extract()).clean).toBe(false);
+});
+
+// Masterclass seams: the planner's mounted inputs and lane, and the performed entry's outcome, files and value.
+const NOTES =
+	"## c-old · greeter · read\n\n- An earlier lesson\n\n## c-new · greeter\n\n- Keep usage examples in sync\n";
+const REPORTS =
+	"## c-report · greeter\n\n- The example omits the fallback name\n";
+const BACKLOG = "# Open issues\n\n- #27 Add another language\n";
+const PROPOSAL = {
+	title: "Show the default greeting",
+	kind: "enhancement",
+	target: "docs/adr/",
+	body: "Document the fallback name in the usage example.",
+	lessons: ["Keep usage examples in sync"],
+	reports: [],
+	concerts: ["c-new"],
+	after: [7391],
+} satisfies Promotion;
+
+async function performMasterclass(
+	proposals: Promotion[],
+	inputs: Record<string, string> = { lessons: NOTES },
+) {
+	expect(describeEntries(classics).map((entry) => entry.name)).toContain(
+		"masterclass",
+	);
+	const dir = tmp();
+	const { target } = await setup("t1", dir, RUNTIME);
+	const stage = await Promise.all(
+		Object.entries(inputs).map(async ([name, text]) => {
+			const file = `${name}.md`;
+			const source = join(dir, file);
+			await Bun.write(source, text);
+			return {
+				name,
+				source,
+				ref: stagedRef(file, Buffer.from(text)),
+				from: `--${name}`,
+			};
+		}),
+	);
+	const params = Object.fromEntries(stage.map(({ name, ref }) => [name, ref]));
+	const exports = Object.entries(CODE);
+	const parsed = parseIr(
+		JSON.parse(
+			buildNamed(classics, "masterclass", params, {
+				pack: { id: "classics", version: "0.1.0" },
+				resolveCode: (fn) => {
+					const entry = exports.find(([, candidate]) => candidate === fn);
+					return (
+						entry && {
+							runtime: TS_RUNTIME,
+							module: "test.ts",
+							export: entry[0],
+							codeHash: `sha256:${"0".repeat(64)}`,
+						}
+					);
+				},
+			}),
+		),
+	);
+	expect(parsed.ok).toBe(true);
+	if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics));
+
+	const base = git(target, "rev-parse", BASE).trim();
+	git(target, "checkout", "-qb", "feature");
+	git(target, "commit", "--allow-empty", "-qm", "not the configured base");
+	const mounted: string[] = [];
+	let plannerBase: string | undefined;
+	const harness = stubHarness((req) => {
+		plannerBase = git(req.lane, "rev-parse", "HEAD").trim();
+		for (const bind of req.readOnly ?? [])
+			if (bind.dst?.startsWith("/in/"))
+				mounted.push(readFileSync(bind.src, "utf8"));
+		return [
+			// The planner seat's standing output, which the masterclass does not read.
+			{ write: "/out/plan.md", content: "# Plan\n" },
+			replying({
+				report: { summary: "Proposed improvements" },
+				masterclass: { proposals },
+			}),
+		];
+	});
+	const values = {
+		target: { repo: target, base: BASE },
+		profiles: profilesOn(RUNTIME),
+		dataRoot: dir,
+	};
+	const concert = await perform({
+		ir: parsed.ir,
+		config: {
+			values,
+			sources: [],
+			layers: [valuesLayer(values, { layer: "workspace" })],
+		},
+		roots: ROOTS,
+		hosts: [repoHost({ harnesses: [harness] })],
+		loadCode: async (ref) => CODE[ref.export] as CodeEntry,
+		recordPath: join(dir, "record.db"),
+		dir,
+		concurrency: 1,
+		stage,
+	});
+	return {
+		result: await concert.done,
+		artifacts: concertDirs(dir, concert.id).artifacts,
+		mounted,
+		plannerBase,
+		base,
+	};
+}
+
+function proposalPaths(files: unknown) {
+	expect(Array.isArray(files)).toBe(true);
+	if (!Array.isArray(files)) throw new Error("no proposal file list");
+	return files.map((file: unknown) => {
+		if (
+			!file ||
+			typeof file !== "object" ||
+			!("path" in file) ||
+			typeof file.path !== "string"
+		)
+			throw new Error("expected a proposal file reference");
+		return file.path;
+	});
+}
+
+test("publishes the kept proposals in planner order as Markdown files and a Masterclass value", async () => {
+	const withReport = {
+		...PROPOSAL,
+		reports: ["The example omits the fallback name"],
+		concerts: ["c-new", "c-report"],
+	};
+	const proposals = [
+		withReport,
+		{ ...PROPOSAL, title: "Record a second decision" },
+		{ ...PROPOSAL, target: "docs/a\u0000b\u0000c.md" },
+		{ ...PROPOSAL, target: `${"a".repeat(248)}é-tail` },
+		{ ...PROPOSAL, target: "b".repeat(260) },
+	];
+	const { result, artifacts, mounted, plannerBase, base } =
+		await performMasterclass(proposals, {
+			lessons: NOTES,
+			reports: REPORTS,
+			backlog: BACKLOG,
+		});
+	expect(result.outcome).toBe("ok");
+	expect(mounted.sort()).toEqual([BACKLOG, NOTES, REPORTS].sort());
+	expect(plannerBase).toBe(base);
+	expect(result.outputs?.masterclass).toEqual({
+		proposals: proposals.map((proposal) => ({ ...proposal, after: [] })),
+	});
+	const paths = proposalPaths(result.outputs?.files);
+	expect(paths.map((path) => basename(path))).toEqual([
+		"01-docs-adr.md",
+		"02-docs-adr.md",
+		"03-docs-a-b-c.md.md",
+		`04-${"a".repeat(248)}.md`,
+		`05-${"b".repeat(249)}.md`,
+	]);
+	const markdown = paths.map((path) =>
+		readFileSync(join(artifacts, path), "utf8"),
+	);
+	const [first, second] = markdown;
+	expect(markdown.filter((file) => file.includes("7391"))).toEqual([]);
+	for (const value of [
+		withReport.title,
+		withReport.target,
+		withReport.body,
+		...withReport.lessons,
+		...withReport.reports,
+		...withReport.concerts,
+	])
+		expect(first).toContain(value);
+	expect(first?.toLowerCase().match(/\b[a-z]+\b/g)).toContain("enhancement");
+	expect(second).toContain("Record a second decision");
+});
+
+test("publishes a proposal without a reports or backlog attachment or any after links", async () => {
+	const { result, artifacts, mounted } = await performMasterclass([PROPOSAL]);
+	expect(result.outcome).toBe("ok");
+	expect(mounted).toEqual([NOTES]);
+	expect(result.outputs?.masterclass).toEqual({
+		proposals: [{ ...PROPOSAL, after: [] }],
+	});
+	const markdown = proposalPaths(result.outputs?.files).map((path) =>
+		readFileSync(join(artifacts, path), "utf8"),
+	);
+	expect(markdown).toHaveLength(1);
+	expect(markdown[0]).not.toContain("7391");
+});
+
+test("settles ok with no files when no proposal cites a fresh concert", async () => {
+	const { result } = await performMasterclass([
+		{ ...PROPOSAL, concerts: [] },
+		{ ...PROPOSAL, concerts: ["c-old"] },
+	]);
+	expect(result).toMatchObject({
+		outcome: "ok",
+		outputs: { files: [], masterclass: { proposals: [] } },
+	});
 });
 
 // Seams: the consolidator's staged relay, its typed verdict, and the review's settled tally.

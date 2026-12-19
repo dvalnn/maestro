@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Brief } from "@maestro/classics";
+import { Brief, fileOf } from "@maestro/classics";
 import {
 	changeset,
 	commits,
@@ -25,7 +25,6 @@ import FIGURES from "./prompts/_figures.md" with { type: "text" };
 import PLAIN from "./prompts/_plain.md" with { type: "text" };
 import WRITER from "./publish/prompts/writer.md" with { type: "text" };
 import {
-	fileOf,
 	LANE_BASE,
 	markdownOf,
 	onBase,

@@ -16,6 +16,7 @@ import {
 	Int,
 	iter,
 	List,
+	literal,
 	Markdown,
 	not,
 	type Ref,
@@ -26,6 +27,7 @@ import {
 } from "@maestro/sdk";
 import {
 	concertOf,
+	copyMarkdown,
 	heldOf,
 	type Member,
 	passedOf,
@@ -64,6 +66,17 @@ export const requestOf = (request: string) =>
 		in: { text: request },
 		out: { file: Markdown() },
 		label: "request",
+	}).out.file;
+
+/**
+ * The parameter file at `path` as a copy in a code node's scratch, by a node labelled `label`, so an agent's recorded
+ * inputs hold what it read; the calling composition must export `copyMarkdown` (ADR 0008).
+ */
+export const fileOf = (path: ArtifactRef, label: string) =>
+	code(copyMarkdown, {
+		in: { file: literal(path, Markdown()) },
+		out: { file: Markdown() },
+		label,
 	}).out.file;
 
 /** One version of the target at commit `base`, else at `target.base`, sealed by a no-op check, for a read-only seat to read. */

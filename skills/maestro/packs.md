@@ -69,21 +69,21 @@ and contracts. `@maestro/classics/code` exports its code-node functions alone.
 
 - Entries, performed as `classics.<id>`: `buildThenRepair` (`build_then_repair`), `buildThenReview`
   (`build_then_review`), `panelReview` (`panel_review`), `reviewChange` (`review_change`), `agentTask` (`task`),
-  `targetChecks` (`check`).
+  `targetChecks` (`check`), `masterclass`.
 - Patterns, which a composition `use`s: `repairUntilGreen` (`repair_until_green`), `panel`, `tieredReview`
   (`tiered_review`), `fixUntilClean` (`fix_until_clean`), `testFirst` (`test_first`), `buildChange` (`build`).
-- Moves: `challenge`, `challenged`, `inConcert`, `challengeConcerted`, `fix`, `sealedBase`, `reviewReads`, `tally`.
-  `sealedBase` gives a read lane the target's base. `reviewReads` builds what the lenses read from the `change` and the
-  `spec`; `tally` takes those reads, each lens group's results and how the review settles. `reviewReads` makes the
-  changeset, and `tally` the held node, which numbers the round's findings, and the consolidator. `challenge` takes the
-  lens's `lens` and `earlierRound`, then its `checklist`, and relays it to its skeptic; `tally` takes the lenses' and
-  relays them to the consolidator. `challenged` makes a lens and its skeptic one member, counting the lens's sightings
-  when the skeptic stands down.
+- Moves: `challenge`, `challenged`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads`,
+  `tally`. `sealedBase` gives a read lane the target's base. `reviewReads` builds what the lenses read from the `change`
+  and the `spec`; `tally` takes those reads, each lens group's results and how the review settles. `reviewReads` makes
+  the changeset, and `tally` the held node, which numbers the round's findings, and the consolidator. `challenge` takes
+  the lens's `lens` and `earlierRound`, then its `checklist`, and relays it to its skeptic; `tally` takes the lenses'
+  and relays them to the consolidator. `challenged` makes a lens and its skeptic one member, counting the lens's
+  sightings when the skeptic stands down.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Sighting`,
   `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Promotion`, `Masterclass`, with `KINDS`
   and `TARGET`.
-- Code-node functions: `settle`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`, `ruledOf`,
-  `passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf` and `answerOf`.
+- Code-node functions: `settle`, `proposalsOf`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`,
+  `concertOf`, `ruledOf`, `passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf` and `answerOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
 - Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`,
