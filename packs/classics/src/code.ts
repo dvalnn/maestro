@@ -501,16 +501,33 @@ const unmetOf = (
 			cites: `spec ${c.id}`,
 		}));
 
+/** A criterion id that begins with a round prefix, `R<n>-`, which `concertId` adds itself. */
+const ROUND_PREFIXED = /^R\d+-/;
+
 /**
- * @throws Error naming the first criterion id `verdict` gives to two criteria, whatever their states, so no finding of
- * the consolidator shares a concert id.
+ * @throws Error naming the first concert id two of `ids` share, or the first criterion id of `verdict` that begins
+ * with `R<n>-`, so no two findings of the tally share a concert id. `ids` are those of the earlier, owed, excused, held
+ * and sighting findings; each criterion counts, whatever its state, as a finding of the consolidator in `round`.
  */
-const assertUniqueCriteria = (verdict?: ValueOf<typeof Verdict>) => {
+const assertOneIdEach = (
+	ids: string[],
+	verdict: ValueOf<typeof Verdict> | undefined,
+	round: number,
+) => {
+	const criteria = verdict?.criteria ?? [];
+	for (const { id } of criteria)
+		if (ROUND_PREFIXED.test(id))
+			throw new Error(
+				`The consolidator's verdict gives a criterion the id ${id}, which begins with a round prefix. Give it an id without R<n>-.`,
+			);
 	const seen = new Set<string>();
-	for (const { id } of verdict?.criteria ?? []) {
+	for (const id of [
+		...ids,
+		...criteria.map((c) => concertId(CONSOLIDATOR, c.id, round)),
+	]) {
 		if (seen.has(id))
 			throw new Error(
-				`The consolidator's verdict gives two criteria the id ${id}. Give each criterion its own id.`,
+				`Two findings share the concert id ${id}. Give each finding its own id.`,
 			);
 		seen.add(id);
 	}
@@ -601,15 +618,11 @@ function reviewOf(
 	return file;
 }
 
-/** `owed`, then each of `answers` that is out-of-reach and that it does not already hold. */
+/** `owed`, then each of `answers` that is out-of-reach. */
 const ownerOf = (owed: Owed[], answers: Answer[]): Owed[] => [
 	...owed,
 	...answers
-		.filter(
-			(a) =>
-				a.answer === "out-of-reach" &&
-				!owed.some((o) => o.finding === a.finding),
-		)
+		.filter((a) => a.answer === "out-of-reach")
 		.map((a) => ({ finding: a.finding, needs: a.why })),
 ];
 
@@ -735,7 +748,9 @@ function standingOf(
  * - `excused` is the `excused` given and each decline the verdict accepts, once. Seats are told not to raise or uphold
  *   them again.
  *
- * - A verdict that gives two criteria one id, in any state, throws and upholds nothing.
+ * - Two findings among `earlier`, `owed`, `excused`, `held` and `sightings` that share a concert id, or a criterion
+ *   whose concert id one of them has, in any state, throw and uphold nothing, as does a criterion id that begins with
+ *   `R<n>-` and one that two criteria share.
  *
  * The session carried is `session`, else the consolidator's, else the lens's, else empty. The `brief` and `tier` given ride
  * beside them. `fixable` is true when `delivered` is 0 or a finding is upheld. Rejects, with the tally as its outputs,
@@ -761,8 +776,19 @@ export function tallyOf(
 	ctx: CodeContext,
 ): Tally | Required<Rejection<Tally>> {
 	const { verdict, session } = carriedOf(given, ruled, lensed);
-	assertUniqueCriteria(verdict);
 	const previous = earlier ?? [];
+	const round = roundAfter(earlierRound);
+	assertOneIdEach(
+		[
+			...previous.map((f) => f.id),
+			...owed.map((o) => o.finding),
+			...excused.map((e) => e.finding),
+			...held.map((f) => f.id),
+			...sightings.map((s) => s.id),
+		],
+		verdict,
+		round,
+	);
 	const known = answers.filter(
 		(a, i) =>
 			previous.some((f) => f.id === a.finding) &&
@@ -770,7 +796,6 @@ export function tallyOf(
 	);
 	const declines = declinesOf(known, verdict?.declines);
 	const revived = revivedOf(declines, previous);
-	const round = roundAfter(earlierRound);
 	const ruledOn = verdict ? [...held, ...candidatesOf(sightings)] : held;
 	const { stands, merged } = verdict
 		? standingOf(ruledOn, verdict, revived, round)
@@ -804,9 +829,7 @@ export function tallyOf(
 		excused: [
 			...excused,
 			...declines
-				.filter(
-					(d) => d.accepted && !excused.some((e) => e.finding === d.finding),
-				)
+				.filter((d) => d.accepted)
 				.map((d) => ({ finding: d.finding, why: d.why })),
 		],
 		fixable: delivered === 0 || upheld.length > 0,

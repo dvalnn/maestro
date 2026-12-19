@@ -1886,6 +1886,39 @@ describe("tallyOf", () => {
 	});
 	const ctx = () => ({ scratch: mkdtempSync(join(root, "tally-")) }) as never;
 
+	test("fails on a concert id two findings share, or a criterion id with a round prefix", () => {
+		const criterion = (id: string) => ({
+			id,
+			state: "met" as const,
+			evidence: "e",
+			shownBy: [],
+		});
+		const run = (args: object) =>
+			tallyOf({ ...carried, held: [], ...args } as never, ctx());
+		const earlier = earlierOf("F1");
+		expect(() =>
+			run({ earlier, earlierRound: 1, held: earlierOf("F1") }),
+		).toThrow("correctness/F1");
+		expect(() =>
+			run({
+				earlier,
+				earlierRound: 1,
+				excused: [{ finding: "correctness/F1", why: "w" }],
+			}),
+		).toThrow("correctness/F1");
+		expect(() =>
+			run({
+				earlier,
+				earlierRound: 2,
+				owed: [{ finding: "consolidator/R3-C1", needs: "n" }],
+				verdict: { ...verdict(), criteria: [criterion("C1")] },
+			}),
+		).toThrow("consolidator/R3-C1");
+		expect(() =>
+			run({ verdict: { ...verdict(), criteria: [criterion("R3-C1")] } }),
+		).toThrow("R3-C1");
+	});
+
 	test("fails on a verdict that gives two criteria one id, whatever their states", () => {
 		const criterion = (state: "met" | "not met") => ({
 			id: "C1",
@@ -2328,10 +2361,9 @@ describe("tallyOf", () => {
 				earlierRound: 1,
 				// Round 2: F2's and F1's re-raises number from F1 again.
 				held: earlierOf("R2-F1", "R2-F2", "R2-F3"),
-				owed: [{ finding: "correctness/F7", needs: "a tool the run lacks" }],
 				excused: [
 					{ finding: "correctness/F0", why: "an earlier round" },
-					{ finding: "correctness/F1", why: "an earlier round" },
+					{ finding: "correctness/F9", why: "an earlier round" },
 				],
 				answers: [
 					answer("correctness/F1", "declined", "the spec says so"),
@@ -2367,7 +2399,7 @@ describe("tallyOf", () => {
 			ctx(),
 		) as Settled;
 		expect(out.reason).toBe(
-			"3 upheld (2 declined, 1 new on fix): correctness/F2, correctness/F6, correctness/R2-F1; 2 need the owner: correctness/F7, correctness/F3",
+			"3 upheld (2 declined, 1 new on fix): correctness/F2, correctness/F6, correctness/R2-F1; 2 need the owner: correctness/F3, correctness/F7",
 		);
 		expect(out.outputs.upheld.map((f) => f.id)).toEqual([
 			"correctness/F2",
@@ -2376,13 +2408,14 @@ describe("tallyOf", () => {
 		]);
 		expect(out.outputs.fixable).toBe(true);
 		expect(out.outputs.owner.map((o) => o.finding)).toEqual([
-			"correctness/F7",
 			"correctness/F3",
+			"correctness/F7",
 		]);
 		// The excused given are carried once, and each decline accepted this round joins them.
 		expect(out.outputs.excused).toEqual([
 			{ finding: "correctness/F0", why: "an earlier round" },
-			{ finding: "correctness/F1", why: "an earlier round" },
+			{ finding: "correctness/F9", why: "an earlier round" },
+			{ finding: "correctness/F1", why: "the spec line holds" },
 			{ finding: "correctness/F8", why: "the code checks out" },
 		]);
 		expect(readFileSync(out.outputs.review, "utf8")).toBe(
@@ -2414,8 +2447,8 @@ describe("tallyOf", () => {
 				"",
 				"## Needs the owner",
 				"",
-				"- **correctness/F7**: a tool the run lacks",
 				"- **correctness/F3**: the owner's ruling",
+				"- **correctness/F7**: a tool the run lacks",
 				"",
 			].join("\n"),
 		);

@@ -121,9 +121,11 @@ detected. Each item is numbered so a finding cites `<section> <n>`. A change tha
 standards lens. Both lenses read the shared profile's instructions, so their findings may overlap.
 
 Above `tiny`, one consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no
-behaviour lens delivered a review: a standards lens alone never counts. The tally fails, upholding nothing, when the
-verdict gives two criteria one id. `earlier` is the previous round's `Upheld`, which each lens and the consolidator
-read, and `earlierRound` that round's number. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
+behaviour lens delivered a review: a standards lens alone never counts. The tally fails, upholding nothing, when two
+findings share a concert id, whether from `earlier`, `owed`, `excused`, the held findings, the sightings or the
+criteria. It also fails on a criterion id that begins with `R<n>-`. `earlier` is the previous round's `Upheld`, which
+each lens and the consolidator read, and `earlierRound` that round's number. `fix_until_clean` reviews only what its
+gate passed, so it sets `gated`.
 
 `since` is a lane version `change` extends. Given it, the patches the lenses read hold only what changed after it; they
 still read the whole lane. The consolidator gets the same patches, with no scope rule. The seats, the checklist and the
@@ -172,9 +174,8 @@ that review numbers one past it, whatever findings the round carried forward. `p
 and `earlierRound` together or not at all, and take `owed` only with them.
 
 The skeptic, the consolidator, the review and the next fix seat see only the concert id. So, given an earlier round, no
-lens finding's id equals an earlier or owed one. `excused` takes no such guard: fed without an earlier round, it can
-share an id with a round-1 lens finding. A criterion id comes from free text, so it can equal one from another round.
-The tally never drops a finding for its id. It ignores an answer whose `finding` is no id of `earlier`.
+lens finding's id equals an earlier or owed one. The tally never drops or doubles a finding for its id: it fails, naming
+the id, on a collision. It ignores an answer whose `finding` is no id of `earlier`.
 
 Each `Owed` finding is one answered out-of-reach, in this round or an earlier one. It is carried forward as `owed` and
 held for the owner, and the `Tally` rejects naming it. Once nothing else is upheld, `fixable` is false and the loop runs
