@@ -1023,9 +1023,7 @@ async function execute(
 			};
 			const opening = continues
 				? await continuation(session, now, laidOut, {
-						checkedOut: lane.checkedOut,
-						holds: lane.holds,
-						base: lane.base,
+						lane,
 						declaresOutputs: outputs.length > 0,
 					})
 				: { message: laidOut, readOnly: [] };

@@ -9,5 +9,6 @@ export {
 	openLanes,
 	revisionOf,
 	type Sparse,
+	type Standing,
 	type Version,
 } from "./lanes";

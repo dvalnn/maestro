@@ -91,6 +91,23 @@ describe("fresh", () => {
 		expect(readFileSync(join(applied, "new.txt"), "utf8")).toBe("new\n");
 	});
 
+	test("standing says whether the working copy holds a commit, is held by it, or neither holds the other", async () => {
+		const target = toyTarget();
+		const lanes = openLanes({ target, root: tmp("root") });
+		const first = await lanes.fresh("main~1", "c1.a");
+		writeFileSync(join(first.dir, "new.txt"), "new\n");
+		await first.seal();
+		const sealedFirst = first.head();
+		const second = await lanes.fresh("main~1", "c1.b");
+		const cut = second.head();
+		expect(await second.standing(cut)).toBe("holds");
+		expect(await second.standing(sealedFirst)).toBe("held");
+		writeFileSync(join(second.dir, "other.txt"), "other\n");
+		await second.seal();
+		expect(await second.standing(cut)).toBe("holds");
+		expect(await second.standing(sealedFirst)).toBe("apart");
+	});
+
 	test("a lane that changed nothing seals to a version with an empty changeset", async () => {
 		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
 		await (await lanes.fresh("main", "c1.noop")).seal();

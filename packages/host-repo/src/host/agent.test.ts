@@ -212,7 +212,7 @@ describe("agent session", () => {
 			"builder",
 			true,
 			{},
-			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*checked out fresh[^\n]*another history[^\n]*`git diff \2 \2`[^\n]*\.\n- \/tmp: [^\n]*$/,
+			/^- Task: unchanged\.\n- Attachments: unchanged\.\n- Working copy: was `(\w{40})`, now `(?!\1)(\w{40})`[^\n]*checked out fresh[^\n]*`git diff \1 \2`[^\n]*\.\n- \/tmp: [^\n]*$/,
 		],
 		[
 			"an attachment changed, one is new and one dropped",
@@ -584,13 +584,20 @@ describe("agent encore", () => {
 		});
 	});
 
-	test("an encore whose lane was cut from a main that gained commits is told to diff from its cut commit, not across histories", async () => {
-		const { host, requests } = stubHost((req) =>
-			req.prompt.startsWith("# Since your last turn")
-				? [OK]
-				: [{ write: "w.txt", content: "w" }, OK],
+	test("a continuation on a lane sealed past its cut, after main moved, is told to diff from the cut commit across histories", async () => {
+		let turn = 0;
+		const { host, requests } = stubHost(() => [
+			{ write: `t${++turn}.txt`, content: "t" },
+			OK,
+		]);
+		const ir = irOf(
+			host,
+			[
+				agent("w"),
+				agent("b", { config: agentOn({ mode: "extend" }), lane: "w" }),
+			],
+			"b",
 		);
-		const ir = irOf(host, [agent("w")], "w");
 		const target = toyTarget();
 		const config = configOf(target);
 		const first = await performed(host, ir, config);
@@ -601,11 +608,14 @@ describe("agent encore", () => {
 		const again = { ...config, values: { ...config.values, concurrency: 2 } };
 		await performed(host, ir, again, { encore: first.id });
 		const wc =
-			(requests[1]?.prompt ?? "")
+			(requests.at(-1)?.prompt ?? "")
 				.split("\n")
 				.find((l) => l.startsWith("- Working copy: ")) ?? "";
-		expect(wc).toContain("another history");
-		expect(wc).toContain(`\`git diff ${cut} `);
+		expect(wc).toMatch(
+			new RegExp(
+				`another history[^\\n]*\`git diff ${cut} (?!${cut})[0-9a-f]{40}\`[^\\n]*$`,
+			),
+		);
 	});
 
 	test("an encore after only a profile file changed is not refused", async () => {

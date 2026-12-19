@@ -28,6 +28,9 @@ export type Changeset = { base: string; patches: string[] };
  */
 export type ApplyStrategy = "3way" | "clean";
 
+/** How one commit stands to another; see `Lane.standing`. */
+export type Standing = "holds" | "held" | "apart";
+
 export interface Lane {
 	/** Host directory of the working copy. This is `SandboxSpec.lane`. */
 	readonly dir: string;
@@ -42,8 +45,11 @@ export interface Lane {
 	readonly base: string;
 	/** The commit the working copy stands on: the one it was opened at, or the one `seal` recorded. */
 	head(): string;
-	/** Whether the working copy's commit holds `commit`, that is, `commit` is it or an ancestor of it. */
-	holds(commit: string): Promise<boolean>;
+	/**
+	 * How the working copy's commit stands to `commit`: `holds` it (it is that commit or a descendant), `held` by it
+	 * (it is an ancestor of `commit`), or `apart` when neither holds the other.
+	 */
+	standing(commit: string): Promise<Standing>;
 	/** The lane-relative files `seal` would record a change to, as git spells them. */
 	changes(): Promise<string[]>;
 	/**
@@ -654,7 +660,10 @@ export function openLanes(options: LanesOptions): Lanes {
 				checkedOut,
 				base,
 				head: () => current,
-				holds: (commit) => isAncestor(commit, current),
+				standing: async (commit) => {
+					if (await isAncestor(commit, current)) return "holds";
+					return (await isAncestor(current, commit)) ? "held" : "apart";
+				},
 				changes: async () =>
 					(await staged()).changed.map((l) => l.slice(l.indexOf("\t") + 1)),
 				async seal() {

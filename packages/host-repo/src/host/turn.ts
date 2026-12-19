@@ -13,6 +13,7 @@ import {
 import { join } from "node:path";
 import { sha256Hex } from "@maestro/core";
 import { validator, violations } from "@maestro/ir";
+import type { Lane, Standing } from "../lane/index";
 import { attachmentPath } from "../profile/index";
 import type { Bind } from "../sandbox/index";
 import { previousPath } from "./frame";
@@ -132,27 +133,23 @@ function attachmentsSince(session: Session, last: Kept, now: Turn) {
 
 /** What the host knows of this run alone: how its lane was opened, and whether its turn declares outputs. */
 export type RunFacts = {
-	/** Whether the lane was checked out anew from a commit, rather than an earlier working copy moved in place. */
-	checkedOut: boolean;
-	/** Whether the working copy's commit holds `commit`. */
-	holds(commit: string): Promise<boolean>;
-	/** The target commit the lane's chain was cut from. */
-	base: string;
+	lane: Pick<Lane, "checkedOut" | "base" | "standing">;
 	/** Whether the turn declares outputs. */
 	declaresOutputs: boolean;
 };
 
-function workingCopy(last: Turn, now: Turn, run: RunFacts, holdsLast: boolean) {
+function workingCopy(last: Turn, now: Turn, run: RunFacts, standing: Standing) {
+	const { checkedOut, base } = run.lane;
 	if (last.commit === now.commit)
-		return run.checkedOut
+		return checkedOut
 			? `\`${now.commit}\`, the commit your last turn ended on, checked out fresh: a file outside it, such as an ignored one, is gone`
 			: "unchanged";
-	const moved = `was \`${last.commit}\`, now \`${now.commit}\`${run.checkedOut ? " checked out fresh" : ""}`;
-	const gone = run.checkedOut
+	const moved = `was \`${last.commit}\`, now \`${now.commit}\`${checkedOut ? " checked out fresh" : ""}`;
+	const gone = checkedOut
 		? ", and a file outside it, such as an ignored one, is gone"
 		: "";
-	if (!holdsLast)
-		return `${moved}, on another history that does not hold your last commit; \`git diff ${run.base} ${now.commit}\` shows what changed${gone}`;
+	if (standing === "apart")
+		return `${moved}, on another history that does not hold your last commit; \`git diff ${base} ${now.commit}\` shows what changed${gone}`;
 	return `${moved}; \`git diff ${last.commit} ${now.commit}\` shows what changed${gone}`;
 }
 
@@ -168,12 +165,12 @@ export async function continuation(
 	run: RunFacts,
 ): Promise<{ message: string; readOnly: Bind[] }> {
 	const last = lastTurn(session);
-	const holdsLast = await run.holds(last.commit);
+	const standing = await run.lane.standing(last.commit);
 	const attachments = attachmentsSince(session, last, now);
 	const lines = [
 		`- Task: ${last.task === now.task ? "unchanged" : "changed, the new text below"}.`,
 		`- Attachments: ${attachments.line}.`,
-		`- Working copy: ${workingCopy(last, now, run, holdsLast)}.`,
+		`- Working copy: ${workingCopy(last, now, run, standing)}.`,
 		...(run.declaresOutputs ? ["- Outbox: empty; write each file whole."] : []),
 		"- /tmp: empty; scratch files there are gone.",
 		...(last.reply === now.reply ? [] : ["- Contract: changed."]),
