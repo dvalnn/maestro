@@ -613,7 +613,7 @@ describe("agent encore", () => {
 				.find((l) => l.startsWith("- Working copy: ")) ?? "";
 		expect(wc).toMatch(
 			new RegExp(
-				`another history[^\\n]*\`git diff ${cut} (?!${cut})[0-9a-f]{40}\`[^\\n]*$`,
+				`now \`(?!${cut})([0-9a-f]{40})\`[^\\n]*another history[^\\n]*\`git diff ${cut} \\1\`[^\\n]*$`,
 			),
 		);
 	});

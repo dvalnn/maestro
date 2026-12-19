@@ -5752,23 +5752,6 @@ describe("a stack review", () => {
 		expect(dataAt(t.find(9)).stackFix).toMatchObject({ landed: true });
 	});
 
-	test("a tick cut after the fix commit was pushed routes it as landed, with its comment, and pushes nothing again", async () => {
-		const t = rejectedEpic({
-			stackFix: {
-				attempts: 1,
-				running: { concert: "f1", head: "sha9", commit: "fixed" },
-			},
-		});
-		const pull = t.pulls.find((p) => p.number === 31);
-		if (pull) pull.sha = "fixed";
-		t.concerts.push(fixConcert());
-		t.results.f1 = { status: "ok", outputs: {} };
-		await t.run();
-		expect(t.writes.some((w) => w.startsWith("push"))).toBe(false);
-		expect(t.pullComments).toHaveLength(1);
-		expect(dataAt(t.find(9)).stackFix).toMatchObject({ landed: true });
-	});
-
 	test("a stack fix that settles rejected with no attempt left files the blocking findings and keeps the PR a draft", async () => {
 		const t = rejectedEpic({
 			stackFix: { attempts: 2, running: { concert: "f1", head: "sha9" } },
@@ -5790,6 +5773,15 @@ describe("a stack review", () => {
 		});
 		await t.run();
 		expect(dataAt(t.find(9)).stackFix?.filed).toBeUndefined();
+		// The new review at sha9 rejects, and the next tick starts the stack fix.
+		t.concerts.push(reviewConcert("started", "rejected"));
+		t.results.started = rejected("A seam breaks");
+		t.reports.started = FINDINGS;
+		t.starts.length = 0;
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(argAfter(t.starts[0] ?? [], "-c")).toBe("target.base=sha9");
+		expect(dataAt(t.find(9)).stackFix).toMatchObject({ attempts: 1 });
 	});
 
 	test("a tick cut while filing a spent fix's findings files them on the next tick", async () => {

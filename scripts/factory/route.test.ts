@@ -719,6 +719,8 @@ test("a PR body labels a spend row an encore only when its concert was one", () 
 	expect(body).toContain("`01a1` build");
 	expect(body).toContain("`02b2` build");
 	expect(body).toContain("`03c3` encore");
+	// Each row weighs 16.3 tokens: 49 rounded once, 48 if each row is rounded first.
+	expect(body).toContain("| **Total** | 3m | 49 |");
 });
 
 test("a PR body names the planner's contract as the one-way door", () => {

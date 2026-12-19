@@ -325,7 +325,13 @@ test("publishes the kept proposals in planner order as Markdown files and a Mast
 	expect(mounted.sort()).toEqual([BACKLOG, NOTES, REPORTS].sort());
 	expect(plannerBase).toBe(base);
 	expect(result.outputs?.masterclass).toEqual({
-		proposals: proposals.map((proposal) => ({ ...proposal, after: [] })),
+		proposals: [
+			{ ...withReport, after: [] },
+			{ ...PROPOSAL, title: "Record a second decision", after: [] },
+			{ ...PROPOSAL, target: "docs/a\u0000b\u0000c.md", after: [] },
+			{ ...PROPOSAL, target: `${"a".repeat(248)}é-tail`, after: [] },
+			{ ...PROPOSAL, target: "b".repeat(260), after: [] },
+		],
 	});
 	const paths = proposalPaths(result.outputs?.files);
 	expect(paths.map((path) => basename(path))).toEqual([
