@@ -70,7 +70,10 @@ const isHeld = (path: string) =>
 
 const NO_REVIEW_NOTICE = "Draft: no lens delivered a review of this change.";
 
-/** The draft notice's line for each reason `upheld`, `owner`, `held` or an `unreviewed` change gives, none when none does. */
+/**
+ * The draft notice's line for each reason `upheld`, `held` or an `unreviewed` change gives, then `owner`'s findings as
+ * a list, last so no line after it joins its last item; none when no reason holds.
+ */
 const noticeLines = (
 	upheld: number,
 	owner: Owner[],
@@ -83,14 +86,16 @@ const noticeLines = (
 				`Draft: ${upheld} ${upheld === 1 ? "finding remains" : "findings remain"} upheld after the last fix round; see Findings.`,
 			]
 		: []),
-	...(owner.length
-		? [
-				`Draft: the owner must rule on ${owner.map((o) => `${o.finding} (${o.needs})`).join("; ")}.`,
-			]
-		: []),
 	...(held.length
 		? [
 				`Draft: this change edits ${held.map((p) => `\`${p}\``).join(", ")}, which the owner holds.`,
+			]
+		: []),
+	...(owner.length
+		? [
+				`Draft: the owner must rule on ${owner.length} ${owner.length === 1 ? "finding" : "findings"}:`,
+				"",
+				...owner.map((o) => `- **${o.finding}**: ${o.needs}`),
 			]
 		: []),
 ];
@@ -104,7 +109,7 @@ const noticeLines = (
  * A rejection when the changeset holds no patch, so the slice settles `rejected`.
  * - `draft` is true when the last review's `delivered` is 0, findings remain upheld or need the `owner`, or the patches, or those
  *   of the PR `revised`, touch `docs/rulings.md` or `docs/adr/`.
- * - `notice` holds a line per reason, empty when `draft` is false.
+ * - `notice` holds a line per reason, the owner's findings last as a list, empty when `draft` is false.
  */
 export function requirePatch(
 	{

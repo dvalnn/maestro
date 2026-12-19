@@ -735,9 +735,13 @@ function reviewOf(
 	return file;
 }
 
+/** `text` trimmed, ending in a full stop unless it ends in a stop of its own. */
+const stopped = (text: string) =>
+	/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`;
+
 /** What the owner is asked on a decline no consolidator rules on: the finding of `f` and the fix seat's `reason`. */
 const unruledNeeds = (f: Held, reason: string) =>
-	`a ruling on the fix seat's decline of the finding at \`${f.where}\`: ${f.issue}. The fix seat's reason: ${reason}`;
+	`a ruling on the fix seat's decline of the finding at \`${f.where}\`: ${stopped(f.issue)} The fix seat's reason: ${reason}`;
 
 /** An answer with the `earlier` finding it names. */
 type Asked = { answer: Answer; finding: Held };

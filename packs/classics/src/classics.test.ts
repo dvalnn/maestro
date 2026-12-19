@@ -2516,28 +2516,35 @@ describe("tallyOf", () => {
 		);
 	});
 
-	test("a decline with no consolidator goes to the owner with its location, issue and reason, not upheld", () => {
-		const out = tallyOf(
-			{
-				...carried,
-				earlier: earlierOf("F1"),
-				held: [],
-				ruled: [],
-				answers: [answer("correctness/F1", "declined", "the spec says so")],
-			},
-			ctx(),
-		) as Settled;
-		const review = readFileSync(out.outputs.review, "utf8");
-		expect(review).toContain("## Needs the owner");
-		expect(review).not.toContain("## Declined");
-		expect(out.outputs.upheld).toEqual([]);
-		expect(out.outputs.fixable).toBe(false);
-		const [owed] = out.outputs.owner;
-		expect(out.outputs.owner).toHaveLength(1);
-		expect(owed?.finding).toBe("correctness/F1");
-		for (const part of ["a.ts:1", "breaks Reuse", "the spec says so"])
-			expect(owed?.needs).toContain(part);
-	});
+	test.each([
+		["breaks Reuse", "breaks Reuse. The fix"],
+		["breaks Reuse.", "breaks Reuse. The fix"],
+		["breaks Reuse? ", "breaks Reuse? The fix"],
+	])(
+		"a decline with no consolidator goes to the owner with its location, issue %j and reason, not upheld",
+		(issue, said) => {
+			const out = tallyOf(
+				{
+					...carried,
+					earlier: earlierOf("F1").map((f) => ({ ...f, issue })),
+					held: [],
+					ruled: [],
+					answers: [answer("correctness/F1", "declined", "the spec says so")],
+				},
+				ctx(),
+			) as Settled;
+			const review = readFileSync(out.outputs.review, "utf8");
+			expect(review).toContain("## Needs the owner");
+			expect(review).not.toContain("## Declined");
+			expect(out.outputs.upheld).toEqual([]);
+			expect(out.outputs.fixable).toBe(false);
+			const [owed] = out.outputs.owner;
+			expect(out.outputs.owner).toHaveLength(1);
+			expect(owed?.finding).toBe("correctness/F1");
+			for (const part of ["a.ts:1", said, "the spec says so"])
+				expect(owed?.needs).toContain(part);
+		},
+	);
 
 	test("a first-round verdict's classes all become new on original, and a revived persisting finding keeps no raises", () => {
 		const [f1] = earlierOf("F1") as [ReturnType<typeof earlierOf>[number]];

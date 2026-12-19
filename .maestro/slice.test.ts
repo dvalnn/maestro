@@ -481,16 +481,20 @@ test("requirePatch drafts a change that leaves findings upheld, edits a held pat
 	).toBe(
 		"Draft: 1 finding remains upheld after the last fix round; see Findings.\nDraft: this change edits `docs/adr/0001.md`, which the owner holds.\n",
 	);
-	// An owner-only run leaves no finding upheld and is still a draft.
-	expect(
-		run(touching("src/a.ts"), [], 1, undefined, [
-			{ finding: "lens/F1", needs: "a ruling" },
-			{ finding: "lens/F2", needs: "a tool" },
-		]),
-	).toEqual([
+	// An owner-only run leaves no finding upheld and is still a draft. Its findings close the notice as a list.
+	const owner = [
+		{ finding: "lens/F1", needs: "a ruling" },
+		{ finding: "lens/F2", needs: "a tool" },
+	];
+	expect(run(touching("src/a.ts"), [], 1, undefined, owner)).toEqual([
 		true,
-		"Draft: the owner must rule on lens/F1 (a ruling); lens/F2 (a tool).\n",
+		"Draft: the owner must rule on 2 findings:\n\n- **lens/F1**: a ruling\n- **lens/F2**: a tool\n",
 	]);
+	expect(
+		run(touching("docs/adr/0001.md"), [], 1, undefined, owner.slice(0, 1))[1],
+	).toBe(
+		"Draft: this change edits `docs/adr/0001.md`, which the owner holds.\nDraft: the owner must rule on 1 finding:\n\n- **lens/F1**: a ruling\n",
+	);
 });
 
 test.each(["low", "medium", "high"])(
