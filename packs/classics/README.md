@@ -50,6 +50,9 @@ then seat `classics/builder-untested`, with no test loop, and no tester sits eve
 that tunes `classics/builder` does not reach the new profile: move its runtime, appended instructions and attachments to
 `classics/builder-untested`.
 
+The reviews take `tests` too: `tiered_review` leaves the tests section out of every checklist, and `panel_review` seats
+no tests lens, even where `lenses` names it. `review_change` reaches it as `classics.tiered_review.tests`.
+
 `task` runs its agent in a read lane on the target's base, or on the commits `--revs` names, and leaves no changeset.
 With `--write`, it runs in a fresh lane and leaves the agent's change as the concert's changeset. `--base` cuts either
 lane at a commit. `--revs` takes neither `--base` nor `--write`. `--checks` names the checks the agent may run, in
@@ -128,9 +131,9 @@ to `small`, `medium` up to `medium`, `large` up to `large`, `xlarge` above; `flo
 lenses, each a `parMap` of at most one: `lens` at tiny and small, `deep-lens` at medium, `top-lens` at large, `top-lens`
 and `cross-lens` at xlarge. Beside each of `lens`, `deep-lens` and `top-lens` sits its standards lens on the same
 profile: `lens-standards`, `deep-lens-standards` and `top-lens-standards`. The selector splits the checklist in two
-halves. The behaviour lenses, `cross-lens` among them, rule on `correctness` and `spec` always, then `tests`. The
-standards lenses rule on `design`, `smells`, `docs` and `agent-doc`, and on any coding standards the shared profile
-carries.
+halves. The behaviour lenses, `cross-lens` among them, rule on `correctness` and `spec` always, then `tests` when the
+change touches a test path and `tests` is not false. The standards lenses rule on `design`, `smells`, `docs` and
+`agent-doc`, and on any coding standards the shared profile carries.
 
 A `tiny` review seats `lens` alone on the whole checklist, both halves in one, and no standards lens and no
 consolidator: the findings held stand. The selector lists the consolidator only above `tiny`, so a review without one
@@ -159,10 +162,10 @@ on what the fix changed, besides the earlier findings.
 and the builder's `sightings`: the ports of `fix_until_clean`. The tester joins `build`'s own scope, so its builder is
 `build/build` either way, and an encore that turns `testFirst` off continues that builder's session.
 
-`fix_until_clean` forwards `tests` and `checks` to `repair_until_green` and `grounds` to `tiered_review`. It runs at
-most `maxFixes` fix rounds; a param it leaves unset stays the callee's own, so `classics.tiered_review.*` reaches it,
-and of `classics.repair_until_green.*` the `maxRepairs` and `fix` params do. `test_first` gives the built lane and the
-tester's `TestMap`; its builder replies with the `Overrules` of any test it rejects.
+`fix_until_clean` forwards `tests` and `checks` to `repair_until_green`, `tests` and `grounds` to `tiered_review`. It
+runs at most `maxFixes` fix rounds; a param it leaves unset stays the callee's own, so `classics.tiered_review.*`
+reaches it, and of `classics.repair_until_green.*` the `maxRepairs` and `fix` params do. `test_first` gives the built
+lane and the tester's `TestMap`; its builder replies with the `Overrules` of any test it rejects.
 
 The fix seat of `fix_until_clean` replies with `FixAnswers`: one answer per finding under `## upheld`. An answer is
 `fixed`, `declined` with the reason, or `out-of-reach` with what it needs. The next round's `tiered_review` takes them

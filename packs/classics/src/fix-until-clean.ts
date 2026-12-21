@@ -80,7 +80,13 @@ export const fixUntilClean = composition(
 						since: before.reviewed,
 					}),
 				},
-				{ params: { gated: true, ...(grounds !== undefined && { grounds }) } },
+				{
+					params: {
+						gated: true,
+						tests,
+						...(grounds !== undefined && { grounds }),
+					},
+				},
 			);
 		};
 		return loop.while((s) => s.out.fixable, {

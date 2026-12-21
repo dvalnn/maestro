@@ -50,6 +50,7 @@ import {
 	type SeatKey,
 	Sightings,
 	TIERS,
+	testsParam,
 	Upheld,
 } from "./types";
 
@@ -75,6 +76,14 @@ export const SECTIONS = {
 			text: CHECKLISTS["agent-doc"],
 		},
 	},
+} satisfies Record<Half, Record<string, Section>>;
+
+/** `SECTIONS` without the tests section. */
+const UNTESTED = {
+	behaviour: Object.fromEntries(
+		Object.entries(SECTIONS.behaviour).filter(([name]) => name !== "tests"),
+	),
+	standards: SECTIONS.standards,
 } satisfies Record<Half, Record<string, Section>>;
 
 const IGNORE = [
@@ -114,6 +123,7 @@ const SEAT_LISTS = Object.fromEntries(
  *   `review` of the held findings and a `verdict` of no criteria.
  * - The session carried is `session`, else the consolidator's, else, in a tiny change, the lens's.
  * - `tier` is the tier the change measured.
+ * - With `tests` false, no lens's checklist holds the tests section, whatever paths the change touches.
  * - Given `since`, a lane version `change` extends, the patches the lenses read hold only what `change` added after it;
  *   the tier, the seats and the checklist still follow the whole change.
  * @throws BuildError `CFG.param` unless `tiny` < `small` < `medium` < `large`.
@@ -168,10 +178,22 @@ export const tieredReview = composition(
 				description: "The target checks the lenses may run, by name",
 			}),
 			gated,
+			tests: testsParam,
 		},
 	},
 	(
-		{ tiny, small, medium, large, ignore, floor, grounds, checks, gated },
+		{
+			tiny,
+			small,
+			medium,
+			large,
+			ignore,
+			floor,
+			grounds,
+			checks,
+			gated,
+			tests,
+		},
 		{
 			change,
 			spec,
@@ -223,7 +245,7 @@ export const tieredReview = composition(
 				medium,
 				large,
 				floor,
-				sections: SECTIONS,
+				sections: tests ? SECTIONS : UNTESTED,
 				leads: { behaviour: lead, standards: task(lead, STANDARDS) },
 				close: grounds ? task(CHECKLIST, grounds) : CHECKLIST,
 			},

@@ -522,6 +522,20 @@ describe("panel_review", () => {
 		expect(profileOf("panel/lenses/skeptic")).toBe("classics/skeptic");
 	});
 
+	test("tests false seats no tests lens, even where lenses names it", async () => {
+		const items = async () => {
+			const { out, code } = await maestro(["compose", ...REVIEW, "--json"]);
+			expect(code).toBe(0);
+			return JSON.parse(out).plan.ir.nodes.find(
+				(n: { id: string }) => n.id === "panel/lenses",
+			).items;
+		};
+		expect(await items()).toEqual(["correctness", "spec", "tests"]);
+		await configure({ classics: { panel_review: { tests: false } } });
+		expect(await items()).toEqual(["correctness", "spec"]);
+		await configure();
+	});
+
 	test("--revs reviews target commits through one commits node; both or neither of --change and --revs is refused", async () => {
 		const revs = ["--revs", "main..feature"];
 		const { out, code } = await maestro([
@@ -3051,6 +3065,20 @@ describe("tiered_review", () => {
 		expect(close(tieredIr({ grounds: "THE GROUNDS" }))).toMatch(/THE GROUNDS$/);
 		expect(close(tieredIr({ grounds: "" }))).not.toContain("THE GROUNDS");
 		expect(close(tieredIr({ grounds: "" }))).toBe(close(tieredIr()));
+	});
+
+	test("tests false leaves the tests section out of the selector's sections, and true keeps it", () => {
+		const sectionsOf = (ir: Ir) =>
+			(
+				node(ir, "tiered_review/tieredOf") as unknown as {
+					literals: { sections: { behaviour: object } };
+				}
+			).literals.sections.behaviour;
+		expect(Object.keys(sectionsOf(tieredIr()))).toContain("tests");
+		expect(Object.keys(sectionsOf(tieredIr({ tests: false })))).toEqual([
+			"correctness",
+			"spec",
+		]);
 	});
 
 	test("each standards lens rules on the standards checklist, whose lead adds the standards prompt, and is left out of the delivered count", () => {

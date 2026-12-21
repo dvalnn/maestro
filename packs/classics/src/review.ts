@@ -47,7 +47,15 @@ import LENS_SPEC from "./prompts/lens-spec.md" with { type: "text" };
 import LENS_TESTS from "./prompts/lens-tests.md" with { type: "text" };
 import { EXAMPLE_REQUEST } from "./repair";
 import { lens } from "./seats";
-import { Brief, Excused, Owed, PACK, Sightings, Upheld } from "./types";
+import {
+	Brief,
+	Excused,
+	Owed,
+	PACK,
+	Sightings,
+	testsParam,
+	Upheld,
+} from "./types";
 
 /** Every checklist section's text, by section name. */
 export const CHECKLISTS = {
@@ -398,6 +406,7 @@ export const panelReview = composition(
 					description: "The lenses to rule through, each once",
 				},
 			),
+			tests: testsParam,
 		},
 		examples: [
 			{
@@ -406,8 +415,9 @@ export const panelReview = composition(
 			},
 		],
 	},
-	({ request, change: given, revs, lenses }) => {
+	({ request, change: given, revs, lenses: named, tests }) => {
 		const change = reviewed("panel_review", given, revs);
+		const lenses = tests ? named : named.filter((name) => name !== "tests");
 		return use(
 			panel,
 			{ change, spec: requestOf(request) },
