@@ -12,7 +12,7 @@ import { briefOf } from "./code";
 import { type Earlier, fix } from "./moves";
 import { repairUntilGreen } from "./repair";
 import { tieredReview } from "./tiered-review";
-import { atLeastOne, Brief, PACK, Sightings } from "./types";
+import { atLeastOne, Brief, PACK, Sightings, testsParam } from "./types";
 
 export const maxFixes = atLeastOne(
 	2,
@@ -33,6 +33,7 @@ export const fixUntilClean = composition(
 		},
 		params: {
 			maxFixes,
+			tests: testsParam,
 			checks: repairUntilGreen.params.checks,
 			grounds: Optional(
 				Text({
@@ -43,7 +44,7 @@ export const fixUntilClean = composition(
 		},
 	},
 	(
-		{ maxFixes, checks, grounds },
+		{ maxFixes, tests, checks, grounds },
 		{ lane, session, spec, brief, sightings },
 	) => {
 		/** Repair `from` until green, then review it in `carried` with the `seen` sightings and the gate's, given what the round `before` it settled. */
@@ -58,7 +59,7 @@ export const fixUntilClean = composition(
 				repairUntilGreen,
 				{ lane: from, session: carried, spec, sightings: seen },
 				{
-					params: { checks },
+					params: { checks, tests },
 					label: "gate",
 				},
 			).out;
@@ -85,7 +86,7 @@ export const fixUntilClean = composition(
 		return loop.while((s) => s.out.fixable, {
 			init: gateAndReview(lane, session, brief, sightings),
 			step: (s) => {
-				const fixed = fix(s.out, spec, { checks });
+				const fixed = fix(s.out, spec, { checks, tests });
 				const next = code(briefOf, {
 					in: { report: fixed.out.report },
 					out: { brief: Brief, sightings: Sightings },

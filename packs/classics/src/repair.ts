@@ -25,9 +25,9 @@ import {
 import { gateOf } from "./code";
 import { requestOf } from "./moves";
 import REPAIR from "./prompts/repair.md" with { type: "text" };
-import { builder } from "./seats";
+import { builderOf } from "./seats";
 import { buildChange } from "./test-first";
-import { atLeastOne, PACK, Sightings } from "./types";
+import { atLeastOne, PACK, Sightings, testsParam } from "./types";
 
 /** Each call's task: its prompt file. */
 const TASKS = { repair: REPAIR };
@@ -53,6 +53,7 @@ export const repairUntilGreen = composition(
 		},
 		params: {
 			maxRepairs,
+			tests: testsParam,
 			checks: List(Text(), {
 				default: [],
 				description:
@@ -99,7 +100,7 @@ export const repairUntilGreen = composition(
 				{ before: sightings },
 			),
 			step: (s) => {
-				const repair = builder({
+				const repair = builderOf(params.tests)({
 					label: "repair",
 					task: TASKS.repair,
 					lane: extend(s.out.lane),
@@ -130,21 +131,22 @@ export const buildThenRepair = composition(
 		params: {
 			request: Text({ description: "What to build" }),
 			maxRepairs,
+			tests: testsParam,
 		},
 		examples: [{ request: EXAMPLE_REQUEST }],
 	},
-	({ request, maxRepairs }) => {
+	({ request, maxRepairs, tests }) => {
 		const built = use(
 			buildChange,
 			{
 				spec: requestOf(request),
 			},
-			{ params: { request } },
+			{ params: { request, tests } },
 		);
 		const fixed = use(
 			repairUntilGreen,
 			{ lane: built.lane, session: built.session, spec: built.spec },
-			{ params: { maxRepairs } },
+			{ params: { maxRepairs, tests } },
 		);
 		return changeset(fixed.out.lane, { label: "result" });
 	},

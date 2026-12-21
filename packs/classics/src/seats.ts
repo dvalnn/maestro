@@ -15,6 +15,15 @@ export const planner = seat("planner", {
 
 export const builder = seat("builder", { profile: "classics/builder" });
 
+/** The builder for a target with no test suite: the same seat name, so a rebinding of `builder` holds either way. */
+const untestedBuilder = seat("builder", {
+	profile: "classics/builder-untested",
+});
+
+/** The builder seat of a concert whose `tests` param is `tests`. */
+export const builderOf = (tests: boolean) =>
+	tests ? builder : untestedBuilder;
+
 export const tester = seat("tester", {
 	profile: "classics/tester",
 	reply: { map: TestMap },

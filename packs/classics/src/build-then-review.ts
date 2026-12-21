@@ -5,7 +5,7 @@ import { fixUntilClean, maxFixes } from "./fix-until-clean";
 import { requestOf } from "./moves";
 import { EXAMPLE_REQUEST } from "./repair";
 import { buildChange } from "./test-first";
-import { PACK, Upheld } from "./types";
+import { PACK, testsParam, Upheld } from "./types";
 
 export const buildThenReview = composition(
 	"build_then_review",
@@ -15,18 +15,19 @@ export const buildThenReview = composition(
 		params: {
 			request: Text({ description: "What to build" }),
 			maxFixes,
+			tests: testsParam,
 		},
 		examples: [{ request: EXAMPLE_REQUEST }],
 	},
-	({ request, maxFixes }) => {
+	({ request, maxFixes, tests }) => {
 		const built = use(
 			buildChange,
 			{
 				spec: requestOf(request),
 			},
-			{ params: { request } },
+			{ params: { request, tests } },
 		);
-		const reviewed = use(fixUntilClean, built, { params: { maxFixes } });
+		const reviewed = use(fixUntilClean, built, { params: { maxFixes, tests } });
 		return code(resultOf, {
 			in: {
 				changeset: changeset(reviewed.out.lane, {

@@ -44,6 +44,12 @@ tester's map and the builder's overrules when `classics.build.testFirst`. Tune t
 upholds a finding or delivered no review. While it upholds a finding, its reason leads with the upheld count and each
 class's count, as `maestro ls <concert>` shows for each round.
 
+For a target with no test suite, set `tests: false` on the entry, as `classics.build_then_review.tests`. Its builders
+then seat `classics/builder-untested`, with no test loop, and no tester sits even under `testFirst`. The entry forwards
+`tests` to every pattern it uses, so a key under a pattern, such as `classics.build.tests`, does not reach it. Config
+that tunes `classics/builder` does not reach the new profile: move its runtime, appended instructions and attachments to
+`classics/builder-untested`.
+
 `task` runs its agent in a read lane on the target's base, or on the commits `--revs` names, and leaves no changeset.
 With `--write`, it runs in a fresh lane and leaves the agent's change as the concert's changeset. `--base` cuts either
 lane at a commit. `--revs` takes neither `--base` nor `--write`. `--checks` names the checks the agent may run, in
@@ -153,10 +159,10 @@ on what the fix changed, besides the earlier findings.
 and the builder's `sightings`: the ports of `fix_until_clean`. The tester joins `build`'s own scope, so its builder is
 `build/build` either way, and an encore that turns `testFirst` off continues that builder's session.
 
-`fix_until_clean` forwards `checks` to `repair_until_green` and `grounds` to `tiered_review`, and runs at most
-`maxFixes` fix rounds; a param it leaves unset stays the callee's own, so `classics.tiered_review.*` reaches it, and of
-`classics.repair_until_green.*` the `maxRepairs` and `fix` params do. `test_first` gives the built lane and the tester's
-`TestMap`; its builder replies with the `Overrules` of any test it rejects.
+`fix_until_clean` forwards `tests` and `checks` to `repair_until_green` and `grounds` to `tiered_review`. It runs at
+most `maxFixes` fix rounds; a param it leaves unset stays the callee's own, so `classics.tiered_review.*` reaches it,
+and of `classics.repair_until_green.*` the `maxRepairs` and `fix` params do. `test_first` gives the built lane and the
+tester's `TestMap`; its builder replies with the `Overrules` of any test it rejects.
 
 The fix seat of `fix_until_clean` replies with `FixAnswers`: one answer per finding under `## upheld`. An answer is
 `fixed`, `declined` with the reason, or `out-of-reach` with what it needs. The next round's `tiered_review` takes them
@@ -252,22 +258,23 @@ pack to reuse.
 
 ## Seats and profiles
 
-| Seat                | Profile                 | Reply or output  | Instructions                                   |
-| ------------------- | ----------------------- | ---------------- | ---------------------------------------------- |
-| `builder`           | `classics/builder`      | the lane         | `instructions.md`, `building.md`, `testing.md` |
-| `tester`            | `classics/tester`       | `map`: `TestMap` | `instructions.md`, `testing.md`                |
-| `lens`              | `classics/lens`         | `findings`       | `instructions.md`[^lens]                       |
-| `deepLens`          | `classics/deep-lens`    | `findings`       | the `lens` instructions                        |
-| `topLens`           | `classics/top-lens`     | `findings`       | the `lens` instructions                        |
-| `lensStandards`     | `classics/lens`         | `findings`       | the `lens` instructions                        |
-| `deepLensStandards` | `classics/deep-lens`    | `findings`       | the `lens` instructions                        |
-| `topLensStandards`  | `classics/top-lens`     | `findings`       | the `lens` instructions                        |
-| `crossLens`         | `classics/cross-lens`   | `findings`       | the `lens` instructions                        |
-| `skeptic`           | `classics/skeptic`      | `rulings`        | `instructions.md`                              |
-| `consolidator`      | `classics/consolidator` | `verdict`        | `instructions.md`                              |
-| `scout`             | `classics/scout`        | `answers`        | `instructions.md`                              |
-| `planner`           | `classics/planner`      | `plan`[^planner] | `instructions.md`                              |
-| `agent`             | `classics/agent`        | the call's       | `instructions.md`                              |
+| Seat                | Profile                     | Reply or output  | Instructions                                   |
+| ------------------- | --------------------------- | ---------------- | ---------------------------------------------- |
+| `builder`           | `classics/builder`          | the lane         | `instructions.md`, `building.md`, `testing.md` |
+| `builder` untested  | `classics/builder-untested` | the lane         | `instructions.md`, `building.md`               |
+| `tester`            | `classics/tester`           | `map`: `TestMap` | `instructions.md`, `testing.md`                |
+| `lens`              | `classics/lens`             | `findings`       | `instructions.md`[^lens]                       |
+| `deepLens`          | `classics/deep-lens`        | `findings`       | the `lens` instructions                        |
+| `topLens`           | `classics/top-lens`         | `findings`       | the `lens` instructions                        |
+| `lensStandards`     | `classics/lens`             | `findings`       | the `lens` instructions                        |
+| `deepLensStandards` | `classics/deep-lens`        | `findings`       | the `lens` instructions                        |
+| `topLensStandards`  | `classics/top-lens`         | `findings`       | the `lens` instructions                        |
+| `crossLens`         | `classics/cross-lens`       | `findings`       | the `lens` instructions                        |
+| `skeptic`           | `classics/skeptic`          | `rulings`        | `instructions.md`                              |
+| `consolidator`      | `classics/consolidator`     | `verdict`        | `instructions.md`                              |
+| `scout`             | `classics/scout`            | `answers`        | `instructions.md`                              |
+| `planner`           | `classics/planner`          | `plan`[^planner] | `instructions.md`                              |
+| `agent`             | `classics/agent`            | the call's       | `instructions.md`                              |
 
 [^planner]: `masterclass` adds a `masterclass` reply field, and reads no `plan`.
 

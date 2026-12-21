@@ -21,6 +21,13 @@ export const atLeastOne = (value: number, description: string) =>
 		{ default: value, description: `${description}, at least 1` },
 	);
 
+/** The `tests` param: whether the target has a test suite, which picks the builder seat and drops the tester. */
+export const testsParam = Bool({
+	default: true,
+	description:
+		"Whether the target has a test suite; false seats a builder with no test-driven text, and no tester even under testFirst",
+});
+
 const FINDING = {
 	id: Text(),
 	where: Text({ description: "file:line of the defect" }),

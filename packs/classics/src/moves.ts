@@ -42,7 +42,7 @@ import SKEPTIC from "./prompts/skeptic.md" with { type: "text" };
 import SKEPTIC_GROUNDS from "./prompts/skeptic-grounds.md" with {
 	type: "text",
 };
-import { builder, consolidator, skeptic } from "./seats";
+import { builderOf, consolidator, skeptic } from "./seats";
 import {
 	Brief,
 	type Excused,
@@ -189,9 +189,13 @@ export function challenged<F extends Found>(
 export function fix(
 	round: { lane: Ref<string>; session: Ref<string>; upheld: Held },
 	spec: Ref<ArtifactRef>,
-	{ checks, label = "fix" }: { checks?: string[]; label?: string } = {},
+	{
+		checks,
+		label = "fix",
+		tests = true,
+	}: { checks?: string[]; label?: string; tests?: boolean } = {},
 ) {
-	return builder({
+	return builderOf(tests)({
 		label,
 		task: FIX,
 		lane: extend(round.lane),

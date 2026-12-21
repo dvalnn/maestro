@@ -3436,7 +3436,11 @@ describe("review_change", () => {
 
 describe("build", () => {
 	/** The IR of a build that uses `build` with `params`, and the spec as a Markdown file. */
-	function buildIrOf(params: { testFirst?: boolean; checks?: string[] }) {
+	function buildIrOf(params: {
+		testFirst?: boolean;
+		tests?: boolean;
+		checks?: string[];
+	}) {
 		const root = composition("probe", { examples: [{}] }, () => {
 			const spec = code(toMarkdown, {
 				in: { text: "x" },
@@ -3470,6 +3474,14 @@ describe("build", () => {
 		);
 		expect(into(ir, "build/spec")).toEqual([]);
 		expect(into(ir, "build/brief")).toEqual(["build/build.report"]);
+	});
+
+	test("under tests false, no tester sits even under testFirst, and the builder seats classics/builder-untested", () => {
+		const ir = buildIrOf({ testFirst: true, tests: false });
+		expect(node(ir, "build/tester")).toBeUndefined();
+		expect(node(ir, "build/build")?.config).toMatchObject({
+			profile: "classics/builder-untested",
+		});
 	});
 
 	test("tested, a tester beside the builder, which keeps its id, both under the checks, a spec of the request, the map and the overrules", () => {

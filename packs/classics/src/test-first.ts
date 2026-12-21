@@ -13,8 +13,8 @@ import { briefOf, specOf } from "./code";
 import { task } from "./prompt";
 import BUILD_TESTED from "./prompts/build-tested.md" with { type: "text" };
 import TESTER from "./prompts/tester.md" with { type: "text" };
-import { builder, tester } from "./seats";
-import { Brief, Overrules, PACK, Sightings } from "./types";
+import { builder, builderOf, tester } from "./seats";
+import { Brief, Overrules, PACK, Sightings, testsParam } from "./types";
 
 /**
  * A tester pinning `spec` in tests in a fresh lane, then a builder of `request` extending its lane, both under
@@ -80,6 +80,7 @@ export const buildChange = composition(
 				description:
 					"A tester pins the spec in tests before the builder builds",
 			}),
+			tests: testsParam,
 			checks: List(Text(), {
 				default: [],
 				description:
@@ -87,12 +88,18 @@ export const buildChange = composition(
 			}),
 		},
 	},
-	({ request, testFirst: tested, checks }, { spec }) => {
+	({ request, testFirst, tests, checks }, { spec }) => {
+		const tested = testFirst && tests;
 		// The tester joins this scope, not one of its own, so an encore that turns it off continues the same builder.
 		const first = tested ? testThenBuild(request, checks, spec) : undefined;
 		const built =
 			first?.built ??
-			builder({ label: "build", task: request, lane: fresh(), checks });
+			builderOf(tests)({
+				label: "build",
+				task: request,
+				lane: fresh(),
+				checks,
+			});
 		const folded = code(specOf, {
 			in: {
 				request,
