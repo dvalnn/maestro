@@ -252,22 +252,22 @@ pack to reuse.
 
 ## Seats and profiles
 
-| Seat                | Profile                 | Reply or output  | Instructions                    |
-| ------------------- | ----------------------- | ---------------- | ------------------------------- |
-| `builder`           | `classics/builder`      | the lane         | `instructions.md`, `testing.md` |
-| `tester`            | `classics/tester`       | `map`: `TestMap` | `instructions.md`, `testing.md` |
-| `lens`              | `classics/lens`         | `findings`       | `instructions.md`[^lens]        |
-| `deepLens`          | `classics/deep-lens`    | `findings`       | the `lens` instructions         |
-| `topLens`           | `classics/top-lens`     | `findings`       | the `lens` instructions         |
-| `lensStandards`     | `classics/lens`         | `findings`       | the `lens` instructions         |
-| `deepLensStandards` | `classics/deep-lens`    | `findings`       | the `lens` instructions         |
-| `topLensStandards`  | `classics/top-lens`     | `findings`       | the `lens` instructions         |
-| `crossLens`         | `classics/cross-lens`   | `findings`       | the `lens` instructions         |
-| `skeptic`           | `classics/skeptic`      | `rulings`        | `instructions.md`               |
-| `consolidator`      | `classics/consolidator` | `verdict`        | `instructions.md`               |
-| `scout`             | `classics/scout`        | `answers`        | `instructions.md`               |
-| `planner`           | `classics/planner`      | `plan`[^planner] | `instructions.md`               |
-| `agent`             | `classics/agent`        | the call's       | `instructions.md`               |
+| Seat                | Profile                 | Reply or output  | Instructions                                   |
+| ------------------- | ----------------------- | ---------------- | ---------------------------------------------- |
+| `builder`           | `classics/builder`      | the lane         | `instructions.md`, `building.md`, `testing.md` |
+| `tester`            | `classics/tester`       | `map`: `TestMap` | `instructions.md`, `testing.md`                |
+| `lens`              | `classics/lens`         | `findings`       | `instructions.md`[^lens]                       |
+| `deepLens`          | `classics/deep-lens`    | `findings`       | the `lens` instructions                        |
+| `topLens`           | `classics/top-lens`     | `findings`       | the `lens` instructions                        |
+| `lensStandards`     | `classics/lens`         | `findings`       | the `lens` instructions                        |
+| `deepLensStandards` | `classics/deep-lens`    | `findings`       | the `lens` instructions                        |
+| `topLensStandards`  | `classics/top-lens`     | `findings`       | the `lens` instructions                        |
+| `crossLens`         | `classics/cross-lens`   | `findings`       | the `lens` instructions                        |
+| `skeptic`           | `classics/skeptic`      | `rulings`        | `instructions.md`                              |
+| `consolidator`      | `classics/consolidator` | `verdict`        | `instructions.md`                              |
+| `scout`             | `classics/scout`        | `answers`        | `instructions.md`                              |
+| `planner`           | `classics/planner`      | `plan`[^planner] | `instructions.md`                              |
+| `agent`             | `classics/agent`        | the call's       | `instructions.md`                              |
 
 [^planner]: `masterclass` adds a `masterclass` reply field, and reads no `plan`.
 

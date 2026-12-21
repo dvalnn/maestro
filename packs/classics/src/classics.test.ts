@@ -942,7 +942,7 @@ describe("build_then_repair", () => {
 const TESTING = ["instructions.md", "testing.md"];
 
 test.each([
-	["builder", TESTING],
+	["builder", ["instructions.md", "building.md", "testing.md"]],
 	["tester", TESTING],
 	["lens", ["instructions.md"]],
 	["skeptic", ["instructions.md"]],
