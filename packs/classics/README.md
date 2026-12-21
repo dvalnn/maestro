@@ -22,17 +22,18 @@ among its own nodes. The exports are in `src/index.ts`. `@maestro/classics/code`
 
 ## Entries
 
-| Entry               | What it does                                                                                                | Profiles                                                                            |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `build_then_repair` | Builds the request in a fresh lane, repairs until the checks pass, leaves a patch series                    | `builder`, `tester`¹                                                                |
-| `build_then_review` | Builds the request, then repairs and reviews by tiered review, fixing what it upholds                       | `builder`, `tester`¹, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
-| `panel_review`      | Rules on a change through each lens, a skeptic over each lens's findings, then tallies                      | `lens`, `skeptic`, `consolidator`                                                   |
-| `review_change`     | Rules on a change through the lenses its size picks, on a checklist from the paths it touches, then tallies | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`                       |
-| `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                             |
-| `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                |
-| `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                    | `planner`                                                                           |
+| Entry               | What it does                                                                                                | Profiles                                                                             |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `build_then_repair` | Builds the request in a fresh lane, repairs until the checks pass, leaves a patch series                    | `builder`², `tester`¹                                                                |
+| `build_then_review` | Builds the request, then repairs and reviews by tiered review, fixing what it upholds                       | `builder`², `tester`¹, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
+| `panel_review`      | Rules on a change through each lens, a skeptic over each lens's findings, then tallies                      | `lens`, `skeptic`, `consolidator`                                                    |
+| `review_change`     | Rules on a change through the lenses its size picks, on a checklist from the paths it touches, then tallies | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`                        |
+| `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                              |
+| `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                 |
+| `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                    | `planner`                                                                            |
 
-¹ Under `classics.build.testFirst`.
+¹ Under `classics.build.testFirst`, unless the entry's `tests` is false. ² `builder-untested` when the entry's `tests`
+is false.
 
 Example: `maestro perform classics.build_then_review --request "<what to build>" -c classics.build.testFirst=true`.
 
@@ -94,16 +95,17 @@ maestro perform classics.masterclass --lessons lessons.md --reports reports.md -
 
 ## Patterns
 
-| Pattern              | What it does                                                                                                                 | Ports                                                                                                                        | Profiles                                                                 |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`, `sightings`¹                                                                                      | `builder`                                                                |
-| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `owed`¹, `excused`¹, `names`¹, `brief`¹, `sightings`¹             | `lens`, `skeptic`², `consolidator`²                                      |
-| `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹, `sightings`¹, `since`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`            |
-| `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`, `sightings`¹                                                                             | `builder`, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
-| `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                                                       | `tester`, `builder`                                                      |
-| `build`              | Builds the request in a fresh lane, after a tester as `test_first` does when `testFirst`; gives what `fix_until_clean` takes | `spec`                                                                                                                       | `builder`, `tester`²                                                     |
+| Pattern              | What it does                                                                                                                 | Ports                                                                                                                        | Profiles                                                                  |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `repair_until_green` | Checks a lane, then repairs in the builder's session while red                                                               | `lane`, `session`, `spec`, `sightings`¹                                                                                      | `builder`³                                                                |
+| `panel`              | Rules through a lens per name, a skeptic over each, a consolidator; ends in a `Tally`                                        | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `owed`¹, `excused`¹, `names`¹, `brief`¹, `sightings`¹             | `lens`, `skeptic`², `consolidator`²                                       |
+| `tiered_review`      | Rules through the lenses the change's size picks, on a checklist, a consolidator; ends in a `Tally`                          | `change`, `spec`, `session`¹, `earlier`¹, `earlierRound`¹, `answers`¹, `owed`¹, `excused`¹, `brief`¹, `sightings`¹, `since`¹ | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`             |
+| `fix_until_clean`    | Loops `repair_until_green` and `tiered_review`; while the `Tally` is `fixable`, a builder fixes and answers                  | `lane`, `session`, `spec`, `brief`, `sightings`¹                                                                             | `builder`³, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
+| `test_first`         | A tester pins the spec in tests and maps them; a builder extends its lane to pass them                                       | `spec`                                                                                                                       | `tester`, `builder`                                                       |
+| `build`              | Builds the request in a fresh lane, after a tester as `test_first` does when `testFirst`; gives what `fix_until_clean` takes | `spec`                                                                                                                       | `builder`³, `tester`²                                                     |
 
-¹ Optional. ² Not used when its param, `skeptics`, `consolidate` or `testFirst`, is false.
+¹ Optional. ² Not used when its param, `skeptics`, `consolidate`, `testFirst` or `tests`, is false. ³ `builder-untested`
+when `tests` is false.
 
 `panel` takes `lenses`, a map of lens name to role text, `checklists`, `skeptics`, `consolidate`, `grounds`, `checks`
 and `gated`, described in `maestro rep classics.panel`. Without `skeptics`, no skeptic runs and the consolidator rules

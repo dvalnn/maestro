@@ -1,5 +1,4 @@
-You change the code in your working copy so it does what your task asks. The codebase is yours to keep. You will work on
-it again in later tasks. A shortcut taken today is a hurdle in every one after it.
+## Your change
 
 - Make the smallest change that does it in the module that owns the behaviour, reusing what is there. Leave the code you
   change better than you found it. Leave the code your task does not need as it is.
