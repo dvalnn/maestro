@@ -240,6 +240,18 @@ const running = (row: ConcertRecord): Failure => ({
 	fix: true,
 });
 
+// Another prune may have removed the record, and a resume may have started the concert.
+function forgotten({ store }: Stored, concert: string): Failure | undefined {
+	try {
+		store.remove(concert);
+	} catch (error) {
+		const left = store.find(concert);
+		if (left?.status === "running") return running(left);
+		if (left) throw error;
+	}
+	return undefined;
+}
+
 async function pruneOne(
 	stored: Stored,
 	concert: string,
@@ -250,13 +262,21 @@ async function pruneOne(
 	if (row) {
 		const kept = await released(stored, row, RELEASE);
 		if (kept) return { id: concert, ...kept };
-		store.remove(concert);
+		const now = store.find(concert);
+		if (now?.status === "running") return running(now);
 	}
-	await rm(join(session.files.concerts, concert), {
-		recursive: true,
-		force: true,
-	});
-	return undefined;
+	const dir = join(session.files.concerts, concert);
+	try {
+		await rm(dir, { recursive: true, force: true });
+	} catch (error) {
+		return {
+			id: concert,
+			reason: `cannot delete its directory ${dir}: ${messageOf(error)}`,
+			fix: true,
+		};
+	}
+	// Last, so a concert whose files stay is still listed and can be pruned again.
+	return row && forgotten(stored, concert);
 }
 
 async function confirmed(

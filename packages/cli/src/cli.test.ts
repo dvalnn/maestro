@@ -5774,35 +5774,93 @@ describe("prune", () => {
 		expect(await prune("--composition", "demo.greet")).toEqual([ok]);
 	});
 
-	test("a concert that is running by the time it is released stays, and the rest are pruned", async () => {
+	test.each(["usage", "release"])(
+		"a concert that starts running during its %s stays, and the rest are pruned",
+		async (phase) => {
+			const w = await world();
+			const db = join(w.env.XDG_DATA_HOME, "maestro/record.db");
+			let flipped: string | undefined;
+			const host = hostOf(ECHO, {
+				[phase]: (id: string) => {
+					if (id !== flipped) return 0;
+					const database = new Database(db);
+					database.exec("UPDATE concerts SET status = 'running' WHERE id = ?", [
+						id,
+					]);
+					database.close();
+					return 0;
+				},
+			});
+			const perform = async () =>
+				idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
+			const [a, b] = [await perform(), await perform()];
+			unmeasured(w, a, b);
+			flipped = a;
+			const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
+				hosts: [host],
+			});
+			expect(pruned.code).toBe(1);
+			expect(json(pruned)).toEqual({
+				pruned: [b],
+				freed: 0,
+				failures: [
+					{ id: a, reason: `it is running in process ${process.pid}` },
+				],
+			});
+		},
+	);
+
+	test.skipIf(process.getuid?.() === 0)(
+		"a concert whose directory cannot be deleted stays in ls and exits 1, and the rest are pruned",
+		async () => {
+			const w = await world();
+			const deps = { hosts: [hostOf()] };
+			const perform = async () =>
+				idOf(await w.call(["perform", ...GREET], deps));
+			const [kept, gone] = [await perform(), await perform()];
+			const dir = join(w.env.XDG_DATA_HOME, "maestro/concerts", kept);
+			const blocked = join(dir, "artifacts/sub");
+			await Bun.write(join(blocked, "a.txt"), "x");
+			await chmod(blocked, 0o555);
+			try {
+				const pruned = await w.call(
+					["prune", kept, gone, "--yes", "--json"],
+					deps,
+				);
+				expect(pruned.code).toBe(1);
+				expect(json(pruned)).toMatchObject({
+					pruned: [gone],
+					failures: [{ id: kept, reason: expect.stringContaining(dir) }],
+				});
+				expect(await ids(w)).toEqual([kept]);
+			} finally {
+				await chmod(blocked, 0o755);
+			}
+			expect((await w.call(["prune", kept, "--yes"], deps)).code).toBe(0);
+			expect(await ids(w)).toEqual([]);
+		},
+	);
+
+	test("a concert another prune removes during its release counts as pruned, and the rest are pruned", async () => {
 		const w = await world();
-		const db = join(w.env.XDG_DATA_HOME, "maestro/record.db");
-		let flipped: string | undefined;
+		let raced: string | undefined;
 		const host = hostOf(ECHO, {
-			usage: (id: string) => {
-				if (id !== flipped) return 0;
-				const database = new Database(db);
-				database.exec("UPDATE concerts SET status = 'running' WHERE id = ?", [
-					id,
-				]);
-				database.close();
-				return 0;
+			release: async (id: string) => {
+				if (id !== raced) return;
+				raced = undefined;
+				await w.call(["prune", id, "--yes"], { hosts: [hostOf()] });
 			},
 		});
 		const perform = async () =>
 			idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
 		const [a, b] = [await perform(), await perform()];
-		unmeasured(w, a, b);
-		flipped = a;
+		raced = a;
 		const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
 			hosts: [host],
 		});
-		expect(pruned.code).toBe(1);
-		expect(json(pruned)).toEqual({
-			pruned: [b],
-			freed: 0,
-			failures: [{ id: a, reason: `it is running in process ${process.pid}` }],
-		});
+		expect(pruned.code).toBe(0);
+		expect(json(pruned)).toMatchObject({ pruned: [a, b], failures: [] });
+		expect(await ids(w)).toEqual([]);
 	});
 
 	test("a host that cannot release a concert keeps it, names the host and exits 1", async () => {
