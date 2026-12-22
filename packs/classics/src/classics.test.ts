@@ -1,4 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	describe,
+	expect,
+	test,
+} from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -148,6 +155,7 @@ beforeAll(async () => {
 	};
 	await configure();
 });
+afterEach(() => configure());
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const TASK_ENTRY = ["classics.task", "--prompt", "Say hello"];
@@ -529,7 +537,6 @@ describe("panel_review", () => {
 		expect(await items()).toEqual(["correctness", "spec", "tests"]);
 		await configure({ classics: { panel_review: { tests: false } } });
 		expect(await items()).toEqual(["correctness", "spec"]);
-		await configure();
 	});
 
 	test("--revs reviews target commits through one commits node; both or neither of --change and --revs is refused", async () => {
@@ -564,9 +571,7 @@ describe("panel_review", () => {
 
 	test("names a misspelt config key and the param it meant", async () => {
 		await configure({ classics: { panel_review: { lense: ["spec"] } } });
-		const { err, code } = await maestro(["compose", ...REVIEW]).finally(() =>
-			configure(),
-		);
+		const { err, code } = await maestro(["compose", ...REVIEW]);
 		expect(code).toBe(1);
 		expect(err).toContain("error: config key 'classics.panel_review.lense'");
 		expect(err).toContain("Did you mean 'classics.panel_review.lenses'?");
@@ -869,7 +874,6 @@ describe("build_then_repair", () => {
 			classics: { repair_until_green: { checks: ["test"] } },
 		});
 		const { out, code } = await maestro(["compose", ...BUILD, "--json"]);
-		await configure();
 		expect(code).toBe(0);
 		const { plan } = JSON.parse(out);
 		const repair = plan.ir.nodes.find((n: { id: string }) =>
@@ -889,12 +893,7 @@ describe("build_then_repair", () => {
 					),
 				},
 			});
-			const { err } = await maestro([
-				"perform",
-				...BUILD,
-				"--preset",
-				"stub",
-			]).finally(() => configure());
+			const { err } = await maestro(["perform", ...BUILD, "--preset", "stub"]);
 			const id = /^concert +(\S+)/m.exec(err)?.[1] ?? "";
 			const { out } = await maestro(["ls", id]);
 			return out
