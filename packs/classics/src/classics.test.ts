@@ -2710,8 +2710,9 @@ describe("moves", () => {
 			spec: { artifact: changes, hint: "spec" },
 		};
 		challenge(found, { lens: "lens", change: found.out.lane, attached });
+		// A retired key that is undefined reads as absent.
 		const upheld = tally(
-			reviewReads({ change: found.out.lane, spec: changes }),
+			reviewReads({ change: found.out.lane, spec: changes, owed: undefined }),
 			{},
 			{ session: found.out.session },
 		);
@@ -2720,6 +2721,27 @@ describe("moves", () => {
 	let ir: ReturnType<typeof buildIr>;
 	beforeAll(() => {
 		ir = buildIr(moved, {}, { concertOf, heldOf, passedOf, tallyOf });
+	});
+	test("reviewReads refuses the keys it takes only inside earlier, naming each", () => {
+		const outdated = composition("outdated", { examples: [{}] }, () => {
+			const b = builder({ label: "b", task: "t", lane: fresh() });
+			const old = {
+				answers: literal([], FixAnswers),
+				owed: literal([], List(Owed)),
+				excused: literal([], List(Excused)),
+			};
+			// @ts-expect-error a spread carries the retired keys
+			reviewReads({ change: b.out.lane, spec: literal("x", Text()), ...old });
+			return b.out.lane;
+		});
+		expect(() => buildIr(outdated, {})).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(/answers.*owed.*excused.*earlier/u),
+				}),
+			}),
+		);
 	});
 	const wired = (from: string, port: string, to: string, into = port) =>
 		ir.edges.some(

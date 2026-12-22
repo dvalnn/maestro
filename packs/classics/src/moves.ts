@@ -221,6 +221,11 @@ type Carried = {
 
 export type Earlier = { upheld: Held; round: Ref<number> } & Carried;
 
+const fedOf = (carried: Carried) =>
+	Object.entries(carried)
+		.filter(([, value]) => value !== undefined)
+		.map(([name]) => name);
+
 export function earlierOf(
 	id: string,
 	{
@@ -230,9 +235,7 @@ export function earlierOf(
 	}: { earlier?: Held; earlierRound?: Ref<number> } & Carried,
 ): Earlier | undefined {
 	if (earlier === undefined && earlierRound === undefined) {
-		const fed = Object.keys(carried).filter(
-			(port) => carried[port as keyof Carried] !== undefined,
-		);
+		const fed = fedOf(carried);
 		if (fed.length)
 			throw new BuildError({
 				code: "TYPE.ports",
@@ -264,19 +267,36 @@ export type Reads = {
 	common: Relays;
 };
 
+type Misplaced = { [K in keyof Carried]?: never };
+
+function refuseMisplaced(carried: Carried) {
+	const fed = fedOf(carried);
+	if (!fed.length) return;
+	const names = fed.join(" and ");
+	throw new BuildError({
+		code: "TYPE.ports",
+		message: `classics.reviewReads takes ${names} only inside earlier`,
+		hint: `Move ${names} into earlier, beside its upheld and round`,
+	});
+}
+
 /** Given `since`, the attached patches are those after it alone, while `wholePatches` stays the whole change's. */
-export function reviewReads(review: {
-	change: Ref<string>;
-	spec: Ref<ArtifactRef>;
-	earlier?: Earlier;
-	brief?: Ref<ValueOf<typeof Brief>>;
-	sightings?: Ref<ValueOf<typeof Sightings>>;
-	/** A lane version `change` extends: the patches are then those after it alone. */
-	since?: Ref<string>;
-	/** The output directory of the checks that ran on `change`. */
-	evidence?: Ref<ArtifactRef>;
-}): Reads {
+export function reviewReads(
+	review: Misplaced & {
+		change: Ref<string>;
+		spec: Ref<ArtifactRef>;
+		earlier?: Earlier;
+		brief?: Ref<ValueOf<typeof Brief>>;
+		sightings?: Ref<ValueOf<typeof Sightings>>;
+		/** A lane version `change` extends: the patches are then those after it alone. */
+		since?: Ref<string>;
+		/** The output directory of the checks that ran on `change`. */
+		evidence?: Ref<ArtifactRef>;
+	},
+): Reads {
 	const { change, spec, earlier, brief, sightings, since, evidence } = review;
+	const { answers, owed, excused } = review;
+	refuseMisplaced({ answers, owed, excused });
 	const wholePatches = changeset(change, { label: "patches" }).out.changeset;
 	const patches = since
 		? changeset(change, { label: "fix-patches", since }).out.changeset

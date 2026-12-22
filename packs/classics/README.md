@@ -236,7 +236,8 @@ holds no sighting as a finding: it stays a sighting for the masterclass.
 
 The moves are in `src/moves.ts`: `challenged` (a lens and its `challenge` as one review member), `challenge`,
 `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads` and `tally`. `reviewReads` takes the fix
-seat's `answers`, the `owed` findings and the `excused` declines only inside its `earlier` round.
+seat's `answers`, the `owed` findings and the `excused` declines only inside its `earlier` round, and refuses them
+outside it.
 
 ## Contracts
 
