@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # A check learns its share of the machine

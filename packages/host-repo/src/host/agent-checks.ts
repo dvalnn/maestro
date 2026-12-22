@@ -30,7 +30,7 @@ export type AgentChecks = {
 const RUN_OUTPUT = "MAESTRO_RUN_OUTPUT";
 
 function body(name: string, spec: CheckSpec, base: string): string {
-	const env = Object.entries(checkEnv(spec, base)).map(
+	const env = Object.entries(checkEnv(spec, { base })).map(
 		([k, v]) => `export ${k}=${quote(v)}`,
 	);
 	env.push(`export ${CHECK_OUTPUT_ENV}="$${RUN_OUTPUT}"`);

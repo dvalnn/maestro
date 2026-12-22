@@ -68,6 +68,8 @@ would read as another type or break the line: `"true"`, `"3"`, a line holding `:
   misses: list them with `git ls-files --others --exclude-standard`.
 - `MAESTRO_CHECK_OUTPUT` is an empty writable directory outside the lane, for reports, build logs or a baseline. The
   check node keeps it as its `output` artifact, pass or fail; an agent's `check` command gets a fresh one, discarded.
+- `MAESTRO_CORES` is the check's share of the cores among the running concerts, at least 1. Pass it to the flag that
+  sizes the command's workers, such as `--jobs "${MAESTRO_CORES:-4}"`. An agent's `check` command does not get it.
 
 ## Prepare
 

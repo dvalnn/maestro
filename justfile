@@ -1,4 +1,4 @@
-# the tests run in parallel, on TEST_WORKERS workers when set, else on nproc minus the larger of the runnable task count and the one-minute load average (at least 2), else bun's default
+# the tests run in parallel, on TEST_WORKERS workers when set, else on nproc minus the larger of the runnable task count and the one-minute load average (at least 2), at most MAESTRO_CORES when set, else bun's default
 parallel := if env("TEST_WORKERS", "") != "" { "--parallel=" + env("TEST_WORKERS") } else { `scripts/parallel.sh /proc/loadavg` }
 
 # list the recipes

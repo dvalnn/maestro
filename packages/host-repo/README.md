@@ -51,6 +51,9 @@ node: it runs untrusted target commands in the sandbox.
   configured `env` entry of that name.
 - `MAESTRO_CHECK_OUTPUT` names a writable directory outside the lane, which a configured `env` cannot override. As the
   check left it, possibly empty, it is the `output` artifact, kept whether the check passed or failed (ADR 0011).
+- `MAESTRO_CORES` is the check's share of the machine, which a configured `env` cannot override (ADR 0025). It is the
+  cores maestro may use divided by the running concerts of its data root, rounded down and at least 1. It is counted
+  once, as the check starts. It is advice: pass it to the flag that sizes the command's workers.
 - Logs, holding each line and its output, are an artifact.
 
 | Exit                     | Outcome    |
@@ -215,9 +218,9 @@ hint says when to read the file and for what, not what it is, and not what the f
 
 An agent that names checks gets a `check <name>` command on its `PATH`, staged read-only; one that names none gets none.
 It runs the check in `/lane` under the check's timeout, sets the check's `env` inside that command alone, gives it a
-fresh `MAESTRO_CHECK_OUTPUT` discarded with the run, prints the tail of the output and ends by the exit table above.
-Pre-flight refuses an agent given a check with no `hint`. The agent's sandbox gets the checks' binds, which bind paths
-cannot scope to one command.
+fresh `MAESTRO_CHECK_OUTPUT` discarded with the run, prints the tail of the output and ends by the exit table above. It
+sets no `MAESTRO_CORES`. Pre-flight refuses an agent given a check with no `hint`. The agent's sandbox gets the checks'
+binds, which bind paths cannot scope to one command.
 
 ### Write scope
 

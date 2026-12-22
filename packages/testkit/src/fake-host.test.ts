@@ -42,6 +42,7 @@ const context: HostContext = {
 	scratch: "/scratch/c1",
 	setup,
 	emit: (event) => emitted.push(event),
+	runningConcerts: () => 1,
 };
 const at = (expansion: string): HostInstance => ({
 	node,

@@ -29,11 +29,17 @@ const LANE_BASE_ENV = "MAESTRO_LANE_BASE";
 
 export const CHECK_OUTPUT_ENV = "MAESTRO_CHECK_OUTPUT";
 
-/** The env of a line: its own `env`, then the lane's `base` and the check's `output`, which a config cannot override. */
-export const checkEnv = (spec: CheckSpec, base: string, output?: string) => ({
+const CORES_ENV = "MAESTRO_CORES";
+
+/** The env of a line: its own `env`, then the values maestro sets, which a config cannot override. */
+export const checkEnv = (
+	spec: CheckSpec,
+	{ base, output, cores }: Pick<Sandboxed, "base" | "output" | "cores">,
+) => ({
 	...spec.env,
 	[LANE_BASE_ENV]: base,
 	...(output !== undefined && { [CHECK_OUTPUT_ENV]: output }),
+	...(cores !== undefined && { [CORES_ENV]: String(cores) }),
 });
 
 export type Sandboxed = {
@@ -45,6 +51,8 @@ export type Sandboxed = {
 	/** Host directories seen through a layer whose writes die with the sandbox. */
 	overlays: Bind[];
 	output?: string;
+	/** The running check's share of the machine (ADR 0025). */
+	cores?: number;
 	live: Live;
 	log: string[];
 };
@@ -92,7 +100,7 @@ async function runLine(
 		lane: s.dir,
 		// Stderr joins stdout, so the output keeps the order it arrived in.
 		argv: ["sh", "-c", `exec 2>&1; ${line}`],
-		env: { PATH: s.path, ...checkEnv(spec, s.base, s.output) },
+		env: { PATH: s.path, ...checkEnv(spec, s) },
 		readOnly: [...s.readOnly, ...pathBinds(spec.readOnly)],
 		writable: [...s.writable, ...pathBinds(spec.writable)],
 		overlays: s.overlays,

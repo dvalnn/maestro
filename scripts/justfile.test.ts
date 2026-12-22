@@ -66,6 +66,7 @@ function runJustTestWith(
 				...process.env,
 				PATH: `${bin}:${process.env.PATH ?? ""}`,
 				TEST_WORKERS: "",
+				MAESTRO_CORES: "",
 				BUN_ARGS_FILE: log,
 				...env,
 			},
@@ -155,7 +156,12 @@ const parallelFlag = (args: string[]) =>
 	args.find((arg) => arg.startsWith("--parallel"));
 
 // `load` stands in for /proc/loadavg, a missing file when undefined; `runnable` is its fourth field.
-function runWithLoad(nproc: number, load?: string, runnable = 1) {
+function runWithLoad(
+	nproc: number,
+	load?: string,
+	runnable = 1,
+	env: Record<string, string> = {},
+) {
 	const dir = mkdtempSync(join(tmpdir(), "justfile-load-"));
 	dirs.push(dir);
 	const file = join(dir, "loadavg");
@@ -169,11 +175,12 @@ function runWithLoad(nproc: number, load?: string, runnable = 1) {
 			file,
 		),
 	);
-	return runJustTestWith({ nproc, justfile });
+	return runJustTestWith({ env, nproc, justfile });
 }
 
 test("just test runs bun on TEST_WORKERS workers when it is set", () => {
-	const ran = runJustTestWith({ env: { TEST_WORKERS: "3" }, nproc: 64 });
+	const env = { TEST_WORKERS: "3", MAESTRO_CORES: "2" };
+	const ran = runJustTestWith({ env, nproc: 64 });
 	expect(parallelFlag(ran.bunArgs)).toBe("--parallel=3");
 });
 
@@ -190,6 +197,16 @@ test("just test sizes the workers to nproc minus the runnable count when it exce
 
 test("just test runs a bare --parallel without a load file", () => {
 	expect(parallelFlag(runWithLoad(16).bunArgs)).toBe("--parallel");
+});
+
+test.each([
+	["the share below the free cores", "5", "4.00", "--parallel=5"],
+	["the free cores below the share", "5", "13.00", "--parallel=3"],
+	["a share of 1, under the least of 2", "1", "14.00", "--parallel=1"],
+	["the share without a load file", "5", undefined, "--parallel=5"],
+])("just test sizes the workers to %s", (_, share, load, flag) => {
+	const ran = runWithLoad(16, load, 1, { MAESTRO_CORES: share });
+	expect(parallelFlag(ran.bunArgs)).toBe(flag);
 });
 
 const RULE_A = `language js

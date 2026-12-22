@@ -408,6 +408,8 @@ export interface RecordWriter {
 	setDiskUse(concert: string, bytes: number): void;
 	setFacts(concert: string, facts: Record<string, Facts>): void;
 	metrics(concert: string): Metrics;
+	/** How many concerts are running with their process alive. */
+	runningConcerts(): number;
 	close(): void;
 }
 
@@ -968,6 +970,13 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			if (!updated) throw unknownConcert(id);
 		},
 		metrics: (id) => metricsOf(db, id),
+		runningConcerts: () =>
+			db
+				.query<{ pid: number }, []>(
+					"SELECT pid FROM concerts WHERE status = 'running'",
+				)
+				.all()
+				.filter(({ pid }) => processExists(pid)).length,
 		start: writing(
 			db,
 			(id: string, instance: NodeInstance, at: number, inputs?: Inputs) => {

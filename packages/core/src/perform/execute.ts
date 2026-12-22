@@ -130,6 +130,7 @@ function hostCall(
 		scratch,
 		path: (ref) => join(kit.dirs.artifacts, ref.path),
 		setup: kit.setup(found.host),
+		runningConcerts: () => kit.record.runningConcerts(),
 		emit: (event) =>
 			kit.record.note(
 				kit.concert,

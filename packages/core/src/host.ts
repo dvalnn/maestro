@@ -109,6 +109,8 @@ export type HostContext = Context & {
 	readonly setup: HostSetup;
 	/** The id of the concert this one is an encore of, whose counterparts the host may continue; core reads none of it. */
 	readonly encore?: string;
+	/** How many concerts of the data root are running with a live process, this one included. */
+	runningConcerts(): number;
 };
 
 export interface NodeKind {

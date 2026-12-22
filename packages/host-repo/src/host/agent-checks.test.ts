@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	existsSync,
@@ -6,6 +7,7 @@ import {
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, join } from "node:path";
 import { compose } from "@maestro/core/compose";
 import { CORE_CONFIG } from "@maestro/core/config";
@@ -297,6 +299,42 @@ describe("agent-runnable checks and attachments", () => {
 			expect(readdirSync(out).sort()).toEqual(["report.txt", "where"]);
 		},
 	);
+
+	test("a check's MAESTRO_CORES is the cores over the live running concerts, whatever its env says", async () => {
+		const config = configWith({
+			share: {
+				run: "echo $MAESTRO_CORES > $MAESTRO_CHECK_OUTPUT/cores",
+				env: { MAESTRO_CORES: "999" },
+			},
+		});
+		const { host } = stubHost(() => [OK]);
+		const specs: NodeSpec[] = [
+			{ id: "share", kind: "check", config: { lane: fresh, check: "share" } },
+		];
+		const shareNow = async () => {
+			const ran = await performed(host, irOf(host, specs, "share"), config);
+			const file = join(ran.artifact("share", "output"), "cores");
+			return { id: ran.id, cores: Number(readFileSync(file, "utf8")) };
+		};
+		const setRunning = (id: string, pid: number) => {
+			const db = new Database(join(config.values.dataRoot, "record.db"));
+			db.run("UPDATE concerts SET status = 'running', pid = ? WHERE id = ?", [
+				pid,
+				id,
+			]);
+			db.close();
+		};
+		const cores = availableParallelism();
+
+		const first = await shareNow();
+		expect(first.cores).toBe(cores);
+		setRunning(first.id, Bun.spawnSync(["true"]).pid);
+		const second = await shareNow();
+		expect(second.cores).toBe(cores);
+		setRunning(first.id, process.pid);
+		setRunning(second.id, process.pid);
+		expect((await shareNow()).cores).toBe(Math.max(1, Math.floor(cores / 3)));
+	});
 
 	test("a check that writes nothing has an empty `output`", async () => {
 		const config = configWith({ quiet: "true" });

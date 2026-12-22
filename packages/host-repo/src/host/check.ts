@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import type {
 	HostContext,
@@ -61,13 +62,18 @@ function skippedNote(skipped: [string, CheckSpec][]): string[] {
 		: [];
 }
 
+const coreShare = (concerts: number) =>
+	Math.max(1, Math.floor(availableParallelism() / concerts));
+
 async function runChecks(
 	s: Sandboxed,
+	context: HostContext,
 	checks: [string, CheckSpec][],
 	stopOnFail = false,
 ): Promise<Verdict[]> {
 	const verdicts: Verdict[] = [];
 	for (const [i, [name, spec]] of checks.entries()) {
+		s.cores = coreShare(context.runningConcerts());
 		const verdict = await runLines(s, `check '${name}'`, spec);
 		verdicts.push(verdict);
 		if (stopOnFail && verdict.outcome !== "ok") {
@@ -103,7 +109,7 @@ async function execute(
 			mkdirSync(output);
 			s.output = output;
 			s.writable.push({ src: output });
-			const verdicts = await runChecks(s, checks, config.stopOnFail);
+			const verdicts = await runChecks(s, context, checks, config.stopOnFail);
 			const logs = join(context.scratch, "check.log");
 			writeFileSync(logs, `${s.log.join("\n")}\n`);
 			const { outcome, reason = "" } = overall(verdicts);
