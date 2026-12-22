@@ -3,6 +3,7 @@ import {
 	BuildError,
 	code,
 	composition,
+	Dir,
 	Enum,
 	Int,
 	iter,
@@ -145,6 +146,7 @@ export const tieredReview = composition(
 			brief: Optional(Brief),
 			sightings: Optional(Sightings),
 			since: Optional(Lane),
+			output: Optional(Dir()),
 		},
 		params: {
 			tiny: atLeastOne(20, "The most changed lines of a tiny change"),
@@ -179,6 +181,11 @@ export const tieredReview = composition(
 			}),
 			gated,
 			tests: testsParam,
+			evidence: List(Text(), {
+				default: [],
+				description:
+					"The target checks whose output the lenses and the consolidator read instead of running them, by name; any name attaches the whole check output, when the review is given one",
+			}),
 		},
 	},
 	(
@@ -193,6 +200,7 @@ export const tieredReview = composition(
 			checks,
 			gated,
 			tests,
+			evidence,
 		},
 		{
 			change,
@@ -206,6 +214,7 @@ export const tieredReview = composition(
 			brief,
 			sightings,
 			since,
+			output,
 		},
 	) => {
 		if (!(tiny < small && small < medium && medium < large))
@@ -214,7 +223,10 @@ export const tieredReview = composition(
 				message: `classics.tiered_review.tiny, small, medium and large must rise, got ${tiny}, ${small}, ${medium} and ${large}`,
 				hint: "Set classics.tiered_review.tiny below small, small below medium and medium below large",
 			});
-		// What every lens reads: the change, its patches and spec, and what it relays.
+		// A review with no gate has no output to show, so its seats are told of none.
+		const shown = evidence.length ? output : undefined;
+		const named = shown ? evidence : [];
+		// What every lens reads: the change, its patches, spec and check output, and what it relays.
 		const reads = reviewReads({
 			change,
 			spec,
@@ -228,6 +240,7 @@ export const tieredReview = composition(
 			brief,
 			sightings,
 			since,
+			evidence: shown,
 		});
 		const { attached, relay } = reads;
 		// The selector reads the whole change's patches and returns the tier, the seats it fills and each half's checklist.
@@ -235,6 +248,7 @@ export const tieredReview = composition(
 			earlier: earlier !== undefined,
 			since: since !== undefined,
 			gated,
+			evidence: named,
 		});
 		const selected = code(tieredOf, {
 			in: {
@@ -302,6 +316,7 @@ export const tieredReview = composition(
 					false,
 					grounds || undefined,
 					earlier !== undefined,
+					named,
 				),
 				session,
 				checklist: selected.out.checklist,

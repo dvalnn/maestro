@@ -71,6 +71,7 @@ export const fixUntilClean = composition(
 					session: carried,
 					brief: given,
 					sightings: gate.sightings,
+					output: gate.output,
 					...(before && {
 						earlier: before.earlier.upheld,
 						earlierRound: before.earlier.round,

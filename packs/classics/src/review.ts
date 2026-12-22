@@ -18,11 +18,12 @@ import {
 } from "@maestro/sdk";
 import { sectionOf } from "./code";
 import { challenged, earlierOf, requestOf, reviewReads, tally } from "./moves";
-import { task } from "./prompt";
+import { fill, task } from "./prompt";
 import AGENT_DOC from "./prompts/_agent-doc.md" with { type: "text" };
 import CORRECTNESS from "./prompts/_correctness.md" with { type: "text" };
 import DESIGN from "./prompts/_design.md" with { type: "text" };
 import DOCS from "./prompts/_docs.md" with { type: "text" };
+import EVIDENCE from "./prompts/_evidence.md" with { type: "text" };
 import SMELLS from "./prompts/_smells.md" with { type: "text" };
 import SPEC from "./prompts/_spec.md" with { type: "text" };
 import TESTS from "./prompts/_tests.md" with { type: "text" };
@@ -104,6 +105,12 @@ export const only = (table: Record<string, string>, names: readonly string[]) =>
 /** What a skeptic reads for a lens that rules on no checklist, when another lens of its panel has one. */
 const NO_CHECKLIST = "This lens rules on no checklist.";
 
+/** The fragment on the output of the `checks` a seat reads instead of running them, none when there are none. */
+const evidenceParts = (checks: readonly string[]) =>
+	checks.length
+		? [fill(EVIDENCE, { checks: checks.map((c) => `\`${c}\``).join(", ") })]
+		: [];
+
 /** Each call's task: its own prompt file, then the fragments it rules by, which a flag or a param can add. */
 export const TASKS = {
 	lens: {
@@ -111,11 +118,17 @@ export const TASKS = {
 		spec: lensTask(ROLES.spec, LENS_CHECKLISTS.spec),
 		tests: lensTask(ROLES.tests, LENS_CHECKLISTS.tests),
 	},
-	consolidator: (skeptics: boolean, grounds?: string, earlier?: boolean) => {
+	consolidator: (
+		skeptics: boolean,
+		grounds?: string,
+		earlier?: boolean,
+		evidence: readonly string[] = [],
+	) => {
 		const own = skeptics ? CONSOLIDATOR_SKEPTICS : CONSOLIDATOR;
 		return task(
 			...(earlier ? [CONSOLIDATOR_AGAIN] : []),
 			own,
+			...evidenceParts(evidence),
 			...(grounds === undefined ? [] : [CONSOLIDATOR_GROUNDS, grounds]),
 		);
 	},
@@ -128,20 +141,27 @@ export const gated = Bool({
 		"Whether the target's checks already passed on the change: its lenses then run none and are told so",
 });
 
-/** A lens's task: `own`, after `AGAIN` on a re-review and `LENS_SINCE` when the patches are `since` only, then `GATED` when the change is `gated`. */
+/** A lens's task: `own`, after `AGAIN` on a re-review and `LENS_SINCE` when the patches are `since` only, then `GATED` when the change is `gated`, then `EVIDENCE` naming the `evidence` checks. */
 export const lensLead = (
 	own: string,
 	{
 		earlier,
 		since,
 		gated,
-	}: { earlier?: boolean; since?: boolean; gated?: boolean },
+		evidence = [],
+	}: {
+		earlier?: boolean;
+		since?: boolean;
+		gated?: boolean;
+		evidence?: readonly string[];
+	},
 ) =>
 	task(
 		...(earlier ? [AGAIN] : []),
 		...(since ? [LENS_SINCE] : []),
 		own,
 		...(gated ? [GATED] : []),
+		...evidenceParts(evidence),
 	);
 
 /** Each lens a review can rule through, by name, as the task of its lens. */

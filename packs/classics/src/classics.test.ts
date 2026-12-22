@@ -1352,6 +1352,45 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		expect(ran.fixes).toEqual([]);
 	});
 
+	test("each round's lenses and consolidator are attached its gate's check output only while tiered_review.evidence names a check", async () => {
+		/** What feeds the `evidence` attachment of each lens and consolidator of the first and a fix round. */
+		const attached = async (...flags: string[]) => {
+			const { edges } = await composeEntry([file, ...flags]);
+			return ["", "fixes/"].flatMap((round) =>
+				["lens/lens", "consolidate/consolidator"].map((seat) =>
+					edges
+						.filter(
+							(e) =>
+								field(field(e, "to"), "node") ===
+									`fix_until_clean/${round}tiered_review/${seat}` &&
+								field(field(e, "to"), "port") === "evidence",
+						)
+						.map((e) => field(e, "from")),
+				),
+			);
+		};
+		expect(await attached()).toEqual([[], [], [], []]);
+		const first = { node: "fix_until_clean/gate/loop", port: "output" };
+		const fixed = { node: "fix_until_clean/fixes/gate/loop", port: "output" };
+		expect(
+			await attached("-c", "classics.tiered_review.evidence=[test]"),
+		).toMatchObject([[first], [first], [fixed], [fixed]]);
+	});
+
+	test("evidence changes nothing in a review with no gate", async () => {
+		const review = [
+			"classics.review_change",
+			"--request",
+			EXAMPLE_REQUEST,
+			"--revs",
+			"HEAD^!",
+		];
+		const set = ["-c", "classics.tiered_review.evidence=[test]"];
+		expect((await composeEntry([...review, ...set])).nodes).toEqual(
+			(await composeEntry(review)).nodes,
+		);
+	});
+
 	test("performs maxFixes fix rounds when every round upholds a finding", async () => {
 		const lens = {
 			"lens/lens/findings.json": [{ ...F1 }],

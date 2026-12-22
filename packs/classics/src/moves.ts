@@ -212,15 +212,20 @@ export function fix(
 const PATCHES_HINT = "for what the change did, patch by patch";
 const FIX_PATCHES_HINT = "for what the fix changed since the last review";
 const SPEC_HINT = "for what the change must do";
+const EVIDENCE_HINT = "for what the checks that ran on the change left";
 
 /** The attachments every review seat reads: the change's `patches` and the `spec`. */
 const attachmentsOf = (
 	patches: Ref<ArtifactRef>,
 	spec: Ref<ArtifactRef>,
 	hint = PATCHES_HINT,
+	evidence?: Ref<ArtifactRef>,
 ) => ({
 	patches: { artifact: patches, hint },
 	spec: { artifact: spec, hint: SPEC_HINT },
+	...(evidence && {
+		evidence: { artifact: evidence, hint: EVIDENCE_HINT },
+	}),
 });
 
 /** What a review carries from the round before it, beside its findings. */
@@ -281,14 +286,14 @@ export type Reads = {
 	sightings?: Ref<ValueOf<typeof Sightings>>;
 	/** The patches of the whole change, which the selector of a tiered review counts and picks its checklist from, and the tally picks the sightings by. */
 	wholePatches: Ref<ArtifactRef>;
-	attached: { patches: Attachment; spec: Attachment };
+	attached: { patches: Attachment; spec: Attachment; evidence?: Attachment };
 	/** What a lens reads beside its lane: the `earlier` findings, its `answers`, `owed` and `excused`, and the `brief`, when given. */
 	relay: Relays;
 	/** What every review seat reads beside its lane: the `brief`, when given. */
 	common: Relays;
 };
 
-/** What the lenses of a review of `change` against `spec` read: its patches and spec as attachments, and the relays. Given `since`, the attached patches are those after it alone, while `wholePatches` stays the whole change's. */
+/** What the lenses of a review of `change` against `spec` read: its patches, spec and any check `evidence` as attachments, and the relays. Given `since`, the attached patches are those after it alone, while `wholePatches` stays the whole change's. */
 export function reviewReads(review: {
 	change: Ref<string>;
 	spec: Ref<ArtifactRef>;
@@ -297,8 +302,10 @@ export function reviewReads(review: {
 	sightings?: Ref<ValueOf<typeof Sightings>>;
 	/** A lane version `change` extends: the patches are then those after it alone. */
 	since?: Ref<string>;
+	/** The output directory of the checks that ran on `change`. */
+	evidence?: Ref<ArtifactRef>;
 }): Reads {
-	const { change, spec, earlier, brief, sightings, since } = review;
+	const { change, spec, earlier, brief, sightings, since, evidence } = review;
 	const wholePatches = changeset(change, { label: "patches" }).out.changeset;
 	const patches = since
 		? changeset(change, { label: "fix-patches", since }).out.changeset
@@ -314,6 +321,7 @@ export function reviewReads(review: {
 			patches,
 			spec,
 			since ? FIX_PATCHES_HINT : undefined,
+			evidence,
 		),
 		relay: {
 			upheld: earlier?.upheld,
