@@ -194,3 +194,4 @@ Decisions that weighed alternatives, each with its D-nn where it has one.
 - [ADR 0023](adr/0023-a-skip-names-its-cause.md): a skip names its cause (D-49).
 - [ADR 0024](adr/0024-a-review-measures-no-coverage-per-part-of-a-change.md): a review measures no coverage per part of
   a change (D-37).
+- [ADR 0025](adr/0025-a-check-learns-its-share-of-the-machine.md): a check learns its share of the machine.
