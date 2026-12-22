@@ -1261,10 +1261,17 @@ test("a PR body folds the claims the writer left unplaced under the risk line, o
 			results: {
 				1: {
 					result: "Output is 51% smaller.",
-					// Rows 2 and 4 carry notes, one on two lines and one too long, and row 2's label is too long for
-					// its cell. Row 8, past the six shown, has a note too.
+					// Rows 2, 4 and 8 carry notes; row 8 is past the six shown. Long labels: row 2's is cut with
+					// room for its mark, row 3's between words, row 5's, with one early space, hard.
 					rows: Array.from({ length: 8 }, (_, i) => ({
-						what: i === 1 ? "w".repeat(80) : `case ${i + 1}`,
+						what:
+							[
+								undefined,
+								"w".repeat(80),
+								"the source broken as the claim says it must break, in every test file",
+								undefined,
+								`a ${"w".repeat(80)}`,
+							][i] ?? `case ${i + 1}`,
 						before: "2 | 3\nlines",
 						after: "x".repeat(100),
 						...({
@@ -1295,8 +1302,13 @@ test("a PR body folds the claims the writer left unplaced under the risk line, o
 		"| --- | --- | --- |",
 		...Array.from({ length: 6 }, (_, i) => {
 			const what =
-				[`case 1`, `${"w".repeat(58)}…¹`, "case 3", "case 4²"][i] ??
-				`case ${i + 1}`;
+				[
+					`case 1`,
+					`${"w".repeat(58)}…¹`,
+					"the source broken as the claim says it must break, in…",
+					"case 4²",
+					`a ${"w".repeat(57)}…`,
+				][i] ?? `case ${i + 1}`;
 			return `| ${what} | 2 \\| 3 lines | ${cut} |`;
 		}),
 		"",

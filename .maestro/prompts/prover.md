@@ -36,10 +36,11 @@ For each claim, the script writes `<out>/<n>.json`, with `<n>` the claim's numbe
 - `rows` has at most 6 rows. `what` names the case or thing measured in plain words. `before` is what the base did or
   measured, and `after` what the head did or measured.
 - A cell holds one fact in a few words, or one number with its unit, such as `212.9 kB`, `stderr altered` or
-  `identical`. It holds at most 60 characters, and a longer one is cut. Never put several values in a cell, and never
-  use a name the reader would not know.
-- `note` is optional on a row: what does not fit in its cells, such as why the row reads as it does. It shows as a
-  footnote under the table.
+  `identical`. It holds at most 60 characters, and a longer one is cut. `what` keeps to 59, so a footnote mark fits.
+  Never put several values in a cell, and never use a name the reader would not know.
+- `note` is optional on a row: why the row reads as it does, when its cells cannot say it. It shows as a footnote under
+  the table. Leave it out when it would only add a second value, such as a count beside the one in the cell. Name each
+  item in it once.
 - `ignored` lists each difference the script left out because the change intends it, with its count. Leave it empty when
   there is none. It holds nothing else.
 - `notCovered` lists what the claim reaches and the script did not measure, a few words each. Leave it empty when there

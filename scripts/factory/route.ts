@@ -1048,10 +1048,13 @@ const CELL_MAX = 60;
 const SENTENCE_MAX = 200;
 const NOTE_MARKS = ["¹", "²", "³", "⁴", "⁵", "⁶"];
 
-// Sandbox text, so no line break or pipe survives.
+// Sandbox text, so no line break or pipe survives. A cut falls between words unless that drops half the text.
 const clipped = (text: string, max: number) => {
 	const one = oneLine(text);
-	return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+	if (one.length <= max) return one;
+	const cut = one.slice(0, max - 1);
+	const space = cut.lastIndexOf(" ");
+	return `${space > max / 2 ? cut.slice(0, space) : cut}…`;
 };
 
 const cells = (...texts: string[]) =>
