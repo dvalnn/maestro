@@ -19,7 +19,12 @@ Sealing runs `add -A`, `write-tree` and `commit-tree`, then moves `HEAD`. The ho
 `--git-dir=<store> --work-tree=<work>` with the lane's index, and never opens the lane's `.git`. It rewrites that file
 every time it opens a lane. It also passes `--attr-source=<empty tree>`, so the lane's `.gitattributes` cannot change
 the bytes that are sealed or checked out. That flag needs **git 2.40 or newer**. git runs with no system or global
-config and with a fixed `maestro` identity. An extend moves the lane directory with one `rename`.
+config and with a fixed `maestro` identity. An extend moves the lane directory with one `rename` while the directory of
+the version it extends exists. Without that directory, it checks the sealed version out.
+
+As a concert settles, the host drops its lane directories, `work` and `git` alike, and keeps its sealed versions in the
+store. A settling encore leaves the directories of the concert it continues. A directory can outlive its concert when
+the process died before the settle, or when the drop failed. A resume can then still move it.
 
 ## Inside the sandbox
 
@@ -68,7 +73,12 @@ For git inside a lane:
 
 - The first `fresh` of a root copies the target's history reachable from the base. A shallow fetch is an option for
   large targets.
-- Ignored files are not part of a version. `extend` keeps them because it moves the directory. `fork` starts from the
-  version, so they are absent. A nested repository (a gitlink) is refused when the lane is sealed.
+- Ignored files are not part of a version, so they do not survive a settled concert. `extend` keeps them only while the
+  directory of the version it extends exists, because it then moves that directory. `fork` starts from the version, so
+  they are absent.
+- An `extend` without that directory checks out the sealed version and runs any configured `target.prepare` again. So
+  does an instance that extends the same version again. Prepare makes its own ignored files again, and any other ignored
+  file is gone.
+- A nested repository (a gitlink) is refused when the lane is sealed.
 - `prune` and `diskUse` count lane bytes only. `prune` does not gc the store, because concurrent concerts may be writing
   objects that nothing references yet.

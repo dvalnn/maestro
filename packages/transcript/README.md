@@ -68,6 +68,10 @@ those of the test files it is given. Read the file's diff before committing it: 
 this tree's. `<out>/<name>.diff` holds the same sections as a text diff. A section only one side has counts as
 differing, and so does one whose width changed. A PNG needs `rsvg-convert`; without it the SVG is left.
 
+The search covers `.maestro` and every directory that is not hidden. It finds a test by its text: a `transcript` call
+with the file URL written inside it, as `transcript(new URL("./transcripts/<name>.txt", import.meta.url), sections)`. A
+file passed as a variable is still held by its test, but gets no picture. Each test file found runs whole.
+
 The base is drawn twice, from a copy of its files: by its own tests, then by this tree's transcript tests over its
 source. So a section new in this tree shows what the base drew for the same input. The copy comes from `git archive`, so
 the command also runs where the git directory is read-only, as in a lane's sandbox.

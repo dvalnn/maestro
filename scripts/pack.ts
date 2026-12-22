@@ -1,5 +1,5 @@
-// Builds the pack in <dir> into <dir>/dist: its bundle with its own SDK copy (ADR 0002), its manifest, its README, its
-// profiles and its skills.
+// Builds the pack in <dir> into <out>, else <dir>/dist: its bundle with its own SDK copy (ADR 0002), its manifest, its
+// README, its profiles and its skills.
 import { existsSync, statSync } from "node:fs";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
@@ -88,13 +88,13 @@ export async function pack(dir: string, out = join(dir, "dist")) {
 }
 
 if (import.meta.main) {
-	const [dir, ...rest] = process.argv.slice(2);
+	const [dir, out, ...rest] = process.argv.slice(2);
 	if (dir === undefined || rest.length) {
-		console.error("usage: bun scripts/pack.ts <pack dir>");
+		console.error("usage: bun scripts/pack.ts <pack dir> [<out dir>]");
 		process.exit(EXIT_USAGE);
 	}
 	try {
-		console.log(await pack(dir));
+		console.log(await pack(dir, out));
 	} catch (error) {
 		console.error(
 			`cannot pack ${dir}: ${error instanceof Error ? error.message : String(error)}`,

@@ -28,7 +28,7 @@
 	"docs/adr/0007-port-schemas-name-their-types.md": 5,
 	"docs/adr/0008-code-nodes-name-exported-functions.md": 9,
 	"docs/adr/0009-compose-runs-no-author-code.md": 3,
-	"docs/adr/0010-host-shape.md": 15,
+	"docs/adr/0010-host-shape.md": 14,
 	"docs/adr/0011-artifacts-versus-binds.md": 8,
 	"docs/adr/0012-blocked-agents-fail-and-only-verdict-agents-reject.md": 4,
 	"docs/adr/0013-a-seat-names-a-profile-and-a-profile-is-a-directory.md": 5,

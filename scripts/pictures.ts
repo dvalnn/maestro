@@ -12,11 +12,15 @@ import { run, withBaseTree } from "./base-tree";
 // A call of `transcript` on a committed file marks a test holding one; a test may import `until` alone.
 const TRANSCRIPT_CALL = /\btranscript\(\s*new URL\(/;
 
+// What `just test` covers: a scan skips each hidden directory its pattern does not name.
+const TEST_FILES = ["**/*.test.ts", ".maestro/**/*.test.ts"];
+
 async function transcriptTests(cwd: string) {
 	const tests: string[] = [];
-	for (const path of new Bun.Glob(
-		"{packages,packs,.maestro}/**/*.test.ts",
-	).scanSync({ cwd, dot: true })) {
+	const files = TEST_FILES.flatMap((pattern) => [
+		...new Bun.Glob(pattern).scanSync({ cwd }),
+	]);
+	for (const path of files) {
 		if (path.includes("node_modules/")) continue;
 		if (TRANSCRIPT_CALL.test(await Bun.file(join(cwd, path)).text()))
 			tests.push(`./${path}`);

@@ -13,8 +13,12 @@ The shape is:
 - **Required members stay flat.** `name`, `kinds`, `types`, `config`, `validate`, `bounds` and `environment` sit on the
   host. Every host has them, and core calls each at a fixed stage, so grouping them by stage would add a level to read
   past without telling the reader anything.
-- **`resources` is optional and holds `release` and `usage`.** Both act on the disk a host keeps for a concert, and a
-  host that keeps none has neither, so they are present together or not at all. Neither is ever half implemented.
+- **`resources` is optional and holds `release`, `usage` and an optional `dropWork`.** All act on the disk a host keeps
+  for a concert. A host that keeps none has no `resources`, so `release` and `usage` are present together or not at all.
+  - `dropWork` frees what the host can make again for a settled concert, such as its lane directories. It is optional,
+    since a host may hold nothing it can make again.
+  - Core calls `dropWork` as a concert settles, before it measures the disk use, and a throw keeps the outcome.
+    `maestro prune --work` calls it for older concerts.
 - **`text` is optional and holds `progress`, `actor`, `notes`, `report`, `actorFields`, `details`, `reportFields`,
   `summary` and `bookkeeping`.** They word one of the host's progress events, as a word and a detail, name who ran an
   instance, give an instance's notes as headed lists of one-line entries, such as an agent's obstacles and lessons, all
@@ -40,16 +44,17 @@ The shape is:
   profile's `profile.yaml`. The first merge leaves a merge tag there that finds nothing beneath pending. The composed
   config keeps its layers, and core's `layeredOver` merges a setup's layers again over that subtree with the base as the
   lowest layer, when the host asks, so every merge tag acts on the base as on any layer.
-- **A setup goes to `validate`, `environment`, `resume`, `resources.release` and `resources.usage`**, and to `execute`
-  through `HostContext.setup`. It holds the values of the config namespaces the host owns, as compose checked them,
-  their sources and the layers they merged from, each cut to those namespaces, the part of them the preset and `-c`
-  layers set (`commandLine`, at its key paths), and its store, `<data root>/hosts/<host name>`. The host creates its
-  store on first write, so core holds no host directory a host never uses. It also holds the roots the CLI builds, which
-  core never reads: the workspace's `.maestro`, `maestro` in the user's config directory, and each installed pack's
-  directory by pack id. A host keeps its own entries under them. The context also names, in `HostContext.encore`, the
-  concert an encore repeats, and each instance gives in `HostInstance.groups` the kind of each group enclosing it,
-  outermost first. Core reads nothing a host keeps of them: a host that continues work across concerts matches an
-  instance to its counterpart from its own store, never from the record.
+- **A setup goes to `validate`, `environment`, `resume`, `resources.release`, `resources.usage` and
+  `resources.dropWork`**, and to `execute` through `HostContext.setup`. It holds the values of the config namespaces the
+  host owns, as compose checked them, their sources and the layers they merged from, each cut to those namespaces, the
+  part of them the preset and `-c` layers set (`commandLine`, at its key paths), and its store,
+  `<data root>/hosts/<host name>`. The host creates its store on first write, so core holds no host directory a host
+  never uses. It also holds the roots the CLI builds, which core never reads: the workspace's `.maestro`, `maestro` in
+  the user's config directory, and each installed pack's directory by pack id. A host keeps its own entries under them.
+  The context also names, in `HostContext.encore`, the concert an encore repeats, and each instance gives in
+  `HostInstance.groups` the kind of each group enclosing it, outermost first. Core reads nothing a host keeps of them: a
+  host that continues work across concerts matches an instance to its counterpart from its own store, never from the
+  record.
 - **No host version, and no host range in a pack manifest.** Hosts ship inside the binary, and the `sdk` range a pack
   declares pins them. The interface is frozen for V1 as an exercise, not as a promise to third parties.
 
