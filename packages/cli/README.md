@@ -360,8 +360,8 @@ pre-flight, so it exits 0. Presets combine without a merged file: `--preset high
 `high`. A composition's params sit under the id of the pack that declares it, whichever root uses it:
 `classics.panel.skeptics` reaches the panel of any root. A `-c` key under a composition the concert does not use is
 refused (`CFG.unreached`); the same key in a file or preset is ignored, its value still checked against the param's
-schema. A key for a param that the using composition sets itself does nothing there, and pre-flight warns of it
-(`CFG.fixed`).
+schema. A key for a param that the using composition sets itself does nothing there: pre-flight warns of a `-c`
+(`CFG.fixed`) and ignores a file's or preset's.
 
 `maestro config <concert>` shows the config the concert was performed under, its recorded snapshot composed as above; it
 runs from any folder. A bare file's params are left out. Its `--json` is the document of `config <composition> --json`,

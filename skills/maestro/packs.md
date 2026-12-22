@@ -117,7 +117,7 @@ A composition declares its pack with `pack: "<id>"` in its options; that routes 
 without claiming anything. A used composition's params sit under its declaring pack, whichever root the file is in. A
 bare file's own compositions get no key. A `-c` key under a composition the concert does not use is refused as
 `CFG.unreached`, exit 2; the same key from a file or preset is ignored. A key for a param that the using composition
-sets itself does nothing there, and `compose` and `perform` warn of it (`CFG.fixed`).
+sets itself does nothing there: `compose` and `perform` warn of a `-c` (`CFG.fixed`) and ignore a file's or preset's.
 
 ## Trust
 

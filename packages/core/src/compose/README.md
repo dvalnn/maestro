@@ -79,7 +79,7 @@ The prefixes are catalogued in [sdk-spec: Diagnostics catalogue](../../../../doc
 | `TYPE.owner`    | checks         | An `x-maestro-type` name neither core (`CORE_TYPES`) nor an installed host owns.           |
 | `CFG.unclaimed` | checks         | A config key nothing installed claims, at any level.[^claims] Hints a near name.           |
 | `CFG.unreached` | checks         | A `-c` key under an installed pack's composition the concert never uses.[^claims]          |
-| `CFG.fixed`     | checks         | A warning: a config key for a param that a `use` in the concert sets.[^fixed]              |
+| `CFG.fixed`     | checks         | A warning: a `-c` key for a param that a `use` in the concert sets.[^fixed]                |
 | `CFG.schema`    | checks         | A config namespace is off the schema of core or a host whose kinds the IR uses.[^pack]     |
 | `CFG.claim`     | checks         | A pack's id is a namespace core or an installed host already claims.                       |
 | `HOST.kind`     | checks         | A node kind no installed host registers.                                                   |

@@ -205,12 +205,13 @@ function fixedParams(ir: Ir, pack: string) {
 function fixedByUse(config: Composed, pack: string, ir: Ir): Diagnostic[] {
 	return fixedParams(ir, pack)
 		.filter(({ path }) => valueAt(config.values, path) !== undefined)
-		.map(({ key, path, users }) => {
+		.map((param) => ({ ...param, source: sourceOf(config, param.path) }))
+		.filter(({ source }) => source?.flag !== undefined)
+		.map(({ key, path, users, source }) => {
 			const by = [...users].toSorted().join(", ");
-			const source = sourceOf(config, path);
 			const hint = source?.concert
 				? `Drop it with -c ${key}=!delete, unless another use needs it`
-				: `Remove '${key}', unless another use or composition needs it`;
+				: "Drop the -c, unless another use needs it";
 			return {
 				...configDiagnostic(
 					"CFG.fixed",
