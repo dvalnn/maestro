@@ -78,11 +78,11 @@ export const SECTIONS = {
 	},
 } satisfies Record<Half, Record<string, Section>>;
 
+const { tests: _tests, ...untestedBehaviour } = SECTIONS.behaviour;
+
 /** `SECTIONS` without the tests section. */
 const UNTESTED = {
-	behaviour: Object.fromEntries(
-		Object.entries(SECTIONS.behaviour).filter(([name]) => name !== "tests"),
-	),
+	behaviour: untestedBehaviour,
 	standards: SECTIONS.standards,
 } satisfies Record<Half, Record<string, Section>>;
 

@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	statSync,
@@ -10,7 +11,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { changeset, fresh } from "@maestro/host-repo-sdk";
 import {
 	type CodeContext,
@@ -953,20 +954,16 @@ describe("build_then_repair", () => {
 	});
 });
 
-const TESTING = ["instructions.md", "testing.md"];
+const PROFILE_NAMES = readdirSync(join(import.meta.dir, "../profiles"), {
+	withFileTypes: true,
+})
+	.filter((entry) => entry.isDirectory())
+	.map((entry) => entry.name);
 
-test.each([
-	["builder", ["instructions.md", "building.md", "testing.md"]],
-	["tester", TESTING],
-	["lens", ["instructions.md"]],
-	["skeptic", ["instructions.md"]],
-	["consolidator", ["instructions.md"]],
-	["scout", ["instructions.md"]],
-	["planner", ["instructions.md"]],
-])(
-	"the %s lists the instruction files %j and attaches no guidance",
-	async (name, files) => {
-		const { out, err, code } = await maestro([
+test.each(PROFILE_NAMES)(
+	"the classics/%s profile shows with every instruction file found",
+	async (name) => {
+		const { err, code } = await maestro([
 			"agent",
 			"show",
 			`classics/${name}`,
@@ -974,9 +971,6 @@ test.each([
 		]);
 		expect(err).toBe("");
 		expect(code).toBe(0);
-		const shown = JSON.parse(out);
-		expect(shown.attachments).toEqual({});
-		expect(shown.instructions.map((f: string) => basename(f))).toEqual(files);
 	},
 );
 

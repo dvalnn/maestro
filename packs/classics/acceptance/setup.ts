@@ -14,6 +14,7 @@ export const PROFILES = [
 	"scout",
 	"planner",
 	"builder",
+	"builder-untested",
 	"lens",
 	"deep-lens",
 	"top-lens",
