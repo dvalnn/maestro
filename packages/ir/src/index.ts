@@ -98,7 +98,8 @@ export {
 // The published IR JSON Schema (draft 2020-12). Also at packages/ir/ir.schema.json.
 export { irSchema };
 
-const validateShape = validator().compile(irSchema);
+// Ajv keeps what it compiled by schema object, so only the first call compiles.
+const shapeValidator = () => validator().compile(irSchema);
 
 const { major: MAJOR, minor: MINOR } = versionParts(IR_VERSION) as {
 	major: number;
@@ -174,8 +175,12 @@ function checkVersion(value: unknown): Diagnostic | undefined {
 export function parseIr(value: unknown): ParseResult {
 	const versionError = checkVersion(value);
 	if (versionError) return { ok: false, diagnostics: [versionError] };
+	const validateShape = shapeValidator();
 	if (!validateShape(value))
-		return { ok: false, diagnostics: shapeDiagnostics(value) };
+		return {
+			ok: false,
+			diagnostics: shapeDiagnostics(value, validateShape.errors ?? []),
+		};
 	const resolved = resolveSchemas(value as IrDocument);
 	if (!resolved.ok) return resolved;
 	const diagnostics = checkGraph(resolved.ir);
@@ -225,9 +230,12 @@ const SHAPE_HINTS: Record<string, Hint> = {
 const schemaHint = (path: string) =>
 	`Change ${path} to match ir.schema.json, which packages/ir/README.md describes`;
 
-function shapeDiagnostics(value: unknown): Diagnostic[] {
+function shapeDiagnostics(
+	value: unknown,
+	found: readonly ErrorObject[],
+): Diagnostic[] {
 	// An "if" error only repeats its "then" branch's more precise error.
-	const errors = (validateShape.errors ?? []).filter((e) => e.keyword !== "if");
+	const errors = found.filter((e) => e.keyword !== "if");
 	const isExtra = (e: (typeof errors)[number]) =>
 		e.keyword === "unevaluatedProperties" ||
 		e.keyword === "additionalProperties";

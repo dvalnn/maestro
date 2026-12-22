@@ -124,8 +124,6 @@ const RETRY_WAIT_MS = 30_000;
 const TEXT = { type: "string" };
 const SESSION = { type: "string", [MAESTRO_TYPE]: SESSION_TYPE };
 
-const ajv = validator();
-
 type AgentLimits = ProfileFields["limits"];
 
 // An agent built before profiles keeps its own ports, so that `validate` can refuse it by name.
@@ -184,7 +182,7 @@ function outputProblem(outbox: string, o: Output): string | undefined {
 	} catch (e) {
 		return `${shown} is not JSON: ${messageOf(e)}`;
 	}
-	const found = violations(ajv, o.schema, value, (at) =>
+	const found = violations(validator(), o.schema, value, (at) =>
 		[shown, ...at].join(" at "),
 	);
 	return found.length ? found.join("; ") : undefined;

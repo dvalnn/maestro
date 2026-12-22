@@ -40,8 +40,6 @@ export function or({
 	return { value: value.outcome === "ok" ? value.value : fallback };
 }
 
-const ajv = validator();
-
 /**
  * Rejects when the file is not JSON or does not match `schema`.
  * @throws when the file cannot be read.
@@ -57,7 +55,7 @@ export async function readJson(
 	} catch (error) {
 		return reject(`readJson: '${file.path}' is not JSON: ${messageOf(error)}`);
 	}
-	const found = violations(ajv, schema, value, (at) =>
+	const found = violations(validator(), schema, value, (at) =>
 		at.length ? `'${at.join(".")}'` : "the content",
 	);
 	if (found.length)

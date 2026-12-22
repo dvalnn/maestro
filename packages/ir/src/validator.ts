@@ -9,17 +9,23 @@ export type Validator = Ajv2020;
 
 // The one schema validator of the process, as each instance compiles the meta-schema anew. It registers no schema by
 // `$id`, so two with one `$id` do not clash. `format` is an annotation only: neither compose nor perform validates it.
-const shared = registerMaestroType(
-	new Ajv2020({
-		allErrors: true,
-		strictTypes: false,
-		strictTuples: false,
-		validateFormats: false,
-		addUsedSchema: false,
-	}),
-);
+let shared: Validator | undefined;
 
-export const validator = (): Validator => shared;
+/** Built at the first call, never at import: compiling is slow, and each pack bundles a copy of this module. */
+export function validator(): Validator {
+	shared ??= registerMaestroType(
+		new Ajv2020({
+			allErrors: true,
+			strictTypes: false,
+			strictTuples: false,
+			validateFormats: false,
+			addUsedSchema: false,
+			// Each validator is called a few times, so optimizing its code never pays back.
+			code: { optimize: false },
+		}),
+	);
+	return shared;
+}
 
 /** A key off its `propertyNames` is named by its own path, once. */
 export function violations(

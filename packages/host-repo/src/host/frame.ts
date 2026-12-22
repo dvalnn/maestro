@@ -310,8 +310,6 @@ export const handoffMessage = (
 
 const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
-const ajv = validator();
-
 const compacted = (report: Report): Report =>
 	Object.fromEntries(
 		Object.entries(report).filter(([, v]) => !Array.isArray(v) || v.length),
@@ -343,7 +341,7 @@ export function envelopeOf(reply: string, kind: ReplyKind): Envelope | string {
 	} catch {
 		return "it is not a JSON object";
 	}
-	const found = violations(ajv, kind.schema, value, (at) =>
+	const found = violations(validator(), kind.schema, value, (at) =>
 		["reply", ...at].join("."),
 	);
 	if (found.length) return found.join("; ");

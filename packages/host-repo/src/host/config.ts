@@ -386,10 +386,10 @@ export type RepoSetup = {
 
 const SYSTEM_PATH = "/usr/bin:/bin";
 
-const ajv = validator();
-
 function parsed<T>(schema: JsonSchema, value: unknown, what: string): T {
-	const found = violations(ajv, schema, value, (at) => [what, ...at].join("."));
+	const found = violations(validator(), schema, value, (at) =>
+		[what, ...at].join("."),
+	);
 	if (found.length) throw new Error(found.join("; "));
 	return value as T;
 }

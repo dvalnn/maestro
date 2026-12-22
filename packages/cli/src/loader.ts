@@ -263,15 +263,17 @@ async function openModule(dir: string, module: string): Promise<Opened> {
 		});
 	const hash = codeHashOf(bytes);
 	const load = async () => {
+		const known = namespaces.get(hash);
+		if (known) return known;
 		const text = new TextDecoder().decode(bytes);
 		const outside = outsideOf(text);
 		if (outside.length)
 			throw new Error(
 				`module '${module}' imports '${outside.join("', '")}', which its codeHash does not cover\nBundle it, e.g. through \`maestro compose --out\``,
 			);
-		const namespace =
-			namespaces.get(hash) ??
-			bundle(file, { [file]: text }).then((b) => imported(b.text));
+		const namespace = bundle(file, { [file]: text }).then((b) =>
+			imported(b.text),
+		);
 		namespaces.set(hash, namespace);
 		return namespace;
 	};

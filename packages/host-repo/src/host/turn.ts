@@ -46,8 +46,6 @@ const KEPT_SCHEMA = {
 	},
 } as const;
 
-const ajv = validator();
-
 function digestOf(path: string): string {
 	const stats = lstatSync(path);
 	if (stats.isSymbolicLink()) return sha256Hex(`link\0${readlinkSync(path)}`);
@@ -76,7 +74,7 @@ function keptTurn(session: Session): Kept | undefined {
 	} catch {
 		return undefined;
 	}
-	return violations(ajv, KEPT_SCHEMA, value, () => file).length
+	return violations(validator(), KEPT_SCHEMA, value, () => file).length
 		? undefined
 		: (value as Kept);
 }
