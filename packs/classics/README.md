@@ -57,7 +57,7 @@ no tests lens, even where `lenses` names it. `review_change` reaches it as `clas
 `task` runs its agent in a read lane on the target's base, or on the commits `--revs` names, and leaves no changeset.
 With `--write`, it runs in a fresh lane and leaves the agent's change as the concert's changeset. `--base` cuts either
 lane at a commit. `--revs` takes neither `--base` nor `--write`. `--checks` names the checks the agent may run, in
-either mode.
+either mode. Here and below, the target's base includes the seed when config sets `target.seed`; `--base` leaves it out.
 
 The agent writes its answer to `reply.md` in its outbox, which `maestro artifact` reads. In read mode the agent is the
 result; with `--write`, the `outcome` node carries the changeset and the reply. Each `--attach` file mounts read-only as

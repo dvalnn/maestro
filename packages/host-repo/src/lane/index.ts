@@ -8,6 +8,7 @@ export {
 	type LanesOptions,
 	openLanes,
 	revisionOf,
+	type Seed,
 	type Sparse,
 	type Standing,
 	type Version,

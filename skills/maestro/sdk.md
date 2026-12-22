@@ -42,7 +42,8 @@ A code function's `ctx` carries:
 - `signal`, aborted when the concert is killed or the node times out. Pass it to what the function starts, as
   `Bun.spawn(cmd, { signal: ctx.signal })`, or the process outlives the node.
 - `env.repo`: `target`, `base`, `sparse` (as configured, or `null`), `revision` (the commit `base` names, or `null`) and
-  `profiles` (a digest over every profile's files).
+  `profiles` (a digest over every profile's files). With `target.seed` set, also `seed`: its commit as the concert
+  started, or `null` when it could not be taken.
 
 A code node that settles `failed` keeps its scratch directory, its log saying `scratch kept at <path>`.
 
@@ -50,7 +51,7 @@ A code node that settles `failed` keeps its scratch directory, its log saying `s
 
 | Name                                    | Gives                                                                                                                       |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `fresh(base?)`                          | A new lane cut at `base`, else `target.base`, else the target's `HEAD`                                                      |
+| `fresh(base?)`                          | A new lane cut at `base`, else from `target.seed`, else at `target.base`, else the target's `HEAD`                          |
 | `fork(v)`                               | A copy of version `v`; any number of nodes may fork one version                                                             |
 | `extend(v)`                             | The lane continued from `v`, at most once                                                                                   |
 | `read(v)`                               | `v` with writes discarded; the node outputs no lane                                                                         |

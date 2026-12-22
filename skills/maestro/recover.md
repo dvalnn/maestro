@@ -28,7 +28,7 @@ again on fresh lanes.
   `encore: false` or it takes a `session`.
 - An agent whose counterpart's session is gone or on another harness starts fresh, saying why in its `Fresh session`
   note in `ls <id>`.
-- An encore matching the concert's params, config and target revision is refused: resume instead.
+- An encore matching the concert's params, config, target revision and seed is refused: resume instead.
 
 ## Continue a cut-off build
 

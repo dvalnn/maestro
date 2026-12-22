@@ -3,6 +3,7 @@ import {
 	chmodSync,
 	existsSync,
 	lstatSync,
+	lutimesSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -11,6 +12,7 @@ import {
 	renameSync,
 	rmSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -247,6 +249,140 @@ describe("commits", () => {
 		await expect(lanes.changeset("c1.commits")).rejects.toThrow(
 			/unknown version/,
 		);
+	});
+});
+
+describe("a working-copy seed", () => {
+	const seeded = (target: string) =>
+		openLanes({ target, root: tmp("root") }).fresh(
+			{ kind: "working-copy" },
+			"c1.a",
+		);
+	const read = (lane: Lane, path: string) =>
+		readFileSync(join(lane.dir, path), "utf8");
+	// git rereads a file as new as its index, whatever the index says of it.
+	const age = (path: string) => {
+		const old = new Date("2020-01-01T00:00:00Z");
+		lutimesSync(path, old, old);
+	};
+
+	test("takes a staged file as it stands on disk, even one git ignores, and one the sparse set leaves out as HEAD holds it", async () => {
+		const target = toyTarget();
+		commitTo(target, {
+			".gitignore": "*.log\n",
+			"link.txt": "file\n",
+			"omit/f.txt": "HEAD\n",
+		});
+		git(target, "sparse-checkout", "set", "--no-cone", "/*", "!/omit/");
+		writeFileSync(join(target, "b.txt"), "staged\n");
+		git(target, "add", "b.txt");
+		writeFileSync(join(target, "b.txt"), "on disk\n");
+		for (const path of ["a.txt", "forced.log"]) {
+			writeFileSync(join(target, path), `${path} staged\n`);
+			age(join(target, path));
+			git(target, "add", "-f", path);
+		}
+		rmSync(join(target, "link.txt"));
+		symlinkSync("a.txt", join(target, "link.txt"));
+		age(join(target, "link.txt"));
+		git(target, "add", "link.txt");
+		const blob = git(target, "rev-parse", ":a.txt");
+		git(target, "update-index", "--cacheinfo", `100644,${blob},omit/f.txt`);
+		git(target, "update-index", "--skip-worktree", "omit/f.txt");
+
+		const lane = await seeded(target);
+
+		expect(read(lane, "b.txt")).toBe("on disk\n");
+		expect(read(lane, "forced.log")).toBe("forced.log staged\n");
+		expect(read(lane, "a.txt")).toBe("a.txt staged\n");
+		expect(readlinkSync(join(lane.dir, "link.txt"))).toBe("a.txt");
+		expect(read(lane, "omit/f.txt")).toBe("HEAD\n");
+	});
+
+	test("takes a submodule's new commit and runs no filter process, configured hook or submodule filter", async () => {
+		const source = toyTarget();
+		const target = toyTarget();
+		for (const name of ["moved", "edited"])
+			git(target, "clone", "-q", source, name);
+		git(target, "add", "moved", "edited");
+		git(target, "commit", "-qm", "submodules");
+		commitTo(join(target, "moved"), { "c.txt": "c\n" });
+		const marker = join(tmp("marker"), "ran");
+		const command = `touch '${marker}'; true`;
+		for (const [dir, filter] of [
+			[target, "outer"],
+			[join(target, "edited"), "inner"],
+		] as const) {
+			writeFileSync(join(dir, ".gitattributes"), `*.txt filter=${filter}\n`);
+			// As long as the committed content, or git tells the two apart by size and runs no filter.
+			writeFileSync(join(dir, "a.txt"), "z\n");
+		}
+		git(join(target, "edited"), "config", "filter.inner.clean", command);
+		git(target, "config", "filter.outer.process", command);
+		git(target, "config", "hook.probe.command", command);
+		git(target, "config", "hook.probe.event", "post-index-change");
+
+		const lane = await seeded(target);
+
+		expect(git(lane.dir, "rev-parse", "HEAD:moved")).toBe(
+			git(join(target, "moved"), "rev-parse", "HEAD"),
+		);
+		expect(existsSync(marker)).toBe(false);
+	});
+
+	test("keeps the committed form of an unchanged file that a filter manages", async () => {
+		const target = toyTarget();
+		git(target, "config", "filter.upper.clean", "tr A-Z a-z");
+		git(target, "config", "filter.upper.smudge", "tr a-z A-Z");
+		commitTo(target, {
+			".gitattributes": "*.up filter=upper\n*.raw filter=\n",
+			"1.raw": "old\n",
+			"2.raw": "old\n",
+			"3.raw": "old\n",
+			"same.up": "SAME\n",
+			"mode.up": "MODE\n",
+			"edited.up": "OLD\n",
+			"grown.up": "OLD\n",
+			"staged.up": "OLD\n",
+			"plain.txt": "old\n",
+		});
+		// Newer than the index, as a file checked out in the index's own second counts, so git rereads each one.
+		const late = new Date("2050-01-01T00:00:00Z");
+		const touch = (path: string) => utimesSync(join(target, path), late, late);
+		for (const path of ["same.up", "mode.up", "grown.up", "plain.txt"])
+			touch(path);
+		git(target, "update-index", "--refresh");
+		writeFileSync(join(target, "staged.up"), "STAGED\n");
+		git(target, "add", "staged.up");
+		chmodSync(join(target, "mode.up"), 0o755);
+		for (const path of ["1.raw", "2.raw", "3.raw"])
+			writeFileSync(join(target, path), "new\n");
+		writeFileSync(join(target, "edited.up"), "NEW\n");
+		writeFileSync(join(target, "grown.up"), "GROWN\n");
+		writeFileSync(join(target, "plain.txt"), "new\n");
+		touch("grown.up");
+		touch("plain.txt");
+
+		const lane = await seeded(target);
+
+		expect(read(lane, "same.up")).toBe("same\n");
+		expect(read(lane, "mode.up")).toBe("mode\n");
+		expect(lstatSync(join(lane.dir, "mode.up")).mode & 0o111).not.toBe(0);
+		expect(read(lane, "edited.up")).toBe("NEW\n");
+		expect(read(lane, "grown.up")).toBe("GROWN\n");
+		expect(read(lane, "staged.up")).toBe("STAGED\n");
+		expect(read(lane, "plain.txt")).toBe("new\n");
+		expect(read(lane, "3.raw")).toBe("new\n");
+	});
+
+	test("is one commit for the same content on the same base, whenever it is taken", async () => {
+		const target = toyTarget();
+		writeFileSync(join(target, "a.txt"), "edited\n");
+		const lanes = openLanes({ target, root: tmp("root") });
+		const first = await lanes.seed({ kind: "working-copy" });
+		// git dates a commit in whole seconds.
+		await Bun.sleep(1100);
+		expect(await lanes.seed({ kind: "working-copy" })).toBe(first);
 	});
 });
 

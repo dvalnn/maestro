@@ -9,6 +9,8 @@ import {
 	renameSync,
 	rmdirSync,
 	rmSync,
+	statSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
@@ -29,6 +31,13 @@ export type Changeset = { base: string; patches: string[] };
  */
 export type ApplyStrategy = "3way" | "clean";
 
+/** Content a fresh lane starts from that no commit of the target holds: it becomes a commit in the store. */
+export type Seed =
+	// The checkout's `HEAD` with its tracked changes and its untracked files that git does not ignore.
+	| { kind: "working-copy" }
+	// `base` with the patch file at `patch`, an absolute path, applied.
+	| { kind: "patch"; patch: string; base: string };
+
 export type Standing = "holds" | "held" | "apart";
 
 export interface Lane {
@@ -41,7 +50,7 @@ export interface Lane {
 	 */
 	readonly writable: Bind[];
 	readonly checkedOut: boolean;
-	/** The target commit the lane chain was cut from, not the commit a fork or extend opened at. */
+	/** The target or seed commit the lane chain was cut from, not the commit a fork or extend opened at. */
 	readonly base: string;
 	/** The commit the working copy stands on: the one it was opened at, or the one `seal` recorded. */
 	head(): string;
@@ -76,7 +85,13 @@ export interface Lane {
  * whatever an earlier run of `at` left, its lane and its version.
  */
 export interface Lanes {
-	fresh(base: string, at: Version): Promise<Lane>;
+	/** A new lane cut from a commit of the target, or from a seed taken now. */
+	fresh(from: string | Seed, at: Version): Promise<Lane>;
+	/**
+	 * The commit a fresh lane from `seed` would be cut from now: one per content and base, and the base when unchanged.
+	 * @throws on a patch that does not apply, or an untracked nested repository.
+	 */
+	seed(seed: Seed): Promise<string>;
 	/** A new lane holding `v`'s content. Any number of times, from any concert (lane refs, D-27). */
 	fork(v: Version, at: Version): Promise<Lane>;
 	/** `fork` for a node that only reads; the two differ in what a failure calls it. */
@@ -133,6 +148,36 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: "maestro@localhost",
 };
 
+const operatorConfig = () => ({
+	HOME: process.env.HOME,
+	XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME,
+	GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+	GIT_CONFIG_SYSTEM: process.env.GIT_CONFIG_SYSTEM,
+	GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+});
+
+// `core.splitIndex` would write a shared index into the checkout's git directory, and `index.sparse` trees that only the
+// checkout holds into the scratch index.
+const CAPTURE_CONFIG: [string, string][] = [
+	["core.hooksPath", "/dev/null"],
+	["core.fsmonitor", "false"],
+	["core.splitIndex", "false"],
+	["index.sparse", "false"],
+];
+
+// git runs no filter whose `clean` and `process` are empty.
+const DISABLED: Record<string, [string, string][]> = {
+	filter: [
+		["clean", ""],
+		["process", ""],
+		["required", "false"],
+	],
+	hook: [["enabled", "false"]],
+};
+
+// `git config --get-regexp` exits 1 when no key matches.
+const NO_KEY = 1;
+
 export const DEFAULT_BASE = "HEAD";
 
 // `git merge-base` exits 1 when the commits share no ancestor.
@@ -184,7 +229,7 @@ const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 async function spawnGit(
 	args: string[],
-	env: Record<string, string> = {},
+	env: Record<string, string | undefined> = {},
 	stdin?: string,
 ) {
 	const p = Bun.spawn(["git", ...args], {
@@ -294,6 +339,7 @@ type Names = Record<string, (args: unknown[]) => string>;
 
 const LANES_NAMES: Names = {
 	fresh: ([, at]) => `open a fresh lane for ${at}`,
+	seed: () => "take the seed",
 	fork: ([v, at]) => `fork the lane of ${v} for ${at}`,
 	read: ([v, at]) => `read the lane of ${v} for ${at}`,
 	extend: ([v, at]) => `extend the lane of ${v} for ${at}`,
@@ -450,6 +496,218 @@ export function openLanes(options: LanesOptions): Lanes {
 				G("fetch", "-q", "--no-tags", "--no-write-fetch-head", target, sha),
 			);
 		return sha;
+	}
+
+	// The operator's git config with every command it names overridden. As environment, since `-c` splits at a `=` in a name.
+	async function captureEnv(): Promise<GitEnv> {
+		const env = operatorConfig();
+		const { out, err, code } = await spawnGit(
+			[
+				"-C",
+				target,
+				"config",
+				"--null",
+				"--name-only",
+				"--get-regexp",
+				"^(filter|hook)\\..+\\.",
+			],
+			env,
+		);
+		if (code !== 0 && code !== NO_KEY)
+			throw new GitError("config", err.trim(), target);
+		const drivers = new Set(
+			nulSplit(out).map((key) => key.slice(0, key.lastIndexOf("."))),
+		);
+		const settings = [
+			...CAPTURE_CONFIG,
+			...[...drivers].flatMap((driver) =>
+				(DISABLED[driver.slice(0, driver.indexOf("."))] ?? []).map(
+					([key, v]) => [`${driver}.${key}`, v] as const,
+				),
+			),
+		];
+		const numbered = Object.fromEntries(
+			settings.flatMap(([key, v], i) => [
+				[`GIT_CONFIG_KEY_${i}`, key],
+				[`GIT_CONFIG_VALUE_${i}`, v],
+			]),
+		);
+		return {
+			...env,
+			...numbered,
+			GIT_OPTIONAL_LOCKS: "0",
+			GIT_CONFIG_COUNT: String(settings.length),
+		};
+	}
+
+	// The checkout's index holds the stat data that tells an unchanged file from a changed one, and its sparse set.
+	async function copyIndex(to: string, env: GitEnv) {
+		const from = await value(
+			[
+				"-C",
+				target,
+				"rev-parse",
+				"--path-format=absolute",
+				"--git-path",
+				"index",
+			],
+			env,
+		);
+		if (!existsSync(from)) return;
+		const { atime, mtimeMs } = statSync(from);
+		copyFileSync(from, to);
+		// git rereads a file no older than its index, so a later time on the copy would hide an edit.
+		utimesSync(to, atime, Math.floor(mtimeMs) / 1000);
+	}
+
+	async function refuseNested(checkout: IndexGit) {
+		// git lists a nested repository as its directory, and any other untracked file by name.
+		const nested = (
+			await nulFields(checkout, ["ls-files", "-o", "--exclude-standard"])
+		).filter((path) => path.endsWith("/"));
+		if (nested.length)
+			throw new Error(
+				`target.seed: untracked nested repository at ${nested.join(", ")} in ${target}; a lane would lack its files. Ignore its path, or move it out of the checkout`,
+			);
+	}
+
+	// `add` stores a file it rereads as it stands on disk, so a filter-managed one that is unchanged since the index was
+	// written goes back to the committed content. A staged one stays as `add` left it.
+	async function keepCommitted(
+		writing: IndexGit,
+		base: string,
+		staged: DiffEntry[],
+		stats: Map<string, string>,
+	) {
+		const settled = new Set(staged.map((e) => e.path));
+		const added = diffEntries(
+			await nulFields(writing, [
+				"diff-index",
+				"--cached",
+				"--no-renames",
+				base,
+			]),
+		).filter((e) => e.status === "M" && !settled.has(e.path));
+		const managed = await filterManaged(writing, added);
+		const unchanged = managed.filter(
+			(e) => stats.get(e.path) === statOf(join(target, e.path)),
+		);
+		await setEntries(
+			writing,
+			unchanged.map((e) => `${e.mode} ${e.oldSha}\t${e.path}`),
+		);
+	}
+
+	async function workingCopyTree(base: string, index: string) {
+		const env = await captureEnv();
+		await copyIndex(index, env);
+		const wt = ["-C", target];
+		const reading = { wt, idx: { ...env, GIT_INDEX_FILE: index } };
+		// Only the store takes objects. It has every object of `base`, but none that is only staged.
+		const writing = {
+			wt,
+			idx: { ...reading.idx, GIT_OBJECT_DIRECTORY: join(store, "objects") },
+		};
+		await refuseNested(reading);
+		const staged = diffEntries(
+			await nulFields(reading, [
+				"diff-index",
+				"--cached",
+				"--no-renames",
+				base,
+			]),
+		);
+		const entries = indexEntries(
+			await nulFields(reading, ["ls-files", "-s", "-t"]),
+		);
+		const absent = new Set(
+			entries.filter((e) => e.tag === SKIPPED).map((e) => e.path),
+		);
+		const links = entries.filter((e) => e.mode === GITLINK).map((e) => e.path);
+		const present = staged.filter((e) => !absent.has(e.path));
+		// Read before any write to the index, which can drop stat data.
+		const stats = indexStats(
+			await git([...wt, "ls-files", "--debug", "-z"], reading.idx),
+		);
+		await setEntries(reading, present.flatMap(unstaged));
+		// `add` runs a git status in each submodule, with the filters and hooks of the submodule's own config, which no
+		// override here names. `update-index` runs none.
+		await git(
+			[
+				...wt,
+				"add",
+				"-A",
+				"--sparse",
+				"--pathspec-from-file=-",
+				"--pathspec-file-nul",
+			],
+			writing.idx,
+			[".", ...links.map((path) => `:(exclude,literal)${path}`)].join("\0"),
+		);
+		await keepCommitted(writing, base, staged, stats);
+		await git(
+			[
+				...wt,
+				"update-index",
+				"--add",
+				"--remove",
+				"--replace",
+				"--ignore-skip-worktree-entries",
+				"-z",
+				"--stdin",
+			],
+			writing.idx,
+			links.map((path) => `${path}\0`).join(""),
+		);
+		await setEntries(
+			writing,
+			staged.filter((e) => absent.has(e.path)).map(committed),
+		);
+		return value([...wt, "write-tree"], writing.idx);
+	}
+
+	async function patchedTree(
+		{ patch, base: named }: Seed & { kind: "patch" },
+		base: string,
+		index: string,
+	) {
+		const idx = { GIT_INDEX_FILE: index };
+		await git(G("read-tree", base), idx);
+		await git(G("apply", "--cached", "--", patch), idx).catch((e) => {
+			throw e instanceof GitError
+				? new Error(
+						`target.seed: patch '${patch}' does not apply to ${baseName(named)}: ${e.stderr.replace(/^error: /, "")}\nPoint target.seed.patch at a patch made against that base`,
+					)
+				: e;
+		});
+		return value(G("write-tree"), idx);
+	}
+
+	async function takeSeed(seed: Seed): Promise<string> {
+		const base = await importBase(
+			seed.kind === "patch" ? seed.base : DEFAULT_BASE,
+		);
+		const scratch = mkdtempSync(join(root, "seed-"));
+		const index = join(scratch, "index");
+		try {
+			const tree =
+				seed.kind === "patch"
+					? await patchedTree(seed, base, index)
+					: await workingCopyTree(base, index);
+			return await seedCommit(tree, base);
+		} finally {
+			removeTree(scratch);
+		}
+	}
+
+	async function seedCommit(tree: string, base: string) {
+		if (tree === (await value(G("rev-parse", `${base}^{tree}`)))) return base;
+		// The base's own date, so the commit id depends on nothing but the content and the base.
+		const date = await value(G("log", "-1", "--format=@%ct +0000", base));
+		return value(G("commit-tree", tree, "-p", base, "-m", "seed"), {
+			GIT_AUTHOR_DATE: date,
+			GIT_COMMITTER_DATE: date,
+		});
 	}
 
 	async function parsedRevs(...args: string[]): Promise<string[]> {
@@ -802,12 +1060,16 @@ export function openLanes(options: LanesOptions): Lanes {
 
 	return guarded<Lanes>(
 		{
-			async fresh(base, at) {
+			async fresh(from, at) {
 				parse(at);
-				const sha = await importBase(base);
+				const sha =
+					typeof from === "string"
+						? await importBase(from)
+						: await takeSeed(from);
 				await checkout(at, sha);
 				return checkedOutLane(at, sha, sha);
 			},
+			seed: takeSeed,
 			fork: forkLane,
 			read: forkLane,
 			async extend(v, at) {
@@ -881,27 +1143,110 @@ function splitMbox(mbox: string): string[] {
 		.filter(Boolean);
 }
 
-type LaneGit = {
-	dir: string;
-	wt: string[];
-	idx: Record<string, string>;
-	at: Version;
-};
+type GitEnv = Record<string, string | undefined>;
+
+// `wt` names the repository and work tree, `idx` the index.
+type IndexGit = { wt: string[]; idx: GitEnv };
+
+type LaneGit = IndexGit & { dir: string; at: Version };
+
+const nulSplit = (out: string) => out.split("\0").filter(Boolean);
 
 // Paths as written: `-z` output is never quoted.
-const nulFields = async (l: LaneGit, args: string[], stdin?: string) =>
-	(await git([...l.wt, ...args, "-z"], l.idx, stdin))
-		.split("\0")
-		.filter(Boolean);
+const nulFields = async (l: IndexGit, args: string[], stdin?: string) =>
+	nulSplit(await git([...l.wt, ...args, "-z"], l.idx, stdin));
 
 const GITLINK = "160000";
 
-// The entries of `-z` `diff-tree --no-renames` output: a `:<old mode> <new mode> <old sha> <new sha> <status>` field,
+type DiffEntry = {
+	oldMode: string;
+	mode: string;
+	oldSha: string;
+	sha: string;
+	status: string;
+	path: string;
+};
+
+// The entries of `-z` raw diff output without renames: a `:<old mode> <new mode> <old sha> <new sha> <status>` field,
 // then its path.
-const diffEntries = (fields: string[]) =>
-	fields.flatMap((f, i) =>
-		i % 2 ? [] : [{ mode: f.split(" ")[1], path: fields[i + 1] ?? "" }],
+const diffEntries = (fields: string[]): DiffEntry[] =>
+	fields.flatMap((f, i) => {
+		if (i % 2) return [];
+		const [oldMode = "", mode = "", oldSha = "", sha = "", status = ""] = f
+			.slice(1)
+			.split(" ");
+		return [{ oldMode, mode, oldSha, sha, status, path: fields[i + 1] ?? "" }];
+	});
+
+// `ls-files -t` tags so an entry the working copy leaves out, as a sparse set does.
+const SKIPPED = "S";
+
+// The entries of `ls-files -s -t` output: `<tag> <mode> <sha> <stage>\t<path>`.
+const indexEntries = (fields: string[]) =>
+	fields.map((f) => {
+		const tab = f.indexOf("\t");
+		const [tag, mode] = f.slice(0, tab).split(" ");
+		return { tag, mode, path: f.slice(tab + 1) };
+	});
+
+// Each path's `<mtime seconds>:<nanoseconds> <size>`, from `ls-files --debug -z` output.
+const indexStats = (out: string) =>
+	new Map(
+		[
+			...out.matchAll(
+				/([^\0]+)\0 +ctime: .*\n +mtime: (\d+:\d+)\n.*\n.*\n +size: (\d+)\t.*\n/g,
+			),
+		].map(([, path = "", mtime, size]) => [path, `${mtime} ${size}`]),
 	);
+
+const SECOND_NS = 1_000_000_000n;
+
+// The index holds a size in 32 bits.
+const SIZE_LIMIT = 2n ** 32n;
+
+// The file's stat data in the form of `indexStats`. git itself compares whole seconds and rereads a file as new as its
+// index, through the filter that this capture turns off.
+function statOf(path: string) {
+	const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+	return (
+		s &&
+		`${s.mtimeNs / SECOND_NS}:${s.mtimeNs % SECOND_NS} ${s.size % SIZE_LIMIT}`
+	);
+}
+
+const NO_FILTER = new Set(["unspecified", "unset"]);
+
+async function filterManaged(l: IndexGit, entries: DiffEntry[]) {
+	if (!entries.length) return [];
+	const out = await git(
+		[...l.wt, "check-attr", "-z", "--stdin", "filter"],
+		l.idx,
+		entries.map((e) => `${e.path}\0`).join(""),
+	);
+	// `<path>`, `filter` and its value, for each path in order. The value is empty for `filter=`.
+	const fields = out.split("\0");
+	return entries.filter((_, i) => !NO_FILTER.has(fields[i * 3 + 2] ?? ""));
+}
+
+// A line of `update-index --index-info`. Mode 0, of a file the base lacks, removes the entry.
+const committed = (e: DiffEntry) => `${e.oldMode} ${e.oldSha}\t${e.path}`;
+
+// The entry with its stat data dropped, so `add` reads the file from disk. A new file keeps its entry, or `add` would
+// leave out one that git ignores. The later `add` and `update-index` settle the rest.
+function unstaged(e: DiffEntry): string[] {
+	if (e.mode === GITLINK) return [];
+	if (e.status === "A") return [`${e.mode} ${e.sha}\t${e.path}`];
+	return e.status === "M" || e.status === "T" ? [committed(e)] : [];
+}
+
+async function setEntries({ wt, idx }: IndexGit, lines: string[]) {
+	if (lines.length)
+		await git(
+			[...wt, "update-index", "-z", "--index-info"],
+			idx,
+			lines.map((line) => `${line}\0`).join(""),
+		);
+}
 
 // The files a patch touches, a rename giving both names.
 // @throws if the patch is malformed

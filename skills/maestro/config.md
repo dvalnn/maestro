@@ -8,6 +8,7 @@ The keys of a config file, workspace or user. How the files and presets layer is
 target:
   repo: /home/me/src/shop # absolute path of the repository lanes are cut from
   base: main # optional; else the target's HEAD
+  seed: { patch: ./fix.patch } # optional: a patch on the base that fresh lanes start with; or working-copy, the checkout's uncommitted work, without a base
   sparse: [packages/shop, packages/ui] # optional: lanes check out only these directories, or { patterns: [...] }
   prepare: # optional: runs in every new lane, in any form a check takes
     run: bun install --frozen-lockfile
@@ -45,10 +46,10 @@ classics: # composition params, under <pack>: <composition>: <param>
     maxRepairs: 3
 ```
 
-`concurrency` is optional too. A path key is `target.repo`, `packs`, a sandbox entry, or a check's or prepare's bind. It
-takes an absolute path, or `~` or `~/` for your home. A relative path is relative to the workspace root in a workspace
-file, and to the user config directory in a user file. `~user` and `$HOME` are not expanded. Quote a YAML value that
-would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
+`concurrency` is optional too. A path key is `target.repo`, `target.seed.patch`, `packs`, a sandbox entry, or a check's
+or prepare's bind. It takes an absolute path, or `~` or `~/` for your home. A relative path is relative to the workspace
+root in a workspace file, and to the user config directory in a user file. `~user` and `$HOME` are not expanded. Quote a
+YAML value that would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
 
 ## Checks
 

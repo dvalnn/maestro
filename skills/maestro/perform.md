@@ -15,15 +15,20 @@ lists them; every other flag is in `maestro <verb> --help`.
 3. **Pre-flight**: `maestro compose <c> [flags]`, with the flags perform will get. Done on exit 0. Before a perform on a
    paid harness, give the user the plan's `repo.agent` bound as the spend ceiling.
 
-   **Check the lane** before the perform: a lane has no forge, no tracker client and no concerts, and holds only the
-   base's commits. Every input the task names exists in the tree at the base. Every decision the task cites from a
-   comment or an issue is written into the request or a committed file. When a check fails, fix the request or the base
-   before you perform. Done when both hold.
+   **Check the lane** before the perform: a lane has no forge, no tracker client and no concerts. It holds only the
+   base's commits and the seed. Every input the task names exists there. Every decision the task cites from a comment or
+   an issue is written into the request or a committed file. When a check fails, fix the request or the base before you
+   perform. Done when both hold.
 
    The lane is cut at `target.base`, so work not in that base is absent from it. In a jj-colocated repository a bookmark
    such as `main` does not move on a new change, so it can lag the working copy. `jj log -r '@- & ::<base>'` prints the
    working copy's parent only when the base holds it; when it prints nothing, pass `-c target.base=<commit>` to
    `compose` and `perform`.
+
+   To run on work no commit holds, pass `-c target.seed=working-copy` for the checkout's uncommitted work, or
+   `-c target.seed.patch=<file>` for a patch on the base. A working copy brings every untracked file git does not
+   ignore, so first check `git status` for one an agent must not read. It stands on `HEAD`, so drop a configured base
+   with `-c target.base=!delete`. `maestro cs show` and `cs apply` refuse the changeset of a seeded concert.
 
 4. **Perform detached.** `perform` holds its terminal until the concert settles, and a signal to its process group
    cancels it. `--detach` runs it in a session of its own:

@@ -5,7 +5,12 @@ import type {
 	HostNodeResult,
 } from "@maestro/core/host";
 import { MAESTRO_TYPE, type Ports } from "@maestro/ir";
-import { DEFAULT_BASE, type Lane, type Version } from "../lane/index";
+import {
+	DEFAULT_BASE,
+	type Lane,
+	type Seed,
+	type Version,
+} from "../lane/index";
 import { type Bind, canOverlay } from "../sandbox/index";
 import {
 	LANE_PORT,
@@ -13,6 +18,7 @@ import {
 	type LaneInput,
 	type PrepareSpec,
 	type RepoSetup,
+	WORKING_COPY,
 } from "./config";
 import type { Live } from "./live";
 import { pathBinds, runLines, type Sandboxed, tailOf } from "./run-lines";
@@ -20,6 +26,14 @@ import type { TargetStore } from "./store";
 
 export const baseOf = (setup: RepoSetup, base?: string) =>
 	base ?? setup.target?.base ?? DEFAULT_BASE;
+
+export function seedOf(setup: RepoSetup): Seed | undefined {
+	const seed = setup.target?.seed;
+	if (seed === undefined) return undefined;
+	return seed === WORKING_COPY
+		? { kind: "working-copy" }
+		: { kind: "patch", patch: seed.patch, base: baseOf(setup) };
+}
 
 const LISTED_CHANGES = 10;
 const PREPARE = "target.prepare";
@@ -46,8 +60,8 @@ async function openLane(
 	at: Version,
 ): Promise<InstanceLane> {
 	if (input.mode === "fresh") {
-		const base = baseOf(setup, input.base);
-		return { lane: await store.lanes.fresh(base, at), read: false };
+		const from = input.base ?? seedOf(setup) ?? baseOf(setup);
+		return { lane: await store.lanes.fresh(from, at), read: false };
 	}
 	const version = laneVersion(value);
 	if (input.mode === "extend")

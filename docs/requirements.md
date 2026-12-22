@@ -124,6 +124,8 @@ Priority: **Must** required; **Should** wanted, may slip; **May** optional.
   from a commit.
 - **HOST-17 (Should).** An agent's `writes` patterns limit the paths it may change. A change outside them fails the
   agent and seals no version ([Write scope](../packages/host-repo/README.md#write-scope)).
+- **HOST-18 (Should).** A target can name a `seed`, the checkout's working copy or a patch file. The host cuts each
+  fresh lane that names no base from it ([Seeds](../packages/host-repo/README.md#seeds)).
 
 ### CLI (CLI)
 

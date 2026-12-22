@@ -75,12 +75,12 @@ and contracts. `@maestro/classics/code` exports its code-node functions alone.
   `fixUntilCleanWith(gate)` returns a `fix_until_clean` that runs `gate`, a composition with the ports of
   `repair_until_green` that gives a `lane` and `sightings`, in every round before the review.
 - Moves: `challenge`, `challenged`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads`,
-  `tally`. `sealedBase` gives a read lane the target's base. `reviewReads` builds what the lenses read from the `change`
-  and the `spec`; `tally` takes those reads, each lens group's results and how the review settles. `reviewReads` makes
-  the changeset, and `tally` the held node, which numbers the round's findings, and the consolidator. `challenge` takes
-  the lens's `lens` and `earlierRound`, then its `checklist`, and relays it to its skeptic; `tally` takes the lenses'
-  and relays them to the consolidator. `challenged` makes a lens and its skeptic one member, counting the lens's
-  sightings when the skeptic stands down.
+  `tally`. `sealedBase` gives a read lane the target's base, with the seed `target.seed` sets. `reviewReads` builds what
+  the lenses read from the `change` and the `spec`; `tally` takes those reads, each lens group's results and how the
+  review settles. `reviewReads` makes the changeset, and `tally` the held node, which numbers the round's findings, and
+  the consolidator. `challenge` takes the lens's `lens` and `earlierRound`, then its `checklist`, and relays it to its
+  skeptic; `tally` takes the lenses' and relays them to the consolidator. `challenged` makes a lens and its skeptic one
+  member, counting the lens's sightings when the skeptic stands down.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Sighting`,
   `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Promotion`, `Masterclass`, with `KINDS`
   and `TARGET`.

@@ -7,7 +7,7 @@ export const targetChecks = composition(
 	"check",
 	{
 		pack: PACK,
-		doc: "Run every check of target.checks, with no agent, on a lane version, on target commits, or on the target's base when given neither. Settles as the worst check: failed when one cannot run, else rejected when one rejects.",
+		doc: "Run every check of target.checks, with no agent, on a lane version, on target commits, or on the target's base, plus any target.seed, when given neither. Settles as the worst check: failed when one cannot run, else rejected when one rejects.",
 		params: SUBJECT,
 		examples: [{}],
 	},

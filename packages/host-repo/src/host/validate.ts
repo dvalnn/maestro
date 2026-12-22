@@ -64,6 +64,7 @@ import {
 	SESSION_PORT,
 	SESSION_TYPE,
 	useOneOf,
+	WORKING_COPY,
 } from "./config";
 import { contextIn } from "./windows";
 
@@ -558,6 +559,19 @@ function targetProblems(setup: RepoSetup, host: HostSetup): Finding[] {
 	return [];
 }
 
+function seedProblems(setup: RepoSetup, host: HostSetup): Finding[] {
+	const { base, seed } = setup.target ?? {};
+	if (base === undefined || seed !== WORKING_COPY) return [];
+	return [
+		{
+			code: "HOST.target",
+			message: `config sets 'target.base' together with 'target.seed: ${WORKING_COPY}', which stands on the checkout's HEAD`,
+			hint: "Drop one of them, such as with '-c target.base=!delete'",
+			...layerAt(host, ["target", "seed"]),
+		},
+	];
+}
+
 function sparseProblems(setup: RepoSetup, host: HostSetup): Finding[] {
 	const sparse = setup.target?.sparse;
 	return (Array.isArray(sparse) ? sparse : []).flatMap((entry) => {
@@ -901,6 +915,7 @@ export async function validateRepo(
 		...profiled.diagnostics,
 		...[
 			...targetProblems(setup, hostSetup),
+			...seedProblems(setup, hostSetup),
 			...sparseProblems(setup, hostSetup),
 			...bindProblems(
 				setup,

@@ -6,12 +6,19 @@ import {
 	readFileSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { compose } from "@maestro/core/compose";
-import { CORE_CONFIG, valuesLayer } from "@maestro/core/config";
+import {
+	CORE_CONFIG,
+	type Composed,
+	coreDefaults,
+	layered,
+	parseLayer,
+	valuesLayer,
+} from "@maestro/core/config";
 import type { Host } from "@maestro/core/host";
 import type { Inputs, LoadCode } from "@maestro/core/node";
-import { openRecord, perform } from "@maestro/core/perform";
+import { concertDirs, openRecord, perform } from "@maestro/core/perform";
 import {
 	IR_VERSION,
 	type Ir,
@@ -24,6 +31,7 @@ import {
 import { carrying } from "@maestro/ir/fixtures/matchers";
 import { until } from "@maestro/transcript";
 import { type HarnessRequest, OUTBOX, type StubStep } from "../harness/index";
+import { patchFiles } from "./index";
 import { openSession, openTarget } from "./store";
 import {
 	APPROVED,
@@ -1349,6 +1357,8 @@ describe("perform", () => {
 		expect(await environment(repo, {})).toMatchObject({
 			revision: head.stdout.toString().trim(),
 		});
+		const seed = { patch: join(tmp("patch"), "missing.patch") };
+		expect(await environment(repo, { seed })).toMatchObject({ seed: null });
 	});
 
 	test("fresh, agent, read check, then an agent extending its version continues the first agent's session", async () => {
@@ -2693,6 +2703,392 @@ test("a commits version reads, forks and makes a changeset, and keeps its commit
 	const pinned = await changed(config, target, `${id}.commits`);
 	expect(pinned).toContain("b.txt");
 	expect(pinned).not.toContain("c.txt");
+});
+
+describe("target.seed", () => {
+	const check = (
+		id: string,
+		run: string,
+		lane: { mode: string; base?: string } = fresh,
+	): NodeSpec => ({
+		id,
+		kind: "check",
+		config: { lane, check: { run } },
+	});
+
+	const git = (cwd: string, ...args: string[]) => {
+		const result = Bun.spawnSync(["git", "--no-optional-locks", ...args], {
+			cwd,
+		});
+		if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+		return result.stdout.toString().trim();
+	};
+
+	async function runSeed(
+		host: Host,
+		ir: Ir,
+		config: Composed,
+		options: { encore?: string; loadCode?: LoadCode } = {},
+	) {
+		const loadCode = options.loadCode ?? noCode;
+		const setup = { ir, config, roots: ROOTS, hosts: [host], loadCode };
+		const composed = await compose({
+			...setup,
+			core: CORE_CONFIG,
+			packs: {},
+			caps: {},
+		});
+		expect(composed).toMatchObject({ ok: true });
+		const { dataRoot } = config.values;
+		if (typeof dataRoot !== "string")
+			throw new Error("a seed test needs a data root");
+		const dir = join(dataRoot, "concerts");
+		const recordPath = join(dataRoot, "record.db");
+		const run = perform({
+			...setup,
+			recordPath,
+			dir,
+			concurrency: 4,
+			encore: options.encore,
+		});
+		await expect(run).resolves.toHaveProperty("done");
+		const { id, done } = await run;
+		const result = await done;
+		const record = openRecord(recordPath);
+		const instances = record.instances(id);
+		record.close();
+		const artifact = (node: string, port: string) => {
+			const output = instances.find((i) => i.node === node)?.outputs?.[port];
+			if (
+				!output ||
+				typeof output !== "object" ||
+				!("path" in output) ||
+				typeof output.path !== "string"
+			) {
+				throw new Error(`expected ${node}.${port} to carry an artifact`);
+			}
+			return join(concertDirs(dir, id).artifacts, output.path);
+		};
+		return { id, result, instances, artifact };
+	}
+
+	const patchText = `diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-a
++patched
+`;
+
+	test("working-copy checks see disk edits and share a changeset base without changing the checkout", async () => {
+		const repo = toyTarget({ "deleted.txt": "delete me\n" });
+		writeFileSync(join(repo, "a.txt"), "staged\n");
+		git(repo, "add", "a.txt");
+		writeFileSync(join(repo, "a.txt"), "on disk\n");
+		git(repo, "rm", "deleted.txt");
+		writeFileSync(join(repo, "new.txt"), "new\n");
+		const operator = tmp("operator");
+		const excludes = join(operator, "ignore");
+		const globalConfig = join(operator, "gitconfig");
+		writeFileSync(excludes, "ignored.txt\n");
+		git(repo, "config", "--file", globalConfig, "core.excludesFile", excludes);
+		writeFileSync(join(repo, "ignored.txt"), "private\n");
+		const checkout = () => ({
+			status: git(repo, "status", "--short"),
+			head: git(repo, "rev-parse", "HEAD"),
+			refs: git(repo, "show-ref"),
+			index: readFileSync(join(repo, ".git/index")),
+			objects: git(
+				repo,
+				"cat-file",
+				"--batch-all-objects",
+				"--batch-check=%(objectname)",
+			),
+			files: ["a.txt", "new.txt", "ignored.txt"].map((path) =>
+				readFileSync(join(repo, path), "utf8"),
+			),
+		});
+		const before = checkout();
+		const { host } = stubHost(() => [
+			{ write: "agent.txt", content: "agent work\n" },
+			OK,
+		]);
+		const readSeed =
+			'test "$(cat a.txt)" = "on disk" && test "$(cat new.txt)" = new && test ! -e deleted.txt && test ! -e ignored.txt';
+		const graph = irOf(
+			host,
+			[
+				check("first", readSeed),
+				check("second", readSeed),
+				{
+					id: "edit",
+					kind: "agent",
+					config: agentOn({ mode: "extend" }),
+					literals: { prompt: "edit" },
+					lane: "first",
+				},
+				{ id: "work", kind: "changeset", config: {}, lane: "edit" },
+				{ id: "clean", kind: "changeset", config: {}, lane: "second" },
+			],
+			"work",
+		);
+		const config = configOf(repo, { target: { repo, seed: "working-copy" } });
+		const previous = process.env.GIT_CONFIG_GLOBAL;
+		process.env.GIT_CONFIG_GLOBAL = globalConfig;
+		const { result, instances, artifact } = await runSeed(
+			host,
+			graph,
+			config,
+		).finally(() => {
+			if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+			else process.env.GIT_CONFIG_GLOBAL = previous;
+		});
+		expect(result.outcome).toBe("ok");
+		expect(instances.find((i) => i.node === "clean")?.status).toBe("ok");
+		const work = artifact("work", "changeset");
+		const clean = artifact("clean", "changeset");
+		const base = readFileSync(join(work, "base"), "utf8").trim();
+		expect(base).not.toBe(before.head);
+		expect(readFileSync(join(clean, "base"), "utf8").trim()).toBe(base);
+		const diffs = patchFiles(work).flatMap((file) =>
+			readFileSync(join(work, file), "utf8")
+				.split("\n")
+				.filter((line) => line.startsWith("diff --git ")),
+		);
+		expect([...new Set(diffs)]).toEqual(["diff --git a/agent.txt b/agent.txt"]);
+		expect(checkout()).toEqual(before);
+	});
+
+	test("a sparse checkout keeps omitted files and runs no configured git commands while taking a seed", async () => {
+		const repo = toyTarget({
+			"keep/file.txt": "old\n",
+			"omit/file.txt": "from HEAD\n",
+			".gitattributes": "keep/file.txt filter=probe\n",
+		});
+		git(repo, "sparse-checkout", "set", "--cone", "keep");
+		const probes = tmp("probes");
+		const marker = join(probes, "ran");
+		const script = `#!/bin/sh\n: > '${marker}'\n`;
+		for (const name of ["pre-commit", "post-index-change", "probe"]) {
+			writeFileSync(join(probes, name), script, { mode: 0o700 });
+		}
+		git(repo, "config", "core.hooksPath", probes);
+		git(repo, "config", "filter.probe.clean", join(probes, "probe"));
+		git(repo, "config", "core.fsmonitor", join(probes, "probe"));
+		writeFileSync(join(repo, "keep/file.txt"), "from disk\n");
+		const { host } = stubHost(() => []);
+		const graph = irOf(
+			host,
+			[
+				check(
+					"read",
+					'test "$(cat keep/file.txt)" = "from disk" && test "$(cat omit/file.txt)" = "from HEAD"',
+				),
+			],
+			"read",
+		);
+		const config = configOf(repo, { target: { repo, seed: "working-copy" } });
+		const { result } = await runSeed(host, graph, config);
+		expect(result.outcome).toBe("ok");
+		expect(existsSync(marker)).toBe(false);
+	});
+
+	test.each(["HEAD", "configured base"])(
+		"a layer-relative patch seeds from %s but does not seed an explicit lane base or recorded commits",
+		async (base) => {
+			const repo = toyTarget();
+			git(repo, "branch", "patch-base");
+			commitTo(
+				repo,
+				base === "HEAD"
+					? { "tip.txt": "from HEAD\n" }
+					: { "a.txt": "wrong base\n", "tip.txt": "only on HEAD\n" },
+			);
+			const layerDir = tmp("config");
+			writeFileSync(join(layerDir, "fix.patch"), patchText);
+			const { host } = stubHost(() => []);
+			const layer = parseLayer(
+				`target:\n  repo: ${relative(layerDir, repo)}\n  seed: { patch: ./fix.patch }\n${base === "HEAD" ? "" : "  base: patch-base\n"}`,
+				{
+					file: join(layerDir, "config.yaml"),
+					layer: "workspace",
+					paths: host.paths,
+				},
+			);
+			const config = layered(
+				[coreDefaults(tmp("data"), ""), layer],
+				host.deferred,
+			);
+			const tip = base === "HEAD" ? "test -f tip.txt" : "test ! -e tip.txt";
+			const picked = base === "HEAD" ? "a" : "wrong base";
+			const graph = irOf(
+				host,
+				[
+					check("seeded", `test "$(cat a.txt)" = patched && ${tip}`),
+					check("explicit", 'test "$(cat a.txt)" = a && test ! -e tip.txt', {
+						mode: "fresh",
+						base: "patch-base",
+					}),
+					{ id: "picked", kind: "commits", config: { revs: "main^!" } },
+					{
+						...check(
+							"recorded",
+							`test "$(cat a.txt)" = "${picked}" && test -f tip.txt`,
+							{ mode: "read" },
+						),
+						lane: "picked",
+					},
+				],
+				"seeded",
+			);
+			const { result, instances } = await runSeed(host, graph, config);
+			expect(result.outcome).toBe("ok");
+			expect(instances.find((i) => i.node === "explicit")?.status).toBe("ok");
+			expect(instances.find((i) => i.node === "recorded")?.status).toBe("ok");
+		},
+	);
+
+	test.each(["missing", "conflicting"])(
+		"a %s patch fails the node and names the patch path and base",
+		async (kind) => {
+			const repo = toyTarget({ "a.txt": "not the patch context\n" });
+			const base = git(repo, "rev-parse", "HEAD");
+			const patch = join(tmp("patch"), `${kind}.patch`);
+			if (kind === "conflicting") writeFileSync(patch, patchText);
+			const { host } = stubHost(() => []);
+			const graph = irOf(host, [check("check", "true")], "check");
+			const config = configOf(repo, {
+				target: { repo, base, seed: { patch } },
+			});
+			const { result } = await runSeed(host, graph, config);
+			expect(result).toMatchObject({
+				outcome: "failed",
+				node: "check",
+				reason: carrying(patch, base),
+			});
+		},
+	);
+
+	test("an untracked nested repository fails the seeded node and names its path", async () => {
+		const repo = toyTarget();
+		const nested = join(repo, "nested-repo");
+		mkdirSync(nested);
+		git(nested, "init", "-q");
+		commitTo(nested, { "inner.txt": "inner\n" });
+		const { host } = stubHost(() => []);
+		const graph = irOf(host, [check("check", "true")], "check");
+		const config = configOf(repo, { target: { repo, seed: "working-copy" } });
+		const { result } = await runSeed(host, graph, config);
+		expect(result).toMatchObject({
+			outcome: "failed",
+			node: "check",
+			reason: carrying("nested-repo"),
+		});
+	});
+
+	test("composition refuses working-copy with target.base and names both keys", async () => {
+		const repo = toyTarget();
+		const { host } = stubHost(() => []);
+		const ir = irOf(host, [check("check", "true")], "check");
+		const config = configOf(repo, {
+			target: { repo, base: "main", seed: "working-copy" },
+		});
+		const composed = await compose({
+			ir,
+			config,
+			roots: ROOTS,
+			core: CORE_CONFIG,
+			packs: {},
+			hosts: [host],
+			loadCode: noCode,
+			caps: {},
+		});
+		expect(composed.ok).toBe(false);
+		const diagnostics = composed.ok ? [] : composed.diagnostics;
+		expect(
+			diagnostics.map((d) => `${d.message}\n${d.hint ?? ""}`).join("\n"),
+		).toEqual(carrying("target.base", "target.seed"));
+	});
+
+	test("a code node sees the concert's seed commit separately from the base revision", async () => {
+		const repo = toyTarget();
+		const head = git(repo, "rev-parse", "HEAD");
+		writeFileSync(join(repo, "a.txt"), "edited\n");
+		const { host } = stubHost(() => []);
+		const graph = irOf(
+			host,
+			[
+				check(
+					"check",
+					'printf "%s\\n" "$MAESTRO_LANE_BASE" > "$MAESTRO_CHECK_OUTPUT/base"',
+				),
+			],
+			"check",
+		);
+		const node: IrNode = {
+			id: "facts",
+			kind: "code",
+			worker: {
+				runtime: TS_RUNTIME,
+				module: "m.ts",
+				export: "facts",
+				codeHash: `sha256:${"0".repeat(64)}`,
+			},
+			out: { seed: { type: "string" }, revision: { type: "string" } },
+		};
+		const ir: Ir = {
+			...graph,
+			nodes: [...graph.nodes, node],
+			edges: [
+				{ kind: "control", from: { node: "check" }, to: { node: "facts" } },
+			],
+			result: { node: "facts" },
+		};
+		const config = configOf(repo, { target: { repo, seed: "working-copy" } });
+		const loadCode: LoadCode =
+			async () =>
+			(_, { env }) => ({
+				seed: env.repo?.seed,
+				revision: env.repo?.revision,
+			});
+		const { result, artifact } = await runSeed(host, ir, config, { loadCode });
+		expect(result.outcome).toBe("ok");
+		const base = readFileSync(
+			join(artifact("check", "output"), "base"),
+			"utf8",
+		).trim();
+		expect(base).not.toBe(head);
+		expect(result).toMatchObject({ outputs: { seed: base, revision: head } });
+	});
+
+	test("a clean working-copy seed uses HEAD, and an encore with edited seed content performs", async () => {
+		const repo = toyTarget();
+		const head = git(repo, "rev-parse", "HEAD");
+		const { host } = stubHost(() => []);
+		const graph = irOf(
+			host,
+			[
+				check("check", 'cat a.txt > "$MAESTRO_CHECK_OUTPUT/a.txt"'),
+				{ id: "changes", kind: "changeset", config: {}, lane: "check" },
+			],
+			"changes",
+		);
+		const config = configOf(repo, { target: { repo, seed: "working-copy" } });
+		const first = await runSeed(host, graph, config);
+		expect(first.result.outcome).toBe("ok");
+		expect(
+			readFileSync(
+				join(first.artifact("changes", "changeset"), "base"),
+				"utf8",
+			).trim(),
+		).toBe(head);
+		writeFileSync(join(repo, "a.txt"), "edited\n");
+		const encore = await runSeed(host, graph, config, { encore: first.id });
+		expect(encore.result.outcome).toBe("ok");
+		expect(
+			readFileSync(join(encore.artifact("check", "output"), "a.txt"), "utf8"),
+		).toBe("edited\n");
+	});
 });
 
 test("param reads a lane ref and refuses other text", () => {

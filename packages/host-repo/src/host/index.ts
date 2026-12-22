@@ -8,7 +8,7 @@ import {
 } from "@maestro/core/host";
 import { type Ir, indexGraph } from "@maestro/ir";
 import type { Harness, Runtime } from "../harness/index";
-import { revisionOf } from "../lane/index";
+import { revisionOf, type Seed } from "../lane/index";
 import {
 	type Binding,
 	profilesDigest,
@@ -31,11 +31,13 @@ import {
 	LANE_TYPE,
 	repoSetup,
 	SESSION_TYPE,
+	type Target,
 } from "./config";
-import { baseOf } from "./lane-input";
+import { baseOf, seedOf } from "./lane-input";
 import {
 	concertUsage,
 	dropWork,
+	openTarget,
 	releaseConcert,
 	releaseExtensions,
 } from "./store";
@@ -158,6 +160,15 @@ export async function agentRuntimes(
 	);
 }
 
+// `null` when it cannot be taken: the node that needs it fails with the reason.
+async function seedFact({ store }: HostSetup, { repo }: Target, seed: Seed) {
+	try {
+		return await openTarget(store, repo).lanes.seed(seed);
+	} catch {
+		return null;
+	}
+}
+
 /** The repo host (see `packages/host-repo/README.md`): agent and check nodes in lanes cut from a target repository. */
 export function repoHost({ harnesses }: RepoHostOptions): Host {
 	return {
@@ -180,6 +191,7 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 		async environment(setup) {
 			const repo = repoSetup(setup);
 			const { target } = repo;
+			const seed = seedOf(repo);
 			return target
 				? {
 						target: target.repo,
@@ -187,6 +199,7 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 						sparse: target.sparse ?? null,
 						revision: await revisionOf(target.repo, baseOf(repo)),
 						profiles: await profilesDigest(setup.roots, setup.layers),
+						...(seed && { seed: await seedFact(setup, target, seed) }),
 					}
 				: {};
 		},

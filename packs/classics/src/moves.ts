@@ -78,7 +78,7 @@ export const fileOf = (path: ArtifactRef, label: string) =>
 		label,
 	}).out.file;
 
-/** The target at `base`, else `target.base`, sealed by a no-op check for a read-only seat. */
+/** The target at `base`, else as `fresh()` cuts it, sealed by a no-op check for a read-only seat. */
 export const sealedBase = (base?: string) =>
 	check(fresh(base), { run: "true" }, { label: "base" }).out.lane;
 

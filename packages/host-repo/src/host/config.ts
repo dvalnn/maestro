@@ -37,6 +37,9 @@ export const LEGACY_ROLE = "role";
 /** The config namespace profiles replace, which `validate` refuses by name. */
 export const ROLES = "roles";
 
+/** The `target.seed` that takes the checkout's uncommitted work. */
+export const WORKING_COPY = "working-copy";
+
 const NAME = { type: "string", minLength: 1 } as const;
 const PATHS = { type: "array", items: NAME } as const;
 const LINES = {
@@ -87,6 +90,7 @@ const PREPARE = {
 
 export const HOST_PATHS: readonly KeyPath[] = [
 	["target", "repo"],
+	["target", "seed", "patch"],
 	["sandbox", "readOnly"],
 	["sandbox", "path"],
 	...["readOnly", "writable"].flatMap((bind) => [
@@ -107,6 +111,17 @@ export const HOST_CONFIG = {
 		properties: {
 			repo: NAME,
 			base: NAME,
+			seed: {
+				anyOf: [
+					{ const: WORKING_COPY },
+					{
+						type: "object",
+						required: ["patch"],
+						additionalProperties: false,
+						properties: { patch: NAME },
+					},
+				],
+			},
 			checks: { type: "object", additionalProperties: CHECK },
 			prepare: PREPARE,
 			sparse: {
@@ -345,10 +360,14 @@ export type CheckConfig = {
 	stopOnFail?: boolean;
 };
 
+/** `patch` is an absolute path once its config layer is read. */
+export type TargetSeed = typeof WORKING_COPY | { patch: string };
+
 type RawSetup = {
 	target?: {
 		repo: string;
 		base?: string;
+		seed?: TargetSeed;
 		checks?: Record<string, RawCheck>;
 		prepare?: RawPrepare;
 		sparse?: Sparse;
@@ -367,6 +386,8 @@ export type PrepareSpec = CheckSpec & { cache?: PrepareCache };
 export type Target = {
 	repo: string;
 	base?: string;
+	/** What a fresh lane that names no base starts from, over `base`. */
+	seed?: TargetSeed;
 	checks: Record<string, CheckSpec>;
 	/** Run in every lane checked out from a commit, before its node's own work. */
 	prepare?: PrepareSpec;

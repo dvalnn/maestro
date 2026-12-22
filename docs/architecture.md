@@ -275,8 +275,8 @@ composition again. Every instance runs again and nothing is reused, and a resume
 - Params and config: the earlier concert's recorded flags and snapshot, the encore's own flags and `-c` on top. An
   encore takes no `--preset`; a new preset or seat is a new `perform`.
 - Refusal: each concert records a **fingerprint**, a digest of its IR, its config values and the host facts (the target
-  revision and a digest of the profiles). An encore is refused before it is recorded when its fingerprint equals its
-  concert's, or while its concert or another in its encore chain is running.
+  revision, the seed's commit when config sets one, and a digest of the profiles). An encore is refused before it is
+  recorded when its fingerprint equals its concert's, or while its concert or another in its encore chain is running.
 - Hosts: core passes `HostContext.encore` to each host instance and reads nothing of it.
 
 Refs: CORE-09, ADR 0008, `rulings.md` "Resume".

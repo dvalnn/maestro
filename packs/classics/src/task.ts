@@ -60,7 +60,7 @@ export const agentTask = composition(
 	"task",
 	{
 		pack: PACK,
-		doc: "Run one agent on the prompt, with no gate, repair or review: in a read lane on the target's base, --base or --revs, replying in Markdown; or, with --write, in a fresh lane at --base, leaving its change as a changeset.",
+		doc: "Run one agent on the prompt, with no gate, repair or review: in a read lane on the target's base plus any target.seed, on --base or on --revs, replying in Markdown; or, with --write, in a fresh lane at --base, leaving its change as a changeset.",
 		params: {
 			prompt: Text({ description: "What the agent is to do" }),
 			write: Bool({
@@ -69,7 +69,10 @@ export const agentTask = composition(
 					"Run the agent in a fresh lane and leave its change as a changeset",
 			}),
 			base: Optional(
-				Text({ description: "The target commit to cut the agent's lane at" }),
+				Text({
+					description:
+						"The target commit to cut the agent's lane at, without target.seed",
+				}),
 			),
 			revs: SUBJECT.revs,
 			attach: List(File(), {

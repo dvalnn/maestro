@@ -46,7 +46,7 @@ export type LaneOut<M extends LaneMode> = "read" extends M
 const versionOf = (v: Ref<string> | string) =>
 	typeof v === "string" ? literal(v, Lane) : v;
 
-/** A new lane cut from the target at `base`, or at `target.base` when absent. */
+/** A new lane cut from the target at `base`; when absent, from `target.seed`, else at `target.base`. */
 export const fresh = (base?: string): LaneInput<"fresh"> =>
 	base === undefined ? { mode: "fresh" } : { mode: "fresh", base };
 
@@ -450,6 +450,8 @@ export type RepoEnv = Readonly<{
 	revision: string | null;
 	/** A digest over the files of every profile the roots hold. */
 	profiles: string;
+	/** The commit of `target.seed` as the concert started; `null` when it could not be taken, absent when unset. */
+	seed?: string | null;
 }>;
 
 const isStrings = (v: unknown): v is string[] =>
@@ -471,6 +473,7 @@ function malformed(repo: Readonly<Record<string, unknown>>): string[] {
 		sparse: repo.sparse === null || isSparse(repo.sparse),
 		revision: isTextOrNull(repo.revision),
 		profiles: typeof repo.profiles === "string",
+		seed: repo.seed === undefined || isTextOrNull(repo.seed),
 	};
 	return Object.entries(ok)
 		.filter(([, valid]) => !valid)

@@ -353,9 +353,9 @@ flowchart LR
     v1 -.->|read| view["view, writes discarded"]
 ```
 
-`fresh(base)` makes a new lane from the node's `base`, else `target.base`, else the target's `HEAD`. `fork(v)` copies
-version `v`, `extend(v)` continues the lane from it and yields the next version, and `read(v)` sees `v` with its writes
-discarded, yielding no version.
+`fresh(base)` makes a new lane from the node's `base`, else the [seed](#seeds), else `target.base`, else the target's
+`HEAD`. `fork(v)` copies version `v`, `extend(v)` continues the lane from it and yields the next version, and `read(v)`
+sees `v` with its writes discarded, yielding no version.
 
 A version may be extended at most once (HOST-02) and forked or read any number of times. A node whose lane input is not
 a `read` outputs its lane version. A commits node's version has no working copy, so it is forked or read, never
@@ -365,6 +365,32 @@ A lane belongs to its node instance. A failed or cancelled instance drops its la
 earlier run left, its sealed version included. Before any instance runs, a resume also releases every extension the
 earlier attempt holds, so a version stays extended at most once per attempt. Sealed versions stay, so a reused extender
 keeps its output. An extend of a version whose working copy is gone checks the version out from its sealed commit.
+
+### Seeds
+
+`target.seed` cuts each fresh lane that names no `base` from content that no commit of the target holds. A commits node
+takes no seed.
+
+- `working-copy` is the checkout's `HEAD` with its tracked changes and its untracked files that git does not ignore. It
+  holds each file as it stands on disk, staged or not. A file that a sparse checkout leaves out is as `HEAD` holds it.
+- `{ patch: <path> }` is `target.base`, else the target's `HEAD`, with the patch file applied.
+
+The host builds a seed commit in its store, on that base, and makes it the lane chain's base. So a changeset and
+`MAESTRO_LANE_BASE` hold only the agents' work. The same content on the same base gives the same commit, and a seed with
+no change gives the base itself. A seeded changeset's base exists only in the store, so `cs show` and `cs apply` refuse
+it.
+
+The host takes the seed again as each fresh lane opens, on a resume too. So an edit during a concert reaches its later
+fresh lanes. A node fails when its patch is unreadable or does not apply. It also fails when the working copy holds a
+nested repository that is neither tracked nor ignored: ignore its path or move it.
+
+Taking a working copy leaves the checkout as it was (HOST-03). The operator's ignore rules and line-ending settings
+apply, but no filter, hook or file monitor that git config names runs. So a changed file that a filter manages, such as
+one of Git LFS or git-crypt, enters as it stands on disk. An unchanged one keeps its committed form. A file whose
+modification time differs from git's index counts as changed, since only the filter could tell. Run `git status` first
+to refresh the index.
+
+An untracked file git does not ignore, such as a stray `.env`, enters too, and agents can read it.
 
 ### Partials
 
@@ -382,8 +408,8 @@ version left by an earlier concert (D-27, HOST-13). There is no cross-concert ex
 ## Changesets
 
 A concert leaves a **changeset** (a patch series) attached to the record only by ending in a changeset node. The
-changeset is a directory: `base`, the target commit the lane chain was cut from (with `since`, the commit of that
-version), then `0001.patch`, `0002.patch` and on, one commit each, subject the lane version that wrote it, and a
+changeset is a directory: `base`, the target or seed commit the lane chain was cut from (with `since`, the commit of
+that version), then `0001.patch`, `0002.patch` and on, one commit each, subject the lane version that wrote it, and a
 `message` file when made with one. Each patch opens with `git format-patch`'s `From <sha>` line, naming the commit it
 was made from: a target commit for a Commits node's version. An empty changeset holds `base` alone. A changeset made
 with `since` has a base that exists only in maestro's store. So it serves `apply` and attachments inside a concert, not
@@ -551,6 +577,7 @@ The host owns four namespaces, and a code node sees its target as `env.repo`.
 | -------------------------------------- | -------------------------------------------------------------- |
 | `target.repo`                          | absolute path of the repository lanes are cut from             |
 | `target.base`                          | optional default `base`; else the target's `HEAD`              |
+| `target.seed`                          | `working-copy` or `{ patch }`: what a fresh lane adds[^seed]   |
 | `target.checks`                        | the named checks                                               |
 | `target.prepare`                       | lines that set a lane up, in any form a check takes            |
 | `target.sparse`                        | directories, or `{ patterns }`, a lane checks out              |
@@ -558,6 +585,8 @@ The host owns four namespaces, and a code node sees its target as `env.repo`.
 | `seats.<pack>/<composition id>/<seat>` | the profile a seat runs[^seats]                                |
 | `sandbox.readOnly`                     | host paths bound read-only into every agent, check and prepare |
 | `sandbox.path`                         | host directories first on every sandboxed `PATH`[^path]        |
+
+[^seed]: See [Seeds](#seeds). `working-copy` stands on `HEAD`, so pre-flight refuses it together with `target.base`.
 
 [^profiles]: Over its `profile.yaml`; `profiles."*"` covers every profile a layer does not name.
 
@@ -574,9 +603,9 @@ The host owns four namespaces, and a code node sees its target as `env.repo`.
 Layers, presets, `-c` and the core keys are in [architecture](../../docs/architecture.md#8-configuration); the
 [CLI README](../cli/README.md#config) shows `-c` examples. A relative path key is relative to the workspace root in the
 workspace file, to the user config directory in a user file, and to the cwd for a `-c` outside a workspace. A leading
-`~` or `~/` expands to the home directory. The path keys are `target.repo`, `sandbox.readOnly`, `sandbox.path`, the
-`readOnly` and `writable` of `target.prepare` and each `target.checks` entry, and a profile's paths. Quote a YAML value
-that would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
+`~` or `~/` expands to the home directory. The path keys are `target.repo`, `target.seed.patch`, `sandbox.readOnly`,
+`sandbox.path`, the `readOnly` and `writable` of `target.prepare` and each `target.checks` entry, and a profile's paths.
+Quote a YAML value that would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
 
 ```yaml
 target:
@@ -594,10 +623,11 @@ target:
 ```
 
 `env.repo`: a code node sees `target`, `base`, `sparse` (`null` when unset), `revision` (the commit `base` names, `null`
-when unresolved) and `profiles`, a digest over the files of every profile the roots hold. It is empty without a target.
-A code node reads it typed with `repoEnv(ctx)` from `@maestro/host-repo-sdk`, which throws without a target. The worker
-freezes it with the rest of `ctx.env` before it calls the code, so copy a `sparse` list to sort it. `sparseDirs(sparse)`
-tells the list from the patterns.
+when unresolved) and `profiles`, a digest over the files of every profile the roots hold. With `target.seed` set it also
+sees `seed`, the seed's commit as the concert started, `null` when the host could not take it. It is empty without a
+target. A code node reads it typed with `repoEnv(ctx)` from `@maestro/host-repo-sdk`, which throws without a target. The
+worker freezes it with the rest of `ctx.env` before it calls the code, so copy a `sparse` list to sort it.
+`sparseDirs(sparse)` tells the list from the patterns.
 
 Pre-flight refuses a node that names a profile, harness or check that does not exist, the message listing those that do;
 an agent names only checks config has.

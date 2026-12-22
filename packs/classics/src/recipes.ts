@@ -334,7 +334,7 @@ const AREAS = ["src", "docs"];
 export const auditSweep = composition(
 	"audit_sweep",
 	{
-		doc: "Audit the target's base with a lens per area, and report the findings upheld.",
+		doc: "Audit the target's base, plus any target.seed, with a lens per area, and report the findings upheld.",
 		examples: [{}],
 	},
 	() => {

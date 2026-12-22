@@ -403,6 +403,7 @@ test("repoEnv returns the repo host's target and environment fields", () => {
 			sparse: { patterns: ["/*", "!/docs/"] },
 			revision: null,
 			profiles,
+			seed: "89abcdef0123456789abcdef0123456789abcdef",
 		},
 		{
 			target: "/work/project",
@@ -410,6 +411,7 @@ test("repoEnv returns the repo host's target and environment fields", () => {
 			sparse: null,
 			revision: null,
 			profiles,
+			seed: null,
 		},
 	];
 	expect(
@@ -452,6 +454,7 @@ test("repoEnv refuses a field of the wrong type and names it", () => {
 		["sparse", { patterns: [1] }],
 		["revision", 7],
 		["profiles", 7],
+		["seed", 7],
 	];
 	const refused = bad.map(([field, value]) => {
 		try {
