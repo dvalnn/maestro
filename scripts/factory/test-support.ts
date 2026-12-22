@@ -217,6 +217,9 @@ const spendOf = (short: string): Spend => ({
 	fixes: 0,
 });
 
+/** A concert as the fake record holds it: `base` is the commit its lane was cut from. */
+export type Recorded = Concert & { base?: string };
+
 /** Held by the tree of every concert in `fakeMaestro`, until its `recorded` says otherwise. */
 export const TREE_COMMIT = "e".repeat(40);
 
@@ -224,7 +227,7 @@ export const TREE_COMMIT = "e".repeat(40);
 export const TINY_DIFF = "--- a/x.ts\n+++ b/x.ts\n@@ -1 +1 @@\n-old\n+new";
 
 export function fakeMaestro(
-	concerts: Concert[],
+	concerts: Recorded[],
 	results: Record<string, Result>,
 	reports: Record<string, Report>,
 	events: string[] = [],
@@ -263,6 +266,7 @@ export function fakeMaestro(
 				)
 				.slice(0, limit === "all" ? undefined : limit),
 		running: async () => concerts.filter((c) => c.status === "running"),
+		base: async (id) => concerts.find((c) => c.id === id)?.base,
 		check: async (id) => {
 			checks.push(id);
 			return checked;

@@ -649,11 +649,6 @@ type Landed = { commit: string } | { failed: CheckFailure } | "conflicted";
 
 type CheckFailure = { commit: string; output: string };
 
-// True too when the slice's cut commit cannot be read.
-function moved(tour: readonly Concert[], id: string, base: string) {
-	return tour.find((c) => c.id === id)?.base !== base;
-}
-
 async function checkMerge(
 	tick: Tick,
 	issue: Issue,
@@ -684,10 +679,6 @@ async function landIn(
 	const { issue, data } = entry;
 	const subject = data.result?.spec?.subject;
 	if (subject === undefined) throw new Error(`#${issue.number} holds no spec`);
-	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
-	const tour = await tick.maestro.concerts(
-		tourOf(tick.milestone, issue.number),
-	);
 	if ((await tick.maestro.apply(id, dir)) === "conflicted") {
 		if (data.revisionBase)
 			throw new Error(`the revision ${id} conflicts in ${dir}`);
@@ -700,7 +691,8 @@ async function landIn(
 			? await tick.landing.squash(dir, message)
 			: await tick.landing.describe(dir, message);
 	let commit = merge;
-	if (!data.revisionBase && moved(tour, id, base)) {
+	// A slice whose cut commit cannot be read is checked too.
+	if (!data.revisionBase && (await tick.maestro.base(id)) !== base) {
 		const checked = await checkMerge(tick, issue, merge, dir, message);
 		if ("failed" in checked) return checked;
 		commit = checked.commit;
@@ -743,11 +735,7 @@ async function routeConflict(
 	onto: string,
 ) {
 	const { issue, data } = entry;
-	// The ticket's own tour, since the tick's window may no longer hold a slice that was parked meanwhile.
-	const tour = await tick.maestro.concerts(
-		tourOf(tick.milestone, issue.number),
-	);
-	const base = tour.find((c) => c.id === id)?.base;
+	const base = await tick.maestro.base(id);
 	if (!base) {
 		await halt(
 			tick,

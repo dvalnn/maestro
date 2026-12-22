@@ -79,7 +79,7 @@ case "$1 $2 $3" in
 	"config d"*) echo '{"values":[],"presets":[],"flags":[],"params":{}}' ;;
 	"config gone --json") echo '{"ok":false,"error":"no concert gone in the record"}' ;;
 	"config l200 --json") echo '{"values":[{"key":"x","value":1,"layer":"file"},{"key":"target.base","value":"abc","layer":"file"}],"presets":[],"flags":[],"params":{}}' ;;
-	"config l20 --json"|"config l20-triage.triage --json") echo '{"values":[],"presets":[],"flags":[],"params":{}}' ;;
+	"config l20 --json") echo '{"values":[],"presets":[],"flags":[],"params":{}}' ;;
 	"config l201 --json") echo '{"values":[{"key":"target.base","value":null,"layer":"unset"}],"presets":[],"flags":[],"params":{}}' ;;
 	"config l202 --json") echo "no record" >&2; exit 1 ;;
 	"config l203 --json") echo '{"ok":false,"error":"no concert l203 in the record"}' ;;
@@ -221,7 +221,7 @@ test("counts the rejected apply steps of a restack, and refuses a listing that i
 	await expect(fake.rejected("d1")).rejects.toThrow("holds no instances");
 });
 
-test("lists a tour's concerts up to the limit, the tick's window by default, or all of them, each with its cut, an encore's last", async () => {
+test("lists a tour's concerts up to the limit, the tick's window by default, or all of them", async () => {
 	expect(await fake.concerts("v", 200)).toEqual([
 		{
 			id: "l200",
@@ -229,7 +229,6 @@ test("lists a tour's concerts up to the limit, the tick's window by default, or 
 			pack: "slice",
 			composition: "slice",
 			tour: "v.i1",
-			base: "abc",
 			startedAt: 10,
 			settledAt: 25,
 		},
@@ -250,9 +249,8 @@ test("running lists every running concert on every tour", async () => {
 });
 
 test("a concert's base is its target.base config value, and undefined when that value is empty or its config cannot be read", async () => {
-	const baseOf = async (limit: number) =>
-		(await fake.concerts("v", limit))[0]?.base;
-	expect(await Promise.all([200, 20, 201, 202, 203, 204].map(baseOf))).toEqual([
+	const ids = ["l200", "l20", "l201", "l202", "l203", "l204"];
+	expect(await Promise.all(ids.map(fake.base))).toEqual([
 		"abc",
 		undefined,
 		undefined,
@@ -436,7 +434,6 @@ test("reads each field the factory's maestro readers need from a concert the rea
 				pack: "hello",
 				composition: "hello",
 				tour: TOUR,
-				base: BASE,
 				startedAt: expect.any(Number),
 				settledAt: expect.any(Number),
 			},
@@ -457,6 +454,7 @@ test("reads each field the factory's maestro readers need from a concert the rea
 				]),
 			}),
 		);
+		expect(await reader.base(id)).toBe(BASE);
 		expect(await reader.tree(id)).toBe(realpathSync(FIXTURES));
 
 		expect(await document(["ls", id])).toEqual(

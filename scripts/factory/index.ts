@@ -86,6 +86,7 @@ import {
 	isFed,
 	isReply,
 	type Option,
+	type Publish,
 	parseTriage,
 	questionOf,
 	type Restack,
@@ -298,7 +299,7 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 		triage: id,
 		result,
 		version: (data.version ?? 0) + 1,
-		specBase: concert.base,
+		specBase: await tick.maestro.base(id),
 		approved: undefined,
 		// A new result is a new split, so the children the last one filed do not carry over.
 		filed: undefined,
@@ -867,7 +868,7 @@ async function recordLandedFix(
 // when it started.
 function startedFix(tick: Tick, { issue, data }: Entry) {
 	const routed = data.stackFix?.routed ?? [];
-	// No base is compared: maestro lists none for a concert whose config cannot be read.
+	// No base is compared: it is unknown for a concert whose config cannot be read.
 	return onTour(tick, issue).find((c) => isSlice(c) && !routed.includes(c.id))
 		?.id;
 }
@@ -879,17 +880,20 @@ function settleBatchWork(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return stackFix?.running ? settleFix(tick, entry, stackFix) : undefined;
 }
 
+// A tick cut before it recorded its publish leaves it on the tour, cut at the commit.
+async function publishOf(tick: Tick, issue: Issue, publish: Publish) {
+	if (publish.concert) return publish.concert;
+	for (const { id } of onTour(tick, issue).filter(isPublish))
+		if ((await tick.maestro.base(id)) === publish.commit) return id;
+	return undefined;
+}
+
 async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (entry.data.parked) return unpark(tick, entry, entry.data.parked);
 	const batch = settleBatchWork(tick, entry, entries);
 	if (batch) return batch;
 	const { publish } = entry.data;
-	// A tick cut before it recorded its publish leaves it on the tour, cut at the commit.
-	const started =
-		publish?.concert ??
-		onTour(tick, entry.issue).find(
-			(c) => isPublish(c) && c.base === publish?.commit,
-		)?.id;
+	const started = publish && (await publishOf(tick, entry.issue, publish));
 	// A publish left behind by a ticket the owner moved is no one's to route.
 	// An `in-review` ticket still holds its publish only when a tick was cut after it moved the ticket, whether or not a
 	// publish concert ran.

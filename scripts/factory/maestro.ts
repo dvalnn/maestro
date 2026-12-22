@@ -29,8 +29,6 @@ export type Concert = {
 	tour?: string;
 	/** When it started, in milliseconds. */
 	startedAt?: number;
-	/** The commit its lane is cut from: its `target.base` as `config <id> --json` reads it, when set. */
-	base?: string;
 	/** When it settled, in milliseconds; absent while it runs. */
 	settledAt?: number;
 };
@@ -101,8 +99,10 @@ export type Maestro = {
 		limit?: number | "all",
 		kind?: { pack: string; composition: string },
 	): Promise<Concert[]>;
-	/** Every running concert on every tour, with no `base`. */
+	/** Every running concert on every tour. */
 	running(): Promise<Concert[]>;
+	/** The commit concert `id`'s lane is cut from: its `target.base`, when set and its config can be read. */
+	base(id: string): Promise<string | undefined>;
 	result(id: string): Promise<Result>;
 	/**
 	 * Returns the concert's id once started, with what maestro printed written to `log`.
@@ -150,7 +150,6 @@ const concertOf = (o: unknown): Concert => {
 };
 
 async function baseOf(bin: string, id: string): Promise<string | undefined> {
-	// A record that cannot be read leaves the base unknown rather than failing the whole listing.
 	const doc = await json(bin, ["config", id]).catch(() => undefined);
 	if (!isJson(doc) || !Array.isArray(doc.values)) return undefined;
 	const row = doc.values.filter(isJson).find((r) => r.key === "target.base");
@@ -473,18 +472,13 @@ export function maestro(bin = "maestro"): Maestro {
 				...(limit === "all" ? ["--all"] : ["--limit", `${limit}`]),
 				...(kind ? ["--composition", `${kind.pack}.${kind.composition}`] : []),
 			]);
-			const list = listOf(rows);
-			return Promise.all(
-				list.map(async (row) => {
-					const concert = concertOf(row);
-					return { ...concert, base: await baseOf(bin, concert.id) };
-				}),
-			);
+			return listOf(rows).map(concertOf);
 		},
 		running: async () => {
 			const rows = await json(bin, ["ls", "--status", "running", "--all"]);
 			return listOf(rows).map(concertOf);
 		},
+		base: (id) => baseOf(bin, id),
 		result: async (id) => resultOf(await json(bin, ["wait", id])),
 		report: async (id) => {
 			const [doc, result] = await Promise.all([

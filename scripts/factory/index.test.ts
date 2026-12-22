@@ -17,7 +17,7 @@ import { childBody, readSpec } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
 import { HALT, lock, milestoneOf, type Options, tick } from "./index";
 import type { Fix } from "./land";
-import { type Concert, maestro, type Report, type Result } from "./maestro";
+import { maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
 import {
 	ASK_LEAD,
@@ -40,6 +40,7 @@ import {
 	MILESTONE,
 	MILESTONE_ID,
 	NO_REPORT,
+	type Recorded,
 	type Stored,
 	TINY_DIFF,
 } from "./test-support";
@@ -196,7 +197,7 @@ const whichWay = (lead: string, options: string) =>
 	`<!-- maestro-tm-question -->\n\n### Maestro asks · 1 question\n\n---\n\n**Q1 · Which way should this ticket go?**\n\n${lead}\n\n${options}\n\n---\n\n<sub>Label the ticket with your choice.</sub>\n`;
 const dataAt = (issue: Stored) => dataOf(specAt(issue)?.body ?? "");
 
-const triageConcert = (id: string, n: number, status = "ok"): Concert => ({
+const triageConcert = (id: string, n: number, status = "ok"): Recorded => ({
 	id,
 	status,
 	pack: "triage",
@@ -224,7 +225,7 @@ const children = [
 // The fake forge holds each issue by reference, so writes edit the `issues` passed in.
 function setup(
 	issues: Stored[],
-	concerts: Concert[] = [],
+	concerts: Recorded[] = [],
 	results: Record<string, Result> = {},
 	cut?: string,
 	{
@@ -1264,7 +1265,7 @@ describe("a tick", () => {
 	);
 });
 
-const sliceConcert = (id: string, n: number, status = "ok"): Concert => ({
+const sliceConcert = (id: string, n: number, status = "ok"): Recorded => ({
 	id,
 	status,
 	pack: "slice",
@@ -1272,7 +1273,7 @@ const sliceConcert = (id: string, n: number, status = "ok"): Concert => ({
 	tour: `${MILESTONE}.i${n}`,
 });
 
-const publishConcert = (id: string, n: number, status = "ok"): Concert => ({
+const publishConcert = (id: string, n: number, status = "ok"): Recorded => ({
 	id,
 	status,
 	pack: "publish",
@@ -1280,7 +1281,7 @@ const publishConcert = (id: string, n: number, status = "ok"): Concert => ({
 	tour: `${MILESTONE}.i${n}`,
 });
 
-const masterclassConcert = (id: string, status = "ok"): Concert => ({
+const masterclassConcert = (id: string, status = "ok"): Recorded => ({
 	id,
 	status,
 	pack: "masterclass",
@@ -1889,7 +1890,7 @@ describe("a build", () => {
 		medium.labels = medium.labels.map((l) =>
 			l === "risk/low" ? "risk/medium" : l,
 		);
-		const concerts: Concert[] = [];
+		const concerts: Recorded[] = [];
 		const t = setup(
 			[issue(2, "needs-triage"), blocked, epic, medium],
 			concerts,
@@ -1930,7 +1931,7 @@ describe("a build", () => {
 		"Draft: 1 finding remains upheld after the last fix round; see Findings.";
 
 	test("lands an ok slice in a fresh workspace and opens its draft PR, unarmed, with its notice first, the plan held against the change and its review's record, then gives its upheld findings to the attempt left", async () => {
-		const concerts: Concert[] = [
+		const concerts: Recorded[] = [
 			{ ...sliceConcert("s1", 7), base: "sha-main" },
 		];
 		const results: Record<string, Result> = {
@@ -2943,7 +2944,7 @@ describe("a review", () => {
 		["ignores a review older than the last fed", [review(3)]],
 	];
 	const reviewed = async (given: Review[]) => {
-		const concerts: Concert[] = [sliceConcert("s1", 7)];
+		const concerts: Recorded[] = [sliceConcert("s1", 7)];
 		const results: Record<string, Result> = {};
 		const t = setup(
 			[specced(7, "in-review", { slice: "s1", concert: "s1", review: 3 })],
@@ -3001,7 +3002,7 @@ describe("a review", () => {
 
 describe("a PR that conflicts with main", () => {
 	const conflicted = async (base: string) => {
-		const concerts: Concert[] = [sliceConcert("s1", 7)];
+		const concerts: Recorded[] = [sliceConcert("s1", 7)];
 		const results: Record<string, Result> = {};
 		const t = setup(
 			[specced(7, "in-review", { slice: "s1", concert: "s1" })],
@@ -3226,8 +3227,8 @@ describe("a fresh slice that conflicts on landing", () => {
 
 	function conflictingSetup(
 		data: Data = {},
-		slice: Concert = { ...sliceConcert("s1", 7), base: BASE_SHA },
-		extra: Concert[] = [],
+		slice: Recorded = { ...sliceConcert("s1", 7), base: BASE_SHA },
+		extra: Recorded[] = [],
 	) {
 		const t = setup(
 			[specced(7, "in-progress", { slice: "s1", ...data })],
@@ -3435,7 +3436,7 @@ describe("a landing check on moved main", () => {
 
 	function landsMoved(
 		issues: Stored[] = [specced(7, "in-progress", { slice: "s1" })],
-		extra: Concert[] = [],
+		extra: Recorded[] = [],
 		landing = fakeLanding(),
 		cut?: string,
 	) {
@@ -3444,7 +3445,7 @@ describe("a landing check on moved main", () => {
 			await describe(dir, message);
 			return MERGE;
 		};
-		const concerts: Concert[] = [
+		const concerts: Recorded[] = [
 			{ ...sliceConcert("s1", 7), base: CUT },
 			...extra,
 		];
@@ -3646,7 +3647,7 @@ describe("a landing check on moved main", () => {
 	});
 
 	test("counts no landing check concert as a slice in the PR spend or in a masterclass", async () => {
-		const lc: Concert = {
+		const lc: Recorded = {
 			id: "lc1",
 			status: "ok",
 			pack: "landing-check",
@@ -3842,7 +3843,7 @@ describe("a landing check on moved main", () => {
 	});
 });
 
-const reviewConcert = (id: string, status = "ok"): Concert => ({
+const reviewConcert = (id: string, status = "ok"): Recorded => ({
 	id,
 	status,
 	pack: "review",
@@ -3863,7 +3864,7 @@ function epicWith(
 	child: Data = {},
 	cut?: string,
 ) {
-	const concerts: Concert[] = [];
+	const concerts: Recorded[] = [];
 	const results: Record<string, Result> = {};
 	const reports: Record<string, Report> = {};
 	const last = specced(7, state, { slice: "s1", concert: "s1", ...child });
@@ -4340,7 +4341,11 @@ describe("a publish", () => {
 	test("a tick cut after the publish started, before it recorded it, routes that publish instead of starting another", async () => {
 		const t = setup(
 			[landed()],
-			[{ ...publishConcert("p1", 7), base: LANDED }, sliceConcert("s1", 7)],
+			[
+				{ ...publishConcert("p0", 7, "running"), base: "another commit" },
+				{ ...publishConcert("p1", 7), base: LANDED },
+				sliceConcert("s1", 7),
+			],
 			{ p1: { status: "ok", outputs: {} } },
 		);
 		await t.run();
@@ -4381,7 +4386,7 @@ describe("a publish", () => {
 
 // Seam: the tick reads the external maestro list, whose tour, composition and limit filters act before its window.
 describe("concerts beyond the milestone window", () => {
-	function listFromMaestro(t: ReturnType<typeof setup>, concerts: Concert[]) {
+	function listFromMaestro(t: ReturnType<typeof setup>, concerts: Recorded[]) {
 		const bin = join(t.options.dir, "maestro-list");
 		writeFileSync(
 			bin,
@@ -4661,7 +4666,7 @@ describe("a split's children", () => {
 		},
 	);
 
-	const restackConcert = (id: string, status = "ok"): Concert => ({
+	const restackConcert = (id: string, status = "ok"): Recorded => ({
 		id,
 		status,
 		pack: "restack",
@@ -5121,7 +5126,7 @@ describe("a split's children", () => {
 	test("a landing conflict merges the slice onto the batch head, not main", async () => {
 		const t = setup(
 			[epicOf([5, 7]), landed(5), child(7, "in-progress", { slice: "s7" })],
-			[tour[0] as Concert, { ...sliceConcert("s7", 7), base: "old" }],
+			[tour[0] as Recorded, { ...sliceConcert("s7", 7), base: "old" }],
 			{ s7: { status: "ok", outputs: {} } },
 		);
 		t.pulls.push(batchPull());
@@ -5184,7 +5189,7 @@ describe("a split's children", () => {
 	][])("a batch child %s", async (_, cut, lands, state, pushes) => {
 		const t = setup(
 			[epicOf([5, 7]), landed(5), child(7, "in-progress", { slice: "s7" })],
-			[tour[0] as Concert, { ...sliceConcert("s7", 7), base: cut }],
+			[tour[0] as Recorded, { ...sliceConcert("s7", 7), base: cut }],
 			{ s7: { status: "ok", outputs: {} } },
 		);
 		t.pulls.push(batchPull());
@@ -5970,7 +5975,7 @@ describe("a stack review", () => {
 			running: { head: "sha9" },
 		});
 		cut = false;
-		// Maestro lists no base for a concert whose config cannot be read.
+		// The base is unknown for a concert whose config cannot be read.
 		t.concerts.push(fixConcert());
 		t.results.f1 = { status: "ok", outputs: {} };
 		await t.run();
@@ -6151,7 +6156,7 @@ describe("masterclass", () => {
 				? sliceConcert(`r${n}`, n, "rejected")
 				: triageConcert(`r${n}`, n);
 		});
-	const lessoned = (concerts: Concert[]): Record<string, Report> =>
+	const lessoned = (concerts: Recorded[]): Record<string, Report> =>
 		Object.fromEntries(
 			concerts.map((c) => [
 				c.id,
@@ -6211,7 +6216,7 @@ describe("masterclass", () => {
 		expect(due.starts.map(started)).toEqual(["perform masterclass.ts"]);
 	});
 
-	const timed = (c: Concert, startedAt: number, settledAt?: number) => ({
+	const timed = (c: Recorded, startedAt: number, settledAt?: number) => ({
 		...c,
 		startedAt,
 		settledAt,
@@ -6794,12 +6799,12 @@ describe("masterclass", () => {
 	});
 
 	test("reads the lessons of release and trial slices since the watermark, without counting them", async () => {
-		const hand = (id: string, tour: string, startedAt: number): Concert => ({
+		const hand = (id: string, tour: string, startedAt: number): Recorded => ({
 			...sliceConcert(id, 1),
 			tour,
 			startedAt,
 		});
-		const stamp = (c: Concert, i: number) => ({ ...c, startedAt: 1000 + i });
+		const stamp = (c: Recorded, i: number) => ({ ...c, startedAt: 1000 + i });
 		const nine = runs(50, 9).map((c, i) => stamp(c, 9 - i));
 		const mark = { ...masterclassConcert("m0"), startedAt: 500 };
 		const extras = [
@@ -6813,7 +6818,7 @@ describe("masterclass", () => {
 		const only = setup([], [...extras, ...nine, mark]);
 		await only.run();
 		expect(only.starts).toEqual([]);
-		const ten = [stamp(runs(59, 1)[0] as Concert, 10), ...nine];
+		const ten = [stamp(runs(59, 1)[0] as Recorded, 10), ...nine];
 		const t = setup([], [...ten, ...extras, mark], {}, undefined, {
 			reports: {
 				...lessoned(ten),
@@ -7061,7 +7066,7 @@ describe("masterclass", () => {
 	});
 
 	test("counts only settled slices and triages on an issue's tour", async () => {
-		const noise: Concert[] = [
+		const noise: Recorded[] = [
 			...Array.from({ length: 10 }, (_, i) => ({
 				...triageConcert(`x${i}`, 0),
 				tour: `${MILESTONE}.i${i}x`,
