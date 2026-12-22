@@ -111,6 +111,11 @@ export interface Lanes {
 	 * @throws on a patch that does not apply, or an untracked nested repository.
 	 */
 	seed(seed: Seed): Promise<string>;
+	/** Those of `versions` whose lane chain was cut from other files than a fresh lane from `from` now would be. A version not sealed is left out. */
+	outdated(
+		versions: readonly Version[],
+		from: string | Seed,
+	): Promise<Version[]>;
 	/** A new lane holding `v`'s content. Any number of times, from any concert (lane refs, D-27). */
 	fork(v: Version, at: Version): Promise<Lane>;
 	/** `fork` for a node that only reads; the two differ in what a failure calls it. */
@@ -1130,6 +1135,17 @@ export function openLanes(options: LanesOptions): Lanes {
 				return { commit: await commitOn(base, tree, "encore"), ...from };
 			},
 			seed: takeSeed,
+			async outdated(versions, from) {
+				const treeOf = (commit: string) =>
+					value(G("rev-parse", `${commit}^{tree}`));
+				const now = await treeOf(await cutAt(from));
+				const found: Version[] = [];
+				for (const v of versions) {
+					const sealed = await resolve(v).catch(() => undefined);
+					if (sealed && (await treeOf(sealed.base)) !== now) found.push(v);
+				}
+				return found;
+			},
 			fork: forkLane,
 			read: forkLane,
 			async extend(v, at) {

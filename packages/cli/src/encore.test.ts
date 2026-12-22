@@ -76,6 +76,18 @@ const PACK = {
 	return seat("builder")({ label: "build", task: "Fix it", lane: extend(lane), session });
 });
 `,
+	// Each ends in a check that the edit reached its lane: the builder's, or a fresh one.
+	onbuild: `export const onbuild = composition("onbuild", { examples: [{}] }, () => {
+	const built = seat("builder")({ label: "build", task: "Improve it", lane: fresh() });
+	return check(extend(built.out.lane), { run: "grep -q edited a.txt" }, { label: "look" });
+});
+`,
+	afresh: `export const afresh = composition("afresh", { examples: [{}] }, () => {
+	seat("builder")({ label: "build", task: "Improve it", lane: fresh() });
+	check(fresh("HEAD"), { run: "true" }, { label: "based" });
+	return check(fresh(), { run: "grep -q edited a.txt" }, { label: "look" });
+});
+`,
 	looked: `export const looked = composition("looked", { examples: [{}] }, () => check(fresh(), { run: "true" }));
 `,
 };
@@ -158,8 +170,13 @@ async function improving() {
 		script = next;
 		return call(args);
 	};
-	const performed = async (next: Script, name: keyof typeof PACK = "pair") => {
-		const done = await run(["perform", join(w.cwd, `${name}.ts`)], next);
+	const performed = async (
+		next: Script,
+		name: keyof typeof PACK = "pair",
+		...args: string[]
+	) => {
+		const path = join(w.cwd, `${name}.ts`);
+		const done = await run(["perform", path, ...args], next);
 		expect(idOf(done), done.err).not.toBe("");
 		return idOf(done);
 	};
@@ -170,7 +187,16 @@ async function improving() {
 			.split("\n")
 			.filter((l) => /^[+-](?![+-])/.test(l));
 	const last = (node: "build" | "lens") => sent[node]?.at(-1);
+	const edit = (over: Record<string, string>) =>
+		writeFileSync(join(target, "a.txt"), text(over));
+	const nest = () => {
+		const nested = join(target, "nested");
+		Bun.spawnSync(["git", "init", "-q", nested], { env: GIT_ENV });
+		writeFileSync(join(nested, "a"), "a");
+	};
 	return {
+		edit,
+		nest,
 		dataHome: w.env.XDG_DATA_HOME,
 		base,
 		call,
@@ -187,6 +213,97 @@ async function improving() {
 const lines = (over: Record<string, string>) => LINES.map((l) => over[l] ?? l);
 const text = (over: Record<string, string>) => `${lines(over).join("\n")}\n`;
 const short = (commit: string) => commit.slice(0, 8);
+
+describe("a resume after the target's files changed", () => {
+	const SEEDED = [
+		"-c",
+		"target.base=!delete",
+		"-c",
+		"target.seed=working-copy",
+	];
+	const warning = (id: string) => `warning: files changed after build ran
+  build and the steps that use its work still have the old files
+  To use the new files, run it again: maestro resume ${shortOf(id)} --from build
+`;
+	const seeded = async (name: keyof typeof PACK) => {
+		const w = await improving();
+		w.edit({ one: "seeded" });
+		const id = await w.performed({ build: [] }, name, ...SEEDED);
+		return {
+			...w,
+			id,
+			resume: (...args: string[]) => w.call(["resume", id, ...args]),
+		};
+	};
+
+	test("warns of a kept step on the older files at each resume, until --from runs it on the new ones", async () => {
+		const w = await seeded("onbuild");
+		expect((await w.resume()).err).not.toContain("warning:");
+		w.edit({ one: "edited" });
+		// The check works in the kept builder's lane, so the edit does not reach it.
+		for (let i = 0; i < 2; i++) {
+			const again = await w.resume();
+			expect(again.code).toBe(3);
+			expect(again.err).toStartWith(warning(w.id));
+		}
+		const from = await w.resume("--from", "build");
+		expect(from.code).toBe(0);
+		expect(from.err).not.toContain("warning:");
+	});
+
+	test("the edit reaches a step that opens a fresh lane, and a step on its own base is not named", async () => {
+		const w = await seeded("afresh");
+		w.edit({ one: "edited" });
+		const resumed = await w.resume();
+		expect(resumed.code).toBe(0);
+		expect(resumed.err).toStartWith(warning(w.id));
+	});
+
+	test("warns when target.base moved to other files, not when a commit leaves them alone", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "onbuild");
+		w.commit(LINES);
+		expect((await w.call(["resume", id])).err).not.toContain("warning:");
+		w.commit(lines({ one: "edited" }));
+		expect((await w.call(["resume", id])).err).toStartWith(warning(id));
+	});
+
+	test("names each kept step of a loop, as --from takes it", async () => {
+		const w = await improving();
+		const no = { outcome: "rejected", report: { summary: "no" } };
+		const id = await w.performed({ build: [], lens: no }, "rounds");
+		w.commit(lines({ one: "edited" }));
+		expect((await w.call(["resume", id])).err).toStartWith(
+			`warning: files changed after start, tries[0]/build, tries[1]/build ran
+  these and the steps that use their work still have the old files
+  To use the new files, run one again: maestro resume ${shortOf(id)} --from <step>
+`,
+		);
+	});
+
+	test("a seed that cannot be taken stops only a step that opens a fresh lane, with no warning", async () => {
+		const kept = await seeded("onbuild");
+		kept.nest();
+		const stopped = await kept.resume();
+		expect(stopped.code).toBe(3);
+		expect(stopped.err).not.toContain("warning:");
+		const w = await seeded("afresh");
+		w.nest();
+		const failed = await w.resume();
+		expect(failed.code).toBe(1);
+		expect(failed.err).not.toContain("warning:");
+		expect(failed.err).toContain("nested");
+	});
+
+	test("says nothing in an encore that recorded where its lanes start", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] });
+		const no = { outcome: "rejected", report: { summary: "no" } };
+		const encore = idOf(await w.encored(id, [WORDS], { build: [], lens: no }));
+		w.commit(lines({ one: "edited" }));
+		expect((await w.call(["resume", encore])).err).not.toContain("warning:");
+	});
+});
 
 describe("an encore with guidance", () => {
 	test("sends the builder the words alone and the lens its task with them, on the earlier code", async () => {

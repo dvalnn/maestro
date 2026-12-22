@@ -1,6 +1,10 @@
 import type { Composed } from "@maestro/core/config";
 import { type HostSetup, hostSetup } from "@maestro/core/host";
-import type { ConcertRecord, Records } from "@maestro/core/perform";
+import type {
+	ConcertRecord,
+	InstanceRecord,
+	Records,
+} from "@maestro/core/perform";
 import {
 	carriedStart,
 	changeList,
@@ -8,6 +12,7 @@ import {
 	ENCORE,
 	type EncoreSetup,
 	HOST_NAME,
+	outdatedLanes,
 	targetCommit,
 } from "@maestro/host-repo";
 import { messageOf } from "@maestro/ir";
@@ -161,6 +166,22 @@ export function resumedConfig({ deps }: Session, config: Composed): Composed {
 				by: "maestro resume",
 			})
 		: config;
+}
+
+/**
+ * Of the instances a resume of `concert` keeps, the names of those whose lane holds older files than a fresh lane would.
+ * None when that cannot be told: the resume then fails where a lane needs it.
+ */
+export async function onOlderFiles(
+	{ deps, config: { roots } }: Session,
+	{ ir, config }: Pick<Prepared, "ir" | "config">,
+	concert: string,
+	kept: readonly InstanceRecord[],
+): Promise<string[]> {
+	const host = deps.hosts.find((h) => h.name === HOST_NAME);
+	if (!host) return [];
+	const setup = hostSetup(host, config, roots);
+	return outdatedLanes(setup, ir, concert, kept).catch(() => []);
 }
 
 /** The config an encore of `row` performs under, its guidance and starting code kept in it, and a line naming that code. */

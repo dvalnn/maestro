@@ -22,6 +22,15 @@ The rule is:
 | Improve finished work                          | `encore`        | New     | Each agent's session, and the code |
 | Start other work from a result                 | Fork, not built | New     | The results the command names      |
 
+**A step that runs sees the composition and the target as they are now, and a kept step keeps its result:**
+
+- A step that runs reads the composition, its code and its file params as they are now. A fresh lane it opens starts
+  from the target as it is now.
+- A kept step's lane stays as the step left it, also for the steps that run on it. So a fix to the target's files does
+  not reach a check on a kept build. The resume warns, naming the kept steps whose files are older.
+- The config stays as the concert recorded it, with the resume's own `-c` on top. A fresh lane in an encore starts where
+  that encore recorded, unless a `-c` names a target.
+
 Limits of a resume:
 
 - **It does not search for what stopped the concert.** So it can perform nothing and stop at the same step. A hint then

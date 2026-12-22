@@ -17,6 +17,9 @@ concert's recorded config with its own `-c` on top, which the concert keeps, and
 - It builds the composition anew, so an edit to it, its code or a file param reaches each step that runs. A finished
   step keeps its result unless that no longer fits the edited graph. A `warning:` on stderr names the finished steps an
   edit runs again and those it keeps: name a kept one with `--from` to run it as edited.
+- A fix to the target's files reaches only the fresh lanes that the steps it runs open. A kept step's lane stays as it
+  was, also for a check that runs on it. A `warning:` names the kept steps on older files: bring the fix in with
+  `--from <step>`.
 - A file param whose file is gone uses the concert's copy, with a `warning:`. A concert performed from an IR file runs
   its recorded graph.
 

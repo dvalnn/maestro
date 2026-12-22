@@ -145,6 +145,18 @@ warning: composition changed since concert 7f3c2a
   To run a kept step again, name it with --from <step>
 ```
 
+A second warning names each finished step whose fresh lane started from other files than the target's base or seed has
+now:
+
+```text
+warning: files changed after build ran
+  build and the steps that use its work still have the old files
+  To use the new files, run it again: maestro resume 7f3c2a --from build
+```
+
+It compares whole trees, so under `target.sparse` a change outside the sparse set warns too. It says nothing in an
+encore that recorded where its lanes start.
+
 `resume --from <step>` runs a finished step again too, and all that reads from it. The step is an instance as
 `ls <concert>` names it, such as `loop[1]/repair`, or a scope such as `loop[1]`. An unknown one is refused before the
 concert restarts.

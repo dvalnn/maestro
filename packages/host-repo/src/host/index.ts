@@ -83,7 +83,7 @@ export {
 	HOST_NAME,
 	LANE_PORT,
 } from "./config";
-export { carriedStart, cutsFresh, targetCommit } from "./encore";
+export { carriedStart, cutsFresh, outdatedLanes, targetCommit } from "./encore";
 export { REPORT } from "./frame";
 export { changeList } from "./lane-input";
 export { type Probed, probe, probeRequest } from "./probe";

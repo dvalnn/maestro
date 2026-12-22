@@ -1,5 +1,10 @@
 import type { HostInstance, HostSetup } from "@maestro/core/host";
-import { type Ir, isPlainObject, parseExpansion } from "@maestro/ir";
+import {
+	type Ir,
+	indexGraph,
+	isPlainObject,
+	parseExpansion,
+} from "@maestro/ir";
 import { type Carried, type Clash, revisionOf } from "../lane/index";
 import { repoSetup, requireTarget } from "./config";
 import { baseOf, seedOf } from "./lane-input";
@@ -78,15 +83,42 @@ export const heardIn = (
 			),
 	);
 
+// Whether `node` cuts a fresh lane at the target's base or seed.
+function cutsAtTarget(node: Ir["nodes"][number] | undefined): boolean {
+	const config = node && "config" in node ? node.config : undefined;
+	const lane = isPlainObject(config) ? config.lane : undefined;
+	return (
+		isPlainObject(lane) && lane.mode === "fresh" && lane.base === undefined
+	);
+}
+
 /** Whether a node of `ir` cuts a fresh lane at the target's base or seed: the lanes an encore starts elsewhere. */
-export const cutsFresh = ({ nodes }: Ir) =>
-	nodes.some((node) => {
-		const config = "config" in node ? node.config : undefined;
-		const lane = isPlainObject(config) ? config.lane : undefined;
-		return (
-			isPlainObject(lane) && lane.mode === "fresh" && lane.base === undefined
-		);
-	});
+export const cutsFresh = ({ nodes }: Ir) => nodes.some(cutsAtTarget);
+
+/**
+ * The names of `kept`, finished instances of `concert` with the graph `ir`, whose fresh lane was cut from other files than the target's base
+ * or seed has now. None in an encore that recorded where its lanes start.
+ */
+export async function outdatedLanes(
+	setup: HostSetup,
+	ir: Ir,
+	concert: string,
+	kept: readonly { node: string; expansion: string }[],
+): Promise<string[]> {
+	const { nodes, instanceName } = indexGraph(ir);
+	const names = kept
+		.filter((i) => cutsAtTarget(nodes.get(i.node)))
+		.map(instanceName);
+	const repo = repoSetup(setup);
+	if (names.length === 0 || repo.encore?.start) return [];
+	const { lanes } = openTarget(repo.store, requireTarget(repo).repo);
+	const at = (name: string) => `${concert}.${name}`;
+	const outdated = await lanes.outdated(
+		names.map(at),
+		seedOf(repo) ?? baseOf(repo),
+	);
+	return names.filter((name) => outdated.includes(at(name)));
+}
 
 /** The commit such a lane starts at, or `undefined` for a base that names none. */
 export async function targetCommit(

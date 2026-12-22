@@ -278,6 +278,9 @@ too, unless it is the concert's result. So a finished review is not paid for twi
   new step, or a changed loop or list, runs again too.
 - **Any other edit keeps the finished step.** Before it starts, the CLI warns which finished steps an edit runs again,
   and which it keeps.
+- **A fresh lane that a running step opens** starts from the target as it is now, or in an encore from where that encore
+  recorded. A kept step's lane stays as the step left it, also for the steps that run on it. Before it starts, the CLI
+  warns which kept steps started from other files.
 - **A file param whose source is gone** uses the concert's copy, with a warning. It does so only when no other param's
   file has that name.
 - **A concert performed from an IR file** has no composition to build, so it runs its recorded graph.

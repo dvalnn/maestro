@@ -55,6 +55,7 @@ import {
 	type Improvement,
 	improvedConfig,
 	onOf,
+	onOlderFiles,
 	resumedConfig,
 } from "./encore";
 import {
@@ -325,21 +326,20 @@ async function restart(
 	const session = await recordedSession(located, store, row, own);
 	const text = textOf(values, "from");
 	const from = text === undefined ? undefined : stepOf(store, row, text);
-	const prepared = keyedOnStdlib(
+	const built = keyedOnStdlib(
 		await resumable(session, row, values, artifactsOf(session, row.id)),
 	);
+	const prepared = { ...built, config: resumedConfig(session, built.config) };
 	if (from && !holds(prepared.ir, from.node))
 		throw usageError(
 			`the composition no longer has step '${text}'`,
 			"Name a step it still has, or leave --from out",
 		);
 	warnOfEdits(session, store, row, prepared, from);
+	await warnOfOlderFiles(session, store, row, prepared, from);
 	return {
 		session,
-		prepared: {
-			...prepared,
-			config: resumedConfig(session, prepared.config),
-		},
+		prepared,
 		resume: row.id,
 		from,
 		overrides: overriding(row, own),
@@ -381,6 +381,39 @@ function warnOfEdits(
 			values,
 			[`composition changed since concert ${id}`, ...lines].join("\n  "),
 		);
+}
+
+// Names the kept steps whose work an edit to the target does not reach, before any spend.
+async function warnOfOlderFiles(
+	session: Session,
+	store: Records,
+	{ id, ir }: ConcertRecord,
+	prepared: Prepared,
+	from: Step | undefined,
+) {
+	const attempt = { ir, instances: store.instances(id) };
+	const kept = keptOf(prepared.ir, attempt, from);
+	const steps = await onOlderFiles(
+		session,
+		{ ir, config: prepared.config },
+		id,
+		kept,
+	);
+	if (steps.length === 0) return;
+	const label = shortIds(store.ids()).label(id, false);
+	const [step, whose, again] =
+		steps.length === 1
+			? [steps[0], `${steps[0]} and the steps that use its work`, "it again"]
+			: ["<step>", "these and the steps that use their work", "one again"];
+	warn(
+		session.deps,
+		prepared.values,
+		[
+			`files changed after ${steps.join(", ")} ran`,
+			`${whose} still have the old files`,
+			`To use the new files, run ${again}: maestro resume ${label} --from ${step}`,
+		].join("\n  "),
+	);
 }
 
 const holds = (ir: Ir, step: string) =>
