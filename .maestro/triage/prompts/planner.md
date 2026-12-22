@@ -76,7 +76,7 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
 - `figures`: the change's shape, drawn before the decisions are written, by Figures below. Leave it out when nothing
   fits.
 - `consequences`: a short paragraph or a line: what the change makes easier or harder, and its cost.
-- `subject`: the commit subject as `<type>(<scope>): <summary>.`.
+- `subject`: the commit subject as `<type>(<scope>): <summary>`, at most 72 characters, with no trailing period.
 - `decisions` and `excluded`: each item a lead and its points. The lead only titles its points; every fact and reason
   belongs in a point, one fact each, and a reference is a plain last point "In `<module>`". A decision is a choice of
   behaviour, architecture or style the owner rules on, where another option was live, that no figure's note already
