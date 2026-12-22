@@ -1,6 +1,6 @@
 {
 	"name": "@maestro/transcript",
-	"version": "0.7.0-rc.1",
+	"version": "0.7.0",
 	"license": "MIT",
 	"private": true,
 	"type": "module",
