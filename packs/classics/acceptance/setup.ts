@@ -1,27 +1,20 @@
 // Makes a toy target and a maestro workspace for one task in a new setup dir:
 //   bun setup.ts <t1|t2> <setup dir> --harness <harness> --model <model>
 import { cp, mkdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { isTaskName, TASKS, type TaskName } from "./tasks";
 
 /** The exit codes of the acceptance scripts, as diff(1) has them. */
 export const EXIT = { ok: 0, mismatch: 1, trouble: 2 } as const;
 export const BASE = "main";
-export const PROFILES = [
-	"scout",
-	"planner",
-	"builder",
-	"builder-untested",
-	"lens",
-	"deep-lens",
-	"top-lens",
-	"cross-lens",
-	"skeptic",
-	"consolidator",
-	"tester",
-	"agent",
-].map((seat) => `classics/${seat}`);
+const PROFILE_FILES = new Bun.Glob("*/profile.yaml").scanSync(
+	join(import.meta.dir, "../profiles"),
+);
+export const PROFILES = Array.from(
+	PROFILE_FILES,
+	(file) => `classics/${dirname(file)}`,
+).sort();
 
 type Runtime = { harness: string; model: string };
 
