@@ -325,12 +325,13 @@ the pack.
 
 Config can add to a profile's `instructions` from anywhere (see the host-repo README, Profiles).
 
-Each `profile.yaml` sets limits: `builder` 45 minutes and 30M tokens, the lens profiles, `skeptic`, `consolidator` and
-`tester` 20 minutes and 10M tokens, the others none. None sets a `context` policy, so the harness compacts on its own
-terms; set one in config as `profiles.classics/<name>.context`. Lenses run on the `lens` profile's model and skeptics on
-the `skeptic`'s. Pick models of different families, since a skeptic of the lens's family tends to share its blind spots.
-In a tiered review, set each tier's seat to a stronger model than the last, and `cross-lens` to another family than
-`top-lens`. A standards seat runs its tier's profile until `seats.<pack>/tiered_review/<seat>` rebinds it to its own.
+Each `profile.yaml` sets limits: `builder` and `builder-untested` 45 minutes and 30M tokens, the lens profiles,
+`skeptic`, `consolidator` and `tester` 20 minutes and 10M tokens, the others none. None sets a `context` policy, so the
+harness compacts on its own terms; set one in config as `profiles.classics/<name>.context`. Lenses run on the `lens`
+profile's model and skeptics on the `skeptic`'s. Pick models of different families, since a skeptic of the lens's family
+tends to share its blind spots. In a tiered review, set each tier's seat to a stronger model than the last, and
+`cross-lens` to another family than `top-lens`. A standards seat runs its tier's profile until
+`seats.<pack>/tiered_review/<seat>` rebinds it to its own.
 
 ## Recipes
 
