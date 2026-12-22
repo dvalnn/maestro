@@ -288,12 +288,14 @@ resets its tracked files.
   Only instances `maestro ls <concert>` lists count. A concert that is not `ok` is warned of on stderr.
 - `--partial` (with `--node`, else a usage error) takes the work a failed, blocked or cancelled agent kept, not a
   changeset; an instance with none is refused (exit 1).
-- `show` and `apply` exit 1 for a concert with no changeset or an empty one, or a checkout without its base (fetch it
-  first). `apply` exits 1 on uncommitted tracked changes and 3 when a patch leaves conflicts.
+- `show` and `apply` exit 1 for a concert with no changeset or an empty one. They look for the base in the checkout,
+  then in the store of the concert's target. When neither holds it, they exit 1 (fetch it first). `apply` exits 1 on
+  uncommitted tracked changes and 3 when a patch leaves conflicts.
 - A flag the action does not take is a usage error, and so is `--json`.
-- Git runs with the user's own config, and `apply` stages patch by patch with `git apply --index --3way`. Nothing is
-  committed unless `apply --commit` is given, which commits with the changeset's message (exit 1, nothing staged, when
-  it has none); otherwise commit with git or jj to stack the next one.
+- Git runs with the user's own config, and `apply` stages patch by patch with `git apply --index --3way`. A base only
+  the store holds is lent to that merge, and the checkout keeps every object it then needs. Nothing is committed unless
+  `apply --commit` is given, which commits with the changeset's message (exit 1, nothing staged, when it has none);
+  otherwise commit with git or jj to stack the next one.
 
 ### Agent profiles
 

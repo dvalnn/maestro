@@ -1,8 +1,9 @@
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { instanceKey } from "@maestro/core";
 import { ConfigError } from "@maestro/core/config";
+import { hostStore } from "@maestro/core/host";
 import type {
 	ConcertRecord,
 	InstanceRecord,
@@ -11,8 +12,10 @@ import type {
 import {
 	BASE_FILE,
 	CHANGESET_PORT,
+	HOST_NAME,
 	MESSAGE_FILE,
 	patchFiles,
+	targetGitDir,
 } from "@maestro/host-repo";
 import { type Ir, isPlainObject } from "@maestro/ir";
 import {
@@ -53,6 +56,7 @@ import {
 	composeProblem,
 	concertOf,
 	instancesInOrder,
+	type Located,
 	openRecorded,
 	openSession,
 	overridesOf,
@@ -140,12 +144,25 @@ function actionOf(word: string | undefined, values: Values): Action {
 }
 
 // The environment is the user's own, so their git config applies.
-type Checkout = { repo: string; env: Environment };
+type Checkout = {
+	repo: string;
+	env: Environment;
+	/** Git config set for each command, as `<key>=<value>`. */
+	config?: string;
+};
 
 type Ran = { code: number; out: Uint8Array; err: string };
 
-function run({ repo, env }: Checkout, args: readonly string[]): Ran {
-	const p = Bun.spawnSync(["git", "-C", repo, ...args], { env: { ...env } });
+function run(
+	{ repo, env, config }: Checkout,
+	args: readonly string[],
+	stdin?: Uint8Array,
+): Ran {
+	const set = config === undefined ? [] : ["-c", config];
+	const p = Bun.spawnSync(["git", ...set, "-C", repo, ...args], {
+		env: { ...env },
+		stdin,
+	});
 	return {
 		code: p.exitCode,
 		out: p.stdout,
@@ -153,8 +170,12 @@ function run({ repo, env }: Checkout, args: readonly string[]): Ran {
 	};
 }
 
-function output(checkout: Checkout, args: readonly string[]): Uint8Array {
-	const ran = run(checkout, args);
+function output(
+	checkout: Checkout,
+	args: readonly string[],
+	stdin?: Uint8Array,
+): Uint8Array {
+	const ran = run(checkout, args, stdin);
 	if (ran.code !== 0)
 		throw new CliError(
 			`git ${args[0]} failed in ${checkout.repo}: ${ran.err}\nFix what git reports, then run it again`,
@@ -166,8 +187,17 @@ function git(checkout: Checkout, args: readonly string[]): string {
 	return new TextDecoder().decode(output(checkout, args)).trimEnd();
 }
 
+// Git also reads the objects under `dir`, and writes none there. Quoted, its path may hold a `:`.
+function borrowing({ repo, env }: Checkout, dir: string): Checkout {
+	const own = env.GIT_ALTERNATE_OBJECT_DIRECTORIES;
+	const dirs = [JSON.stringify(dir), ...(own ? [own] : [])].join(":");
+	return { repo, env: { ...env, GIT_ALTERNATE_OBJECT_DIRECTORIES: dirs } };
+}
+
 type Picked = {
 	checkout: Checkout;
+	/** The object directory of the target's store, which may hold a base the checkout lacks. */
+	stored?: string;
 	row: ConcertRecord;
 	short: string;
 	instance: string;
@@ -313,6 +343,13 @@ async function recordedCheckout(
 	return { repo, env: deps.env };
 }
 
+function storedObjects({ files }: Located, row: ConcertRecord) {
+	const target = row.facts?.[HOST_NAME]?.target;
+	if (typeof target !== "string") return undefined;
+	const dir = targetGitDir(hostStore(files.root, HOST_NAME), target);
+	return dir && join(dir, "objects");
+}
+
 async function readChangeset(dir: string, short: string) {
 	let base: string;
 	let patches: string[];
@@ -349,17 +386,22 @@ async function picked(stored: StoredRead, prefix: string): Promise<Picked> {
 	return {
 		...(await readChangeset(dir, short)),
 		checkout: await recordedCheckout(stored, row, short),
+		stored: storedObjects(session, row),
 		row,
 		short,
 		instance: instance.name,
 	};
 }
 
-function checked(
-	{ checkout, row, short, instance, base }: Picked,
-	{ session, values }: Stored,
-) {
-	if (run(checkout, ["cat-file", "-e", `${base}^{commit}`]).code !== 0)
+const holds = (checkout: Checkout, base: string) =>
+	run(checkout, ["cat-file", "-e", `${base}^{commit}`]).code === 0;
+
+const lentTo = ({ checkout, stored }: Picked) =>
+	stored === undefined ? checkout : borrowing(checkout, stored);
+
+function checked(p: Picked, { session, values }: Stored) {
+	const { checkout, row, short, instance, base } = p;
+	if (!holds(lentTo(p), base))
 		throw new CliError(
 			`base ${base} is not in ${checkout.repo}\nFetch it first`,
 		);
@@ -378,20 +420,35 @@ const print = (deps: Deps, bytes: Uint8Array) => {
 	if (bytes.length > 0) deps.stdoutBytes(bytes);
 };
 
-// Built in a private index so the checkout stays as it is.
-async function treeOf({ checkout, base, patches }: Picked): Promise<string> {
+// `body` gets a checkout whose index and new objects are scratch, so the user's stays as it is.
+async function reading<T>(p: Picked, body: (p: Picked) => T): Promise<T> {
+	const objects = git(p.checkout, [
+		"rev-parse",
+		"--path-format=absolute",
+		"--git-path",
+		"objects",
+	]);
+	const { repo, env } = borrowing(lentTo(p), objects);
 	const scratch = await mkdtemp(join(tmpdir(), "maestro-changeset-"));
-	const indexed = {
-		...checkout,
-		env: { ...checkout.env, GIT_INDEX_FILE: join(scratch, "index") },
+	const own = {
+		GIT_INDEX_FILE: join(scratch, "index"),
+		GIT_OBJECT_DIRECTORY: join(scratch, "objects"),
 	};
 	try {
-		git(indexed, ["read-tree", base]);
-		for (const patch of patches) git(indexed, ["apply", "--cached", patch]);
-		return git(indexed, ["write-tree"]);
+		await mkdir(own.GIT_OBJECT_DIRECTORY);
+		// A split index keeps its shared part in the checkout's git directory.
+		const config = "core.splitIndex=false";
+		const checkout = { repo, env: { ...env, ...own }, config };
+		return body({ ...p, checkout });
 	} finally {
 		await rm(scratch, { recursive: true, force: true });
 	}
+}
+
+function treeOf({ checkout, base, patches }: Picked): string {
+	git(checkout, ["read-tree", base]);
+	for (const patch of patches) git(checkout, ["apply", "--cached", patch]);
+	return git(checkout, ["write-tree"]);
 }
 
 const diffOf = (p: Picked, tree: string, flags: readonly string[]) =>
@@ -405,8 +462,9 @@ export async function changesOf(
 	if (!session.deps.terminal) return undefined;
 	try {
 		const p = await picked({ session, store, values: {} }, id);
+		const stat = await reading(p, (r) => diffOf(r, treeOf(r), ["--numstat"]));
 		const rows = new TextDecoder()
-			.decode(diffOf(p, await treeOf(p), ["--numstat"]))
+			.decode(stat)
 			.split("\n")
 			.filter(Boolean)
 			.map((row) => row.split("\t"));
@@ -431,12 +489,10 @@ function headOf(p: Picked, subject: string, store: Records, color: boolean) {
 	return `${id} (node ${p.instance}, concert ${status}) on base ${base}`;
 }
 
-async function shown(stored: Stored, prefix: string) {
+function shown(stored: Stored, p: Picked) {
 	const { session, values } = stored;
 	const { deps } = session;
-	const p = await picked(stored, prefix);
-	checked(p, stored);
-	const tree = await treeOf(p);
+	const tree = treeOf(p);
 	const subject = git(p.checkout, ["log", "-1", "--format=%h %s", p.base]);
 	const colors = colorOf(deps, values);
 	deps.stderr(headOf(p, subject, stored.store, colors.err));
@@ -474,6 +530,45 @@ function refused(p: Picked, patch: string, ran: Ran, deps: Deps): never {
 	);
 }
 
+const COMMIT_MODE = "160000";
+
+// The objects the index names, changed from `HEAD` or in conflict. A submodule's commit is never in its superproject.
+function stagedObjects(checkout: Checkout): string[] {
+	const lines = (...args: string[]) =>
+		git(checkout, args)
+			.split("\n")
+			.map((line) => line.split(/\s/));
+	return [
+		...lines("diff", "--cached", "--raw", "--no-abbrev").map(
+			([, mode, , id]) => ({ mode, id }),
+		),
+		...lines("ls-files", "--unmerged").map(([mode, id]) => ({ mode, id })),
+	].flatMap(({ mode, id }) =>
+		id && !/^0+$/.test(id) && mode !== COMMIT_MODE ? [id] : [],
+	);
+}
+
+// Git writes no object it can read from a borrowed directory, so the checkout is given those its index names.
+function keepStaged(checkout: Checkout, borrowed: Checkout) {
+	const ids = new TextEncoder().encode(stagedObjects(borrowed).join("\n"));
+	const pack = output(borrowed, ["pack-objects", "--stdout", "-q"], ids);
+	output(checkout, ["unpack-objects", "-q"], pack);
+}
+
+// A base only the store holds is borrowed for the three-way merge.
+function stage(p: Picked, deps: Deps) {
+	const lent = !holds(p.checkout, p.base);
+	const checkout = lent ? lentTo(p) : p.checkout;
+	try {
+		for (const patch of p.patches) {
+			const ran = run(checkout, ["apply", "--index", "--3way", patch]);
+			if (ran.code !== 0) refused({ ...p, checkout }, patch, ran, deps);
+		}
+	} finally {
+		if (lent) keepStaged(p.checkout, checkout);
+	}
+}
+
 async function applied(stored: Stored, prefix: string) {
 	const { session, values } = stored;
 	const { deps } = session;
@@ -488,10 +583,7 @@ async function applied(stored: Stored, prefix: string) {
 		throw new CliError(
 			`${p.checkout.repo} has uncommitted changes\nCommit or stash them first`,
 		);
-	for (const patch of p.patches) {
-		const ran = run(p.checkout, ["apply", "--index", "--3way", patch]);
-		if (ran.code !== 0) refused(p, patch, ran, deps);
-	}
+	stage(p, deps);
 	const color = colorFlag(deps, values);
 	print(deps, output(p.checkout, ["diff", color, "--cached", "--stat"]));
 	const err = colorOf(deps, values).err;
@@ -547,9 +639,12 @@ async function changesetRun(args: readonly string[], deps: Deps) {
 		return dropped(deps, values);
 	}
 	const prefix = only(rest, "concert", NAME_CONCERT, action);
-	return withLocated(deps, (session, store) => {
+	return withLocated(deps, async (session, store) => {
 		const stored = { session, store, values, json: false };
-		return action === "show" ? shown(stored, prefix) : applied(stored, prefix);
+		if (action === "apply") return applied(stored, prefix);
+		const p = await picked(stored, prefix);
+		checked(p, stored);
+		return reading(p, (r) => shown(stored, r));
 	});
 }
 

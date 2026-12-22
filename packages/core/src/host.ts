@@ -70,6 +70,10 @@ export type HostSetup = {
 	readonly roots: Roots;
 };
 
+/** The directory of the host named `host` under `dataRoot`. */
+export const hostStore = (dataRoot: string, host: string) =>
+	join(dataRoot, HOSTS_DIR, host);
+
 export function hostSetup(
 	host: Host,
 	config: Composed,
@@ -98,7 +102,7 @@ export function hostSetup(
 			),
 			replaced: replaced.filter(owned),
 		},
-		store: join(dataRoot, HOSTS_DIR, host.name),
+		store: hostStore(dataRoot, host.name),
 		roots,
 	};
 }

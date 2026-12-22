@@ -377,8 +377,7 @@ takes no seed.
 
 The host builds a seed commit in its store, on that base, and makes it the lane chain's base. So a changeset and
 `MAESTRO_LANE_BASE` hold only the agents' work. The same content on the same base gives the same commit, and a seed with
-no change gives the base itself. A seeded changeset's base exists only in the store, so `cs show` and `cs apply` refuse
-it.
+no change gives the base itself.
 
 The host takes the seed again as each fresh lane opens, on a resume too. So an edit during a concert reaches its later
 fresh lanes. A node fails when its patch is unreadable or does not apply. It also fails when the working copy holds a
@@ -412,8 +411,8 @@ changeset is a directory: `base`, the target or seed commit the lane chain was c
 that version), then `0001.patch`, `0002.patch` and on, one commit each, subject the lane version that wrote it, and a
 `message` file when made with one. Each patch opens with `git format-patch`'s `From <sha>` line, naming the commit it
 was made from: a target commit for a Commits node's version. An empty changeset holds `base` alone. A changeset made
-with `since` has a base that exists only in maestro's store. So it serves `apply` and attachments inside a concert, not
-`cs show` or `cs apply` against the target.
+with `since`, or from a [seed](#seeds), has a base that exists only in maestro's store. `cs show` and `cs apply` look
+there for a base the checkout lacks.
 
 - `maestro cs` takes the `result` node's changeset, else the last `ok` instance's, or the one a flag picks: another
   instance, or a failed, blocked or cancelled agent's kept work.

@@ -405,6 +405,9 @@ function parse(v: Version): { concert: string; node: string } {
 	return { concert: v.slice(0, i), node: v.slice(i + 1) };
 }
 
+/** The git directory of the store at `root`, which exists once a lane has been cut in it. */
+export const gitDirOf = (root: string) => join(root, "store.git");
+
 /** Allocated (not apparent) bytes of a file tree. Links are not followed. */
 export function bytesOnDisk(p: string): number {
 	const s = lstatSync(p, { throwIfNoEntry: false });
@@ -419,7 +422,7 @@ export function openLanes(options: LanesOptions): Lanes {
 	const target = resolvePath(options.target);
 	const root = resolvePath(options.root);
 	const { sparse } = options;
-	const store = join(root, "store.git");
+	const store = gitDirOf(root);
 	// The host's git names the store, the work tree and the lane's `host` index, never the lane's git directory, which a
 	// sandbox writes. The one exception is `checkedOutLane`, which sets sparse there before any sandbox runs (ADR 0027).
 	const G = (...a: string[]) => [

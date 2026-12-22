@@ -8,10 +8,11 @@ import {
 	renameSync,
 	rmSync,
 	statSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { cp } from "node:fs/promises";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host } from "@maestro/core/host";
@@ -2114,9 +2115,14 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		const w = await edited();
 		const terminal = () => ({ columns: 80, rows: 24 });
 		const env = { ...GIT_ENV, NO_COLOR: "1" };
-		expect((await w.call(["wait", w.id], { terminal, env })).out).toMatch(
-			/\nchanges {4}1 file {2}\+1 \u22121\nDetails: maestro ls \S+ --json$/,
-		);
+		for (const args of [
+			["wait", w.id],
+			["watch", w.id],
+			["perform", join(REPO, "edit.ts")],
+		])
+			expect((await w.call(args, { terminal, env })).out).toMatch(
+				/\nchanges {4}1 file {2}\+1 \u22121\nDetails: maestro ls \S+ --json$/,
+			);
 		expect((await w.call(["wait", w.id], { env })).out).not.toMatch(
 			/^changes /m,
 		);
@@ -2195,20 +2201,147 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(a(w.target)).toContain("<<<<<<<");
 	});
 
-	test("-C works in another checkout, and refuses one without the base", async () => {
+	test("-C works in another checkout, and refuses one whose base neither it nor the store holds", async () => {
 		const w = await edited();
-		const clone = join(await scratch(), "clone");
+		const clone = join(await scratch(), "clone:two");
 		git(w.target, "clone", "-q", w.target, clone);
 		expect(await w.cs("apply", w.id, "-C", clone)).toMatchObject({ code: 0 });
 		expect(git(clone, "diff", "--cached", "--name-only")).toBe("a.txt");
 		expect(git(w.target, "status", "--porcelain")).toBe("");
 
-		const other = await toyTarget();
-		const base = git(w.target, "rev-parse", "HEAD");
+		const other = join(await scratch(), "other");
+		git(w.target, "init", "-q", other);
+		const { out } = await w.cs("show", w.id);
 		expect(await w.cs("show", w.id, "-C", other)).toMatchObject({
-			code: 1,
-			err: `error: base ${base} is not in ${other}\n  Fetch it first`,
+			code: 0,
+			out,
 		});
+
+		const link = join(w.root, "link");
+		symlinkSync(w.target, link);
+		const linked = await w.call([
+			"perform",
+			join(REPO, "edit.ts"),
+			"-c",
+			`target.repo=${link}`,
+		]);
+		expect(await w.cs("show", idOf(linked), "-C", other)).toMatchObject({
+			code: 0,
+			out,
+		});
+
+		const moved = `${w.target}-moved`;
+		renameSync(w.target, moved);
+		expect(await w.cs("show", w.id, "-C", other)).toMatchObject({
+			code: 0,
+			out,
+		});
+		renameSync(moved, w.target);
+
+		renameSync(storeOf(w), join(w.root, "gone"));
+		expect(await w.cs("show", w.id, "-C", clone)).toMatchObject({
+			code: 0,
+			out,
+		});
+		const base = git(w.target, "rev-parse", "HEAD");
+		for (const action of ["show", "apply"])
+			expect(await w.cs(action, w.id, "-C", other)).toMatchObject({
+				code: 1,
+				err: `error: base ${base} is not in ${other}\n  Fetch it first`,
+			});
+		const env = {
+			...GIT_ENV,
+			GIT_ALTERNATE_OBJECT_DIRECTORIES: join(w.target, ".git/objects"),
+		};
+		expect(
+			await w.call(["cs", "show", w.id, "-C", other], { env }),
+		).toMatchObject({ code: 0, out });
+	});
+
+	const storeOf = (w: World) => {
+		const targets = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
+		return join(targets, readdirSync(targets)[0] ?? "", "store.git");
+	};
+
+	// Every file under `.git` with its content: refs, index and objects.
+	const gitFiles = (repo: string) => {
+		const cwd = join(repo, ".git");
+		const files = [...new Bun.Glob("**/*").scanSync({ cwd, dot: true })];
+		return new Map(
+			files.sort().map((f) => [f, readFileSync(join(cwd, f), "base64")]),
+		);
+	};
+
+	const scratchLeft = () =>
+		readdirSync(tmpdir()).filter((f) => f.startsWith("maestro-changeset-"));
+
+	const LINES = Array.from({ length: 20 }, (_, i) => `${i}\n`).join("");
+
+	// The changeset's base is the first check's version, which only the host store holds.
+	const sinceSeed = () => edited("since.ts", LINES);
+
+	test("a changeset whose base only the store holds is shown and counted, and the checkout stays as it was", async () => {
+		const w = await sinceSeed();
+		git(w.target, "config", "core.splitIndex", "true");
+		const before = gitFiles(w.target);
+		const { code, out } = await w.cs("show", w.id);
+		expect(code).toBe(0);
+		expect(out).toContain("-15\n+agent");
+		expect(out).toContain(" seed\n");
+		const terminal = () => ({ columns: 80, rows: 24 });
+		const env = { ...GIT_ENV, NO_COLOR: "1" };
+		expect((await w.call(["wait", w.id], { terminal, env })).out).toMatch(
+			/\nchanges {4}3 files {2}\+3 \u22121\n/,
+		);
+		expect(gitFiles(w.target)).toEqual(before);
+
+		const { absolute } = await artifactPath(w, w.id, "changeset");
+		writeFileSync(join(absolute, "0001.patch"), "no patch\n");
+		expect(await w.cs("show", w.id)).toMatchObject({ code: 1 });
+		expect(scratchLeft()).toEqual([]);
+	});
+
+	test("apply merges a changeset whose base only the store holds, and the checkout then needs no store", async () => {
+		const w = await sinceSeed();
+		// A lane seals no new submodule, but a commit it takes from the target may move one.
+		const { absolute } = await artifactPath(w, w.id, "changeset");
+		const sub = "1".repeat(40);
+		writeFileSync(
+			join(absolute, "0002.patch"),
+			`diff --git a/sub b/sub\nnew file mode 160000\nindex 0000000..${sub}\n--- /dev/null\n+++ b/sub\n@@ -0,0 +1 @@\n+Subproject commit ${sub}\n`,
+		);
+		const refs = git(w.target, "for-each-ref");
+		expect(await w.cs("apply", w.id)).toMatchObject({
+			code: 0,
+			out: expect.stringContaining("a.txt"),
+		});
+		renameSync(storeOf(w), join(w.root, "gone"));
+		expect(a(w.target)).toBe(LINES.replace("15", "agent"));
+		expect(git(w.target, "status", "--porcelain")).toBe(
+			"M  a.txt\nA  link\nA  new.txt\nA  sub",
+		);
+		expect(git(w.target, "diff", "--cached")).toContain("+agent");
+		expect(git(w.target, "for-each-ref")).toBe(refs);
+		expect(existsSync(join(w.target, ".git/FETCH_HEAD"))).toBe(false);
+		git(w.target, "commit", "-q", "-m", "applied");
+		expect(git(w.target, "show", "HEAD:new.txt")).toBe("new");
+		git(w.target, "fsck", "--full", "--strict");
+	});
+
+	test("a conflict on a base only the store holds leaves all three versions in the checkout", async () => {
+		const w = await sinceSeed();
+		writeFileSync(join(w.target, "a.txt"), LINES.replace("15", "head"));
+		git(w.target, "commit", "-q", "-am", "three");
+		expect(await w.cs("apply", w.id)).toMatchObject({
+			code: 3,
+			err: expect.stringContaining("Resolve the conflicts and commit"),
+		});
+		renameSync(storeOf(w), join(w.root, "gone"));
+		expect(a(w.target)).toContain("<<<<<<<");
+		expect(git(w.target, "show", ":1:a.txt")).toContain("seed");
+		expect(git(w.target, "show", ":2:a.txt")).toContain("head");
+		expect(git(w.target, "show", ":3:a.txt")).toContain("agent");
+		git(w.target, "commit", "-q", "-am", "resolved");
 	});
 
 	test("changeset takes the result's changeset, else the last ok one with a warning, and refuses an empty one", async () => {

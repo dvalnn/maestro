@@ -3,6 +3,7 @@ export {
 	bytesOnDisk,
 	type Changeset,
 	DEFAULT_BASE,
+	gitDirOf,
 	type Lane,
 	type Lanes,
 	type LanesOptions,

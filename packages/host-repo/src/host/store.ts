@@ -12,6 +12,7 @@ import { sha256Hex } from "@maestro/core";
 import { isPlainObject } from "@maestro/ir";
 import {
 	bytesOnDisk,
+	gitDirOf,
 	type Lanes,
 	openLanes,
 	type Sparse,
@@ -51,13 +52,25 @@ export type Session = {
 	extras?: string;
 };
 
+const targetRoot = (store: string, target: string) =>
+	join(store, sha256Hex(target).slice(0, TARGET_ID_LENGTH));
+
+/** The git directory of the store `repo` has, or `undefined` while it has none. It opens and creates nothing. */
+export function targetGitDir(store: string, repo: string): string | undefined {
+	const path = resolve(repo);
+	const dir = gitDirOf(
+		targetRoot(store, existsSync(path) ? realpathSync(path) : path),
+	);
+	return existsSync(dir) ? dir : undefined;
+}
+
 export function openTarget(
 	store: string,
 	repo: string,
 	sparse?: Sparse,
 ): TargetStore {
 	const target = realpathSync(resolve(repo));
-	const root = join(store, sha256Hex(target).slice(0, TARGET_ID_LENGTH));
+	const root = targetRoot(store, target);
 	return { target, root, lanes: openLanes({ target, root, sparse }) };
 }
 

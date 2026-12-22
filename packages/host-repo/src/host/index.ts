@@ -82,6 +82,7 @@ export {
 } from "./config";
 export { REPORT } from "./frame";
 export { type Probed, probe, probeRequest } from "./probe";
+export { targetGitDir } from "./store";
 export { extrasFindings } from "./validate";
 export { keepWindow, windowOf } from "./windows";
 

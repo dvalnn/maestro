@@ -28,7 +28,8 @@ lists them; every other flag is in `maestro <verb> --help`.
    To run on work no commit holds, pass `-c target.seed=working-copy` for the checkout's uncommitted work, or
    `-c target.seed.patch=<file>` for a patch on the base. A working copy brings every untracked file git does not
    ignore, so first check `git status` for one an agent must not read. It stands on `HEAD`, so drop a configured base
-   with `-c target.base=!delete`. `maestro cs show` and `cs apply` refuse the changeset of a seeded concert.
+   with `-c target.base=!delete`. The changeset holds only the agents' work, and `maestro cs apply` refuses uncommitted
+   changes, so commit or stash yours first.
 
 4. **Perform detached.** `perform` holds its terminal until the concert settles, and a signal to its process group
    cancels it. `--detach` runs it in a session of its own:
