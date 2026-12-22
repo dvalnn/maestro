@@ -103,8 +103,8 @@ Direct is the same, except **Asked** is the issue's ask. A hand brief with no re
 - Never drop a part nobody measured, nor answer it with evidence that shows something less. Built gives no requirement
   count: the Requirements fold's summary does.
 - **Your call** is a drift the owner must choose on. Examples: a requirement met otherwise than written, a decision
-  taken another way, a path outside Touches. A drift that needs no choice is a line in the fold. Tests and transcripts
-  outside Touches are no drift: the tester picks them.
+  taken another way, a path outside Touches. So is a change a user sees that Asked did not ask for. A drift that needs
+  no choice is a line in the fold. Tests and transcripts outside Touches are no drift: the tester picks them.
 - **Open** merges findings from different lenses that name the same problem into one line. At most six lines, in plain
   words, with a `file:line` only where it helps. Name no lens and no finding id: the tick folds the findings in full
   below the body.
