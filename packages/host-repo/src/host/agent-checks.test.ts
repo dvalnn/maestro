@@ -73,7 +73,8 @@ describe("agent-runnable checks and attachments", () => {
 					timeout: "500ms",
 					hint: "stubborn",
 				},
-				crash: { run: "kill -SEGV $$", hint: "crashes" },
+				// A signal that leaves no core dump on the machine, unlike SIGSEGV.
+				crash: { run: "kill -HUP $$", hint: "crashes" },
 				killed: { run: "exit 137", hint: "is killed" },
 			});
 			const { host } = stubHost((req) =>
