@@ -48,12 +48,14 @@ async function planOf(flags: readonly string[]) {
 
 test.each([
 	{
+		name: "no optional flag",
 		flags: [] as string[],
 		attached: ["guards", "patches", "seen", "spec"] as string[],
 		relayed: ["upheld"] as string[],
 		proved: false,
 	},
 	{
+		name: "every optional flag",
 		flags: [
 			...given("review"),
 			"--brief",
@@ -77,7 +79,7 @@ test.each([
 		proved: true,
 	},
 ])(
-	"with flags $flags, the writer reads $attached and is relayed $relayed, a prover and the door are composed: $proved, and the checks run on the range's base, tolerated, in the lane the writer reads",
+	"with $name, the writer reads $attached and is relayed $relayed, a prover and the door are composed: $proved, and the checks run on the range's base, tolerated, in the lane the writer reads",
 	async ({ flags, attached, relayed, proved }) => {
 		const { nodes, edges } = await planOf(flags);
 		const node = (id: string) => JSON.stringify(nodes.find((n) => n.id === id));
