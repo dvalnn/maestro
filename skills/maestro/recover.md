@@ -59,7 +59,8 @@ under that config, so it cannot prune the concert without it.
 
 `maestro prune --work` takes the same selection and flags, and deletes only the lane working copies that an older
 concert still holds. The concert, its artifacts, sessions and lane versions stay, and `cs show` still prints its
-changeset. It measures each concert afresh and reports what it freed.
+changeset. It measures each concert afresh and reports what it freed. When it cannot measure all of a pruned concert,
+the freed size is unknown and `--json` has no `freed`.
 
 Give one task's concerts a tour at perform time, so `ls --tour <slug>` finds them (and tours under it, `epic` matching
 `epic.story`) and `prune --tour <slug> --yes` clears them. `maestro tour set <slug> <id>...` and

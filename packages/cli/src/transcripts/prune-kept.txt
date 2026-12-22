@@ -27,3 +27,9 @@ pruned 0, freed 0 B
 concert 01a154df-b99f-77ae-8ba2-a2e1655d6527 kept: host 'fake' could not drop it: cannot drop
 Check x, then retry
 Fix that, then prune it again
+
+## maestro prune --work, a host cannot measure the concert before or after the drop
+───────────────────────────────────────────────────────────────────────────────┐
+warning: host 'fake' cannot measure concert 01a154df-b99f-77ae-8ba2-a2e1655d6527: usage unavailable
+warning: host 'fake' cannot measure concert 01a154df-b99f-77ae-8ba2-a2e1655d6527: usage unavailable
+pruned 1, freed size unknown

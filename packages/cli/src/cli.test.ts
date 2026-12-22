@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readdir } from "node:fs/promises";
+import { chmod, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host, HostSetup } from "@maestro/core/host";
@@ -3011,6 +3011,9 @@ describe("usage errors", () => {
 			),
 		);
 		const config = await w.call(["config", "demo.greet", "--json"], { hosts });
+		const unmeasurable = hostOf(ECHO, {
+			usage: () => Promise.reject(new Error("usage unavailable")),
+		});
 		await transcript(new URL("./transcripts/json.txt", import.meta.url), [
 			await shape("compose demo.greet --name x", "compose", ...GREET),
 			await shape(
@@ -3044,6 +3047,24 @@ describe("usage errors", () => {
 				name: "the config keys of maestro config demo.greet --json",
 				columns: 100,
 				shown: Object.keys(configValues(config)).join("\n"),
+			},
+			await shape(
+				"prune --work <concert> --yes",
+				"prune",
+				"--work",
+				id,
+				"--yes",
+			),
+			{
+				name: "the shape of maestro prune --work <concert> --yes --json of a concert that cannot be measured whole",
+				columns: 100,
+				shown: shapeOf(
+					json(
+						await w.call(["prune", "--work", id, "--yes", "--json"], {
+							hosts: [unmeasurable],
+						}),
+					),
+				).join("\n"),
 			},
 		]);
 	});
@@ -4906,6 +4927,34 @@ export const differingReasons = composition(
 		expect(row.diskUse).toBeGreaterThanOrEqual(2048);
 	});
 
+	test.skipIf(process.getuid?.() === 0)(
+		"ls has no disk size when a settling concert's directory cannot be read",
+		async () => {
+			const w = await world();
+			let blockedDir: string | undefined;
+			const host = hostOf(ECHO, {
+				usage: () => 2048,
+				dropWork: async (id: string) => {
+					blockedDir = join(w.env.XDG_DATA_HOME, "maestro/concerts", id);
+					await chmod(blockedDir, 0o000);
+				},
+			});
+			try {
+				const performed = await w.call(["perform", ...GREET], {
+					hosts: [host],
+				});
+				expect(performed.code).toBe(0);
+				const listed = await w.call(["ls", "--json"]);
+				expect(listed.code).toBe(0);
+				const [row] = json(listed);
+				expect(row).toMatchObject({ id: idOf(performed), status: "ok" });
+				expect(row.diskUse).toBeUndefined();
+			} finally {
+				if (blockedDir !== undefined) await chmod(blockedDir, 0o700);
+			}
+		},
+	);
+
 	test("a host that cannot measure a concert leaves ls and prune working, and prune says why", async () => {
 		const w = await world();
 		const host = hostOf(ECHO, {
@@ -5771,6 +5820,160 @@ describe("prune", () => {
 		expect(await ids(w)).toEqual([id]);
 	});
 
+	test.each(["before", "after"])(
+		"prune --work reports both concerts pruned without a freed total when a host cannot measure %s the drop",
+		async (phase) => {
+			const w = await world();
+			const perform = async () =>
+				idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
+			const whole = await perform();
+			const incomplete = await perform();
+			const bytes = new Map([
+				[whole, 2048],
+				[incomplete, 4096],
+			]);
+			const host = hostOf(ECHO, {
+				usage: (id: string) => {
+					const held = bytes.get(id) ?? 0;
+					if (id === incomplete && held === (phase === "before" ? 4096 : 0))
+						throw new Error("usage unavailable");
+					return held;
+				},
+				dropWork: (id: string) => {
+					bytes.delete(id);
+				},
+			});
+			const result = await w.call(
+				["prune", "--work", whole, incomplete, "--yes", "--json"],
+				{ hosts: [host] },
+			);
+			expect(result).toMatchObject({ code: 0, err: "" });
+			const report = json(result);
+			expect([...report.pruned].sort()).toEqual([whole, incomplete].sort());
+			expect(report.failures).toEqual([]);
+			expect(report).not.toHaveProperty("freed");
+		},
+	);
+
+	test.skipIf(process.getuid?.() === 0).each([
+		["concert directory", "", 0o000],
+		["directory inside a concert's directory", "artifacts/sub", 0o000],
+		["file inside a concert's directory", "artifacts", 0o400],
+	])(
+		"an unreadable %s hides the freed total and prune warns with the concert and error",
+		async (_what, blocked, mode) => {
+			const w = await world();
+			const host = hostOf();
+			const deps = { hosts: [host] };
+			const id = idOf(await w.call(["perform", ...GREET], deps));
+			const dir = join(w.env.XDG_DATA_HOME, "maestro/concerts", id, blocked);
+			await Bun.write(join(dir, "a.txt"), "1234567");
+			const args = ["prune", "--work", id, "--yes"];
+			await chmod(dir, mode);
+			try {
+				const text = await w.call(args, deps);
+				const result = await w.call([...args, "--json"], deps);
+				expect(result).toMatchObject({ code: 0, err: "" });
+				const report = json(result);
+				expect(report.pruned).toEqual([id]);
+				expect(
+					text.err.toLowerCase().includes(id) || text.err.includes(shortOf(id)),
+				).toBe(true);
+				expect(text.err).toMatch(/\b(?:EACCES|permission denied)\b/i);
+				expect(report).not.toHaveProperty("freed");
+			} finally {
+				await chmod(dir, 0o700);
+			}
+		},
+	);
+
+	test("prune --work reports every concert when another prune removes one after selection", async () => {
+		const w = await world();
+		const bytes = new Map<string, number>();
+		const host = hostOf(ECHO, {
+			usage: (id: string) => bytes.get(id) ?? 0,
+			dropWork: (id: string) => void bytes.delete(id),
+			release: (id: string) => void bytes.delete(id),
+		});
+		const hosts = [host];
+		const perform = async () =>
+			idOf(await w.call(["perform", ...GREET], { hosts }));
+		const [first, removed, last] = [
+			await perform(),
+			await perform(),
+			await perform(),
+		];
+		for (const id of [first, removed, last]) bytes.set(id, 1024);
+		const result = await w.call(
+			["prune", "--work", first, removed, last, "--json"],
+			{
+				hosts,
+				confirm: async () => {
+					const other = await w.call(["prune", removed, "--yes"], { hosts });
+					expect(other.code).toBe(0);
+					return true;
+				},
+			},
+		);
+		expect(result.code).toBe(0);
+		expect(json(result)).toEqual({
+			pruned: [first, removed, last],
+			freed: 3072,
+			failures: [],
+		});
+		expect(await ids(w)).toEqual([last, first]);
+	});
+
+	test("prune --work keeps work for a concert that resumes after selection and reports only what the others freed", async () => {
+		const w = await world();
+		const perform = async () =>
+			idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
+		const kept = await perform();
+		const whole = await perform();
+		const missing = await perform();
+		await rm(join(w.env.XDG_DATA_HOME, "maestro/concerts", missing), {
+			recursive: true,
+		});
+		const bytes = new Map([
+			[kept, 4096],
+			[whole, 2048],
+			[missing, 1024],
+		]);
+		const host = hostOf(ECHO, {
+			usage: (id: string) => {
+				if (id === kept) throw new Error("usage unavailable");
+				return bytes.get(id) ?? 0;
+			},
+			dropWork: (id: string) => {
+				bytes.set(id, 512);
+			},
+		});
+		const result = await w.call(
+			["prune", "--work", kept, whole, missing, "--json"],
+			{
+				hosts: [host],
+				confirm: async () => {
+					const db = new Database(
+						join(w.env.XDG_DATA_HOME, "maestro/record.db"),
+					);
+					db.run("UPDATE concerts SET status = 'running' WHERE id = ?", [kept]);
+					db.close();
+					return true;
+				},
+			},
+		);
+		expect(result.code).toBe(1);
+		const report = json(result);
+		expect(report.freed).toBe(2048);
+		expect(report.failures).toHaveLength(1);
+		const [failure] = report.failures;
+		expect(failure.id).toBe(kept);
+		expect(failure.reason).toEqual(expect.any(String));
+		expect(failure.reason.trim()).not.toBe("");
+		expect([...report.pruned].sort()).toEqual([whole, missing].sort());
+		expect(bytes.get(kept)).toBe(4096);
+	});
+
 	test("prune --work keeps a concert a host cannot drop, or whose snapshot is gone, and exits 1", async () => {
 		const w = await world();
 		const host = hostOf(ECHO, {
@@ -5850,6 +6053,12 @@ describe("prune", () => {
 				},
 			});
 			expect(dropped.code).toBe(1);
+			const unmeasurable = hostOf(ECHO, {
+				usage: () => Promise.reject(new Error("usage unavailable")),
+			});
+			const unknown = await w.call(["prune", "--work", keptId, "--yes"], {
+				hosts: [unmeasurable],
+			});
 			await transcript(
 				new URL("./transcripts/prune-kept.txt", import.meta.url),
 				[
@@ -5877,6 +6086,11 @@ describe("prune", () => {
 						name: "maestro prune --work, its question and a host that cannot drop the concert",
 						columns: 80,
 						shown: [...asked, dropped.err].join("\n"),
+					},
+					{
+						name: "maestro prune --work, a host cannot measure the concert before or after the drop",
+						columns: 80,
+						shown: unknown.err,
 					},
 				],
 			);

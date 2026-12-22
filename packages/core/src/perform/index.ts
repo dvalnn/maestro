@@ -4,6 +4,7 @@ export {
 	diskUseOf,
 	type Staged,
 	stagedRef,
+	type Unmeasured,
 } from "./artifacts";
 export { type Concert, type PerformOptions, perform } from "./perform";
 export {

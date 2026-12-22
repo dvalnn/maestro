@@ -4,6 +4,7 @@ import {
 	lstat,
 	mkdir,
 	mkdtemp,
+	readdir,
 	readFile,
 	readlink,
 	realpath,
@@ -34,25 +35,37 @@ export const concertDirs = (root: string, concert: string): ConcertDirs => ({
 	scratch: join(root, concert, "scratch"),
 });
 
-async function sizeOf(dir: string): Promise<number> {
-	const entries = await walk(dir).catch(() => []);
-	const sizes = await Promise.all(
-		entries
-			.filter((e) => e.isFile())
-			.map((e) =>
-				lstat(join(e.parentPath, e.name)).then(
-					(file) => file.size,
-					() => 0,
-				),
-			),
-	);
-	return sizes.reduce((sum, size) => sum + size, 0);
+// `unread` gets each error of a path that exists but cannot be read; what is gone holds nothing.
+async function sizeOf(
+	dir: string,
+	unread: (error: unknown) => void,
+): Promise<number> {
+	const skipped = (error: NodeJS.ErrnoException) => {
+		if (error.code !== "ENOENT") unread(error);
+		return 0;
+	};
+	const entrySize = async (entry: Dirent) => {
+		const path = join(dir, entry.name);
+		if (entry.isDirectory()) return sizeOf(path, unread);
+		if (!entry.isFile()) return 0;
+		return lstat(path).then((file) => file.size, skipped);
+	};
+	const entries = readdir(dir, { withFileTypes: true });
+	return entries
+		.then((found) => Promise.all(found.map(entrySize)))
+		.then(total, skipped);
 }
 
-export type DiskUse = {
-	bytes: number;
-	failures: { host: string; error: unknown }[];
-};
+const total = (sizes: readonly number[]) =>
+	sizes.reduce((sum, size) => sum + size, 0);
+
+/** A part of a concert that could not be measured: a path in its own directory, or a host's share. */
+export type Unmeasured =
+	| { part: "directory"; error: unknown }
+	| { part: "host"; host: string; error: unknown };
+
+/** `bytes` leaves out what `failures` names, so it is the concert's whole size only when there are none. */
+export type DiskUse = { bytes: number; failures: Unmeasured[] };
 
 export async function diskUseOf(
 	root: string,
@@ -60,20 +73,22 @@ export async function diskUseOf(
 	hosts: readonly Host[],
 	setup: (host: Host) => HostSetup,
 ): Promise<DiskUse> {
-	const failures: DiskUse["failures"] = [];
+	const failures: Unmeasured[] = [];
 	const usage = async (host: Host) => {
 		try {
 			return (await host.resources?.usage(concert, setup(host))) ?? 0;
 		} catch (error) {
-			failures.push({ host: host.name, error });
+			failures.push({ part: "host", host: host.name, error });
 			return 0;
 		}
 	};
 	const held = await Promise.all([
-		sizeOf(join(root, concert)),
+		sizeOf(join(root, concert), (error) =>
+			failures.push({ part: "directory", error }),
+		),
 		...hosts.map(usage),
 	]);
-	return { bytes: held.reduce((sum, bytes) => sum + bytes, 0), failures };
+	return { bytes: total(held), failures };
 }
 
 export async function makeDirs(dirs: ConcertDirs): Promise<void> {

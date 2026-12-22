@@ -221,3 +221,14 @@ limits
 packs
 demo.greet
 demo.greet.name
+
+## the shape of maestro prune --work <concert> --yes --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+failures: []
+freed: number
+pruned[]: string
+
+## the shape of maestro prune --work <concert> --yes --json of a concert that cannot be measured whole
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+failures: []
+pruned[]: string

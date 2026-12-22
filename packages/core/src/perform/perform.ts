@@ -343,8 +343,8 @@ async function dropWork(options: Opened, concert: string) {
 		}
 }
 
-// The concert it encores is measured again, as this one continued its sessions. One a host cannot measure, or that is
-// gone, keeps none, so `prune` measures it instead.
+// The concert it encores is measured again, as this one continued its sessions. A size that is not whole is not
+// recorded, so `prune` measures a concert that has none.
 async function keepDiskUse(
 	options: Opened,
 	concerts: readonly (string | undefined)[],
