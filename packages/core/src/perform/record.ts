@@ -15,9 +15,8 @@ import type { HostNodeResult, Metrics } from "../host";
 import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
 
-/** The `user_version` of a file SQLite just created. */
+// The `user_version` of a file SQLite just created.
 const NEW_STORE_VERSION = 0;
-/** The oldest schema version an upgrade starts from. */
 const OLDEST_UPGRADABLE_VERSION = 4;
 const APPROVALS_TABLE = `CREATE TABLE approvals (
 	concert TEXT NOT NULL,
@@ -33,9 +32,7 @@ const APPROVALS_TABLE = `CREATE TABLE approvals (
 	PRIMARY KEY (concert, node, expansion),
 	CHECK ((ruling IS 'rejected') = (reason IS NOT NULL) AND (ruling IS NULL) = (ruled_at IS NULL))
 ) STRICT`;
-/**
- * `UPGRADE_STEPS[i]` upgrades a record store from version `OLDEST_UPGRADABLE_VERSION + i` to the next. A step only adds.
- */
+// `UPGRADE_STEPS[i]` upgrades a record store from version `OLDEST_UPGRADABLE_VERSION + i` to the next. A step only adds.
 const UPGRADE_STEPS = [
 	"ALTER TABLE instances ADD COLUMN inputs TEXT",
 	`ALTER TABLE concerts ADD COLUMN params TEXT; ALTER TABLE concerts ADD COLUMN encore_of TEXT;
@@ -46,17 +43,13 @@ const UPGRADE_STEPS = [
 	"ALTER TABLE concerts ADD COLUMN facts TEXT",
 	APPROVALS_TABLE,
 ];
-/** The version of the schema below, kept in SQLite's `user_version`. */
 const SCHEMA_VERSION = OLDEST_UPGRADABLE_VERSION + UPGRADE_STEPS.length;
-/** How long a write waits for another connection's lock before it fails, in milliseconds. */
 const BUSY_TIMEOUT_MS = 5000;
-/** How long opening retries switching a new file to WAL mode while another connection holds it, in milliseconds. */
+// How long opening retries switching a new file to WAL mode while another connection holds it.
 const WAL_RETRY_MS = 5000;
-/** The pause between those retries, in milliseconds. */
 const WAL_RETRY_PAUSE_MS = 10;
-/** SQLite's `LIMIT` for no limit. */
+// SQLite's `LIMIT` for no limit.
 const NO_LIMIT = -1;
-/** The tables with a row per concert, keyed by `concert`. */
 const CONCERT_TABLES = [
 	"instances",
 	"metrics",
@@ -65,11 +58,9 @@ const CONCERT_TABLES = [
 	"events",
 	"approvals",
 ];
-/** How often `wait` reads a concert's status, in milliseconds. */
 const WAIT_POLL_MS = 50;
 /** The reason a reader settles a concert, and its running instances, with when the process performing it is gone. */
 export const PROCESS_EXITED = "process exited";
-/** The reason `finish` settles an instance still running with. */
 export const CONCERT_FINISHED = "the concert finished before it settled";
 
 // Timestamps are epoch milliseconds, and `expansion` is '' outside groups. `ir`, `outputs`, `inputs`, `enrichment`,
@@ -168,25 +159,19 @@ CREATE INDEX events_by_concert ON events (concert, seq);
 ${APPROVALS_TABLE};
 `;
 
-/** One segment of a tour slug: lower-case letters and digits in words joined by single hyphens. */
 export const TOUR_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
-/** The most characters a tour slug has in all. */
 export const TOUR_MAX_LENGTH = 64;
 const TOUR = new RegExp(`^${TOUR_SEGMENT}(?:\\.${TOUR_SEGMENT})*$`);
 
-/** Whether `text` is a tour slug: one or more dot-separated {@link TOUR_SEGMENT}s, at most {@link TOUR_MAX_LENGTH} characters in all. */
 export function isTourSlug(text: string): boolean {
 	return TOUR.test(text) && text.length <= TOUR_MAX_LENGTH;
 }
 
-/** A concert is `running` until it settles with its result's outcome. */
 export type ConcertStatus = "running" | Exclude<Outcome, "skipped">;
 
 /**
- * What a concert row keeps beside its IR. `moduleDir` is the directory its worker references' modules are found in,
- * and `file` the composition file in it that the IR was built from, when it was built from a bare file. `presets` and
- * `config` are each preset name and each config override, as given and in order, it was performed with, and `params`
- * its root composition's params as given, by name.
+ * What a concert row keeps beside its IR: `moduleDir` holds its worker modules, `file` the composition file a bare-file
+ * IR was built from, `presets` and `config` what it was performed with, in order, and `params` its root params by name.
  */
 export type ConcertOrigin = {
 	workspace: string;
@@ -202,9 +187,8 @@ export type ConcertOrigin = {
 /** Timestamps are milliseconds since the Unix epoch. `pid` is the process performing the concert. */
 export type ConcertRecord = ConcertOrigin & {
 	id: string;
-	/** The concert this one is an encore of. */
 	encoreOf?: string;
-	/** The ceiling of its latest attempt, left out when it had none. */
+	/** Of its latest attempt. */
 	limits?: ConcertLimits;
 	composition: string;
 	pack: string;
@@ -213,11 +197,11 @@ export type ConcertRecord = ConcertOrigin & {
 	status: ConcertStatus;
 	startedAt: number;
 	settledAt?: number;
-	/** The bytes it holds on disk, as last measured, left out when it was never measured. */
+	/** In bytes, as last measured. */
 	diskUse?: number;
 	/** Why it settled other than ok, left out until it settles and when it settled ok. */
 	reason?: string;
-	/** The node whose result settled it, left out where it has none. */
+	/** Left out where the concert has no result node. */
 	resultNode?: string;
 	/**
 	 * The config it was performed under, left out in a row recorded before snapshots were kept, and `unreadable` where
@@ -228,10 +212,7 @@ export type ConcertRecord = ConcertOrigin & {
 	facts?: Record<string, Facts>;
 };
 
-/**
- * A concert's config snapshot (ADR 0019): the text of each config layer it was composed from and how it was read, lowest
- * first, and the directory of the workspace it was performed in, absent outside one.
- */
+/** Layers lowest first (ADR 0019). */
 export type ConfigSnapshot = {
 	workspace?: string;
 	layers: readonly ParsedLayer[];
@@ -250,14 +231,9 @@ export type ConcertFilter = {
 	limit?: number;
 };
 
-/** Decides whether the process `pid`, which a concert's row names, is still performing it. */
 export type Alive = (pid: number) => boolean;
 
-/**
- * A concert's result (architecture 7): the returned node when it is `ok`, else the root cause of its outcome, where
- * a cause skipped by its own guard counts as rejected. A concert that failed before any node ran, was cancelled, or
- * whose process exited has no node. A rejected result carries its root cause's rejection outputs, when it has any.
- */
+/** A concert that failed before any node ran, was cancelled, or whose process exited has no node. A rejected result carries its root cause's rejection outputs, when it has any. */
 export type ConcertResult =
 	| (NodeInstance & { outcome: "ok"; outputs: Outputs })
 	| (Partial<NodeInstance> & {
@@ -266,16 +242,11 @@ export type ConcertResult =
 			outputs?: Outputs;
 	  });
 
-/**
- * An instance without `startedAt` never started. `key` is the resume key of an `ok` instance. `stale` marks a record
- * left by an earlier attempt, which the current one has neither reused nor replaced. `artifacts` are the files it
- * wrote, as moved into the area.
- */
+/** An instance without `startedAt` never started. `stale` marks a record left by an earlier attempt, which the current one has neither reused nor replaced. */
 export type InstanceRecord = NodeInstance & {
 	status: "running" | Outcome;
 	reason?: string;
 	outputs?: Outputs;
-	/** The values a leaf was fed on its wired ports, left out when not recorded. */
 	inputs?: Inputs;
 	enrichment?: Enrichment;
 	key?: string;
@@ -286,7 +257,6 @@ export type InstanceRecord = NodeInstance & {
 	artifacts: ArtifactRef[];
 };
 
-/** How an instance settled, with what the record keeps beside its outcome. */
 export type Settling = (
 	| HostNodeResult
 	| (Omit<HostNodeResult, "outcome" | "reason"> & {
@@ -295,25 +265,20 @@ export type Settling = (
 	  })
 ) & {
 	artifacts?: readonly ArtifactRef[];
-	/** The resume key, kept for an `ok` instance. */
 	key?: string;
 };
 
-/** An instance's node and enrichment, by concert. */
 export type EnrichedInstance = {
 	concert: string;
 	node: string;
 	enrichment: Enrichment;
 };
 
-/** An operator's answer to an approval (ADR 0021): `ok`, or `rejected` with a non-empty reason. */
+/** `rejected` carries a non-empty reason (ADR 0021). */
 export type Ruling =
 	{ outcome: "ok" } | { outcome: "rejected"; reason: string };
 
-/**
- * An approval request no ruling has answered, of an instance held `running`: the resume key it was made under, its
- * prompt, and every input value it rules on, literals included. `askedAt` is epoch milliseconds.
- */
+/** `askedAt` is epoch milliseconds. */
 export type ApprovalRequest = NodeInstance & {
 	concert: string;
 	key: string;
@@ -322,42 +287,30 @@ export type ApprovalRequest = NodeInstance & {
 	askedAt: number;
 };
 
-/** The record outside a concert's attempt: its reads, and the operator's bookkeeping (tour, remove, rulings). */
 export interface Records {
-	/** The concert, or `undefined` for an id the record does not hold. */
 	find(concert: string): ConcertRecord | undefined;
 	/** The id of every concert in the record, oldest first. */
 	ids(): string[];
 	/** Concerts matching every field of `filter`, newest first. */
 	concerts(filter?: ConcertFilter): ConcertRecord[];
-	/** Puts the concert on `tour`, or takes it off with `undefined`. */
 	setTour(concert: string, tour: string | undefined): void;
-	/** Keeps `bytes` as the disk the concert holds. */
 	setDiskUse(concert: string, bytes: number): void;
-	/**
-	 * Deletes the concert's rows: the concert, its instances, metrics, artifact references, events and approval
-	 * requests.
-	 * @throws Error when the concert is running.
-	 */
+	/** @throws Error when the concert is running. */
 	remove(concert: string): void;
 	/** A concert's node instances, in the order they started or settled without starting, read as one snapshot. */
 	instances(concert: string): InstanceRecord[];
-	/** The node and enrichment of each current instance of `concerts` that has an enrichment, read in one query. */
 	enrichments(concerts: readonly string[]): EnrichedInstance[];
-	/** The concert's result, `undefined` while it is running. */
 	result(concert: string): ConcertResult | undefined;
-	/** The concert's events after the cursor `after`, oldest first. */
+	/** Oldest first. */
 	events(concert: string, after?: number): ConcertEvent[];
 	/** The concert's metrics, each name summed over its instances and over the attempts a resume replaced (CORE-19). */
 	metrics(concert: string): Metrics;
 	/** The open approval requests of every concert, or of `concert` alone, oldest first. */
 	openApprovals(concert?: string): ApprovalRequest[];
 	/**
-	 * Rules on `request`, the open approval request of its instance made under its resume key `key` (ADR 0021). The
-	 * first ruling wins.
-	 * @throws Unrulable when the concert or the instance has settled, the request was ruled already or replaced under
-	 * another key, or the concert holds no such request.
-	 * @throws Error when the record holds no such concert, or a `rejected` ruling has an empty reason.
+	 * Rules on `request`, the open approval request of its instance under resume key `key` (ADR 0021). The first ruling
+	 * wins.
+	 * @throws Unrulable when the concert or instance has settled, or no such request is open.
 	 */
 	rule(
 		request: Pick<ApprovalRequest, "concert" | "node" | "expansion" | "key">,
@@ -375,14 +328,13 @@ export interface Records {
 	close(): void;
 }
 
-/** The writes of the process performing a concert. Every write throws on an unknown concert id. */
+/** Every write throws on an unknown concert id. */
 export interface RecordWriter {
 	/**
-	 * Records a new concert as `running`, performed by this process. `workspace` and `moduleDir` default to ''.
-	 * `fingerprint` is a digest of what it is performed from, which an encore of it must not repeat.
-	 * @throws Unencorable when a concert in the encore chain of `encoreOf` is running, the chain being the root reached
-	 * by following `encoreOf` and every concert that reaches it, or when `encoreOf` was recorded with `fingerprint`.
-	 * @throws Error when `encoreOf` names no concert.
+	 * Records a new concert as `running`, performed by this process. `fingerprint` digests what it is performed from; an
+	 * encore must not repeat it.
+	 * @throws Unencorable when the chain is running, or `encoreOf` has `fingerprint`.
+	 * @throws Error for an unknown `encoreOf`.
 	 */
 	begin(
 		concert: { id: string; ir: Ir; startedAt: number } & Partial<
@@ -396,12 +348,10 @@ export interface RecordWriter {
 		>,
 	): void;
 	/**
-	 * Restarts a concert that failed or was rejected as `running`, performed by this process, with `ir` as its stored IR
-	 * and `limits` as its ceiling. Its facts are cleared, until `setFacts`
-	 * keeps the attempt's own. Its instance records and events stay. `reuse`, `start` and `settle` take over each
-	 * instance record from before.
-	 * @returns the concert, and its instance records from before.
-	 * @throws Unresumable when the concert is running, as its process is alive, or settled `ok`.
+	 * Restarts a failed or rejected concert as `running`, performed by this process, with `ir` and `limits`. Its facts are
+	 * cleared until `setFacts`; its records stay.
+	 * @returns the concert and its earlier instance records.
+	 * @throws Unresumable when running or `ok`.
 	 */
 	resume(concert: { id: string; ir: Ir; limits?: ConcertLimits }): {
 		concert: ConcertRecord;
@@ -409,7 +359,7 @@ export interface RecordWriter {
 	};
 	/**
 	 * Records that `instance` started, with its `running` event. A record from before a resume is replaced, its events
-	 * kept. `inputs` are a leaf's wired inputs, kept as given.
+	 * kept.
 	 * @throws Error when the concert has settled or the instance has a record.
 	 */
 	start(
@@ -435,8 +385,8 @@ export interface RecordWriter {
 		at: number,
 	): void;
 	/**
-	 * Records the approval request of `instance` under its resume key `key`, with its `awaiting` event. `inputs` are all
-	 * its input values, literals included. `start` drops a request from before a resume with the instance's record.
+	 * Records the approval request of `instance` under resume key `key`, with its `awaiting` event. `inputs` include
+	 * literals. `start` drops a request from before a resume.
 	 * @throws Error when the instance is not running or already has a request.
 	 */
 	ask(
@@ -445,28 +395,18 @@ export interface RecordWriter {
 		request: { key: string; prompt: string; inputs: Inputs },
 		at: number,
 	): void;
-	/** The ruling on the approval request of `instance`, `undefined` until one lands. */
 	ruling(concert: string, instance: NodeInstance): Ruling | undefined;
-	/**
-	 * Appends a progress or log event of `instance`.
-	 * @throws Error when the instance is not running.
-	 */
+	/** @throws Error when the instance is not running. */
 	note(
 		concert: string,
 		instance: NodeInstance,
 		body: Extract<EventBody, { type: "progress" | "log" }>,
 		at: number,
 	): void;
-	/**
-	 * Records the concert's result, which settles it with the result's outcome. An instance still running settles
-	 * `failed` with `CONCERT_FINISHED`.
-	 */
+	/** An instance still running settles `failed` with `CONCERT_FINISHED`. */
 	finish(concert: string, result: ConcertResult, at: number): void;
-	/** Keeps `bytes` as the disk the concert holds, as `Records.setDiskUse` does. */
 	setDiskUse(concert: string, bytes: number): void;
-	/** Keeps `facts` as those the concert's resumed attempt is performed under. */
 	setFacts(concert: string, facts: Record<string, Facts>): void;
-	/** The concert's metrics, as `Records.metrics` sums them. */
 	metrics(concert: string): Metrics;
 	close(): void;
 }
@@ -523,13 +463,11 @@ type ApprovalRow = NodeInstance & {
 	inputs: string;
 };
 
-/** What a ruling names: an approval request by its concert, instance and resume key. */
 type Requested = Pick<
 	ApprovalRequest,
 	"concert" | "node" | "expansion" | "key"
 >;
 
-/** An approval row's key and ruling, with its instance's status. */
 type Held = {
 	key: string;
 	ruling: Ruling["outcome"] | null;
@@ -570,9 +508,8 @@ function openDatabase(path: string): Database {
 }
 
 /**
- * Opens the record at `path` for reading, creating it with the current schema when it is new. WAL mode lets several
- * concerts, in this process or others, share the file (D-26). `alive` decides whether a running concert's process is
- * still performing it, by default whether the process exists. An older record store is upgraded first.
+ * WAL mode lets several concerts, in this process or others, share the file (D-26). `alive` defaults to whether the
+ * process exists.
  * @throws Error when the file holds a schema version this maestro neither reads nor upgrades.
  */
 export function openRecord(
@@ -583,16 +520,13 @@ export function openRecord(
 	return readerOf(db, lookupOf(db, alive));
 }
 
-/**
- * Opens the record at `path` for the writes of the process performing a concert, as `openRecord` opens it for reading.
- * @throws Error when the file holds a schema version this maestro neither reads nor upgrades.
- */
+/** @throws Error when the file holds a schema version this maestro neither reads nor upgrades. */
 export function openWriter(path: string): RecordWriter {
 	const db = openDatabase(path);
 	return writerOf(db, lookupOf(db, processExists));
 }
 
-/** Switches to WAL mode, retrying while another connection holds the file, which `busy_timeout` does not cover. */
+// Switches to WAL mode, retrying while another connection holds the file, which `busy_timeout` does not cover.
 function walMode(db: Database): void {
 	const deadline = Date.now() + WAL_RETRY_MS;
 	for (;;) {
@@ -607,19 +541,14 @@ function walMode(db: Database): void {
 	}
 }
 
-/**
- * Wraps `fn` in a transaction that takes the write lock at its start, where `busy_timeout` waits for another writer.
- * A deferred one that reads before it writes fails at once when another writer commits between the two.
- */
+// Wraps `fn` in a transaction that takes the write lock at its start, where `busy_timeout` waits for another writer.
+// A deferred one that reads before it writes fails at once when another writer commits between the two.
 const writing = <A extends unknown[], T>(
 	db: Database,
 	fn: (...args: A) => T,
 ): ((...args: A) => T) => db.transaction(fn).immediate;
 
-/**
- * The SQL that brings a store at `version` to `SCHEMA_VERSION`: a new store's schema, else each step from `version`.
- * @throws Error when `version` is newer than `SCHEMA_VERSION`, or older than the first step.
- */
+// @throws Error when `version` is newer than `SCHEMA_VERSION`, or older than the first step.
 function upgradeFrom(version: number, path: string): string[] {
 	if (version === NEW_STORE_VERSION) return [SCHEMA];
 	if (version < OLDEST_UPGRADABLE_VERSION || version > SCHEMA_VERSION)
@@ -629,7 +558,7 @@ function upgradeFrom(version: number, path: string): string[] {
 	return UPGRADE_STEPS.slice(version - OLDEST_UPGRADABLE_VERSION);
 }
 
-/** Brings the store to `SCHEMA_VERSION` in one transaction, so a failing step leaves it at its version. */
+// Brings the store to `SCHEMA_VERSION` in one transaction, so a failing step leaves it at its version.
 function migrate(db: Database, path: string): void {
 	writing(db, () => {
 		const version =
@@ -641,7 +570,7 @@ function migrate(db: Database, path: string): void {
 	})();
 }
 
-/** Whether the process `pid` exists. One owned by another user exists too. */
+// Whether the process `pid` exists. One owned by another user exists too.
 function processExists(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
@@ -700,10 +629,7 @@ function settleRow(
 	);
 }
 
-/**
- * Keeps `bytes` as the disk concert `id` holds.
- * @throws Error when the record holds no concert `id`.
- */
+// @throws Error when the record holds no concert `id`.
 function setDiskUse(db: Database, id: string, bytes: number) {
 	const updated = db
 		.query<{ id: string }, [number, string]>(
@@ -723,7 +649,7 @@ function settleRunning(db: Database, id: string, reason: string, at: number) {
 		settleRow(db, id, instance, { outcome: "failed", reason }, at);
 }
 
-/** Finds a concert's row, settling a `running` one whose process is gone. */
+// Finds a concert's row, settling a `running` one whose process is gone.
 type Lookup = {
 	rowIf(id: string): ConcertRow | undefined;
 	rowOf(id: string): ConcertRow;
@@ -767,7 +693,7 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 function readerOf(db: Database, look: Lookup): Records {
 	const { rowIf, rowOf, reaped } = look;
 	const concert = (id: string) => concertOf(rowOf(id));
-	/** Settles each `running` concert whose process is gone, so no query reads it as live. */
+	// Settles each `running` concert whose process is gone, so no query reads it as live.
 	const reapAll = () => {
 		for (const row of db
 			.query<ConcertRow, []>("SELECT * FROM concerts WHERE status = 'running'")
@@ -933,7 +859,7 @@ function readerOf(db: Database, look: Lookup): Records {
 }
 
 function writerOf(db: Database, look: Lookup): RecordWriter {
-	/** Refuses a write unless the concert is running and `instance`'s status is one of `allowed`, `null` for no record. */
+	// Refuses a write unless the concert is running and `instance`'s status is one of `allowed`, `null` for no record.
 	const writable = (
 		id: string,
 		{ node, expansion }: NodeInstance,
@@ -959,7 +885,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			);
 	};
 
-	/** Drops what a resume left of `instance` from before, so the write that follows replaces it. */
+	// Drops what a resume left of `instance` from before, so the write that follows replaces it.
 	const replaceStale = (id: string, { node, expansion }: NodeInstance) => {
 		const where = "WHERE concert = ? AND node = ? AND expansion = ?";
 		const { changes } = db.exec(
@@ -991,7 +917,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		};
 	});
 
-	/** The refusal for the first concert in the encore chain of `id` that is running with its process alive. */
+	// The refusal for the first concert in the encore chain of `id` that is running with its process alive.
 	const chainRunning = (id: string): Unencorable | undefined => {
 		const running = db
 			.query<ConcertRow, [string]>(
@@ -1179,7 +1105,6 @@ export class Unrulable extends Error {
 	}
 }
 
-/** The refusal of any ruling on `concert`, unless it is running (ADR 0021). */
 export function unrulable(concert: ConcertRecord): Unrulable | undefined {
 	const { id, status } = concert;
 	return status === "running"
@@ -1190,10 +1115,6 @@ export function unrulable(concert: ConcertRecord): Unrulable | undefined {
 			);
 }
 
-/**
- * The refusal of a ruling on `request` of the concert `row`, given `held`, the approval row of its instance: unless the
- * concert is running and holds that instance at an unruled request made under the same key.
- */
 function requestRefusal(
 	row: ConcertRow,
 	request: Requested,
@@ -1223,7 +1144,6 @@ function requestRefusal(
 		);
 }
 
-/** The approval row of `request`'s instance, with that instance's status, `undefined` when it has none. */
 function heldBy(db: Database, request: Requested): Held | undefined {
 	return (
 		db
@@ -1259,7 +1179,7 @@ export class Unencorable extends Error {
 	}
 }
 
-/** The `concerts` row `begin` inserts, in its column order. */
+// The `concerts` row `begin` inserts, in its column order.
 function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 	const { id, ir } = concert;
 	return [
@@ -1285,11 +1205,9 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 	];
 }
 
-/** `limits` as the `limits` column holds them: JSON, or NULL when none is set. */
 const limitsColumn = (limits: ConcertLimits | undefined) =>
 	limits && Object.keys(limits).length > 0 ? JSON.stringify(limits) : null;
 
-/** The refusal of an encore of `row` with `fingerprint`, when `row` was recorded with the same one. */
 function unencorable(
 	row: ConcertRow,
 	fingerprint: string | undefined,
@@ -1300,7 +1218,6 @@ function unencorable(
 		: undefined;
 }
 
-/** The refusal to resume `concert`, unless it failed or was rejected. */
 export function unresumable({
 	id,
 	status,
@@ -1311,7 +1228,7 @@ export function unresumable({
 		: undefined;
 }
 
-/** The preset names a `profile` column holds: its JSON list, or the one bare name a row written before it held. */
+// The preset names a `profile` column holds: its JSON list, or the one bare name a row written before it held.
 function presetsOf(profile: string): string[] {
 	try {
 		const names: unknown = JSON.parse(profile);
@@ -1343,7 +1260,7 @@ function concertOf(row: ConcertRow): ConcertRecord {
 	};
 }
 
-/** The columns of `row` that upgrade steps added, each left out where it is NULL. */
+// The columns of `row` that upgrade steps added, each left out where it is NULL.
 function laterColumns(row: ConcertRow): Partial<ConcertRecord> {
 	return {
 		...(row.encore_of !== null && { encoreOf: row.encore_of }),
@@ -1358,7 +1275,7 @@ function laterColumns(row: ConcertRow): Partial<ConcertRecord> {
 
 const isString = (value: unknown) => typeof value === "string";
 
-/** The `facts` field a column holds, or none when it is not JSON of an object of objects, as a later version may write. */
+// The `facts` field a column holds, or none when it is not JSON of an object of objects, as a later version may write.
 function factsOf(column: string): Pick<ConcertRecord, "facts"> {
 	try {
 		const facts: unknown = JSON.parse(column);
@@ -1375,7 +1292,7 @@ const isKeyPaths = (paths: unknown): paths is KeyPath[] =>
 const isOptionalString = (value: unknown) =>
 	value === undefined || isString(value);
 
-/** Every layer name, so that a name `LayerName` gains and this lacks fails the type check. */
+// Every layer name, so that a name `LayerName` gains and this lacks fails the type check.
 const LAYER_NAMES: Record<LayerName, true> = {
 	default: true,
 	example: true,
@@ -1389,13 +1306,11 @@ const LAYER_NAMES: Record<LayerName, true> = {
 const isLayerName = (name: unknown) =>
 	typeof name === "string" && Object.hasOwn(LAYER_NAMES, name);
 
-/** Whether `from` names a file, with its base when given, or a flag with its key and base. */
 const isLayerOrigin = (from: Record<string, unknown>) =>
 	isString(from.file)
 		? isOptionalString(from.base)
 		: isString(from.flag) && isString(from.key) && isString(from.base);
 
-/** Whether `from` is how a file's text, or a flag's, was read: a `LayerText`. */
 const isLayerText = (from: unknown) =>
 	isRecord(from) &&
 	isLayerName(from.layer) &&
@@ -1407,7 +1322,7 @@ const isLayerText = (from: unknown) =>
 const isParsedLayer = (layer: unknown): layer is ParsedLayer =>
 	isRecord(layer) && isString(layer.text) && isLayerText(layer.from);
 
-/** The snapshot `column` holds, or `unreadable` when it is not JSON of one, as a later version may write. */
+// The snapshot `column` holds, or `unreadable` when it is not JSON of one, as a later version may write.
 function snapshotOf(column: string): ConfigSnapshot | "unreadable" {
 	try {
 		const { workspace, layers } = JSON.parse(column);
@@ -1423,7 +1338,6 @@ function snapshotOf(column: string): ConfigSnapshot | "unreadable" {
 	return "unreadable";
 }
 
-/** The result of a concert that settled other than `ok`, with `outputs` when it was rejected. */
 function failure(
 	row: ConcertRow,
 	outcome: "rejected" | "failed",
@@ -1437,7 +1351,6 @@ function failure(
 	return { node, expansion, outcome, reason, ...(carried && { outputs }) };
 }
 
-/** Each metric of `concert` summed over its instances and over the attempts a resume replaced. */
 function metricsOf(db: Database, concert: string): Metrics {
 	const rows = db
 		.query<{ name: string; total: number }, [string]>(

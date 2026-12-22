@@ -10,7 +10,6 @@ const ENTRY = "index.js";
 
 const cleanups: string[] = [];
 
-/** A temporary directory, removed by `cleanup`. */
 export async function scratch(): Promise<string> {
 	const dir = await mkdtemp(join(tmpdir(), "maestro-cli-"));
 	cleanups.push(dir);
@@ -22,7 +21,6 @@ export async function cleanup() {
 		await rm(dir, { recursive: true, force: true });
 }
 
-/** A copy of the `demo` pack's source with `edit` applied to its `index.ts`. */
 export async function demoSource(edit: (text: string) => string = (t) => t) {
 	const dir = await scratch();
 	await cp(DEMO, dir, { recursive: true, verbatimSymlinks: true });
@@ -31,7 +29,6 @@ export async function demoSource(edit: (text: string) => string = (t) => t) {
 	return dir;
 }
 
-/** Builds the pack whose entry source is `source` into `dir`, with a manifest of `over` on the defaults. */
 export async function packOf(
 	source: string,
 	dir: string,

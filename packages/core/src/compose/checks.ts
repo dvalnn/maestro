@@ -34,15 +34,14 @@ import type { ComposeInput } from "./index";
 
 type Lookup = (kind: string) => HostKind | undefined;
 
-/** A did-you-mean hint allows one edit per this many characters of the typed key, and at most `MAX_TYPOS`. */
+// A did-you-mean hint allows one edit per this many characters of the typed key, and at most `MAX_TYPOS`.
 const CHARS_PER_TYPO = 3;
 const MAX_TYPOS = 2;
-/** The pack of a scope that names none; no pack id contains `*`. */
+// The pack of a scope that names none; no pack id contains `*`.
 const ANY_PACK = "*";
 
 const at = (rows: number[][], i: number, j: number) => rows[i]?.[j] ?? 0;
 
-/** The edits between `a` and `b`, an adjacent swap counting as one. */
 function distance(a: string, b: string): number {
 	const [x, y] = [[...a], [...b]];
 	const rows = [Array.from({ length: y.length + 1 }, (_, j) => j)];
@@ -63,7 +62,6 @@ function distance(a: string, b: string): number {
 	return at(rows, x.length, y.length);
 }
 
-/** The candidate nearest `word` within a few typos, ties alphabetical; undefined when none is. */
 export function closest(word: string, candidates: readonly string[]) {
 	const allowed = Math.min(MAX_TYPOS, Math.floor(word.length / CHARS_PER_TYPO));
 	const ranked = candidates
@@ -73,10 +71,8 @@ export function closest(word: string, candidates: readonly string[]) {
 	return ranked[0]?.c;
 }
 
-/**
- * An unclaimed key at `path`: `what` says what lacks it, `claimed` holds its siblings that are claimed, and `remedy`
- * follows removing it in the hint when no sibling is near.
- */
+// An unclaimed key at `path`: `what` says what lacks it, `claimed` holds its siblings that are claimed, and `remedy`
+// follows removing it in the hint when no sibling is near.
 function unclaimed(
 	config: Composed,
 	path: KeyPath,
@@ -107,7 +103,6 @@ function notMapping(config: Composed, path: KeyPath, of: string): Diagnostic {
 	);
 }
 
-/** The keys under an installed pack's id that none of its compositions, or their params, claims (D-17). */
 function packErrors(
 	config: Composed,
 	pack: string,
@@ -143,7 +138,6 @@ function packErrors(
 	});
 }
 
-/** The `-c` keys under an installed pack's compositions that neither the root nor any scope of `ir` names. */
 function unreached(
 	config: Composed,
 	pack: string,
@@ -179,7 +173,6 @@ function unreached(
 		);
 }
 
-/** A pack whose id is a namespace core or an installed host already claims, naming both owners. */
 function collisions(
 	core: ComposeInput["core"],
 	hosts: readonly Host[],
@@ -204,13 +197,8 @@ function collisions(
 }
 
 /**
- * Hands each config namespace to its owners (CFG-02, CFG-05):
- * - core's schemas and those of the hosts whose kinds the graph uses check theirs;
- * - an installed pack claims its id, its compositions under it and their params under those.
- *
- * A key nothing installed claims, at any of those levels, is an error, and so is a `-c` key under a composition the
- * concert does not use. A file or preset key under one, or one only an unused host claims, is ignored (D-24). So is a
- * pack whose id core or a host already claims.
+ * A key nothing claims is an error (CFG-02). Under a composition the concert does not use, a `-c` key is an error but a
+ * file or preset key is ignored, as is any key only an unused host claims (D-24).
  */
 export function checkConfig(
 	ajv: Validator,
@@ -248,7 +236,6 @@ export function checkConfig(
 	];
 }
 
-/** Every schema in the IR, with its JSON Pointer. */
 function schemasOf(ir: Ir): [string, JsonSchema][] {
 	const ports = (at: string, p: Ports | undefined): [string, JsonSchema][] =>
 		Object.entries(p ?? {}).map(([name, s]) => [
@@ -308,7 +295,7 @@ type Mismatch = { at: string; from: SchemaObject; to: SchemaObject };
 const isSchema = (v: unknown): v is JsonSchema =>
 	isRecord(v) || typeof v === "boolean";
 
-/** The schema of the port an edge leaves: a group's inner port seen from its body, else an output. */
+// The schema of the port an edge leaves: a group's inner port seen from its body, else an output.
 function sourceSchema(e: IrEdge, graph: GraphIndex): JsonSchema | undefined {
 	const node = graph.nodes.get(e.from.node);
 	if (!node || e.from.port === undefined) return undefined;
@@ -317,7 +304,6 @@ function sourceSchema(e: IrEdge, graph: GraphIndex): JsonSchema | undefined {
 	return ports[e.from.port];
 }
 
-/** What an edge's target expects. A `data` edge into a fan-in input expects the `Settled` value (ADR 0006). */
 function targetSchema(e: IrEdge, graph: GraphIndex): JsonSchema | undefined {
 	if (e.kind === "control") return GUARD;
 	const node: IrNode | undefined = graph.nodes.get(e.to.node);
@@ -343,15 +329,8 @@ function typesFit(from: SchemaObject, to: SchemaObject): boolean {
 	);
 }
 
-/**
- * The first place where both schemas declare structure that disagrees, compared in this order:
- * - the `x-maestro-type` names (ADR 0007);
- * - the JSON `type`, an `integer` fitting a `number`;
- * - `items` and shared `properties`.
- *
- * Enums, `required`, extra properties and annotations are not compared. A marked subschema describes content, which
- * only a `core.json-file` compares.
- */
+// Enums, `required`, extra properties and annotations are not compared. A marked subschema describes content, which
+// only a `core.json-file` compares (ADR 0007).
 function mismatch(
 	from: JsonSchema,
 	to: JsonSchema,
@@ -427,7 +406,6 @@ function edgeErrors(ir: Ir, graph: GraphIndex): Diagnostic[] {
 	});
 }
 
-/** Edge types (CORE-02), markers the artifact walker cannot reach, and type names no one installed owns. */
 export function checkTypes(
 	ir: Ir,
 	graph: GraphIndex,
@@ -442,11 +420,6 @@ export function checkTypes(
 
 const isHostNode = (n: IrNode): n is HostNode => n.kind.includes(".");
 
-/**
- * Each host node against its kind (architecture 6): a kind no installed host registers, a `config` off the kind's
- * schema, and, for a node whose config holds, `in` or `out` ports that differ from the kind's by name or by the edge
- * rule (`mismatch`).
- */
 export function checkHosts(
 	ajv: Validator,
 	ir: Ir,
@@ -526,7 +499,6 @@ function portErrors(
 	);
 }
 
-/** How `port` on `side` of `node` in the IR differs from `declared`, the kind's ports on that side. */
 function portProblem(
 	node: HostNode,
 	side: Side,
@@ -565,10 +537,7 @@ function portError(
 	};
 }
 
-/**
- * A `SCOPE.export` error for each function `ir` names, a code node's or a `parMap` or `parFind` key function, that `loadCode` cannot
- * load (ADR 0008). Each reference loads once. A load error's message after its first line is the fix.
- */
+/** A load error's message after its first line is the fix. */
 export async function checkWorkers(
 	ir: Ir,
 	loadCode: LoadCode,

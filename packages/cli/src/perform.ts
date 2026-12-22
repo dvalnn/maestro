@@ -73,11 +73,10 @@ import {
 } from "./session";
 import { drawLiveBlock } from "./watch";
 
-/** The environment variable that puts a new concert on a tour when `--tour` is not given. */
 const TOUR_VARIABLE = "MAESTRO_TOUR";
 
 const PERFORM_OPTIONS = { ...COMMON, ...PERFORM_FLAGS } as const;
-/** Resume and encore compose their concert's snapshot, so they take `-c`, layered over it, but no `--preset` (ADR 0019). */
+// Resume and encore compose their concert's snapshot, so they take `-c`, layered over it, but no `--preset` (ADR 0019).
 const RECORDED_OPTIONS = without(COMMON, "preset");
 const RESUME_OPTIONS = {
 	...RECORDED_OPTIONS,
@@ -86,14 +85,10 @@ const RESUME_OPTIONS = {
 const ENCORE_OPTIONS = { ...RECORDED_OPTIONS, ...PERFORM_FLAGS } as const;
 
 const DETACH = "--detach";
-/** The variable a detaching parent sets to a nonce that its run's announcement line must carry. */
 const DETACH_NONCE = "MAESTRO_DETACH_NONCE";
-/** How often a detaching perform looks for the concert its run announces. */
 const DETACH_POLL_MS = 50;
-/** How long a detaching perform waits for its run to announce a concert. */
 const DETACH_TIMEOUT_MS = 2 * MS_PER_UNIT.m;
 
-/** Starts `argv` as a process in its own session, its stdout written to `out` and its stderr to `err`. */
 function spawnSession(
 	deps: Deps,
 	argv: readonly string[],
@@ -115,12 +110,6 @@ function spawnSession(
 	}
 }
 
-/**
- * Runs `command` with `args` again as a process in its own session, without `--detach`: the concert it announces, or
- * its exit code and output when it exits before announcing one.
- * @throws CliError, after stopping it, when it announces none within `DETACH_TIMEOUT_MS`.
- * @throws Error when the process does not start.
- */
 async function detached(
 	deps: Deps,
 	command: string,
@@ -177,10 +166,6 @@ async function detached(
 	}
 }
 
-/**
- * Starts `command` with `args` in the background: prints the concert's id, or its running document under `json`, and
- * gives 0; passes through the output and exit code of a run that refuses.
- */
 async function detach(
 	deps: Deps,
 	command: string,
@@ -203,7 +188,6 @@ async function detach(
 	return EXIT.ok;
 }
 
-/** Prints how to follow the concert `id`, by the short id the foreground path hints. */
 async function followHint(deps: Deps, id: string, color: boolean) {
 	await withLocated(deps, async (_located, store) => {
 		deps.stderr(
@@ -215,15 +199,11 @@ async function followHint(deps: Deps, id: string, color: boolean) {
 	});
 }
 
-/** A prepared concert: the session it is performed in, what to perform, and how it is recorded. */
 type Start = {
 	session: Session;
 	prepared: Prepared;
-	/** The id of the concert to resume. */
 	resume?: string;
-	/** The id of the concert a new one is an encore of. */
 	encore?: string;
-	/** The `--preset` and `-c` a new concert records. */
 	overrides?: Overrides;
 	tour?: string;
 	title?: string;
@@ -236,10 +216,7 @@ const tourOf = (values: Values, env: Deps["env"]) => {
 	return variable ? parseTour(TOUR_VARIABLE, variable) : undefined;
 };
 
-/**
- * A new concert from `args`, over the params `recorded` for an encore, each stdlib reference keyed on the stdlib this
- * engine embeds (ADR 0008).
- */
+// Each stdlib reference is keyed on the stdlib this engine embeds (ADR 0008).
 async function begin(
 	session: Session,
 	args: readonly string[],
@@ -266,13 +243,6 @@ async function begin(
 	};
 }
 
-/**
- * An encore of the concert whose id starts with `prefix`: its composition performed anew with the flags of `args` over
- * its recorded params, under its snapshot and then each `-c` of `own`, which its own snapshot records (ADR 0019).
- * @throws CliError, a usage error, when `args` hold a composition.
- * @throws CliError when the concert has no snapshot.
- * @throws ConfigError as `recordedConfig` does.
- */
 async function encored(
 	located: Located,
 	store: Records,
@@ -297,12 +267,7 @@ async function encored(
 	};
 }
 
-/**
- * The concert whose id starts with `prefix`, to resume under its snapshot and then the `-c` of `values`, which hold for
- * this attempt only, prepared as `resumable` does.
- * @throws CliError when core refuses to resume it, when it has no snapshot, or as `resumable` does.
- * @throws ConfigError as `recordedConfig` does.
- */
+// A resume's `-c` holds for this attempt only, so the start carries no `overrides` to record.
 async function restart(
 	located: Located,
 	store: Records,
@@ -323,10 +288,7 @@ const SIGNAL_EXITS = {
 	SIGTERM: EXIT.terminated,
 } as const;
 
-/**
- * Cancels `concert` on the first SIGINT or SIGTERM, until it settles and `after` has run; `stopped` is that signal's exit
- * code. A second one finds no handler and kills the process, which is the way out of a cancel that hangs.
- */
+// A second signal finds no handler and kills the process, which is the way out of a cancel that hangs.
 async function settled(
 	concert: Concert,
 	after: () => Promise<void>,
@@ -352,7 +314,6 @@ async function settled(
 	return { result, stopped };
 }
 
-/** Prints how the concert ended and the outputs its result carries, and gives its exit code. */
 async function report(
 	session: Session,
 	store: Records,
@@ -383,7 +344,6 @@ async function report(
 	return stopped;
 }
 
-/** Pre-flights `start`, printing what it warns of unless `--json` is given. */
 async function warned({ session, prepared }: Start): Promise<void> {
 	const { diagnostics } = await preflight(session, prepared);
 	if (isSet(prepared.values, "json")) return;
@@ -392,7 +352,6 @@ async function warned({ session, prepared }: Start): Promise<void> {
 		session.deps.stderr(line);
 }
 
-/** Performs `start`, once pre-flown, in its session, and reports how it ended. */
 async function conducted(
 	{ session, prepared, ...start }: Start,
 	store: Records,
@@ -445,7 +404,6 @@ async function conducted(
 	return report(session, store, json, color, concert.id, settledConcert);
 }
 
-/** Draws the live block while a concert runs on a terminal stderr that moves its cursor, and gives what stops it. */
 function liveBlock(
 	deps: Deps,
 	store: Records,
@@ -463,7 +421,6 @@ function liveBlock(
 	});
 }
 
-/** Pre-flights and performs what `started` makes in the record store of the data root, and gives the exit code. */
 async function inStore(
 	deps: Deps,
 	json: boolean,

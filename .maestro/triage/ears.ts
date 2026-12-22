@@ -1,13 +1,10 @@
-/** The most words in one requirement. */
 export const MAX_REQUIREMENT_WORDS = 30;
-/** The words an EARS requirement opens with, one per pattern. */
 const EARS_OPENERS = ["The", "When", "While", "If", "Where"];
 const SHALL = /\bshall\b/gi;
-/** A word that starts a condition, which belongs before the `shall`. */
+// A word that starts a condition, which belongs before the `shall`.
 const CONDITION = /\b(when|if|unless)\b/i;
 const CODE_SPAN = /`[^`]*`/g;
 
-/** Each way `requirement` breaks the EARS shape: its opening word, one `shall`, no condition after it, its length. */
 function earsFaults(requirement: string): string[] {
 	const words = requirement.trim().split(/\s+/);
 	const [opener = ""] = words;
@@ -28,7 +25,7 @@ function earsFaults(requirement: string): string[] {
 	return faults;
 }
 
-/** A finding for each of `requirements` that breaks the EARS shape, naming it `R1` on by position. */
+// Each finding names its requirement `R1` on by position.
 export const earsFindings = (requirements: string[]) =>
 	requirements.flatMap((requirement, i) => {
 		const faults = earsFaults(requirement);
@@ -39,22 +36,16 @@ export const earsFindings = (requirements: string[]) =>
 			: [];
 	});
 
-/** `finding` as a finding of child `n` of a split, 1-based. */
 export const ofChild = (title: string, n: number, finding: string) =>
 	`Child ${n} ("${title}"): ${finding}`;
 
-/** The exit code of a check that ran and found requirements off the EARS shape. */
 const FINDINGS_EXIT = 1;
-/** The exit code for input that is not a plan JSON with a requirements list; the host reads it as `failed`. */
+// The host reads it as `failed`.
 const USAGE_EXIT = 3;
 
 const isTexts = (v: unknown): v is string[] =>
 	Array.isArray(v) && v.every((r) => typeof r === "string");
 
-/**
- * The EARS findings of the plan JSON `text`: those of `spec.requirements`, or of each child's `requirements` for a
- * plan whose verdict is `split`; `undefined` when it holds no such lists of strings.
- */
 function findingsOf(text: string): string[] | undefined {
 	const plan = JSON.parse(text) as {
 		verdict?: unknown;
@@ -75,7 +66,6 @@ function findingsOf(text: string): string[] | undefined {
 	return isTexts(requirements) ? earsFindings(requirements) : undefined;
 }
 
-/** Prints each requirement of the plan JSON on standard input that breaks the EARS shape, and exits 1 if any. */
 async function main(): Promise<number> {
 	let findings: ReturnType<typeof findingsOf>;
 	try {

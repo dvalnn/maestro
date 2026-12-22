@@ -38,7 +38,6 @@ const PLAIN: Style = {
 	color: undefined,
 };
 
-// The SGR parameters maestro writes: reset, bold, dim, italic, reverse, their offs, the named colors and the soft grey.
 const CHANGES: Readonly<Record<number, Partial<Style>>> = {
 	0: PLAIN,
 	1: { bold: true },
@@ -52,7 +51,7 @@ const CHANGES: Readonly<Record<number, Partial<Style>>> = {
 	...Object.fromEntries(NAMED.map((color, i) => [30 + i, { color }])),
 };
 
-/** `style` after the SGR parameters `codes`. A parameter maestro never writes leaves it as it is. */
+// `style` after the SGR parameters `codes`. A parameter maestro never writes leaves it as it is.
 function styledBy(style: Style, codes: readonly number[]): Style {
 	if (codes[0] === 38) return { ...style, color: SOFT_GREY };
 	return Object.assign({}, style, ...codes.map((code) => CHANGES[code]));
@@ -87,7 +86,6 @@ export type Drawn = { name: string; columns: number; lines: string[] };
 // A header is `## <name>` and the rule that ends in `┐`; a shown line that starts with `## ` is not one.
 const HEADER = /^(?=## [^\n]*\n─*┐$)/m;
 
-/** The sections of a transcript's text, colored or not. */
 export const sectionsOf = (text: string): Drawn[] =>
 	text
 		.split(HEADER)
@@ -104,7 +102,6 @@ export const sectionsOf = (text: string): Drawn[] =>
 			};
 		});
 
-/** The names, this tree's sections first, of the sections that are in only one of the lists or differ in width or lines. */
 export function differing(was: readonly Drawn[], now: readonly Drawn[]) {
 	const key = (s: Drawn) => `${s.columns}\n${s.lines.join("\n")}`;
 	const named = (list: readonly Drawn[], name: string) =>
@@ -122,7 +119,6 @@ const escaped = (text: string) =>
 const label = (x: number, y: number, text: string, bold = false) =>
 	`<text x="${x}" y="${y + SIZE}" fill="${LABEL}"${bold ? ' font-weight="bold"' : ""}>${escaped(text)}</text>`;
 
-/** A cell as SVG, in the box of `s` whose corner is at `x`, `y`, `row` lines down before any wrap. */
 function drawnCell(cell: Cell, s: Drawn, x: number, y: number, row: number) {
 	const { bold, dim, italic, reverse, color } = cell.style;
 	const left = (x + (cell.column % s.columns) * CELL).toFixed(1);
@@ -136,7 +132,6 @@ function drawnCell(cell: Cell, s: Drawn, x: number, y: number, row: number) {
 	return `<rect x="${left}" y="${base}" width="${width}" height="${LINE}" fill="${ink}"/>${text}`;
 }
 
-/** One section in a box as wide as its terminal; a line wider than that wraps as a terminal wraps it. */
 function boxed(s: Drawn, x: number, y: number) {
 	const out: string[] = [];
 	let row = 0;
@@ -153,13 +148,8 @@ function boxed(s: Drawn, x: number, y: number) {
 	return { svg: box + out.join(""), height };
 }
 
-/** A transcript's sections under the label of where they were drawn, such as `before` or `after`. */
 export type Panel = { label: string; sections: readonly Drawn[] };
 
-/**
- * An SVG of the sections named `names`, as a terminal shows them: a column per panel, a row per section, a panel that
- * lacks a section left blank there.
- */
 export function picture(panels: readonly Panel[], names: readonly string[]) {
 	const shown = panels.flatMap((p) =>
 		p.sections.filter((s) => names.includes(s.name)),

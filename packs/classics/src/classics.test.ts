@@ -90,14 +90,12 @@ let root: string;
 let target: string;
 let config: Record<string, unknown>;
 
-/** Writes the workspace config, the built pack's and the toy target's, with `over` on top. */
 const configure = (over: Record<string, unknown> = {}) =>
 	Bun.write(
 		join(root, ".maestro/config.yaml"),
 		JSON.stringify({ ...config, ...over }),
 	);
 
-/** A directory of the stub harness's scripted outputs, each file's path under it and its value written as JSON, or as text when a string. */
 function stagedOutputs(scripted: Record<string, unknown>) {
 	const outputs = mkdtempSync(join(root, "outputs-"));
 	for (const [path, value] of Object.entries(scripted)) {
@@ -110,14 +108,12 @@ function stagedOutputs(scripted: Record<string, unknown>) {
 	return outputs;
 }
 
-/** Writes the preset that runs each seated profile on the stub harness. */
 const stubPreset = () =>
 	Bun.write(
 		join(root, ".maestro/presets/stub.yaml"),
 		`profiles:\n${PROFILES.map((p) => `  ${p}: { runtime: !replace { harness: stub, model: none } }\n`).join("")}`,
 	);
 
-/** Runs the real `maestro` in the workspace, with its data and config homes inside it. */
 async function maestro(args: string[], env: Record<string, string> = {}) {
 	const run = Bun.spawn([process.execPath, MAESTRO, ...args], {
 		cwd: root,
@@ -154,7 +150,6 @@ beforeAll(async () => {
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
-// Seams: compose's JSON plan and perform's exit, diagnostics, result, and published artifacts.
 const TASK_ENTRY = ["classics.task", "--prompt", "Say hello"];
 const CHECK_ENTRY = "classics.check";
 
@@ -622,7 +617,6 @@ describe("panel", () => {
 	const LENSES = { a: "task a", b: "task b" };
 	const pick = () => ({ names: ["a"] });
 
-	/** The IR of a build that uses `panel` over `lenses` with `ports` and `params` on top of its builder's lane. */
 	function panelIr(
 		params: Partial<Parameters<typeof panel.build>[0]> = {},
 		ports: (session: Ref<string>) => object = () => ({}),
@@ -885,7 +879,6 @@ describe("build_then_repair", () => {
 	});
 
 	describe("the fix param", () => {
-		/** Performs a build under `checks` and `fix`, and lists each fix and check instance with its status. */
 		async function ran(checks: Record<string, string>, fix: string) {
 			await configure({
 				classics: { repair_until_green: { fix } },
@@ -974,7 +967,7 @@ test.each(PROFILE_NAMES)(
 	},
 );
 
-/** Writes `source` as `<name>.ts` in the workspace, beside the `node_modules` its imports resolve through, and returns its path. */
+// Written beside the `node_modules` its imports resolve through.
 function compositionFile(name: string, source: string) {
 	const modules = join(root, "node_modules");
 	if (!existsSync(modules))
@@ -1045,7 +1038,6 @@ export const tested = composition("tested", { examples: [{}] }, () => {
 	]);
 });
 
-/** A source per panel port, each replacing the default: the builder's lane, a spec that settles ok, nothing. */
 type Fed = {
 	change?: string;
 	spec?: string;
@@ -1054,7 +1046,6 @@ type Fed = {
 	owed?: string;
 };
 
-/** Performs a panel over a builder's lane and session on the stub harness, with its ports `fed`. */
 async function panelPerformed(
 	name: string,
 	fed: Fed = {},
@@ -1262,7 +1253,6 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 			tolerate: "rejected",
 			test: { port: { node: "fix_until_clean/fixes", port: "fixable" } },
 		});
-		// The last review's tier comes through the loop's result.
 		expect(Object.keys(node("fix_until_clean/fixes").out)).toContain("tier");
 	});
 
@@ -1296,7 +1286,6 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		expect(consolidator("fixes/")).toEqual(
 			expect.arrayContaining(["upheld", "answers", "owed", "excused"]),
 		);
-		/** The nodes and ports that feed `port` of the `tiered_review` seats `to`, in the step's round. */
 		const feeding = (to: string, port: string) =>
 			edges
 				.filter(
@@ -1323,13 +1312,11 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		expect(feeding("tieredOf", "changeset")).toMatchObject([
 			{ node: "fix_until_clean/fixes/tiered_review/patches" },
 		]);
-		// The held node numbers its round past the last.
 		expect(feeding("heldOf", "earlierRound")).toMatchObject([
 			{ node: "fix_until_clean/fixes", port: "round" },
 		]);
 	});
 
-	/** The fix instances of a performed `cleaned`, with each round's lens rejecting on `scripted` findings. */
 	async function fixes(scripted: Record<string, unknown>) {
 		await stubPreset();
 		const outputs = stagedOutputs(scripted);
@@ -1353,7 +1340,6 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 	});
 
 	test("each round's lenses and consolidator are attached its gate's check output only while tiered_review.evidence names a check", async () => {
-		/** What feeds the `evidence` attachment of each lens and consolidator of the first and a fix round. */
 		const attached = async (...flags: string[]) => {
 			const { edges } = await composeEntry([file, ...flags]);
 			return ["", "fixes/"].flatMap((round) =>
@@ -1645,7 +1631,6 @@ const finding = (id: string) => ({
 });
 const [F1, F2, F3] = [finding("F1"), finding("F2"), finding("F3")];
 const found = [F1, F2, F3];
-/** A correctness skeptic's rulings on `found`, by concert id, holding the lens's ids in `holds`. */
 const rulings = (...holds: string[]) =>
 	found.map(({ id }) => ({
 		id: `correctness/${id}`,
@@ -1740,7 +1725,6 @@ describe("heldOf", () => {
 		names: string[];
 		known?: string[];
 	};
-	/** `heldOf` over `groups`, in the order given, those in `uncounted` not counting toward `delivered`. */
 	const held = (
 		groups: Record<string, Group>,
 		uncounted?: string[],
@@ -2499,7 +2483,6 @@ describe("tallyOf", () => {
 			"correctness/F3",
 			"correctness/F7",
 		]);
-		// The excused given are carried once, and each decline accepted this round joins them.
 		expect(out.outputs.excused).toEqual([
 			{ finding: "correctness/F0", why: "an earlier round" },
 			{ finding: "correctness/F9", why: "an earlier round" },
@@ -2699,7 +2682,6 @@ describe("tallyOf", () => {
 			reason: "0 upheld; 1 need the owner: correctness/F1",
 			outputs: { upheld: [], fixable: false },
 		});
-		// A criterion the out-of-reach finding shows is not raised as the consolidator's own.
 		const shown = tallyOf(
 			{
 				...base,
@@ -2773,7 +2755,7 @@ describe("tieredOf", () => {
 			log: () => {},
 		}) as never;
 
-	/** A `git format-patch` mail changing each path by `[added, removed]` lines, in one hunk and closed by git's signature; `[0, 0]` is a pure rename. */
+	// `[0, 0]` is a pure rename.
 	const mail = (files: Record<string, [number, number]>) =>
 		`From ${"a".repeat(40)} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n---\n${Object.entries(
 			files,
@@ -2785,7 +2767,6 @@ describe("tieredOf", () => {
 			)
 			.join("")}-- \n2.43.0\n\n`;
 
-	/** `tieredOf` over one patch of `files`, with `over` on top of the defaults. */
 	function tiered(
 		files: Record<string, [number, number]> | string,
 		over: Partial<Parameters<typeof tieredOf>[0]> = {},
@@ -2879,7 +2860,6 @@ describe("tieredOf", () => {
 		);
 		expect(tiny.behaviour.endsWith("\n\nCLOSE")).toBe(true);
 		expect(headings(tiny.checklist)).toEqual(headings(tiny.behaviour));
-		// A tiny change that picks no section has no checklist and seats no lens.
 		const bare = tiered(
 			{ "a.ts": [10, 10] },
 			{ floor: undefined, sections: { behaviour: {}, standards: {} } },
@@ -2934,7 +2914,6 @@ describe("tieredOf", () => {
 		);
 	});
 
-	/** A `git format-patch` mail whose one commit message is `message`, over the raw diff `diffs`. */
 	const mailOf = (diffs: string, message = "x") =>
 		`From ${"a".repeat(40)} Mon Sep 17 00:00:00 2001\nSubject: [PATCH] x\n\n${message}\n---\n${diffs}`;
 	const diffOf = (head: string, body: string) =>
@@ -3015,7 +2994,6 @@ describe("tieredOf", () => {
 });
 
 describe("tiered_review", () => {
-	/** The IR of a build that uses `tiered_review` over a builder's lane, with `ports` and `params` on top. */
 	function tieredIr(
 		params: Partial<Parameters<typeof tieredReview.build>[0]> = {},
 		ports: () => object = () => ({}),
@@ -3291,7 +3269,6 @@ describe("review_change", () => {
 		return outputs;
 	}
 
-	/** Performs `review_change` on the stub harness, with `outputs` scripting what its agents deliver. */
 	async function performed(flags: string[], outputs?: string) {
 		await stubPreset();
 		const { err, code } = await maestro(
@@ -3496,7 +3473,6 @@ describe("review_change", () => {
 });
 
 describe("build", () => {
-	/** The IR of a build that uses `build` with `params`, and the spec as a Markdown file. */
 	function buildIrOf(params: {
 		testFirst?: boolean;
 		tests?: boolean;
@@ -3603,7 +3579,6 @@ describe("recipes", () => {
 		).toEqual([{ id: "F1", holds: false, why: "x" }]);
 	});
 
-	/** Performs recipe `name` on the stub harness with `scripted` outputs by instance id, and lists each instance's status. */
 	async function performed(
 		name: string,
 		exported: string,
@@ -3636,7 +3611,6 @@ describe("recipes", () => {
 		return { ...ran, id, ls: out };
 	}
 
-	/** The scripted outputs of the lens at `node`, which raises `F1` and rejects. */
 	const raised = (node: string) => ({
 		[`${node}/findings.json`]: [F1],
 		[`${node}/verdict`]: "rejected F1",
@@ -3992,7 +3966,6 @@ test("copyMarkdown copies a Markdown file unchanged into scratch under its base 
 	expect(readFileSync(file, "utf8")).toBe("# Backlog\n\n- #1 one\n");
 });
 
-/** `settle` on `proposals` over lessons `text`. */
 function settled(text: string, ...proposals: object[]) {
 	const file = join(mkdtempSync(join(root, "settle-")), "lessons.md");
 	writeFileSync(file, text);

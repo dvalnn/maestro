@@ -39,7 +39,6 @@ const SGR = {
 	plain: `${ESC}[22m`,
 };
 
-/** Events with their seq in list order, each at `ms` after the start. */
 const eventsOf = (
 	list: readonly [
 		node: string,
@@ -164,7 +163,6 @@ describe("painted", () => {
 	});
 });
 
-// Seams: cutTo's fitted line and painted's fitted segments.
 describe("cutting styled text", () => {
 	test("cutTo counts visible cells and keeps whole SGR codes only before kept characters", () => {
 		const text = `${ESC}[2mab${ESC}[31mcd${ESC}[39m${ESC}[1mef${ESC}[22m`;
@@ -212,7 +210,6 @@ describe("cutting styled text", () => {
 	});
 });
 
-// Seam: the rendered frame's header and footer at the terminal width.
 describe("frame", () => {
 	test("fits every line to its terminal at any width, a wide footer of tokens too", () => {
 		const concert = { ...VIEW.concert, title: "a very long concert title" };
@@ -225,7 +222,6 @@ describe("frame", () => {
 		expect(overwide).toEqual([]);
 	});
 
-	// Transcript: the frame as a terminal shows it, at the widths where its header and footer change shape.
 	test("draws a header, `now` and `last`, the authored rows with a parMap body aggregated, and a footer of counts", async () => {
 		const long = { ...VIEW.concert, title: "a very long concert title" };
 		const views: [name: string, view: Partial<View> & { columns: number }][] = [
@@ -269,7 +265,6 @@ describe("frame", () => {
 		expect(drawn()).not.toContain(ESC);
 	});
 
-	// Transcript: a container row weighs its instances' summed metrics once, a stale instance left out.
 	test("draws a container row's token total weighed once from its summed metrics", async () => {
 		const record = (expansion: string, stale = false) => ({
 			node: "topics/draft",
@@ -509,7 +504,7 @@ describe("eventLine", () => {
 			...extra,
 		}) as ConcertEvent;
 	const TIME = 7;
-	/** Where the detail column starts: time 7, node 20 (`refine/loop/step` and a round), word 8, each then a gap of 2. */
+	// Where the detail column starts: time 7, node 20 (`refine/loop/step` and a round), word 8, each then a gap of 2.
 	const DETAIL = 41;
 
 	test("aligns the time, the instance, the word and the detail across nodes of every path length, a loop's round on its segment", () => {
@@ -653,7 +648,6 @@ describe("eventLine", () => {
 		const grey = (text: string) => `${ESC}[38;5;250m${text}${ESC}[39m`;
 		const painted = (event: ConcertEvent | undefined) =>
 			line(event, { color: true });
-		/** The painted detail of an event at the start whose word has no style: all after the dim time and the plain columns. */
 		const detailOf = (event: ConcertEvent | undefined) =>
 			painted(event).slice(p("dim", "  +0.0s").length + DETAIL - TIME);
 

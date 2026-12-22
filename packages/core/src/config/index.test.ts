@@ -29,7 +29,6 @@ const parse = (
 		paths: [["dataRoot"], ["packs"], ["target", "repo"]],
 	});
 
-/** The diagnostics a failed parse or merge gives, as code, message and location. */
 function refusal(make: () => unknown) {
 	try {
 		make();

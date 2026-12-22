@@ -7,7 +7,6 @@ import { checkNotes } from "./notes";
 
 const REF = { path: "notes.md", contentHash: "sha256:0" };
 
-/** What checkNotes makes of `notes`, written to the file its ref names. */
 function checked(notes: string, tag = "v0.4.0") {
 	const file = join(mkdtempSync(join(scratch, "notes-")), "notes.md");
 	writeFileSync(file, notes);
@@ -19,7 +18,6 @@ function checked(notes: string, tag = "v0.4.0") {
 const ref = (n: number) =>
 	`[#${n}](https://git.amorimcasa.org/tiago/maestro/issues/${n})`;
 
-/** Notes in the release structure: a heading per section, and the given `fixed` bullet under `## Fixed`. */
 const notesWith = (
 	fixed = `- \`ls\` reads the compact row of a running concert. (${ref(713)}, ${ref(718)})`,
 ) => `v0.4.0 makes \`ls --json\` lean.
@@ -48,7 +46,6 @@ curl -fsSL https://raw.githubusercontent.com/dvalnn/maestro/next/install.sh | sh
 ${fixed}
 `;
 
-/** Expects `result` to be a rejection whose reason names each of `named`: a heading, a section or a bullet. */
 function expectRejected(result: unknown, ...named: string[]) {
 	expect(result).toMatchObject({ outcome: "rejected" });
 	const { reason } = result as Rejection;
@@ -57,7 +54,6 @@ function expectRejected(result: unknown, ...named: string[]) {
 
 const BARE = "- `ls` reads the compact row of a running concert.";
 
-// Seam: checkNotes passes notes in the release structure on, and rejects the rest naming each problem.
 test("notes with the required heading and a ref on every Added, Changed and Fixed bullet pass unchanged, a wrapped ref too", () => {
 	expect(checked(notesWith())).toEqual({ notes: REF });
 });

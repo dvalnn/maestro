@@ -6,7 +6,7 @@ import type { JsonSchema } from "./types";
 /** The annotation that names an artifact or host type on a subschema, as `<namespace>.<type>` (ADR 0007). */
 export const MAESTRO_TYPE = "x-maestro-type";
 
-/** The type names core owns (ADR 0007). Each names an artifact, whose runtime value is an `ArtifactRef`. */
+/** Each names an artifact, whose runtime value is an `ArtifactRef` (ADR 0007). */
 export const CORE_TYPES = {
 	file: "core.file",
 	dir: "core.dir",
@@ -14,14 +14,11 @@ export const CORE_TYPES = {
 	markdown: "core.markdown",
 } as const;
 
-/** The `x-maestro-type` names whose runtime value is an `ArtifactRef`: every core type (ADR 0007). */
 export const ARTIFACT_TYPES: ReadonlySet<string> = new Set(
 	Object.values(CORE_TYPES),
 );
 
-/**
- * Registers `x-maestro-type` on `ajv` once, so a strict instance compiles schemas that carry it and rejects a bad name.
- */
+/** A strict instance then compiles schemas that carry it and rejects a bad name. */
 export function registerMaestroType<A extends AjvCore>(ajv: A): A {
 	if (ajv.getKeyword(MAESTRO_TYPE)) return ajv;
 	ajv.addKeyword({
@@ -36,7 +33,7 @@ export function registerMaestroType<A extends AjvCore>(ajv: A): A {
 
 type SchemaObject = Exclude<JsonSchema, boolean>;
 
-/** A marked subschema and the value found under it. `pointer` is a JSON Pointer into the walked value. */
+/** `pointer` is a JSON Pointer into the walked value. */
 export type Marked = {
 	type: string;
 	schema: SchemaObject;
@@ -106,7 +103,6 @@ function entries(schema: SchemaObject, value: SchemaObject): Child[] {
 	});
 }
 
-/** The keywords whose subschemas `findMarked` descends. */
 const WALKED = new Set([
 	"properties",
 	"additionalProperties",
@@ -114,7 +110,7 @@ const WALKED = new Set([
 	"prefixItems",
 ]);
 
-/** Every other 2020-12 keyword that holds subschemas, except `$defs`, which is reached through `$ref` only. */
+// Every other 2020-12 keyword that holds subschemas, except `$defs`, which is reached through `$ref` only.
 const UNWALKED = [
 	"allOf",
 	"anyOf",
@@ -133,10 +129,7 @@ const UNWALKED = [
 
 const MAPS = new Set(["properties", "patternProperties", "dependentSchemas"]);
 
-/**
- * `schema` with each subschema an artifact type marks replaced by `artifactRefSchema`, the shape of the artifact's
- * runtime value (ADR 0007). Descends every keyword that holds subschemas, `$defs` included.
- */
+/** Descends every keyword that holds subschemas, `$defs` included (ADR 0007). */
 export function artifactsAsRefs(schema: JsonSchema): JsonSchema {
 	if (typeof schema === "boolean") return schema;
 	const type = schema[MAESTRO_TYPE];
@@ -161,7 +154,6 @@ function refsIn(keyword: string, value: unknown): unknown {
 	);
 }
 
-/** An `x-maestro-type` in a schema: the type it names, and the JSON Pointer of the subschema it marks. */
 export type SchemaMarker = {
 	type: string;
 	pointer: string;
@@ -169,9 +161,9 @@ export type SchemaMarker = {
 };
 
 /**
- * Every `x-maestro-type` in `schema`, each once. `reachable` is false when `findMarked` cannot reach it on some path:
- * under a keyword it does not descend, behind a `$ref` it does not follow (an anchor into `$defs`), or inside a marked
- * subschema. A `$defs` entry counts only when a `$ref` reaches it. Remote and unresolvable refs show nothing.
+ * Every `x-maestro-type` in `schema`, each once. `reachable` is false when `findMarked` cannot reach it: under a
+ * keyword it does not descend, behind a `$ref` it does not follow, or inside a marked subschema. A `$defs` entry needs
+ * a `$ref`.
  */
 export function schemaMarkers(schema: JsonSchema): SchemaMarker[] {
 	const found = new Map<string, SchemaMarker>();
@@ -179,7 +171,6 @@ export function schemaMarkers(schema: JsonSchema): SchemaMarker[] {
 	return [...found.values()];
 }
 
-/** The JSON Pointer of every marker in `schema` that `findMarked` cannot reach, as `schemaMarkers` finds them. */
 export const unreachableMarkers = (schema: JsonSchema): string[] =>
 	schemaMarkers(schema)
 		.filter((m) => !m.reachable)
@@ -207,7 +198,6 @@ function scan(
 		scan(root, target.schema, target.pointer, inner && walked, seen, found);
 }
 
-/** Every subschema `schema` leads to, and whether `findMarked` descends to it. */
 function nextSchemas(
 	root: JsonSchema,
 	schema: SchemaObject,
@@ -239,7 +229,6 @@ function subschemas(
 
 type Target = { pointer: string; schema: JsonSchema };
 
-/** Where `schema.$ref` leads, and whether `findMarked` follows it there. */
 function refTargets(
 	root: JsonSchema,
 	schema: SchemaObject,
@@ -250,7 +239,6 @@ function refTargets(
 	return anchored ? [[anchored, false]] : [];
 }
 
-/** The target of `schema.$ref` when it is `#` or `#/<pointer>` and resolves to a schema. */
 function followRef(root: JsonSchema, schema: SchemaObject): Target | undefined {
 	const ref = schema.$ref;
 	if (typeof ref !== "string" || (ref !== "#" && !ref.startsWith("#/")))
@@ -262,7 +250,6 @@ function followRef(root: JsonSchema, schema: SchemaObject): Target | undefined {
 	return { pointer, schema: target };
 }
 
-/** The `$defs` entry whose `$anchor` `schema.$ref` (`#<anchor>`) names. */
 function anchorRef(root: JsonSchema, schema: SchemaObject): Target | undefined {
 	const ref = schema.$ref;
 	const defs = isObject(root) && isObject(root.$defs) ? root.$defs : {};
@@ -278,7 +265,6 @@ function anchorRef(root: JsonSchema, schema: SchemaObject): Target | undefined {
 	);
 }
 
-/** The unescaped segments of a URI-encoded JSON Pointer, or undefined when it does not decode. */
 function decodeSegments(fragment: string): string[] | undefined {
 	try {
 		return pointerSegments(decodeURIComponent(fragment));
@@ -296,14 +282,12 @@ function step(at: unknown, key: string): unknown {
 const isObject = (v: unknown): v is SchemaObject =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** `s` escaped as one RFC 6901 JSON Pointer segment. */
 export const escapeSegment = (s: string) =>
 	s.replaceAll("~", "~0").replaceAll("/", "~1");
 
 const unescapeSegment = (s: string) =>
 	s.replaceAll("~1", "/").replaceAll("~0", "~");
 
-/** The unescaped key segments of the JSON Pointer `pointer`, as `findMarked` writes it: empty for the whole value. */
 export const pointerSegments = (pointer: string): string[] =>
 	pointer === "" ? [] : pointer.slice(1).split("/").map(unescapeSegment);
 
@@ -314,7 +298,7 @@ function child(at: unknown, key: string): unknown {
 }
 
 /**
- * `root` with the value at the JSON Pointer `pointer` replaced, in place below the top.
+ * Changes `root` in place and returns it; an empty `pointer` returns `value` instead.
  * @throws Error when nothing holds that value.
  */
 export function replaceAt(

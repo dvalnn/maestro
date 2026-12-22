@@ -43,7 +43,6 @@ export const tmp = (name: string) => {
 	dirs.push(d);
 	return d;
 };
-/** Removes every directory `tmp` made. */
 export const cleanup = () => {
 	for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 };
@@ -66,7 +65,6 @@ const gitIn = (repo: string, ...args: string[]) => {
 	if (p.exitCode !== 0) throw new Error(`git ${args[0]}: ${p.stderr}`);
 };
 
-/** Commits `files`, by path, on the checked-out branch of `repo`. */
 export function commitTo(repo: string, files: Record<string, string>) {
 	for (const [path, content] of Object.entries(files)) {
 		mkdirSync(dirname(join(repo, path)), { recursive: true });
@@ -76,7 +74,6 @@ export function commitTo(repo: string, files: Record<string, string>) {
 	gitIn(repo, "commit", "-qm", Object.keys(files).join(" "));
 }
 
-/** A target repository whose `main` holds `a.txt` and `files`, by path. */
 export function toyTarget(files: Record<string, string> = {}): string {
 	const t = tmp("target");
 	gitIn(t, "init", "-q", "-b", "main");
@@ -84,7 +81,7 @@ export function toyTarget(files: Record<string, string> = {}): string {
 	return t;
 }
 
-/** Every entry under `dir` with its kind, size, mtime, ctime and content. Atime is left out. */
+// Atime is left out: taking the snapshot reads each file, which can change it.
 export function snapshot(dir: string): string[] {
 	const out: string[] = [];
 	const walk = (p: string) => {
@@ -106,10 +103,10 @@ const CHECKS = {
 	missing: "no-such-command",
 };
 
-/** The `at` in tokens that `other` refuses, with a fix naming the profile. */
+// The `at` in tokens that `other` refuses, with a fix naming the profile.
 const NAMING_AT = 777;
 
-/** A harness named `other`, whose one thinking level is `low`, that reports no compaction, and must never be run. */
+// A harness named `other`, whose one thinking level is `low`, that reports no compaction, and must never be run.
 const other: Harness = {
 	name: "other",
 	run: () => {
@@ -130,10 +127,7 @@ const other: Harness = {
 	],
 };
 
-/**
- * A repo host whose stub harness replays what `steps` gives each request, and the requests it got. The same stub runs
- * as harness `kit` too, which takes harness extras and writes `settings.json` itself.
- */
+// The same stub runs as harness `kit` too, which takes harness extras and writes `settings.json` itself.
 export function stubHost(steps: (req: HarnessRequest) => StubStep[]) {
 	const requests: HarnessRequest[] = [];
 	const stub = stubHarness((req) => {
@@ -168,14 +162,12 @@ export type NodeSpec = {
 	session?: string;
 	/** Edges into input ports, from `<node>.<port>`. */
 	wires?: Record<string, string>;
-	/** A node whose rejection this one tolerates. */
 	tolerates?: string;
 	message?: boolean;
 	/** Declares the `since` input port, as a changeset node wired from a version does. */
 	since?: boolean;
 };
 
-/** A node of `host` with the ports its kind gives it, fed by `literals` and, from `lane`, an edge. */
 function repoNode(
 	host: Host,
 	spec: NodeSpec,
@@ -227,7 +219,6 @@ function repoNode(
 	return { node, edges: [...edges, ...tolerate] };
 }
 
-/** A loop `id` around the node `id/step`, its state the step's out ports and started over the lane port from `start`. */
 type LoopSpec = { id: string; start: string };
 
 const SEED: Record<string, unknown> = {
@@ -315,20 +306,12 @@ process.once("exit", () => rmSync(rootsDir, { recursive: true, force: true }));
 /** The pack whose bundle `ROOTS` holds, empty until a test writes its profiles. */
 export const PACK = "acme";
 
-/**
- * The roots a test concert gives its hosts: a workspace root holding the profiles `profile` writes, a user root that
- * does not exist, and the bundle of `PACK`.
- */
 export const ROOTS: Roots = {
 	workspace: rootsDir,
 	user: "/nonexistent",
 	packs: { [PACK]: join(rootsDir, PACK) },
 };
 
-/**
- * Writes profile `name`, its `profile.yaml` and `files` beside it by path, in the workspace root of `ROOTS`, or in the
- * bundle of `PACK` when `inPack`.
- */
 export function profile(
 	name: string,
 	yaml: string,
@@ -349,7 +332,6 @@ export function profile(
 profile("builder", "runtime: { harness: stub, model: none }\n");
 profile("other", "runtime: { harness: other, model: none }\n");
 
-/** The config of an agent node of seat and profile `name` on `lane`. */
 export const agentOn = (lane: Record<string, unknown>, name = "builder") => ({
 	profile: name,
 	seat: name,
@@ -367,7 +349,6 @@ export const setupOf = (config: ReturnType<typeof configOf>): HostSetup => ({
 
 export const noCode = async () => () => ({});
 
-/** Which earlier concert a concert resumes, or is an encore of. */
 type Earlier = { resume?: string; encore?: string };
 
 export async function start(
@@ -435,7 +416,6 @@ export const changed = async (
 const parentOf = (pid: number) =>
 	Number(/\) \S (\d+)/.exec(readFileSync(`/proc/${pid}/stat`, "utf8"))?.[1]);
 
-/** Whether `pid` descends from this process, by its parent chain. */
 function ownedProcess(pid: number): boolean {
 	try {
 		for (let p = pid; p > 1; p = parentOf(p))

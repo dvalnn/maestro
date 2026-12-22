@@ -79,7 +79,6 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: "op@x",
 };
 
-/** A git repository with one commit on `main`. */
 function toyTarget(): string {
 	const target = tmp();
 	for (const args of [
@@ -103,10 +102,9 @@ const PROFILES = [
 	"acme/critic",
 ];
 
-/** A profile on harness `other`, which is loaded but never run. */
+// A profile on harness `other`, which is loaded but never run.
 const ELSEWHERE = "elsewhere";
 
-/** A workspace root holding each of `PROFILES` on the stub harness. */
 function profileRoots(): Roots {
 	const workspace = tmp();
 	for (const name of [...PROFILES, ELSEWHERE]) {
@@ -120,10 +118,6 @@ function profileRoots(): Roots {
 	return { workspace, user: "/nonexistent", packs: {} };
 }
 
-/**
- * A repo host on a toy target whose stub harness writes the files `writes` gives each request, the requests it got, and
- * the system prompt each was staged with.
- */
 function repo(
 	writes: (req: HarnessRequest) => Record<string, string> = () => ({}),
 	checks: Record<string, unknown> = {
@@ -198,7 +192,6 @@ function buildCode(fn: () => unknown): string {
 
 const builder = seat("builder");
 
-/** A session carried through a code node, as loop state carries it. */
 export const carry = ({ session }: { session: string }) => ({
 	session,
 	done: true,
@@ -537,7 +530,6 @@ test("only a seat call takes a session, extend refuses the removed resume, and a
 	expect(buildCode(() => buildIr(resumed))).toBe("TYPE.options");
 });
 
-/** A typed reply field read by a code node. */
 export const readTier = ({ map }: { map: { tier: string } }) => ({
 	tier: map.tier,
 });
@@ -864,7 +856,6 @@ describe("examples", () => {
 		]);
 	});
 
-	/** What an implementer writes: the file its task names, holding the task. A resolver writes `resolved`. */
 	const implement = (req: HarnessRequest): Record<string, string> => {
 		const task = req.prompt.split("\n")[0] ?? "";
 		const file = /^Write (\S+)\./.exec(task)?.[1];

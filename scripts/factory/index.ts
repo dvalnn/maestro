@@ -1,5 +1,4 @@
-// One tick of the tour manager (docs/agents/factory.md, One tick): it routes settles, reviews an epic's stack, builds a
-// ready ticket, triages one or holds a masterclass.
+// One tick of the tour manager (docs/agents/factory.md, One tick).
 import { dlopen, FFIType, read } from "bun:ffi";
 import { existsSync, mkdirSync, openSync } from "node:fs";
 import { homedir } from "node:os";
@@ -142,7 +141,7 @@ const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const LOCK_EX = 2;
 const LOCK_NB = 4;
-/** Linux's EWOULDBLOCK, which is EAGAIN. */
+// Linux's EWOULDBLOCK, which is EAGAIN.
 const EWOULDBLOCK = 11;
 function requireSlug(milestone: string): void {
 	if (isTourSlug(masterclassTour(milestone))) return;
@@ -151,16 +150,15 @@ function requireSlug(milestone: string): void {
 	);
 }
 const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
-/** How a slice's agent reports it blocked (ADR 0012). */
+// How a slice's agent reports it blocked (ADR 0012).
 const BLOCKED = "blocked:";
-/** The states a slice's settle is routed in; on an issue the owner moved elsewhere it is parked. */
+// On an issue the owner moved elsewhere, a slice's settle is parked.
 const BUILDING: readonly State[] = ["in-progress", "ready-for-agent"];
-/** The states a landed slice's publish is routed in; `in-review` is where a tick cut before it recorded the PR left it. */
+// `in-review` is where a tick cut before it recorded the PR left a landed slice's publish.
 const PUBLISHING: readonly (State | undefined)[] = ["in-progress", "in-review"];
 
 /**
- * Takes an exclusive `flock` on `path`, false when another holder has it. The descriptor stays open, holding the
- * lock, until the process exits.
+ * The descriptor stays open, holding the lock, until the process exits.
  * @throws Error when `flock` fails for any other reason.
  */
 export function lock(path: string): boolean {
@@ -175,7 +173,6 @@ export function lock(path: string): boolean {
 	throw new Error(`cannot lock ${path}: errno ${errno}`);
 }
 
-/** The milestone's open issues with their data, or undefined once it halted on data it cannot read. */
 async function load(tick: Tick): Promise<Entry[] | undefined> {
 	const issues = (await tick.forge.open({ milestone: tick.milestone })).filter(
 		(i) => i.milestone === tick.milestoneId,
@@ -200,7 +197,6 @@ async function load(tick: Tick): Promise<Entry[] | undefined> {
 	return entries;
 }
 
-/** The settled triage, or what went wrong with it. */
 function triageOf(result: Result): Triage | string {
 	if (result.status !== "ok")
 		return `settled ${result.status}: ${result.reason ?? "no reason given"}`;
@@ -211,10 +207,8 @@ function triageOf(result: Result): Triage | string {
 	}
 }
 
-/** The labels of an issue closed without being done. */
 const NOT_DONE = ["state/wontfix", "state/duplicate"];
 
-/** The ask of a `needs-info` for duplicate `number` whose `original` tracks nothing, undefined when it tracks it. */
 function untracked(number: number, original: number, found?: Issue) {
 	const head = `Triage found #${number} a duplicate of #${original}, which`;
 	const tail = `so nothing live tracks it.`;
@@ -229,10 +223,6 @@ function untracked(number: number, original: number, found?: Issue) {
 	);
 }
 
-/**
- * `result`, or a `needs-info` asking the owner where the request lives when it is a duplicate of an issue that does
- * not exist or is closed as `wontfix` or `duplicate`, which tracks nothing.
- */
 async function liveOriginal(tick: Tick, number: number, result: Triage) {
 	const { duplicateOf: original, ...rest } = result;
 	if (result.verdict !== "duplicate" || original === undefined) return result;
@@ -243,10 +233,6 @@ async function liveOriginal(tick: Tick, number: number, result: Triage) {
 	return { ...rest, verdict: "needs-info" as const, questions: [question] };
 }
 
-/**
- * Posts the questions of `data`'s routed result on `number`, sets its labels, closes a duplicate, then clears
- * `pending`.
- */
 async function apply(tick: Tick, number: number, data: Data, result: Triage) {
 	const state = VERDICT_STATE[result.verdict];
 	if (result.questions.length)
@@ -267,11 +253,10 @@ async function apply(tick: Tick, number: number, data: Data, result: Triage) {
 	tick.say(`routed #${number} to ${state}`);
 }
 
-/** Whether `data`'s spec is the one a stale bounce took off `ready-for-agent`. */
 const isApproved = ({ approved, version }: Data) =>
 	approved !== undefined && approved === version;
 
-/** Routes triage `concert`'s settle onto `issue` (factory.md, Routing a settle), and returns false when it halted. */
+// (factory.md, Routing a settle).
 async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 	const { id } = concert;
 	const triaged = triageOf(await tick.maestro.result(id));
@@ -341,7 +326,7 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 	return true;
 }
 
-/** Files each of `texts` as a `needs-triage` bug found by `issue`, unless an open issue carries it (factory.md, Stack review). */
+// Skips a text an open issue already carries (factory.md, Stack review).
 async function fileReports(tick: Tick, issue: Issue, texts: readonly string[]) {
 	const bodies = (await tick.forge.open({})).map((i) => i.body);
 	for (const text of texts) {
@@ -364,11 +349,10 @@ const BLOCKED_OPTIONS: Option[] = [
 	RETRIAGE,
 ];
 
-/** The blocked agent's question: its reason is shown once, under the spec comment's Last failure. */
 const BLOCKED_ASK =
 	"The build stopped on the reason under Last failure in the spec comment. How should it go on?";
 
-/** Asks the owner about issue `number`'s blocked build, answered by a reply (factory.md, Rules, Build: Blocked). */
+// (factory.md, Rules, Build: Blocked).
 async function block(tick: Tick, number: number) {
 	const questions = [
 		{ ask: BLOCKED_ASK, options: BLOCKED_OPTIONS, context: [] },
@@ -380,10 +364,7 @@ async function block(tick: Tick, number: number) {
 	);
 }
 
-/**
- * Halts the tour manager on slice `id` of `entry` that failed to run, requeuing the ticket to `ready-for-agent` with
- * its attempts kept and no concert to continue (factory.md, Rules, Policy: Halt).
- */
+// (factory.md, Rules, Policy: Halt).
 async function haltSlice(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -406,11 +387,7 @@ async function haltSlice(
 	);
 }
 
-/**
- * Routes unlanded slice `id` of `entry` by its outcome (factory.md, Rules, Build): `blocked:` to `needs-info` asking
- * its question; any other `failed` halts the tour manager; `rejected` spends an attempt. One routed to `needs-info` is
- * the concert to continue; a retry is fresh. Returns false when it halted.
- */
+// (factory.md, Rules, Build). A slice routed to `needs-info` is the concert to continue; a retry is fresh.
 async function fail(
 	tick: Tick,
 	entry: Entry,
@@ -440,10 +417,7 @@ async function fail(
 	return true;
 }
 
-/**
- * Routes slice `id`'s settle onto `entry` (factory.md, Routing a settle); its reports wait for a masterclass. False
- * when it halted.
- */
+// (factory.md, Routing a settle); its reports wait for a masterclass.
 async function settleSlice(tick: Tick, entry: Entry, id: string) {
 	const result = await tick.maestro.result(id);
 	if (result.status === "ok") return land(tick, entry, id);
@@ -451,16 +425,12 @@ async function settleSlice(tick: Tick, entry: Entry, id: string) {
 	return fail(tick, entry, id, result.status, reason);
 }
 
-/** The concerts of `issue`'s tour, newest first. */
 const onTour = (tick: Tick, issue: Issue) => {
 	const tour = tourOf(tick.milestone, issue.number);
 	return tick.concerts.filter((c) => c.tour === tour);
 };
 
-/**
- * The newest triage, slice or stack review of `entry`'s tour the tick has yet to route; none while it runs. A split
- * epic builds no slice of its own, so its slices are stack fixes, routed by `settleFix`.
- */
+// A split epic builds no slice of its own, so its slices are stack fixes, routed by `settleFix`.
 function unrouted(tick: Tick, { issue, data }: Entry) {
 	const concert = onTour(tick, issue).find(
 		(c) => (isSlice(c) && !data.filed) || isTriage(c) || isStackReview(c),
@@ -469,23 +439,17 @@ function unrouted(tick: Tick, { issue, data }: Entry) {
 	return concert?.id === data.concert ? undefined : concert;
 }
 
-/** Whether no concert of `issue`'s tour runs, so a step may triage, build, bounce or queue it. */
 function idle(tick: Tick, issue: Issue) {
 	return !onTour(tick, issue).some((c) => c.status === "running");
 }
 
-/** Whether `issue` is still where `concert` left it: being built for a slice, in intake for a triage. */
 function expected(concert: Concert, issue: Issue) {
 	const state = stateOf(issue);
 	if (!isSlice(concert)) return isIntake(issue);
 	return state !== undefined && BUILDING.includes(state);
 }
 
-/**
- * Routes `concert` without applying it, since the owner moved `entry` during its run: asks which way, moves the issue
- * to `needs-info`, then marks it routed. A slice is kept as `parked`; a triage's verdict is dropped, since a triage is
- * cheap and its verdict stale.
- */
+// A slice is kept as `parked`; a triage's verdict is dropped, since a triage is cheap and its verdict stale.
 async function park(tick: Tick, { issue, data }: Entry, concert: Concert) {
 	const slice = isSlice(concert);
 	const lead = slice
@@ -509,16 +473,11 @@ async function park(tick: Tick, { issue, data }: Entry, concert: Concert) {
 	tick.say(`parked #${issue.number}'s concert ${concert.id} in needs-info`);
 }
 
-/** The data a dropped triage `id` leaves: no stale result, and `id` as the triage to continue when it settled ok. */
 async function dropped(tick: Tick, id: string): Promise<Data> {
 	const ok = typeof triageOf(await tick.maestro.result(id)) !== "string";
 	return { result: undefined, ...(ok ? { triage: id } : {}) };
 }
 
-/**
- * Routes the parked concert of `entry` once the owner chose: applies it in `in-progress`, waits in `needs-info`, and
- * clears it on any other move; false when it halted.
- */
 async function unpark(tick: Tick, entry: Entry, parked: string) {
 	const { issue } = entry;
 	const state = stateOf(issue) ?? "needs-triage";
@@ -531,18 +490,12 @@ async function unpark(tick: Tick, entry: Entry, parked: string) {
 	return true;
 }
 
-/** The split epic `entry` files, none while it has filed no children. */
 const splitOfEpic = ({ issue, data }: Entry): Split | undefined =>
 	data.filed && { epic: issue.number, filed: data.filed };
 
-/** A stack review's findings as Markdown: its review, else the findings its verdict blocks on. */
 const findingsText = ({ review, blocking = [] }: Report) =>
 	review ?? blocking.map((b) => `- ${b}`).join("\n");
 
-/**
- * Says what becomes of the findings of stack review `id` of `epic`: they go to a stack fix while the `tip` of its batch
- * PR is open and `spent` of the stack fixes leaves one, else each is filed as an issue.
- */
 async function routeFindings(
 	tick: Tick,
 	epic: Issue,
@@ -575,7 +528,6 @@ async function routeFindings(
 	await fileReports(tick, epic, report.blocking ?? []);
 }
 
-/** The title of the halt stack review `result` raises, none when it settled ok or rejected with a lens delivered. */
 function reviewHalt(result: Result) {
 	if (result.status === "rejected" && result.outputs.delivered === 0)
 		return "delivered no review";
@@ -583,11 +535,7 @@ function reviewHalt(result: Result) {
 	return "failed";
 }
 
-/**
- * Routes stack review `id` of epic `entry` (factory.md, Routing a settle): an ok one is recorded, and the sync frees
- * and arms its batch PR, unless the PR's head moved during the review, which clears the review to run again; a rejected one some lens delivered routes its findings, any other halts and runs again once the
- * halt closes. Returns false when it halted.
- */
+// An ok review whose PR head moved meanwhile runs again (factory.md, Routing a settle). A failed one, or a rejected one no lens delivered, halts and runs again once the halt closes.
 async function settleReview(
 	tick: Tick,
 	entry: Entry,
@@ -641,7 +589,6 @@ async function settleReview(
 	return true;
 }
 
-/** The entry among `entries` of the tip of epic `entry`'s batch PR, if it is open. */
 async function tipEntry(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	const split = splitOfEpic(entry);
 	const pull =
@@ -650,7 +597,6 @@ async function tipEntry(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return entries.find((e) => e.issue.number === tip);
 }
 
-/** Whether epic `entry`'s open batch PR has a head other than the one its stack review read. */
 async function headMoved(tick: Tick, entry: Entry) {
 	const split = splitOfEpic(entry);
 	const pull =
@@ -658,14 +604,7 @@ async function headMoved(tick: Tick, entry: Entry) {
 	return !!pull && pull.sha !== entry.data.reviewHead;
 }
 
-/**
- * Pushes the commits of ok restack `restack` as batch PR `pull`'s. Gives `"failed"` when the concert did not settle ok,
- * the PR moved since or its tip is not open, else what the push left of the review: a batch whose review passed (its PR
- * is no draft), and whose fix is small, keeps it, and the fix is posted on the PR first, so a kill leaves a trace of it
- * (the push may then not have landed). Any other batch whose review ran has it cleared first, and its PR drafted, so
- * the stack review reads the restacked commits and no armed PR merges them unseen. All come before the push, so a tick
- * killed after it leaves the PR held and a tick killed before it redoes the restack. False when it halted.
- */
+// The `before` writes precede the push: a tick killed before it redoes the restack, one killed after leaves the PR held. A review no small fix keeps is cleared and its PR drafted, so no armed PR merges unread commits.
 async function pushRestack(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -729,10 +668,7 @@ async function pushRestack(
 	return { fix, answered, commit: done.commit };
 }
 
-/**
- * Says on the comment of epic `epic`'s stack review whose findings `data` holds that they are dropped, as a restack's
- * new commits get a new review. The rewrite of the comment is idempotent, so a tick killed after it reruns.
- */
+// The rewrite of the comment is idempotent, so a tick killed after it reruns.
 async function dropFindings(
 	tick: Tick,
 	epic: number,
@@ -755,19 +691,11 @@ async function dropFindings(
 	);
 }
 
-/** What a restack's push left: whether the review was `answered`, the `fix` and the pushed `commit`. */
 type Pushed = { answered: boolean; fix: Fix; commit: string };
 
-/** Whether a restack's push left the review of an answered batch alone: its fix was small. */
 const keeps = ({ answered, fix }: Pushed) => answered && fix.small;
 
-/**
- * `data` of an epic after its restack `restack` settled: pushed, it holds no review unless the fix was small, which
- * covers the pushed commit, and the
- * files of a large fix of an answered review for the review to read, none when a rejected apply had no resolver, so the
- * review is in full; any other holds what it did. Neither this head nor
- * `main` is restacked again.
- */
+// `fixed` stays undefined when a rejected apply had no resolver patch, so the review reads the batch in full. The same head is not restacked onto the same `main` again.
 function afterRestack(data: Data, restack: Restack, pushed?: Pushed): Data {
 	const { head, main } = restack;
 	if (!pushed) return { ...data, restack: { head, main } };
@@ -783,10 +711,6 @@ function afterRestack(data: Data, restack: Restack, pushed?: Pushed): Data {
 	return { ...unreviewed(carried), restack: { head, main, fixed } };
 }
 
-/**
- * Says what became of the restack of epic `issue`'s batch PR `pull`, which `done` is the push of: it waits for a rebase
- * by hand, or was restacked, and a PR that keeps its review is armed again, as a rebase does.
- */
 async function announceRestack(
 	tick: Tick,
 	issue: Issue,
@@ -802,11 +726,7 @@ async function announceRestack(
 		await armIfLow(tick, pull.number, [...childSectionsOf(pull.body).keys()]);
 }
 
-/**
- * Routes the settle of the restack `id` of epic `entry`'s batch PR (factory.md, Routing a settle): an ok one is pushed
- * as the PR's commits, any other leaves the PR waiting for a rebase by hand. Either way this head and `main` are not
- * restacked again. False when it halted.
- */
+// (factory.md, Routing a settle). Either way this head and `main` are not restacked again.
 async function settleRestack(
 	tick: Tick,
 	entry: Entry,
@@ -841,12 +761,8 @@ async function settleRestack(
 	return true;
 }
 
-/**
- * Lands ok stack fix `running`, concert `concert`, of an epic as a new commit on its batch PR `pull`: the `commit`,
- * `"failed"` when the fix did not settle ok or its landing check failed, `"moved"` when the PR's head is neither the one
- * the fix was cut at nor the commit it recorded, or moved as the fix was pushed, and false when it halted. A PR already at the recorded commit was pushed by a tick cut
- * before it routed the fix.
- */
+// `"moved"` when the PR's head is neither the one the fix was cut at nor the recorded commit. A PR already at the
+// recorded commit was pushed by a tick cut before it routed the fix.
 async function landedFix(
 	tick: Tick,
 	entry: Entry,
@@ -869,10 +785,7 @@ async function landedFix(
 		: made;
 }
 
-/**
- * Files the findings of stack review `id` of `epic`, which its spent stack fixes left standing, as issues, and keeps
- * its PR a draft for the owner.
- */
+// Keeps the PR a draft for the owner.
 async function fileSpentFindings(tick: Tick, epic: Issue, id: string) {
 	await ask(
 		tick,
@@ -882,11 +795,8 @@ async function fileSpentFindings(tick: Tick, epic: Issue, id: string) {
 	await fileReports(tick, epic, (await tick.maestro.report(id)).blocking ?? []);
 }
 
-/**
- * Routes the settle of the stack fix of epic `entry` (factory.md, Routing a settle): an ok one is pushed as a new commit
- * on the batch PR, which the stack review reads again, any other pushes nothing and leaves the findings for the next
- * fix, or for issues once the fixes are spent. False when it halted.
- */
+// (factory.md, Routing a settle). Any other settle pushes nothing and leaves the findings for the next fix, or for
+// issues once the fixes are spent.
 async function settleFix(tick: Tick, entry: Entry, fix: StackFix) {
 	const { running } = fix;
 	if (!running) return true;
@@ -904,10 +814,6 @@ async function settleFix(tick: Tick, entry: Entry, fix: StackFix) {
 	return settledNothing(tick, entry, fix, concert);
 }
 
-/**
- * Routes a stack fix of epic `entry` that pushed nothing, its `concert` if it started one: its attempt stays spent, and
- * the standing findings are filed once the attempts are.
- */
 async function settledNothing(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -928,7 +834,6 @@ async function settledNothing(
 	return true;
 }
 
-/** Says on `pull` that stack fix `concert` of epic `entry` landed as `commit`, and records it, so the stack review runs again. */
 async function recordLandedFix(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -957,10 +862,8 @@ async function recordLandedFix(
 	return true;
 }
 
-/**
- * The concert of the stack fix of epic `entry` that a tick cut before it recorded it left on the tour: an epic builds
- * no slice of its own, so the newest slice that was not on the tour when the fix started. None when the fix never started.
- */
+// An epic builds no slice of its own, so a tick cut before it recorded the fix finds the newest slice not on the tour
+// when it started.
 function startedFix(tick: Tick, { issue, data }: Entry) {
 	const routed = data.stackFix?.routed ?? [];
 	// No base is compared: maestro lists none for a concert whose config cannot be read.
@@ -968,7 +871,6 @@ function startedFix(tick: Tick, { issue, data }: Entry) {
 		?.id;
 }
 
-/** The settle of the restack or stack fix epic `entry` waits on, if it records one: whether the tick goes on. */
 function settleBatchWork(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	const { restack, stackFix } = entry.data;
 	if (restack?.concert)
@@ -976,10 +878,6 @@ function settleBatchWork(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return stackFix?.running ? settleFix(tick, entry, stackFix) : undefined;
 }
 
-/**
- * Routes one issue's newest concert the tick has not routed yet, or its parked one, its restack, or the publish of its
- * landed slice; false when it halted.
- */
 async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (entry.data.parked) return unpark(tick, entry, entry.data.parked);
 	const batch = settleBatchWork(tick, entry, entries);
@@ -992,7 +890,8 @@ async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 			(c) => isPublish(c) && c.base === publish?.commit,
 		)?.id;
 	// A publish left behind by a ticket the owner moved is no one's to route.
-	// An `in-review` ticket still holds its publish only when a tick was cut after it moved the ticket, whether or not a publish concert ran.
+	// An `in-review` ticket still holds its publish only when a tick was cut after it moved the ticket, whether or not a
+	// publish concert ran.
 	const state = stateOf(entry.issue);
 	if (
 		publish &&
@@ -1013,7 +912,6 @@ async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 		: settle(tick, entry, concert);
 }
 
-/** Routes each issue's settles, then the newest concert when it is a masterclass; false when it halted. */
 async function route(tick: Tick, entries: Entry[]) {
 	for (const entry of entries)
 		if (!(await routeOne(tick, entry, entries))) return false;
@@ -1023,11 +921,7 @@ async function route(tick: Tick, entries: Entry[]) {
 
 const scopeOf = (label: string) => label.split("/")[0];
 
-/**
- * The number of child `child` of `epic`: the issue `recorded` for its position, else an open issue of `entries` with its
- * title and `Part of` line that no earlier child holds (`taken`), else a new one. Gives a reused open issue any label
- * scope it lacks.
- */
+// A tick cut between filing a child and recording it leaves an issue `filed` lacks, so an unrecorded child first matches an open issue by title and `Part of` line.
 async function fileChild(
 	{ forge }: Tick,
 	epic: Issue,
@@ -1064,10 +958,7 @@ async function fileChild(
 	return open.number;
 }
 
-/**
- * Makes `number` depend on each earlier child in `filed` that `dependsOn` names, and returns a note for each position it
- * skips. A forward link would deadlock the stack, where each child waits on the one before it.
- */
+// A forward link would deadlock the stack, where each child waits on the one before it.
 async function linkEarlier(
 	tick: Tick,
 	number: number,
@@ -1085,10 +976,7 @@ async function linkEarlier(
 	return skipped;
 }
 
-/**
- * Files approved split `epic`'s children with their dependencies, then moves it to `in-progress`. Each child's issue is
- * recorded in the epic's data as it is filed, and a recorded child is not filed again.
- */
+// Each child's issue is recorded in the epic's data as it is filed, and a recorded child is not filed again.
 async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
 	const recorded = data.filed ?? [];
 	const filed: number[] = [];
@@ -1126,7 +1014,7 @@ async function fileSplit(tick: Tick, { issue, data }: Entry, entries: Entry[]) {
 	tick.say(`filed #${issue.number}'s children: ${filed.join(", ")}${skips}`);
 }
 
-/** Closes epic `issue` once every child in `filed` has closed (factory.md, Rules, Triage: Splits). */
+// (factory.md, Rules, Triage: Splits).
 async function closeEpic(
 	tick: Tick,
 	issue: Issue,
@@ -1140,10 +1028,6 @@ async function closeEpic(
 	tick.say(`closed epic #${issue.number}, its children all closed`);
 }
 
-/**
- * Sets the labels of a routed result a cut tick left unset, files a split the owner approved, closes an epic whose
- * children all closed.
- */
 async function syncOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	const { issue, data } = entry;
 	const state = stateOf(issue);
@@ -1159,10 +1043,7 @@ async function syncOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	}
 }
 
-/**
- * Drops the settled stack review of epic `issue`, and its findings, when its batch PR, draft or freed, is off the head
- * the review covers, as a restack drops it. A running review is left for its settle to judge.
- */
+// A running review is left for its settle to judge.
 async function dropMovedReview(tick: Tick, issue: Issue, split: Split) {
 	const pull = pullOf(await tick.forge.pulls(), issue.number, split);
 	if (!pull) return;
@@ -1180,7 +1061,6 @@ async function dropMovedReview(tick: Tick, issue: Issue, split: Split) {
 	);
 }
 
-/** Syncs each issue (factory.md, One tick). */
 async function sync(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) await syncOne(tick, entry, entries);
 	return true;
@@ -1188,16 +1068,12 @@ async function sync(tick: Tick, entries: Entry[]) {
 
 type Perform = { request: string; encore?: string; data: Data };
 
-/** What the spec's proof claims, one numbered claim per line, as the slice and the publish take them; empty for none. */
+// One numbered claim per line, as the slice and the publish take them.
 const claimsOf = (result: Triage) =>
 	(result.spec?.proof ?? [])
 		.map((c, i) => `P${i + 1} ${c.replace(/\s+/g, " ")}`)
 		.join("\n");
 
-/**
- * Performs `perform` for `entry`, cut at its PR's head and revising that commit when it revises or its `split`'s PR
- * holds it, else on the head of that PR, else on `main`, and moves it to `in-progress`; halts on a refusal.
- */
 async function startBuild(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -1228,12 +1104,7 @@ async function startBuild(
 	tick.say(`building #${issue.number}: concert ${id}`);
 }
 
-/**
- * What a build of ready `entry` performs: an encore of its concert to continue, fed the replies mentioning the login
- * newer than `read`, the conflict its landing left and the `checked` tail of a landing check that failed, else a
- * fresh slice, since an encore with nothing changed is refused
- * (factory.md, Rules, Build: Encore).
- */
+// maestro refuses an encore with nothing changed, so a fresh slice runs instead (factory.md, Rules, Build: Encore).
 async function performOf(
 	tick: Tick,
 	{ issue, comments, data }: Entry,
@@ -1276,7 +1147,6 @@ async function performOf(
 	};
 }
 
-/** The reviews among `reviews` an encore of `data` has yet to be fed: official, not dismissed, asking for changes. */
 const requested = (reviews: readonly Review[], { review = 0 }: Data) =>
 	reviews.filter(
 		(r) =>
@@ -1286,7 +1156,6 @@ const requested = (reviews: readonly Review[], { review = 0 }: Data) =>
 			r.id > review,
 	);
 
-/** Review `r` as an encore is fed it: its body, then each inline comment as a `path:line` item. */
 const reviewChange = (r: Review): Change => ({
 	heading: `Review by ${r.author}`,
 	body: [
@@ -1302,15 +1171,10 @@ const reviewChange = (r: Review): Change => ({
 		.join("\n\n"),
 });
 
-/** `paths` as a Markdown list of code spans. */
 const pathList = (paths: readonly string[]) =>
 	paths.map((p) => `- \`${p}\``).join("\n");
 
-/**
- * What an encore is fed when `side`, a PR or a fresh slice, whose commit is `head`, conflicts with `main`, or with a split's
- * PR head when `batch`: it is cut at
- * their merge, whose markers it resolves, and is told which paths one side deleted (factory.md, Rules, Build: Encore).
- */
+// The encore is cut at the merge of both sides, whose markers it resolves (factory.md, Rules, Build: Encore).
 function conflictChange(
 	side: "PR" | "slice",
 	head: string,
@@ -1350,10 +1214,7 @@ function conflictChange(
 	};
 }
 
-/**
- * How PR `pull` to `main` conflicts with the tick's `main`, if it does; a PR to another branch is not checked, and one
- * no build can be told about is said, for a rebase by hand.
- */
+// A PR to another branch is not checked, and one no build can be told about is said, for a rebase by hand.
 async function conflictsOf(tick: Tick, pull: Pull) {
 	if (pull.base !== BASE) return undefined;
 	const found = await tick.landing.conflicts(pull.sha, tick.main);
@@ -1364,7 +1225,6 @@ async function conflictsOf(tick: Tick, pull: Pull) {
 	return found;
 }
 
-/** What a ticket's own record feeds the encore of its landed `concert`: the findings its own review left upheld while it is `unresolved`. */
 async function recorded(tick: Tick, concert: string, { unresolved }: Data) {
 	const upheld = unresolved
 		? unresolvedOf((await tick.maestro.report(concert)).upheld)
@@ -1372,11 +1232,7 @@ async function recorded(tick: Tick, concert: string, { unresolved }: Data) {
 	return upheld ? [{ heading: "Unresolved review", body: upheld }] : [];
 }
 
-/**
- * What PR `pull` asks of its `entry`'s encore: the reviews above `review` and its conflict with `main`. A split's PR
- * belongs to its tip, the last child it holds, whose commit is its head, while that child is in review. Undefined when
- * `entry` is another child, when no build can be told the conflict, or when a split's PR conflicts, for a restack.
- */
+// A split's PR belongs to its tip, the last child it holds, whose commit is its head, while that child is in review.
 async function askedOf(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -1396,13 +1252,8 @@ async function askedOf(
 	return { reviews, conflicts };
 }
 
-/**
- * The encore of in-review `entry`'s landed concert its PR among `pulls` asks for with changes requested, a conflict
- * with `main` or its own `unresolved` findings, if any, and none while it conflicts in a way no build can be told. It is
- * fed each review above `review`, the conflict and the findings, moves `review` to the newest, clears `unresolved`, and records as `revisionBase` the commit the build is cut
- * at and lands folded into, so the PR keeps one commit per ticket: the PR's head, or its merge onto `main` when they
- * conflict, with the conflicted paths as `conflicted`. A child of a `split` is revised through the split's PR.
- */
+// `revisionBase` is the commit the build is cut at and lands folded into, so the PR keeps one commit per ticket: the
+// PR's head, or its merge onto `main` when they conflict.
 async function revision(
 	tick: Tick,
 	entry: Entry,
@@ -1437,11 +1288,8 @@ async function revision(
 	};
 }
 
-/**
- * Whether the batch PR of `split` has work in flight that pushes to its head: an `in-progress` child with a publish
- * recorded, as `routeOne` settles one, or a stack fix running on its epic. A settle force-pushes or lands a commit built
- * on the PR's head as it stood, which would undo a revision, rebase or rebuild made meanwhile.
- */
+// A settle force-pushes or lands a commit built on the PR's head as it stood, which would undo a revision, rebase or
+// rebuild made meanwhile.
 const inFlight = (entries: readonly Entry[], split: Split | undefined) =>
 	split !== undefined &&
 	entries.some(
@@ -1452,10 +1300,6 @@ const inFlight = (entries: readonly Entry[], split: Split | undefined) =>
 			(e.issue.number === split.epic && e.data.stackFix?.running),
 	);
 
-/**
- * Starts the encore of the oldest in-review ticket with changes requested where a build would; true when it started
- * none.
- */
 async function revise(tick: Tick, entries: Entry[]) {
 	const reviewed = entries
 		.filter((e) => stateOf(e.issue) === "in-review" && idle(tick, e.issue))
@@ -1473,10 +1317,6 @@ async function revise(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/**
- * The batch PR of in-progress epic `entry`, which holds one landed child at least, once every other filed child has
- * landed on it or closed and no stack review ran yet.
- */
 async function reviewDue(tick: Tick, entry: Entry) {
 	const { issue, data } = entry;
 	const split = splitOfEpic(entry);
@@ -1493,11 +1333,7 @@ async function reviewDue(tick: Tick, entry: Entry) {
 		: pull;
 }
 
-/**
- * Starts the stack review of the first epic whose batch PR holds every child that is not closed (factory.md, Rules,
- * Build: Stack review), over the PR's commits from its base on `main` to its head; halts on a refusal. True when it
- * started none.
- */
+// (factory.md, Rules, Build: Stack review).
 async function stackReview(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
@@ -1509,10 +1345,6 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/**
- * The split of in-progress epic `entry` whose settled stack review rejected and awaits a stack fix: one is left and no
- * work is in flight on its batch PR.
- */
 function awaitsFix(entry: Entry, entries: readonly Entry[]) {
 	const { issue, data } = entry;
 	const split = splitOfEpic(entry);
@@ -1524,10 +1356,7 @@ function awaitsFix(entry: Entry, entries: readonly Entry[]) {
 	return inFlight(entries, split) ? undefined : split;
 }
 
-/**
- * Files the findings of epic `entry`'s rejected stack review, whose stack fix cannot run since the tip of its batch PR
- * is no longer open, and marks them `filed` so no tick files them again.
- */
+// Marks them `filed` so no tick files them again.
 async function fileUnfixed(tick: Tick, { issue, data }: Entry, id: string) {
 	await ask(
 		tick,
@@ -1545,17 +1374,13 @@ async function fileUnfixed(tick: Tick, { issue, data }: Entry, id: string) {
 	});
 }
 
-/** The head of epic `entry`'s batch PR `split` when it is the one its rejected review read; a head it did not read is for a new review, not a fix. */
+// A head the rejected review did not read is for a new review, not a fix.
 async function reviewedHead(tick: Tick, entry: Entry, split: Split) {
 	const head = pullOf(await tick.forge.pulls(), entry.issue.number, split)?.sha;
 	return head === entry.data.reviewHead ? head : undefined;
 }
 
-/**
- * Starts the stack fix of the first epic whose stack review rejected (factory.md, Rules, Build: Stack fix): a slice on
- * the epic's tour, cut at its batch PR's head and fed the epic's ask and the review's findings. It spends one of the
- * epic's attempts. True when it started none.
- */
+// (factory.md, Rules, Build: Stack fix). Spends one of the epic's attempts.
 async function stackFix(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
@@ -1573,7 +1398,6 @@ async function stackFix(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/** Starts the stack fix of epic `entry` at the batch PR head `head`, and records it; halts on a refusal. */
 async function startFix(tick: Tick, entry: Entry, head: string) {
 	const { issue, data } = entry;
 	if (!data.result || !data.findings) return;
@@ -1584,9 +1408,8 @@ async function startFix(tick: Tick, entry: Entry, head: string) {
 	);
 	const findings = findingsText(await tick.maestro.report(data.findings));
 	const state = stateOf(issue) ?? "in-progress";
-	// The slices already on the tour are earlier fixes, so recovery never takes one of them for this fix.
-	// Read from the epic's own tour: the tick's snapshot holds only the newest concerts of the milestone.
-	// Only slices are listed, so the reviews of the tour never push an earlier fix out of the window.
+	// The slices on the epic's own tour are earlier fixes, so recovery never takes one for this fix. Only slices are read:
+	// the snapshot holds just the newest concerts, and reviews would push a fix out.
 	const earlier = (
 		await tick.maestro.concerts(
 			tourOf(tick.milestone, issue.number),
@@ -1620,20 +1443,13 @@ async function startFix(tick: Tick, entry: Entry, head: string) {
 	tick.say(`fixing #${issue.number}'s stack: concert ${concert}`);
 }
 
-/**
- * What a concert over the commits of epic `entry`'s batch PR at `head` takes: its request, the epic's ask and children,
- * and its `base`, where the PR forked from the tick's `main`.
- */
+// `base` is where the PR forked from the tick's `main`.
 const rangeOf = async (tick: Tick, { issue, data }: Entry, head: string) => ({
 	request: reviewRequest(issue, data.result?.children ?? [], data.filed ?? []),
 	base: await tick.landing.mergeBase(head, tick.main),
 	head,
 });
 
-/**
- * Performs the stack review of epic `entry` over the commits of its batch PR up to `head`, and records it; halts on a
- * refusal.
- */
 async function reviewEpic(tick: Tick, entry: Entry, head: string) {
 	const { issue, data } = entry;
 	const range = await rangeOf(tick, entry, head);
@@ -1661,7 +1477,6 @@ async function reviewEpic(tick: Tick, entry: Entry, head: string) {
 	tick.say(`reviewing #${issue.number}'s stack: concert ${id}`);
 }
 
-/** Says in the spec comment of ready `entry` which open dependencies, `waiting`, it waits on, writing only when that changes it. */
 async function queue(
 	tick: Tick,
 	{ issue, comments, data }: Entry,
@@ -1672,17 +1487,13 @@ async function queue(
 	await writeSpec(tick, issue.number, "ready-for-agent", data, waiting);
 }
 
-/** The lead of the comment saying main changed `files` since `base`, the commit the spec was written on. */
 const staleLead = (base: string, files: readonly string[]) =>
 	`The spec was written on main at ${base.slice(0, 12)}; main has since changed ${files
 		.map((f) => `\`${f}\``)
 		.join(", ")}. Re-triaging against current main.`;
 
-/**
- * Moves ready `entry` to `needs-triage` with a question comment naming the files of its spec that changed on main since
- * the commit its triage read, and returns true; false when none did, or it holds no `specBase`, and builds (factory.md,
- * Rules, Build: Stale spec).
- */
+// Returns false when no file changed, or it holds no `specBase`, and the ticket builds (factory.md, Rules, Build: Stale
+// spec).
 async function retriage(tick: Tick, { issue, data }: Entry, spec: Spec) {
 	if (data.specBase === undefined) return false;
 	const files = await tick.landing.changed(
@@ -1714,11 +1525,8 @@ const FIX_BODY: Option = {
 	text: "fix the spec in the issue body, then build it from the body",
 };
 
-/**
- * Records the spec in the body of idle ready `entry`, which has no spec comment and no result, as its spec comment and
- * returns the entry as recorded. A body that is no spec moves to `needs-info` with a question naming each fault, and
- * returns undefined (factory.md, Rules, Build: Spec ticket).
- */
+// A body that is no spec moves to `needs-info` with a question naming each fault, and returns undefined (factory.md,
+// Rules, Build: Spec ticket).
 async function recordBody(tick: Tick, entry: Entry) {
 	const { issue } = entry;
 	const spec = specOfBody(askOf(issue.body));
@@ -1743,7 +1551,6 @@ async function recordBody(tick: Tick, entry: Entry) {
 	return { ...entry, data };
 }
 
-/** `entries` with each idle ready one that holds a spec in its body, and no spec comment or result, recorded from it. */
 async function fromBodies(tick: Tick, entries: Entry[]) {
 	const out: Entry[] = [];
 	for (const entry of entries) {
@@ -1757,10 +1564,6 @@ async function fromBodies(tick: Tick, entries: Entry[]) {
 	return out;
 }
 
-/**
- * Finishes work first: continues a ticket with changes requested, else builds the first buildable issue, pinned ones
- * first, that its blockers let build and whose spec is not stale; true when it started none.
- */
 async function build(tick: Tick, entries: Entry[]) {
 	if (!(await revise(tick, entries))) return false;
 	const specced = await fromBodies(tick, entries);
@@ -1779,7 +1582,6 @@ async function build(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/** Whether ready `entry` cannot build now: it is buried on its `split`'s PR, or it waits and is queued. */
 async function held(
 	tick: Tick,
 	entry: Entry,
@@ -1792,10 +1594,6 @@ async function held(
 	return waiting.length > 0;
 }
 
-/**
- * Whether issue `number`'s commit lies under a later child's on its `split`'s PR, so building it again would drop theirs;
- * the tick says so.
- */
 async function buried(
 	tick: Tick,
 	number: number,
@@ -1813,11 +1611,7 @@ async function buried(
 	return true;
 }
 
-/**
- * The open issues `entry`, a ready or an intake ticket, waits on, in order: its forge blockers, and for a `split`'s child each earlier sibling
- * that is open and has not landed on the split's PR or is `unresolved` (factory.md, Rules, Build: Dependencies). A
- * blocker that is an earlier sibling is freed by that rule alone.
- */
+// (factory.md, Rules, Build: Dependencies). A blocker that is an earlier sibling is freed by that rule alone.
 async function waitingOn(
 	tick: Tick,
 	{ issue }: Entry,
@@ -1845,7 +1639,6 @@ async function waitingOn(
 	].sort((a, b) => a - b);
 }
 
-/** Asks for the reply a re-triage of `entry` needs, then moves it to `needs-info` with `read` past that question. */
 async function askReply(tick: Tick, { issue, data }: Entry) {
 	const questions = [
 		{
@@ -1866,7 +1659,6 @@ async function askReply(tick: Tick, { issue, data }: Entry) {
 	);
 }
 
-/** The closed issues `text` cites but `issue`; a number the forge does not have is skipped. */
 async function closedCited(tick: Tick, issue: number, text: string) {
 	const cited = await Promise.all(
 		citedIn(text)
@@ -1876,21 +1668,17 @@ async function closedCited(tick: Tick, issue: number, text: string) {
 	return cited.filter((i): i is Issue => i?.closed !== undefined);
 }
 
-/** The triage concert `id` an encore continues; undefined when there is none or `maestro prune` deleted it, so triage afresh. */
+// `maestro prune` may have deleted it.
 const continuable = async (tick: Tick, id: string | undefined) =>
 	id && (await tick.maestro.has(id)) ? id : undefined;
 
-/** Whether the last triage's result proposed a split or a spec that is not a brief, which a re-triage hands to the planner. */
+// A split or a spec that is not a brief, which a re-triage hands to the planner.
 const proposedMore = (last: Triage | undefined): boolean =>
 	last?.children !== undefined ||
 	(last?.spec !== undefined && !isBrief(last.spec));
 
-/**
- * Starts triage of the first intake issue that waits on nothing (`waitingOn`), pinned ones first, on its ask and the comments since
- * the last triage read that it is fed and the unread sightings, an encore of its last triage when it has one, respecced when that triage proposed a split or a spec that is
- * not a brief, then records the newest comment it considered; halts on a refusal. A re-triage with nothing new to feed asks
- * for a reply instead. True only when it started nothing, so a masterclass may follow.
- */
+// A re-triage with nothing new to feed asks for a reply instead. True only when it started nothing, so a masterclass
+// may follow.
 async function triage(tick: Tick, entries: Entry[]) {
 	const issue = await pick(
 		entries
@@ -1957,11 +1745,7 @@ async function triage(tick: Tick, entries: Entry[]) {
 	return false;
 }
 
-/**
- * The PR to `main` of in-review `entry` among `pulls` that `main` is no ancestor of: the batch of its `split` for its
- * tip alone, else its own, which must hold one commit past `main`'s history or the tick says it waits for a rebase by
- * hand.
- */
+// A lone PR must hold one commit past `main`'s history, or the tick says it waits for a rebase by hand.
 async function behindPull(
 	tick: Tick,
 	{ issue }: Entry,
@@ -1983,11 +1767,7 @@ async function behindPull(
 	return pull;
 }
 
-/**
- * Restacks batch PR `pull` of `split`, whose commits conflict with `main`, in a restack concert on its epic's tour
- * (factory.md, Rules, Build: Restack). It says the PR waits for a rebase by hand when this head and `main` were restacked already, and waits quietly for the code slot, and for a restack in flight.
- * False when it started the concert or halted, so the tick ends.
- */
+// (factory.md, Rules, Build: Restack). False when it started the concert or halted, so the tick ends.
 async function restackBatch(
 	tick: Tick,
 	entries: readonly Entry[],
@@ -2019,10 +1799,7 @@ async function restackBatch(
 	return false;
 }
 
-/**
- * Rebases the PR of in-review `entry` that fell behind `main` without a conflict, where an encore would start nothing
- * for it, and restacks a batch PR that conflicts. Whether the tick goes on; undefined when it did nothing for `entry`.
- */
+// Whether the tick goes on; undefined when it did nothing for `entry`.
 async function rebaseEntry(
 	tick: Tick,
 	entries: readonly Entry[],
@@ -2049,10 +1826,6 @@ async function rebaseEntry(
 	return undefined;
 }
 
-/**
- * Rebases the PR of the oldest in-review ticket whose PR to `main` fell behind it without a conflict, where an encore
- * would start nothing for it; true unless it halted or started a restack.
- */
 async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	const reviewed = entries
 		.filter((e) => stateOf(e.issue) === "in-review" && idle(tick, e.issue))
@@ -2066,12 +1839,8 @@ async function rebaseBehind(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-/**
- * Starts the publish of the oldest idle in-progress ticket whose slice landed and has no publish yet, written from the
- * files its build left (factory.md, Rules, Landing and PRs); true when it started none. A build that left none, as one
- * started before publishes were concerts did, and a fresh build whose review measured `tiny`, opens the PR from its own
- * report with no publish.
- */
+// (factory.md, Rules, Landing and PRs). A build that left no files, or a fresh one whose review measured `tiny`,
+// opens the PR from its own report with no publish.
 async function publishDue(tick: Tick, entries: Entry[]) {
 	const due = entries
 		.filter(
@@ -2110,10 +1879,7 @@ async function publishDue(tick: Tick, entries: Entry[]) {
 	return false;
 }
 
-/**
- * The tick's steps: route and sync, then the rebase, then each start step whose slot is free, in pick order: the
- * publish of a landed slice first in the second slot, since it finishes work.
- */
+// The publish of a landed slice comes first in the second slot, since it finishes work.
 const stepsFor = (busy: Slots) => [
 	route,
 	sync,
@@ -2123,8 +1889,7 @@ const stepsFor = (busy: Slots) => [
 ];
 
 /**
- * One tick: routes settled concerts, syncs, and starts at most one concert in a free slot; the order is in
- * `docs/agents/factory.md`, One tick. Each step returns whether the tick goes on.
+ * The order is in `docs/agents/factory.md`, One tick. Each step returns whether the tick goes on.
  * @throws Error when the milestone does not exist, or the forge or maestro fails or answers what the tick cannot read.
  */
 export async function tick(deps: Deps, options: Options): Promise<void> {
@@ -2161,10 +1926,7 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 		tick.say("route-only: routed and synced, started nothing");
 }
 
-/**
- * The milestone a tick serves: `flag` when non-empty, else `MAESTRO_TM_MILESTONE` from `env` when non-empty.
- * @throws Error naming `MAESTRO_TM_MILESTONE` and its file when neither is set.
- */
+/** @throws Error naming `MAESTRO_TM_MILESTONE` and its file when neither is set. */
 export function milestoneOf(
 	flag: string | undefined,
 	env: NodeJS.ProcessEnv,

@@ -16,13 +16,11 @@ type Edge = {
 	tolerate?: string;
 };
 
-/** The files a publish is given: its spec, its upheld findings and its last review. */
 const files = mkdtempSync(join(scratch, "given-"));
 for (const name of ["spec", "upheld", "review"])
 	writeFileSync(join(files, `${name}.md`), `${name}\n`);
 const given = (name: string) => [`--${name}`, join(files, `${name}.md`)];
 
-/** The arguments that run `verb` on `.maestro/publish.ts` under the low preset, with the packed classics. */
 const publishing = async (verb: string, ...flags: string[]) => [
 	verb,
 	".maestro/publish.ts",
@@ -43,7 +41,6 @@ const from = (edges: Edge[], node: string, port: string) =>
 		.filter((e) => e.to.node === node && e.to.port === port)
 		.map((e) => e.from);
 
-/** The nodes and edges of `.maestro/publish.ts` composed with `flags`. */
 async function planOf(flags: readonly string[]) {
 	const out = await maestro(await publishing("compose", ...flags));
 	return JSON.parse(out).plan.ir as { nodes: Node[]; edges: Edge[] };

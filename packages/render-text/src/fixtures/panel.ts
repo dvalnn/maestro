@@ -31,7 +31,6 @@ const loop = (id: string, upTo: number): IrNode => ({
 	test: { at: "start", port: { node: `${id}/again`, port: "value" } },
 });
 
-/** An audit composition with two repair loops, a panel scope holding a fan-out of lenses, and stdlib helpers. */
 export const PANEL_IR: Ir = {
 	irVersion: "1.0",
 	composition: { id: "audit", version: "1", pack: "fixtures" },
@@ -68,7 +67,6 @@ export const PANEL_IR: Ir = {
 
 type Step = [s: number, node: string, expansion: string, body: EventBody];
 
-/** `node`'s instance running from `from` seconds, settled `outcome` at `to`. */
 const ran = (
 	from: number,
 	to: number,
@@ -137,7 +135,6 @@ const STEPS: Step[] = [
 	...ran(260, 261, "ruling"),
 ];
 
-/** The concert's events up to `until` seconds after its start, in time order, each with its seq. */
 export const panelEvents = (until = Number.POSITIVE_INFINITY): ConcertEvent[] =>
 	STEPS.map((step, i) => ({ step, i }))
 		.filter(({ step: [s] }) => s <= until)

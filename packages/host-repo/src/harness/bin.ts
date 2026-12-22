@@ -6,7 +6,6 @@ const MISE = "mise";
 /**
  * The real executable of harness `name`: `bin` when given, else `name` on PATH. A version-manager shim resolves to
  * the manager, so mise, when installed, is asked where the tool lives.
- * @throws if `name` is not on PATH and no `bin` is given.
  */
 export function resolveBin(name: string, bin?: string): string {
 	const found = bin ?? Bun.which(name);

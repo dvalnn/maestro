@@ -2,10 +2,7 @@ import { resolve } from "node:path";
 
 const EXIT_FOUND = 1;
 const DOMAIN_WORD = /^(lane|seat|leg|run|review|build|quality)s?$/;
-/**
- * The paths scanned, relative to `packages/`, each with the domain words it may use. ir is scanned by its source alone.
- * The SDK has a build phase. `cli` runs and builds; its host modules, tests and fixtures are exempt (R-10).
- */
+// ir is scanned by its source alone. The SDK has a build phase. `cli` runs and builds; its host modules, tests and fixtures are exempt (R-10).
 const SCANNED: Readonly<Record<string, readonly string[]>> = {
 	"ir/src": ["build"],
 	core: [],
@@ -14,13 +11,12 @@ const SCANNED: Readonly<Record<string, readonly string[]>> = {
 	sdk: ["build"],
 	"cli/src": ["run", "build"],
 };
-/** The `cli` modules, relative to `packages/`, that wire or command a host and so speak its words (R-10). */
 const HOST_MODULES = new Set([
 	"cli/src/hosts.ts",
 	"cli/src/agent.ts",
 	"cli/src/changeset.ts",
 ]);
-/** Host modules, and `cli`'s own tests and fixtures, which use a host's words to drive it. */
+// Host modules, and `cli`'s own tests and fixtures, which use a host's words to drive it.
 const exempt = (file: string) =>
 	HOST_MODULES.has(file) ||
 	(file.startsWith(CLI_SOURCE) &&
@@ -41,7 +37,7 @@ const banned = (word: string, allowed: readonly string[]) => {
 	return stem !== undefined && !allowed.includes(stem);
 };
 
-/** An import of `@maestro/host-repo` or one of its subpaths, not of `@maestro/host-repo-sdk`. */
+// An import of `@maestro/host-repo` or one of its subpaths, not of `@maestro/host-repo-sdk`.
 const HOST_IMPORT =
 	/\b(?:from|import)\s*\(?\s*["']@maestro\/host-repo(?:\/[^"']*)?["']/;
 const CLI_SOURCE = "cli/src/";

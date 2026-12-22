@@ -42,7 +42,7 @@ import {
 
 const FIX = "Flags are listed in 'maestro artifact --help'";
 const FILE_RULE = "══";
-/** The port of an artifact no output of its instance holds, such as one of a failed instance. */
+// The port of an artifact no output of its instance holds, such as one of a failed instance.
 const NO_PORT = "-";
 const NEWLINE = 0x0a;
 
@@ -77,7 +77,6 @@ async function onDisk<T>(path: string, read: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** Each artifact `instance` of a concert of `ir` recorded, with the output port that holds it, `-` for none. */
 export function portedArtifacts(ir: Ir, instance: InstanceRecord) {
 	const refs = artifactRefs(ir, instance.node, instance.outputs ?? {});
 	return instance.artifacts.map((ref) => ({
@@ -101,7 +100,6 @@ function recorded({ session, store }: Stored, row: ConcertRecord) {
 	return { names: instances.map((i) => i.name), artifacts };
 }
 
-/** Each file of the artifact at `path`: itself as its basename, or each file under it as `<dir>/<inner path>`. */
 async function filesOf(path: string): Promise<File[]> {
 	if (!(await onDisk(path, () => stat(path))).isDirectory())
 		return [{ name: basename(path), path }];
@@ -115,10 +113,6 @@ async function filesOf(path: string): Promise<File[]> {
 		}));
 }
 
-/**
- * Checks that `args`, the arguments after the sub-verb `action`, number what it takes.
- * @throws ArgumentError unless `ls` has one concert, or `show` a concert, an instance and at most a file.
- */
 function arity(action: "ls" | "show", args: readonly string[]) {
 	if (args.length === 0)
 		throw new ArgumentError(`${action} needs a concert`, NAME_CONCERT);
@@ -139,11 +133,6 @@ function arity(action: "ls" | "show", args: readonly string[]) {
 		);
 }
 
-/**
- * The concert, and the instance and file within it, `positionals` name after `ls` or `show`.
- * @throws CliError, a usage error, for another sub-verb or a count of arguments it does not take, or `--json` with
- * `--path` or with `show`.
- */
 function checked(values: Values, positionals: readonly string[]) {
 	const [action, ...args] = positionals;
 	if (action !== "ls" && action !== "show")
@@ -166,14 +155,8 @@ function checked(values: Values, positionals: readonly string[]) {
 	return { prefix, instance, file };
 }
 
-/** The narrowest an artifact's path is cut to on a terminal. */
 const PATH_FLOOR = 12;
 
-/**
- * The human listing of `artifacts`: the artifact area `area` once, whole, then a table whose path column is relative
- * to it. On a terminal the area starts `~` for home, and a path wider than the terminal leaves is cut, with a hint to
- * the full paths of `id`.
- */
 function listingOf(
 	deps: Deps,
 	values: Values,
@@ -232,10 +215,6 @@ function listed(
 	return EXIT.ok;
 }
 
-/**
- * The files of instance `name`, or its one file `file` names.
- * @throws CliError, exit 1 when it has no artifacts, or a usage error when `file` names none.
- */
 async function picked(
 	row: ConcertRecord,
 	name: string,
@@ -260,17 +239,13 @@ async function picked(
 
 const DIFF_FILE = /\.(patch|diff)$/;
 
-/** The bytes of `file`: a diff colored over its bytes, whatever the encoding, when `color`, else as they are. */
+// latin1 maps one byte to one character and back, so a diff in any encoding keeps its bytes.
 function shownBytes(file: File, bytes: Uint8Array, color: boolean) {
 	return color && DIFF_FILE.test(file.name)
 		? Buffer.from(diffColored(Buffer.from(bytes).toString("latin1")), "latin1")
 		: bytes;
 }
 
-/**
- * Prints each file's bytes as they are, after a `══ <file>` line of its own when there are several. A `.patch` or
- * `.diff` file is colored when `color`.
- */
 async function printed(deps: Deps, files: readonly File[], color: boolean) {
 	let open = false;
 	for (const f of files) {

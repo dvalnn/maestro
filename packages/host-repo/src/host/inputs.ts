@@ -2,10 +2,6 @@ import type { HostContext } from "@maestro/core/host";
 import type { Inputs } from "@maestro/core/node";
 import type { ArtifactRef } from "@maestro/ir";
 
-/**
- * The text at input port `port`.
- * @throws Error when it is not text.
- */
 export function textInput(inputs: Inputs, port: string): string {
 	const value = inputs[port];
 	if (typeof value !== "string")

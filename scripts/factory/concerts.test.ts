@@ -49,7 +49,6 @@ const issue: Issue = {
 	labels: [],
 };
 
-/** A tick on fakes whose `main` is `MAIN`, with the presets `stub` and `xscout` and `files` in the repo. */
 function setup({
 	files = [] as string[],
 	treeFails = false,
@@ -83,10 +82,8 @@ function setup({
 }
 type Setup = ReturnType<typeof setup>;
 
-/** The path of `.maestro/<file>` in the tree of `commit`. */
 const treeAt = (commit: string, file: string) =>
 	join(TREES, commit, "maestro-tm", ".maestro", file);
-/** `--preset` for each of `kinds`, then the tick's own, in order. */
 const presets = (...kinds: string[]) =>
 	[...kinds, "stub", "xscout"].flatMap((p) => ["--preset", p]);
 const pinned = (cut: string) => ["-c", `target.base=${cut}`];
@@ -126,7 +123,6 @@ const kinds = {
 	review: (t) => startRange(t.tick, issue, REVIEW_INPUT, "review"),
 	masterclass: (t) => startMasterclass(t.tick, FILES),
 } satisfies Record<string, Start>;
-/** What a halt names, by kind. */
 const WHAT = {
 	triage: "triage of #7",
 	slice: "build of #7",
@@ -355,7 +351,6 @@ describe("starting a concert", () => {
 		expect(t.starts.flat()).not.toContain("--preset");
 	});
 
-	// Seam: startTriage's arguments to the external maestro, not the composition's private params.
 	test("a triage encore leaves sightings and presets to its recorded params and config", async () => {
 		for (const input of [
 			{ ...TRIAGE_INPUT, encore: "c0" },

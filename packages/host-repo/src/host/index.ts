@@ -83,15 +83,12 @@ export { type Probed, probe, probeRequest } from "./probe";
 export { extrasFindings } from "./validate";
 export { keepWindow, windowOf } from "./windows";
 
-/** `<concert id>.<node instance id>`: concert ids hold no `.`, and the instance part is not empty. */
 const LANE_REF = /^[^.]+\.[^\s]+$/;
 
 export type RepoHostOptions = {
-	/** The harnesses a profile can name, by their `name`. */
 	harnesses: readonly Harness[];
 };
 
-/** What an agent node runs: its profile, and the runtime the profile resolves to. */
 export type AgentRuntime = {
 	node: string;
 	/** `<pack>/<composition id>/<seat>`. */
@@ -99,16 +96,13 @@ export type AgentRuntime = {
 	profile: string;
 } & Partial<Runtime>;
 
-/** An agent node seated in a composition: where it sits, the profile it is bound to, and the prompt a profile gives it. */
 export type SeatedAgent = {
 	node: string;
-	/** `<pack>/<composition id>/<seat>`, the key `seats` rebinds the seat by. */
 	key: string;
 	binding: Binding;
 	prompt: (profile: Unsettled) => string;
 };
 
-/** The agent nodes of `ir`, each with the profile its seat runs under `setup`. */
 export function seatedAgents(ir: Ir, setup: HostSetup): SeatedAgent[] {
 	const graph = indexGraph(ir);
 	return ir.nodes.flatMap((n): SeatedAgent[] => {
@@ -126,7 +120,6 @@ export function seatedAgents(ir: Ir, setup: HostSetup): SeatedAgent[] {
 	});
 }
 
-/** The `agents:` table of `agents`: a header and one row per agent, its node, seat, profile, harness, model and thinking. */
 export function agentTable(agents: readonly AgentRuntime[]): string[][] {
 	return [
 		["node", "seat", "profile", "harness", "model", "thinking"],
@@ -141,10 +134,7 @@ export function agentTable(agents: readonly AgentRuntime[]): string[][] {
 	];
 }
 
-/**
- * The agent nodes of `ir`, each with the profile its seat runs under `config` and the runtime that resolves to. A
- * profile config refuses has no runtime here: its diagnostics say why.
- */
+// A profile config refuses has no runtime here: its diagnostics say why.
 export async function agentRuntimes(
 	ir: Ir,
 	config: Composed,

@@ -36,7 +36,7 @@ import {
 	WIDE_GAP,
 } from "./tree";
 
-/** What one instance's events say of it. `first` is the seq of its first event, which orders a node's instances. */
+/** `first` is the seq of its first event, which orders a node's instances. */
 export type InstanceState = NodeInstance & {
 	state: "running" | Outcome;
 	reused: boolean;
@@ -48,7 +48,6 @@ export type InstanceState = NodeInstance & {
 	 * holds for a ruling.
 	 */
 	latest?: string;
-	/** The actor a progress event announced for it, as `agentText` shows it before any tokens. */
 	agent?: string;
 	first: number;
 };
@@ -62,22 +61,20 @@ export type Annotated = ConcertEvent & {
 	actor?: string;
 };
 
-/** Instance states keyed by node and expansion. */
 export type Seen = ReadonlyMap<string, InstanceState>;
 
-/** The concert facts a view shows beside its events. Times are epoch ms. */
+/** Times are epoch ms. */
 export type View = {
 	concert: {
 		id: string;
 		label: string;
 		title?: string;
 		status: "running" | Outcome;
-		/** How many leading letters of `id`'s short id tell it from every other concert's, as `shortIds` counts. */
+		/** How many leading letters of `id`'s short id tell it from every other concert's, from `ShortIds.unique`. */
 		unique: number;
 		startedAt: number;
 		settledAt?: number;
 	};
-	/** The concert's token total. */
 	tokens: number;
 	now: number;
 	color: boolean;
@@ -85,9 +82,8 @@ export type View = {
 	rows: number;
 };
 
-/** A 256-colour grey, which `styleText` has no name for. */
+// A 256-colour grey, which `styleText` has no name for.
 const SOFT_GREY = { open: "\u001b[38;5;250m", close: "\u001b[39m" } as const;
-/** A style `styleText` names. */
 type Named = Parameters<typeof styleText>[0];
 type Style = Named | typeof SOFT_GREY;
 
@@ -99,7 +95,7 @@ export const styled = (style: Style, text: string) =>
 		: isGrey(style)
 			? `${style.open}${text}${style.close}`
 			: styleText(style, text, { validateStream: false });
-/** How a state is drawn. `whole` styles the whole line, `noted` its note too. */
+// `whole` styles the whole line, `noted` its note too.
 type Look = { style: Style; whole?: boolean; noted?: boolean };
 
 const LOOK: Readonly<Record<Shown, Look>> = {
@@ -115,16 +111,15 @@ const RULE = "─";
 type Metrics = Readonly<Record<string, number>>;
 const INDENT = "  ";
 const NEWLINE = /\r?\n/;
-/** A control character other than a newline. */
+// A control character other than a newline.
 const CONTROL = /[^\P{Cc}\n]/gu;
 const TENTHS_BELOW_MS = 10 * MS_PER_UNIT.s;
 const TENTH_MS = 100;
 
-/** Shows each control character but a newline as its JSON escape, so no text moves the terminal's cursor. */
+// Shows each control character but a newline as its JSON escape, so no text moves the terminal's cursor.
 const safe = (text: string) =>
 	text.replace(CONTROL, (c) => JSON.stringify(c).slice(1, -1));
 
-/** `text` on one line: newlines shown as spaces, every other control character as its JSON escape. */
 export const flat = (text: string) => safe(text.split(NEWLINE).join(" "));
 
 const twoDigits = (n: number) => String(n).padStart(2, "0");
@@ -141,7 +136,6 @@ export function duration(ms: number, tenthsBelow = TENTHS_BELOW_MS): string {
 	return `${Math.floor(t / h)}h${twoDigits(Math.floor((t % h) / m))}m`;
 }
 
-/** `kind` when it is a string; each other defined field as itself when a string, else compact JSON. */
 function progressParts(event: HostEvent) {
 	const kind = typeof event.kind === "string" ? event.kind : undefined;
 	const fields = Object.entries(event)
@@ -155,19 +149,14 @@ function progressParts(event: HostEvent) {
 	return { kind, fields };
 }
 
-/** `kind` then each other field, on one line. */
 function genericLine(event: HostEvent): string {
 	const { kind, fields } = progressParts(event);
 	return (kind === undefined ? fields : [kind, ...fields]).join(" ");
 }
 
-/** The words of the progress lines that follow a tool call and never stand as an instance's latest line. */
+// The words of the progress lines that follow a tool call and never stand as an instance's latest line.
 const NOT_LATEST: ReadonlySet<string> = new Set(["result", "usage", "context"]);
 
-/**
- * `base` after progress `event`: its actor, and its latest line unless the event names an actor and no wording, or its
- * word is one of `NOT_LATEST`.
- */
 function progressed(
 	base: InstanceState,
 	event: Annotated & { type: "progress" },
@@ -222,7 +211,6 @@ function folded(
 	}
 }
 
-/** `prior` with `events` folded in; the latest event of an instance wins. */
 export function seen(prior: Seen, events: readonly Annotated[]): Seen {
 	const next = new Map(prior);
 	for (const event of events) {
@@ -232,7 +220,6 @@ export function seen(prior: Seen, events: readonly Annotated[]): Seen {
 	return next;
 }
 
-/** A row's texts as the frame shows them, safe for a terminal. */
 type Texts = {
 	name: string;
 	kind: string;
@@ -249,10 +236,9 @@ type Widths = {
 	agent: number;
 };
 
-/** What executes each current agent instance, as its host says, and its metrics, by instance. */
 export type Agents = ReadonlyMap<string, { actor?: string; metrics: Metrics }>;
 
-/** An instance's record: who its host says ran it, what it says it did, and its metrics, with whether an earlier attempt left it. */
+/** `stale` marks a record an earlier attempt left. */
 export type Recorded = NodeInstance & {
 	actor?: string;
 	summary?: string;
@@ -260,14 +246,12 @@ export type Recorded = NodeInstance & {
 	stale: boolean;
 };
 
-/** `actor` as the agent column shows it, then the total of `tokensOf` as `<total> tok`, left out when 0. Empty without an actor. */
 export function agentText(actor: string | undefined, metrics: Metrics): string {
 	const tokens = tokensOf(metrics);
 	if (actor === undefined) return "";
 	return tokens > 0 ? `${actor}${GAP}${compact(tokens)} tok` : actor;
 }
 
-/** The actor and the metrics of each current instance of `records`, by instance. */
 export function agentsOf(records: readonly Recorded[]): Agents {
 	const agents = new Map<string, { actor?: string; metrics: Metrics }>();
 	for (const r of records)
@@ -275,7 +259,6 @@ export function agentsOf(records: readonly Recorded[]): Agents {
 	return agents;
 }
 
-/** `instances` in graph order, as the watch view lists them: ordered by first event in `seen`, then laid out. */
 export function inGraphOrder<T extends NodeInstance>(
 	ir: Ir,
 	instances: readonly T[],
@@ -288,14 +271,11 @@ export function inGraphOrder<T extends NodeInstance>(
 	);
 }
 
-/** `text` padded with spaces to `cells` terminal cells. */
 export const padCells = (text: string, cells: number) =>
 	text + " ".repeat(Math.max(0, cells - Bun.stringWidth(text)));
 
 const indentOf = (depth: number) => INDENT.repeat(depth);
-/** A container row's marker, open or closed, before its glyph; blank on a row with no members. */
 const MARKER = { open: "▾ ", closed: "▸ ", none: "  " } as const;
-/** The cells before a row's name beside its indent: the marker, the glyph and a space. */
 const LEAD_CELLS = MARKER.none.length + 2;
 const ELLIPSIS = "…";
 
@@ -317,7 +297,6 @@ function textsOf(row: Row): Texts {
 	};
 }
 
-/** A row with the texts it shows. */
 type Texted = Row & { t: Texts };
 
 function widthsOf(rows: readonly Texted[]): Widths {
@@ -359,7 +338,6 @@ function rowSegs(row: Row, t: Texts, w: Widths): Seg[] {
 	return look.whole ? segs.map(([text]) => [text, look.style]) : segs;
 }
 
-/** A stretch of hidden rows as one line at its depth: `… 12 ok · 1 skipped`. */
 const hiddenSegs = (depth: number, states: readonly Shown[]): Seg[] => [
 	[`${indentOf(depth)}${MARKER.none}${ELLIPSIS} ${countsText(states)}`, "dim"],
 ];
@@ -371,23 +349,18 @@ const lineSegs = (line: Fitted<Texted>, w: Widths): Seg[] =>
 
 const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-/** Each grapheme cluster of `text` with its width in terminal cells. */
 function* clusters(text: string): Generator<[string, number]> {
 	for (const { segment } of GRAPHEMES.segment(text))
 		yield [segment, Bun.stringWidth(segment)];
 }
 
-/** A code that ends every color and style. */
 const ESC = "\u001b";
 const RESET = `${ESC}[0m`;
 
-/** Splits a text around its SGR codes, which take no cell, keeping each code as its own part. */
 const SGR_SPLIT = new RegExp(`(${ESC}\\[[0-9;:]*m)`);
 
-/** Whether `text` holds an SGR code. */
 const holdsSgr = (text: string) => new RegExp(`${ESC}\\[[0-9;:]*m`).test(text);
 
-/** Each SGR code of `text` at width undefined, and each grapheme cluster of the text between them at its width. */
 function* cells(text: string): Generator<[string, number | undefined]> {
 	for (const [i, part] of text.split(SGR_SPLIT).entries()) {
 		// split puts each captured code at an odd index, between the plain text around it.
@@ -396,10 +369,7 @@ function* cells(text: string): Generator<[string, number | undefined]> {
 	}
 }
 
-/**
- * `text` cut to its first `room` terminal cells, by whole grapheme clusters, and whether it was cut. An SGR code counts
- * no cell and is kept whole only before a kept cluster; a cut text that holds one ends in a reset.
- */
+// An SGR code counts no cell and is kept whole only before a kept cluster; a cut text that holds one ends in a reset.
 function fit(text: string, room: number): { text: string; cut: boolean } {
 	let kept = "";
 	let pending = "";
@@ -418,7 +388,6 @@ function fit(text: string, room: number): { text: string; cut: boolean } {
 	return { text, cut: false };
 }
 
-/** One line cut at `limit` terminal cells without trailing spaces, each segment styled after the cut when `color`. */
 export function painted(
 	segs: readonly Seg[],
 	color: boolean,
@@ -441,7 +410,6 @@ export function painted(
 	return out;
 }
 
-/** `segs` as one line as they are, each styled when `color`. */
 const line = (segs: readonly Seg[], color: boolean) =>
 	segs
 		.map(([text, style]) => (color && style ? styled(style, text) : text))
@@ -450,22 +418,19 @@ const line = (segs: readonly Seg[], color: boolean) =>
 export const lookOf = (state: string): Look | undefined =>
 	Object.entries(LOOK).find(([shown]) => shown === state)?.[1];
 
-/** `text`, `state` by default, in the style the views give `state`, an instance's or a concert's, when `color`. */
 export const stateWord = (state: string, color: boolean, text = state) => {
 	const look = lookOf(state);
 	return color && look ? styled(look.style, text) : text;
 };
 
-/** How many letters of a concert's short id are shown at least. */
 const SHORT_ID_MIN = 8;
-/** How many trailing hex digits of a concert's UUIDv7 its short id spells: the random tail. */
+// The random tail of a UUIDv7.
 const SHORT_ID_DIGITS = 15;
-/** jj's reverse hex: hex digit `d` is the letter at index `d`, so a short id never reads as hex. */
+// jj's reverse hex: hex digit `d` is the letter at index `d`, so a short id never reads as hex.
 const REVERSE_HEX = "zyxwvutsrqponmlk";
 const HEX_DIGIT = /[0-9a-f]/gi;
 const HEX_RADIX = 16;
 
-/** Concert `id`'s short id: the last 15 hex digits of its UUID, each written as its reverse-hex letter. */
 export const shortId = (id: string) =>
 	id
 		.replaceAll("-", "")
@@ -474,24 +439,20 @@ export const shortId = (id: string) =>
 			REVERSE_HEX.charAt(Number.parseInt(d, HEX_RADIX)),
 		);
 
-/** How many leading characters `a` and `b` share. */
 function shared(a: string, b: string): number {
 	let n = 0;
 	while (n < a.length && a[n] === b[n]) n++;
 	return n;
 }
 
-/** Concert `id`'s short id as shown: its first `unique` letters, and at least 8. */
 const SHELL_SAFE = /^[A-Za-z0-9_./:@%+=,-]+$/;
 
-/** An argument as a shell reads it back verbatim: single-quoted unless it holds only safe characters. */
 export const shellArg = (arg: string) =>
 	SHELL_SAFE.test(arg) ? arg : `'${arg.replaceAll("'", `'\\''`)}'`;
 
 export const shownId = (id: string, unique: number) =>
 	shortId(id).slice(0, Math.max(SHORT_ID_MIN, unique));
 
-/** Concert `id`'s short id as segments: its first `unique` letters bold, then dim up to at least 8 letters. */
 function idSegs(id: string, unique: number): Seg[] {
 	const shown = shownId(id, unique);
 	return [
@@ -500,15 +461,12 @@ function idSegs(id: string, unique: number): Seg[] {
 	];
 }
 
-/** The short ids of the concerts `ids`, each told apart from every other, worked out once for all of them. */
 export type ShortIds = {
-	/** How many leading letters of concert `id`'s short id no other's starts with. */
 	unique(id: string): number;
-	/** Concert `id`'s short id as shown, at least 8 letters, its unique ones bold and the rest dim when `color`. */
 	label(id: string, color: boolean): string;
 };
 
-/** The short ids of the concerts `ids`: each one's unique length is one past what it shares with its sorted neighbours. */
+/** Each unique length is one past what the short id shares with its sorted neighbours. */
 export function shortIds(ids: readonly string[]): ShortIds {
 	const sorted = ids.map(shortId).sort();
 	const lengths = new Map(
@@ -531,11 +489,9 @@ export function shortIds(ids: readonly string[]): ShortIds {
 	};
 }
 
-/** How long `view`'s concert ran: until it settled, else until now. */
 const ranFor = ({ concert, now }: View) =>
 	duration((concert.settledAt ?? now) - concert.startedAt);
 
-/** The header within `view.columns - 1` cells: the label and title give way, the id, status and elapsed time stay. */
 function headerSegs(view: View): Seg[] {
 	const { concert } = view;
 	const look = lookOf(concert.status);
@@ -554,11 +510,9 @@ function headerSegs(view: View): Seg[] {
 	return [[`${cutTo(lead, room)}${GAP}`, "bold"], ...fixed];
 }
 
-/** The width of the `now` and `last` labels, with their gap. */
 const LABEL_CELLS = "last".length + GAP.length;
 const label = (text: string): Seg => [text.padEnd(LABEL_CELLS), "dim"];
 
-/** `now`: the latest started running instance, its time and how many more are running, then its latest progress. */
 function nowSegs(graph: GraphIndex, seen: Seen, view: View): Seg[] {
 	const [first, ...rest] = runningOf(graph, seen);
 	if (!first) {
@@ -582,7 +536,6 @@ function nowSegs(graph: GraphIndex, seen: Seen, view: View): Seg[] {
 	];
 }
 
-/** `last`: the latest `failed` instance and its reason. */
 function lastSegs(graph: GraphIndex, seen: Seen, settled: boolean): Seg[] {
 	const failure = lastFailureOf(graph, seen);
 	if (!failure)
@@ -597,10 +550,7 @@ function lastSegs(graph: GraphIndex, seen: Seen, settled: boolean): Seg[] {
 	];
 }
 
-/**
- * The rule under the rows: the drawn node instances counted, groups aside, then `hint` when given, and the tokens. The
- * counts go by glyph where their words do not fit, and lose the leading rule before a count is cut.
- */
+// The counts go by glyph where their words do not fit, and lose the leading rule before a count is cut.
 function footerSegs(states: readonly Shown[], view: View, hint = ""): Seg[] {
 	const after = hint ? `${RULE}${RULE} ${hint} ` : "";
 	const tail =
@@ -618,7 +568,6 @@ function footerSegs(states: readonly Shown[], view: View, hint = ""): Seg[] {
 	return [[`${head}${RULE.repeat(fill)}${tail}`, "dim"]];
 }
 
-/** The header, `now` and `last`. */
 export const headSegs = (
 	graph: GraphIndex,
 	seen: Seen,
@@ -629,23 +578,16 @@ export const headSegs = (
 	lastSegs(graph, seen, view.concert.status !== "running"),
 ];
 
-/** The header, `now` and `last` as `frame` draws them, each within `columns - 1` terminal cells. */
 export function headBlock(ir: Ir, seen: Seen, view: View): string {
 	return headSegs(indexGraph(ir), seen, view)
 		.map((segs) => painted(segs, view.color, view.columns - 1))
 		.join("\n");
 }
 
-/** Lines the frame holds beside its rows: the header, `now`, `last` and the footer. */
 const CHROME_LINES = 4;
-/** The line the terminal keeps free below the frame. */
+// The line the terminal keeps free below the frame.
 const FREE_LINES = 1;
 
-/**
- * The live graph as lines within `columns - 1` terminal cells and `rows - 1` lines: a header, `now` and `last`, the
- * rows of `rowsOf` passed through `fitted`, and a footer of counts and the concert's tokens. `agents` says what executes
- * each agent instance and its tokens.
- */
 export function frame(ir: Ir, seen: Seen, view: View, agents: Agents): string {
 	const graph = indexGraph(ir);
 	const settled = view.concert.status !== "running";
@@ -668,23 +610,16 @@ export function frame(ir: Ir, seen: Seen, view: View, agents: Agents): string {
 		.join("\n");
 }
 
-/** Lines a browsed view holds above its viewport: the header, `now` and `last`. */
 const ABOVE_LINES = 3;
-/** Lines a browsed view holds below its viewport: the rule, the cursor row's two detail lines and the key line. */
 const BELOW_LINES = 4;
-/** The fewest rows a viewport shows, however short the terminal. */
 export const MIN_BODY = 3;
-/** Reverse video on and off, which marks the cursor row. */
 const REVERSE = { open: "\u001b[7m", close: "\u001b[27m" } as const;
-/** The column before each row of a viewport: the cursor row's mark, else blank. */
 const LEAD = { cursor: ">", other: " " } as const;
-/** The tree's key hints in order, `f follow` between them while running; a narrow key line drops the last first. */
 const KEY_HINTS = ["j/k move", "h/l fold", "⏎ inspect", "u/d page"];
 const MORE_HINTS = ["[ ] round", "e last failure"];
 const FOLLOW_HINT = "f follow";
 const QUIT_HINT = "q quit";
 
-/** The cursor row: its mark in the lead column, and with color reverse video across the line. */
 function cursorLine(segs: readonly Seg[], color: boolean, limit: number) {
 	const plain = `${LEAD.cursor}${painted(segs, false, limit - LEAD.cursor.length)}`;
 	return color
@@ -692,7 +627,6 @@ function cursorLine(segs: readonly Seg[], color: boolean, limit: number) {
 		: plain;
 }
 
-/** The rows `nav` puts in a viewport of `body` lines, the cursor's marked, blank lines filling what is left. */
 function viewportLines(
 	rows: readonly Texted[],
 	nav: Nav,
@@ -710,7 +644,6 @@ function viewportLines(
 	return [...shown, ...Array(body - shown.length).fill("")];
 }
 
-/** The cursor row in full: its instance, kind, state, time and agent, then its note. */
 function detailSegs(row: Texted | undefined): Seg[][] {
 	if (row === undefined) return [[], []];
 	const { t } = row;
@@ -727,7 +660,7 @@ function detailSegs(row: Texted | undefined): Seg[][] {
 	];
 }
 
-/** The key line within `limit` cells: `mode`, then `hints` in order, those before the last dropped from the end until it fits. */
+/** Hints before the last are dropped from the end until the line fits `limit`. */
 export function keyLine(
 	mode: Seg,
 	hints: readonly string[],
@@ -740,7 +673,6 @@ export function keyLine(
 	return [mode, [text(), "dim"]];
 }
 
-/** The key line: the mode, settled, following or browsing, then the keys that fit in `limit` cells. */
 function keySegs(nav: Nav, settled: boolean, limit: number): Seg[] {
 	const mode: Seg = settled
 		? ["■ settled", "green"]
@@ -755,14 +687,7 @@ function keySegs(nav: Nav, settled: boolean, limit: number): Seg[] {
 	);
 }
 
-/**
- * The live graph to browse, in `view.rows` lines within `columns - 1` cells: the header, `now` and `last`, a viewport
- * of the rows of `rowsOf` folded as `prior` says, a rule of counts with the rows in view, the cursor row's detail, and
- * the key line. A row opened or closed by hand stays so and the rows above the cursor open; a pinned round shows in
- * place of the latest, marked `(history)`. Following, the cursor goes to the follow target, the latest started running
- * instance (its aggregated row under a fan-out), and once the concert settled the last failure. `agents` says what executes each agent instance and its
- * tokens.
- */
+/** A row opened or closed by hand stays so and the rows above the cursor open; a pinned round shows in place of the latest, marked `(history)`. */
 export function browse(
 	ir: Ir,
 	seen: Seen,
@@ -800,7 +725,6 @@ export function browse(
 	return { lines, nav, rows, body, failure: lastFocusOf(graph, seen) };
 }
 
-/** The style of each word an event line shows; the longest sets the word column's width, and other words are unstyled. */
 const WORD_STYLE: ReadonlyMap<string, Style> = new Map<string, Style>([
 	["running", []],
 	["ok", ["green", "bold"]],
@@ -819,27 +743,21 @@ const WORD_STYLE: ReadonlyMap<string, Style> = new Map<string, Style>([
 	["fault", []],
 ]);
 const WORD_WIDTH = Math.max(...[...WORD_STYLE.keys()].map((w) => w.length));
-/** The word of a progress event without a `kind`. */
 const PROGRESS_WORD = "progress";
 const TIME_WIDTH = 7;
-/** The room a node path keeps per group for that group's key, a two-digit round. */
 const KEY_ROOM = "[nn]".length;
-/** The most cells the node column pads to; a longer name pushes its own line's later columns right. */
+// A longer name pushes its own line's later columns right.
 const NODE_CAP = 24;
-/** The fewest cells a wrapped detail keeps per row, however narrow the terminal. */
 const MIN_DETAIL_WIDTH = 20;
-/** What follows a detail's first line when more lines with text follow it. */
 const MORE = " …";
-/** One JSON token per match: a string with the colon after a key, a number, a literal, punctuation or whitespace. */
+// One JSON token per match: a string with the colon after a key, a number, a literal, punctuation or whitespace.
 const JSON_TOKEN =
 	/("(?:[^"\\]|\\.)*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|(true|false|null)|([{}[\],:])|(\s+)/gy;
 const JSON_START = /^\s*[[{]/;
 
-/** `ms` as `+12.4s` under a minute, `+12m05s` under an hour, else `+2h05m`, right-aligned in the time column. */
 const elapsed = (ms: number) =>
 	`+${duration(ms, MS_PER_UNIT.m)}`.padStart(TIME_WIDTH);
 
-/** `text`'s first line with text, safe for a terminal, then `MORE` when a line with text follows it. */
 function firstLine(text: string): string {
 	const lines = text.split(NEWLINE);
 	const [first = "", ...rest] = lines.slice(
@@ -851,7 +769,6 @@ function firstLine(text: string): string {
 	return safe(first) + (rest.some((l) => l.trim()) ? MORE : "");
 }
 
-/** A progress event's word and detail: the host's, else its kind and then the actor or its other fields. */
 function progressWord(
 	event: Annotated & { type: "progress" },
 ): [word: string, detail: string] {
@@ -860,7 +777,6 @@ function progressWord(
 	return [kind, event.actor ?? fields.join(" ")];
 }
 
-/** The word an event line shows for `event`, and the detail after it. */
 function wordOf(event: Annotated): [word: string, detail: string] {
 	switch (event.type) {
 		case "running":
@@ -909,13 +825,11 @@ const parses = (text: string) => {
 	}
 };
 
-/** `text` highlighted as JSON when it is a JSON object or array, else in soft grey. */
 function valueSegs(text: string): Seg[] {
 	if (!JSON_START.test(text) || !parses(text)) return [[text, SOFT_GREY]];
 	return [...text.matchAll(JSON_TOKEN)].flatMap(tokenSegs);
 }
 
-/** A detail's first token bold, then the rest as `valueSegs` shows it. */
 function headedSegs(detail: string): Seg[] {
 	const space = detail.indexOf(" ");
 	if (space < 0) return [[detail, "bold"]];
@@ -930,10 +844,6 @@ const plainly =
 	(style: Style) =>
 	(detail: string): Seg[] => [[detail, style]];
 
-/**
- * How the detail after a word shows, for the words whose detail is not `valueSegs`: a reason yellow, a tool's detail
- * its name bold then its input.
- */
 const DETAIL_SEGS: ReadonlyMap<string, (detail: string) => Seg[]> = new Map([
 	["rejected", plainly("yellow")],
 	["failed", plainly("yellow")],
@@ -945,10 +855,8 @@ const DETAIL_SEGS: ReadonlyMap<string, (detail: string) => Seg[]> = new Map([
 	["tool", headedSegs],
 ]);
 
-/** A grapheme cluster, its width in cells and its style. */
 type Cell = [string, number, Style?];
 
-/** Where the row from `start` ends within `width` cells: at the last space that fits, else at the last cluster that fits, at least one cluster on. */
 function breakOf(cells: readonly Cell[], start: number, width: number): number {
 	let end = start;
 	for (let used = 0; end < cells.length; end++) {
@@ -963,7 +871,6 @@ function breakOf(cells: readonly Cell[], start: number, width: number): number {
 	return end;
 }
 
-/** `cells` with each stretch of one style joined into one segment. */
 function joined(cells: readonly Seg[]): Seg[] {
 	const segs: [string, Style?][] = [];
 	for (const [text, style] of cells) {
@@ -974,7 +881,6 @@ function joined(cells: readonly Seg[]): Seg[] {
 	return segs;
 }
 
-/** `segs` in rows of at most `width` terminal cells except one cluster wider than it, each broken at a space where it can be, without leading spaces. */
 function wrapped(segs: readonly Seg[], width: number): Seg[][] {
 	const cells = segs.flatMap(([text, style]) =>
 		[...clusters(text)].map(([c, w]): Cell => [c, w, style]),
@@ -992,7 +898,6 @@ function wrapped(segs: readonly Seg[], width: number): Seg[][] {
 	return rows;
 }
 
-/** The width of the node column: the longest node path of `ir` with room for a two-digit key per group, at most `NODE_CAP`. */
 const nodeWidthOf = (ir: Ir, graph: GraphIndex) =>
 	Math.min(
 		NODE_CAP,
@@ -1009,11 +914,7 @@ const nameSegs = (ir: Ir, graph: GraphIndex, event: Annotated): Seg[] => {
 	return [[`${GAP}${padCells(name, nodeWidthOf(ir, graph))}`]];
 };
 
-/**
- * One event as text: the time since the concert's start, the instance unless `named` is false, a word for what happened
- * and its detail's first line. With `view.columns` above 0 the detail wraps at that width under its own column; at 0 it
- * stays on one line. A batch passes one `graph` of `ir` to index it once.
- */
+/** With `view.columns` above 0 the detail wraps at that width; at 0 it stays on one line. A batch passes one `graph` to index `ir` once. */
 export function eventLine(
 	ir: Ir,
 	event: Annotated,
@@ -1034,7 +935,6 @@ export function eventLine(
 	return hanging(head, segs, view.columns, view.color);
 }
 
-/** How a concert ended beside its view: where and why when not ok, and each output as its port and its value's text. */
 export type Ending = {
 	at?: string;
 	reason?: string;
@@ -1044,11 +944,9 @@ export type Ending = {
 		value: unknown,
 		whole?: boolean,
 	])[];
-	/** Shown on a terminal: values that do not fit `columns` summarised, then `changes` and `hint`, or `cutHint` when a value shows as its shape. */
 	summary?: Summary;
 };
 
-/** The lines a changeset touches, as its diff counts them. */
 export type Changes = { files: number; added: number; removed: number };
 
 type Summary = {
@@ -1058,7 +956,6 @@ type Summary = {
 	cutHint: string;
 };
 
-/** The closing block's label column: wide enough for `changeset`, the stdlib results' longest port, and a gap. */
 const LABEL_WIDTH = "changeset".length + GAP.length;
 
 function concertSegs(view: View, label: Seg): Seg[] {
@@ -1075,10 +972,9 @@ function concertSegs(view: View, label: Seg): Seg[] {
 
 const sized = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** `text` without one newline at its end, as `wc -l` counts lines. */
+// A trailing newline ends a line, as `wc -l` counts.
 const withoutFinalNewline = (text: string) => text.replace(/\r?\n$/, "");
 
-/** `value`'s kind and size: `text, 312 lines` (`N chars` on one line), `object, 7 keys` or `list, 12 items`. */
 function shapeText(value: string | object): string {
 	if (typeof value === "string") {
 		const lines = withoutFinalNewline(value).split(NEWLINE).length;
@@ -1089,12 +985,11 @@ function shapeText(value: string | object): string {
 		: `object, ${sized(Object.keys(value).length, "key")}`;
 }
 
-/** A control character, or a line or paragraph separator: anything that would break a string's line. */
+// A control character, or a line or paragraph separator: anything that would break a string's line.
 const BREAKING = /[\p{Cc}\u2028\u2029]/u;
-/** The separators `JSON.stringify` leaves as they are. */
+// The separators `JSON.stringify` leaves as they are.
 const SEPARATORS = /[\u2028\u2029]/g;
 
-/** `value` on one line: a string without a control character or line separator, a number, a boolean or null as it is, else compact JSON. */
 const oneLine = (value: unknown) =>
 	(typeof value === "string" && !BREAKING.test(value)) ||
 	typeof value === "number" ||
@@ -1106,7 +1001,6 @@ const oneLine = (value: unknown) =>
 				(c) => `\\u${c.charCodeAt(0).toString(16)}`,
 			);
 
-/** `value` as `oneLine` shows it, or its shape when it is text or JSON that spans lines or is wider than `room` cells. */
 function outputText(value: unknown, whole: boolean, room?: number): string {
 	const text = oneLine(value);
 	const shaped =
@@ -1125,7 +1019,6 @@ const changesSegs = ({ files, added, removed }: Changes): Seg[] => [
 	[`\u2212${removed}`, "red"],
 ];
 
-/** `text` cut with `…` to `columns` cells when wider; a cut colored text ends in a reset, so its color stops there. */
 export function cutTo(text: string, columns: number): string {
 	if (Bun.stringWidth(text) <= columns) return text;
 	const body = painted([[text]], false, columns - Bun.stringWidth(ELLIPSIS));
@@ -1134,7 +1027,6 @@ export function cutTo(text: string, columns: number): string {
 		: `${body}${ELLIPSIS}`;
 }
 
-/** `text` in lines of at most `width` terminal cells except one grapheme cluster wider than it, an empty text one empty line, broken at spaces where it can be and by cells where it cannot. */
 export const wrapText = (text: string, width: number): string[] =>
 	text === ""
 		? [""]
@@ -1143,12 +1035,7 @@ export const wrapText = (text: string, width: number): string[] =>
 export const hintLine = (text: string, color: boolean) =>
 	line([[text, "dim"]], color);
 
-/**
- * How `view`'s settled concert ended, in one label column: `head`, its `concert` row then `ending`'s `at` and `reason`,
- * and `outputs`, a row per output when it has any, colored when `outputsColor`. With `view.columns` above 0 the reason
- * wraps under the value column; each value is otherwise shown as it is. With `ending.summary`, a value too long for its
- * row shows as its shape, and the outputs end with the `changes` row and the hint, which is `cutHint` when a value is shaped.
- */
+/** With `view.columns` above 0 the reason wraps under the value column; with `ending.summary` a value too long for its row shows as its shape. */
 export function closingBlock(
 	view: View,
 	{ at, reason, outputs, summary }: Ending = { outputs: [] },
@@ -1190,7 +1077,6 @@ export function closingBlock(
 	};
 }
 
-/** `segs` without the spaces they end with. */
 function trimmed(segs: readonly Seg[]): Seg[] {
 	const kept = [...segs];
 	while (kept.length > 0 && !kept.at(-1)?.[0].trim()) kept.pop();
@@ -1198,10 +1084,6 @@ function trimmed(segs: readonly Seg[]): Seg[] {
 	return text ? [...kept, [text.trimEnd(), style]] : kept;
 }
 
-/**
- * `head` then `detail`, wrapped under the detail's column at `columns` cells when above 0, else as it is. Without a
- * detail, `head` ends at its last character.
- */
 function hanging(
 	head: readonly Seg[],
 	detail: readonly Seg[],

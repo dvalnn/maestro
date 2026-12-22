@@ -28,13 +28,13 @@ import { markdownOf, task } from "./shared";
 // ADR 0008: a code node's function must be exported by its composition file.
 export { toMarkdown } from "@maestro/classics/code";
 
-/** The most commits a restack replays: a fold's bound is known at compose time. */
+// A fold's bound is known at compose time.
 const MAX_COMMITS = 30;
 
 const BASE_FILE = "base";
 const PATCH_EXT = ".patch";
 
-/** The changeset at `stack`, one directory of its own per patch, oldest first, each with the same `base`. */
+/** One directory of its own per patch, each with the same `base`. */
 export function stepsOf({ stack }: { stack: ArtifactRef }, ctx: CodeContext) {
 	const dir = ctx.path(stack);
 	const base = readFileSync(join(dir, BASE_FILE), "utf8");

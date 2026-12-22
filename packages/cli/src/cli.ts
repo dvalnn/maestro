@@ -34,7 +34,7 @@ import {
 } from "./output";
 import { withPager } from "./pager";
 
-/** A verb is loaded when it is named, so a command pays only for the code it uses. */
+// A verb is loaded when it is named, so a command pays only for the code it uses.
 type Verb = {
 	name: string;
 	alias?: string;
@@ -174,7 +174,6 @@ const ENVIRONMENT: readonly (readonly [string, string])[] = [
 	],
 ];
 
-/** The root help, with its tables wrapped at `columns` cells when above 0. */
 const rootHelp = (color: boolean, columns = 0) => {
 	const heading = (text: string) => paint("bold", text, color);
 	return [
@@ -236,10 +235,8 @@ const rootHelp = (color: boolean, columns = 0) => {
 	].join("\n");
 };
 
-/** The command a message is about: its name, as `maestro <name>`, its usage, and whether its help has examples. */
 type At = { name: string; usage: string; examples: boolean };
 
-/** `error` as it reads after `maestro <command>`, the hint pointing to the command's examples when it has any. */
 function argumentText(error: ArgumentError, at: At): string {
 	const [what, fix] = error.message.split("\n");
 	const see = at.examples
@@ -248,11 +245,9 @@ function argumentText(error: ArgumentError, at: At): string {
 	return `maestro ${at.name} ${what}\n${fix}${see}`;
 }
 
-/** The usage lines of `at` as typed, without the flags and alias. */
 const usageLine = (at: At) =>
 	`Usage: maestro ${at.usage.replace(/ +\[flags\]| +\(alias: \w+\)/g, "")}`;
 
-/** The message of `error`, plain: its stack under `debug`, else what it says. */
 function plain(error: unknown, debug: boolean, at?: At): string {
 	if (debug && error instanceof Error && error.stack) return error.stack;
 	return error instanceof ArgumentError && at
@@ -260,11 +255,9 @@ function plain(error: unknown, debug: boolean, at?: At): string {
 		: messageOf(error);
 }
 
-/** `message` of an error nobody anticipated, on one line, with the hint to report it. */
 const unexpected = (message: string) =>
 	`unexpected: ${message.replace(/\s*\n\s*/g, " ")}\nThis is a bug in maestro. Rerun with --debug and report it upstream with the output`;
 
-/** The text of `error` for the terminal: a CliError leads with `error:` and its hint is dim, an argument error adds the usage. */
 const describe = (error: unknown, debug: boolean, color: boolean, at?: At) => {
 	const message = plain(error, debug, at);
 	if (debug) return message;
@@ -276,7 +269,6 @@ const describe = (error: unknown, debug: boolean, color: boolean, at?: At) => {
 	);
 };
 
-/** Prints `diagnostics` on stderr, or as one document on stdout under `--json`. */
 function printDiagnostics(
 	diagnostics: readonly Diagnostic[],
 	deps: Deps,
@@ -288,10 +280,6 @@ function printDiagnostics(
 		for (const line of renderDiagnostics(diagnostics, color)) deps.stderr(line);
 }
 
-/**
- * Prints what stopped a command, on stderr, or as one document on stdout under `--json` when `options`, the command's,
- * take it, and gives its exit code. `at` is the command, once it is known.
- */
 function report(
 	error: unknown,
 	deps: Deps,
@@ -317,7 +305,6 @@ function report(
 	return exit;
 }
 
-/** What `command` adds to its help for `args`; when that fails, why on stderr, and nothing added. */
 async function extraHelp(
 	command: Command,
 	args: readonly string[],
@@ -332,7 +319,6 @@ async function extraHelp(
 	}
 }
 
-/** The verb `word` names, by its name or its alias. */
 function verbOf(word: string): Verb {
 	const verb = VERBS.find((v) => v.name === word || v.alias === word);
 	if (verb) return verb;
@@ -350,10 +336,6 @@ function verbOf(word: string): Verb {
 	);
 }
 
-/**
- * What `maestro` with no command word does: prints the version, the data root or the help it asks for, else refuses.
- * @throws CliError, a usage error, for a flag the common ones lack, or when it asks for neither.
- */
 async function bare(argv: readonly string[], deps: Deps): Promise<number> {
 	const common = peek(COMMON, argv);
 	if (argv.includes("--version")) deps.stdout(versionLine());
@@ -376,7 +358,6 @@ async function bare(argv: readonly string[], deps: Deps): Promise<number> {
 	return EXIT.ok;
 }
 
-/** The arguments that ask for the help of what `maestro help` was given: a command, or none for the root's. */
 function helpArgs(args: readonly string[]): string[] {
 	const { first, rest } = splitFirst(COMMON, args);
 	return first === undefined ? ["--help", ...rest] : [first, ...rest, "--help"];
@@ -385,11 +366,6 @@ function helpArgs(args: readonly string[]): string[] {
 const pagesFor = ({ pages }: Command, args: readonly string[]) =>
 	typeof pages === "function" ? pages(args) : pages === true;
 
-/**
- * Reads `argv`, the arguments after the executable, and carries out the command it names. The common flags may come
- * before the command.
- * @returns the exit code.
- */
 export async function main(
 	argv: readonly string[],
 	deps: Deps,

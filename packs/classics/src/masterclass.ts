@@ -29,8 +29,8 @@ const texts = (minItems = 0) => ({
 });
 
 /**
- * A proposal: `kind` and `reports` may be absent in an older output, which reads as an enhancement merging no reports;
- * it merges at least one lesson or one report. `after` holds the numbers of the open issues whose work it needs.
+ * A proposal merging at least one lesson or one report. `kind` and `reports` may be absent in an older output: an
+ * enhancement merging no reports. `after` holds the numbers of the open issues it needs.
  */
 export const Promotion = Json<{
 	target: string;

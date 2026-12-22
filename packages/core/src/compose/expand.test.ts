@@ -16,7 +16,6 @@ const keyFn = {
 	},
 };
 
-/** A parMap `m` over `items`, its body `m/u` reading each item, with `over` merged on the parMap. */
 const mapOver = (items: unknown, over: object = {}) => [
 	code("m/u", "upper", { in: { name: STRING } }),
 	{

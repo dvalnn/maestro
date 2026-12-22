@@ -34,13 +34,11 @@ const issue = (number: number, milestone?: number): Issue => ({
 	milestone,
 });
 
-/** A forge holding the milestone `v9.9.9` as id 3, and `open` as its open issues for any milestone asked. */
 const forgeWith = (open: Issue[]): Pick<Forge, "milestone" | "open"> => ({
 	milestone: async (title) => (title === "v9.9.9" ? 3 : undefined),
 	open: async () => open,
 });
 
-// Seam: milestoneReady gates a stable on its milestone as the forge reads it, so no test reaches the network.
 test("milestoneReady passes a milestone with no open issue, and ignores an open issue of another milestone", async () => {
 	expect(await milestoneReady(forgeWith([issue(9, 4)]), "v9.9.9")).toEqual({});
 });
@@ -63,7 +61,6 @@ test("milestoneReady rejects a milestone with open issues, naming each, and one 
 	});
 });
 
-/** A git repo whose `origin` is `owner/repo` on `forge.example`. */
 function checkoutOnForge(): string {
 	const dir = mkdtempSync(join(scratch, "checkout-"));
 	Bun.spawnSync(["git", "init", "-q", dir]);
@@ -134,7 +131,6 @@ type Edge = {
 	to: { node: string; port?: string };
 };
 
-/** The edges of the release composed with `flags`. */
 const edgesOf = async (flags: string[]): Promise<Edge[]> =>
 	JSON.parse(
 		await maestro([
@@ -188,7 +184,7 @@ test.each([
 	},
 );
 
-/** A `just release` that builds `dist/` from the bumped tree of `origin/main` only, so the check shows both reached it. */
+// Built from the bumped tree of `origin/main` only, so the check shows both reached it.
 const JUSTFILE = `release:
     grep -q '"version": "0.0.2-rc.1"' packages/cli/package.json
     test -f b.ts
@@ -198,14 +194,9 @@ const JUSTFILE = `release:
     echo "smoke: passed"
 `;
 
-/** The target's `origin` remote, where the forge's API is and where git pushes. */
 const ORIGIN = "https://forge.example/owner/repo.git";
 
-/**
- * A git repo with maestro's version files at 0.0.1, tagged `v0.0.1`, with `main` one commit past it and `origin/main`,
- * whose commit it returns, one more. Its `origin` is `ORIGIN`, and the git config file `config` sends a push there to
- * the bare repo `remote` instead, whose `main` is at `origin/main`.
- */
+// `origin/main` is one commit past `main`; the git config file `config` sends a push to `ORIGIN` to the bare repo `remote` instead.
 function releaseTarget(): {
 	target: string;
 	origin: string;
@@ -257,7 +248,6 @@ function releaseTarget(): {
 	return { target, origin, remote, config };
 }
 
-/** The commit `rev` names in the git repo `repo`. */
 const revOf = (repo: string, rev: string) =>
 	Bun.spawnSync(["git", "-C", repo, "rev-parse", rev]).stdout.toString().trim();
 
@@ -279,10 +269,6 @@ type Instance = {
 	inputs?: Record<string, unknown>;
 };
 
-/**
- * Starts a stub dry run of pre-release `0.0.2-rc.1` on a `releaseTarget` as `MAESTRO_TM_TOKEN`, with `env` and stub
- * outputs `scripted`.
- */
 async function performStub(
 	env: Record<string, string>,
 	scripted: Record<string, unknown> = {},
@@ -327,14 +313,8 @@ async function performStub(
 	return { ...toy, data, performing };
 }
 
-/** How long a stub pre-release may take to hold at its approval or settle. */
 const APPROVAL_LIMIT_MS = 30_000;
 
-/**
- * Performs the pre-release 0.0.2-rc.1 of a `releaseTarget` on stubs with `--dry-run`, as `MAESTRO_TM_TOKEN` and with
- * `env` and the stub outputs `scripted`, and gives `ruling` at its approval through `maestro approval` once it holds
- * there.
- */
 async function performRuled(
 	ruling: string[],
 	env: Record<string, string>,
@@ -353,7 +333,6 @@ async function performRuled(
 	return { ...rest, concert };
 }
 
-/** Performs pre-release `0.0.2-rc.1` with `notes` from the stub writer, rejecting any approval so base runs settle. */
 async function performNotes(notes: string) {
 	const { data, performing } = await performStub(
 		{},
@@ -457,7 +436,6 @@ test("a stub dry run of a pre-release holds at the approval despite an upheld fi
 	).toEqual(PUBLISH.map((node) => [node, "ok"]));
 });
 
-/** The publish nodes of a pre-release, in graph order. */
 const PUBLISH = ["push", "forge_release", "verify"];
 
 test("a rejected ruling settles the concert rejected and publishes nothing", async () => {
@@ -502,7 +480,6 @@ test("notes_check rejects notes whose lead counts releases with an ordinal, quot
 	expect(instances.find((i) => i.node === "publish")?.status).toBe("skipped");
 });
 
-/** A code node's context on `target`, with a fresh scratch directory, whose artifact refs hold absolute paths. */
 const contextOn = (target: string) =>
 	({
 		env: { repo: { target } },
@@ -514,14 +491,12 @@ const contextOn = (target: string) =>
 
 const refTo = (path: string): ArtifactRef => ({ path, contentHash: "" });
 
-/** A ref to a changeset of no patch whose base is `commit`, the commits a panel reviewed ending there. */
 function changesAt(commit: string): ArtifactRef {
 	const dir = mkdtempSync(join(scratch, "changes-"));
 	writeFileSync(join(dir, "base"), `${commit}\n`);
 	return refTo(dir);
 }
 
-/** A `dist/` of two assets and their `SHA256SUMS`, the hashes as `sha256sum` prints them. */
 function distDir(): string {
 	const dist = mkdtempSync(join(scratch, "dist-"));
 	writeFileSync(join(dist, "maestro-linux-x64.gz"), "binary");
@@ -545,10 +520,7 @@ type Stored = {
 	assets: File[];
 };
 
-/**
- * `fetch` as the forge of `ORIGIN` answers it, in memory: the toy `remote`'s `main`, its releases, and the milestone
- * `v0.0.2` (id 3). Each request is logged as `METHOD path`.
- */
+// Each request is logged as `METHOD path`.
 function forgeOver(remote: string) {
 	const requests: string[] = [];
 	const state = {
@@ -631,7 +603,6 @@ function forgeOver(remote: string) {
 	return { requests, state, send };
 }
 
-/** Runs `body` with `send` as `fetch`, `MAESTRO_TM_TOKEN` set and git reading the config file `config`. */
 async function onForge<T>(
 	send: typeof fetch,
 	config: string,
@@ -719,10 +690,6 @@ test("publishing pushes the bump to the toy main, signed by the token's account,
 	delete process.env.MAESTRO_TM_SIGNING_KEY;
 });
 
-/**
- * Makes a commit on top of `parent` in the git repo `target`, fetching `parent` from the bare `remote` first, points the
- * remote's `main` at it, and returns it.
- */
 function commitOn(target: string, remote: string, parent: string): string {
 	const git = (...args: string[]) =>
 		Bun.spawnSync(["git", "-C", target, ...args], {

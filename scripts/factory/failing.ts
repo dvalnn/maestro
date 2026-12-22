@@ -13,31 +13,24 @@ import { type Halting, halt, openHalt } from "./halt";
 import { message } from "./text";
 
 export const NOTIFY_KEY = "MAESTRO_TM_NOTIFY_URL";
-/** The failed tick in a row that alerts, once until a success resets the count. */
 export const THRESHOLD = 3;
 const OUTPUT_LINES = 10;
 const EXIT_FAILED = 1;
-/** Bounds each request, so a dropped connection cannot outlast systemd's stop timeout. */
+// Bounds each request, so a dropped connection cannot outlast systemd's stop timeout.
 const TIMEOUT_MS = 20_000;
 
 export type Failing = {
-	/** The count of failed ticks in a row. */
 	count: { get: () => number; set: (n: number) => void; clear: () => void };
-	/** The output of the tick that just ended. */
 	journal: () => Promise<string>;
-	/** Whether a halt issue is open. */
 	halted: () => Promise<boolean>;
-	/** Files the halt issue. */
 	halt: (title: string, detail: string) => Promise<void>;
-	/** Pushes `text` where the owner sees it; throws when it cannot. */
+	/** Throws when it cannot notify. */
 	notify: (text: string) => Promise<void>;
 	say: (line: string) => void;
 };
 
 /**
- * Records the outcome of a tick, `success` being systemd's `$SERVICE_RESULT` of a clean exit. From the third failure in
- * a row, a tick files a halt issue naming the error unless one is open. When the forge throws, every third failure
- * notifies instead.
+ * `result` is systemd's `$SERVICE_RESULT`. When the forge throws, every third failure notifies instead.
  * @throws Error when the notification fails.
  */
 export async function failing(deps: Failing, result: string): Promise<void> {
@@ -59,10 +52,7 @@ export async function failing(deps: Failing, result: string): Promise<void> {
 const lastLines = (text: string) =>
 	text.trimEnd().split("\n").slice(-OUTPUT_LINES).join("\n");
 
-/**
- * The notifier of the URL `NOTIFY_KEY` holds in `env`: it POSTs the text as a plain body, as an ntfy topic takes it.
- * With no URL it only logs.
- */
+/** POSTs the text as a plain body, as an ntfy topic takes it; with no URL it only logs. */
 export function notifier(
 	env: NodeJS.ProcessEnv,
 	say: Failing["say"],
@@ -82,7 +72,6 @@ export function notifier(
 	};
 }
 
-/** The counter file in `dir`; a missing or unreadable one counts 0. */
 function countIn(dir: string): Failing["count"] {
 	const file = join(dir, "failures");
 	return {
@@ -92,7 +81,6 @@ function countIn(dir: string): Failing["count"] {
 	};
 }
 
-/** The journal lines of systemd invocation `id`. */
 async function journalOf(id: string): Promise<string> {
 	const run = Bun.spawn(
 		["journalctl", "--user", `_SYSTEMD_INVOCATION_ID=${id}`, "-o", "cat"],

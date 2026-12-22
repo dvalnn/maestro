@@ -32,25 +32,20 @@ import type { SandboxBackend } from "@maestro/host-repo/sandbox";
 
 const HARNESS = "antigravity";
 const AGY_BIN = "agy";
-/** The custom agent maestro writes into the owned home and runs agy under. */
 const AGENT = "maestro";
-/** The login that writes agy's file token: without a D-Bus session agy keeps its token in a file, not the keyring. */
+// The login that writes agy's file token: without a D-Bus session agy keeps its token in a file, not the keyring.
 const LOGIN = "DBUS_SESSION_BUS_ADDRESS=disabled: agy";
 const GEMINI_DIR = ".gemini";
-/** agy's token file, relative to its `.gemini` dir. */
 const TOKEN = join("antigravity-cli", "antigravity-oauth-token");
 const AGENTS_DIR = "agents";
-/**
- * The home maestro owns under the session dir, as `HOME`, since agy keeps all its state under `$HOME/.gemini`. It is
- * kept across the session's runs, so `--conversation` finds what the run before left.
- */
+// The home maestro owns under the session dir, as `HOME`, since agy keeps all its state under `$HOME/.gemini`. It is
+// kept across the session's runs, so `--conversation` finds what the run before left.
 const SESSION_HOME = "agy-home";
-/** Where, in the session dir, the conversation id agy minted at the session's first `init` is kept. */
 const CONVERSATION_FILE = "agy-conversation";
-/** A conversation id as agy mints it; anything else in the kept file is ignored, so it never becomes a flag. */
+// A conversation id as agy mints it; anything else in the kept file is ignored, so it never becomes a flag.
 const CONVERSATION_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/** The tools the agent file names; agy adds `manage_task` to them, to list and kill what `run_command` starts. */
+// The tools the agent file names; agy adds `manage_task` to them, to list and kill what `run_command` starts.
 const AGENT_TOOLS = [
 	"view_file",
 	"run_command",
@@ -59,7 +54,8 @@ const AGENT_TOOLS = [
 ];
 const AGENT_ARGV = ["--agent", AGENT];
 
-/** Each part of the environment is pinned by the maestro agent: its tool list and `excludeDefaultComponents`. */
+// `excludeDefaultComponents` in the agent file is what keeps every empty part below empty; `--agent` only selects that
+// file.
 const BASELINE = baselineOf({
 	tools: { declared: [...AGENT_TOOLS, "manage_task"], argv: AGENT_ARGV },
 	subagents: { declared: false, argv: AGENT_ARGV },
@@ -69,10 +65,8 @@ const BASELINE = baselineOf({
 	contextFiles: { declared: [], argv: AGENT_ARGV },
 });
 
-/** The environment agy launches with. */
 export const declared = BASELINE.declared;
 
-/** agy reports no window and takes no compaction point. */
 const CONTEXT_SUPPORT: ContextSupport = { compactions: false, compact: false };
 
 export type AntigravityOptions = {
@@ -82,23 +76,18 @@ export type AntigravityOptions = {
 	geminiDir?: string;
 };
 
-/**
- * The agent file: agy refuses a custom agent without `name` and `description`. Its tool list and everything else agy
- * would load off, and the instructions text as its body.
- */
+// agy refuses a custom agent without `name` and `description`.
 const agentFile = (instructions: string) =>
 	`---\nname: ${AGENT}\ndescription: A maestro agent node\nexcludeDefaultComponents: true\ntools: [${AGENT_TOOLS.join(", ")}]\n---\n${instructions}`;
 
-/** `text` written to a fresh file at `path`, through no link left there. */
+// `text` written to a fresh file at `path`, through no link left there.
 function freshFile(path: string, text: string) {
 	rmSync(path, { recursive: true, force: true });
 	writeFileSync(path, text, { flag: "wx" });
 }
 
-/**
- * Mints the owned home and writes the agent file under it, with an empty mount point for the token file the sandbox
- * binds over it, so a refresh agy writes in place reaches the user's file.
- */
+// Mints the owned home and writes the agent file under it, with an empty mount point for the token file the sandbox
+// binds over it, so a refresh agy writes in place reaches the user's file.
 function ownedHome(home: string, instructions: string) {
 	const gemini = join(home, GEMINI_DIR);
 	for (const dir of [
@@ -112,14 +101,12 @@ function ownedHome(home: string, instructions: string) {
 	freshFile(join(gemini, TOKEN), "");
 }
 
-/** Every non-empty string in `value`, at any depth. */
 const stringsOf = (value: unknown): string[] => {
 	if (typeof value === "string") return value === "" ? [] : [value];
 	if (Array.isArray(value)) return value.flatMap(stringsOf);
 	return isObject(value) ? Object.values(value).flatMap(stringsOf) : [];
 };
 
-/** The credential values of the token file: its strings when it is JSON, else its trimmed text; none when unreadable. */
 function credentials(token: string): string[] {
 	let text: string;
 	try {
@@ -134,7 +121,6 @@ function credentials(token: string): string[] {
 	return text.trim() ? [text.trim()] : [];
 }
 
-/** The conversation id kept in session dir `dir`, if a valid one is kept there in a regular file. */
 function keptConversation(dir: string): string | undefined {
 	const path = join(dir, CONVERSATION_FILE);
 	try {
@@ -146,17 +132,13 @@ function keptConversation(dir: string): string | undefined {
 	return CONVERSATION_ID.test(id) ? id : undefined;
 }
 
-/** Keeps `id` as the conversation of session dir `dir`, unless one is kept already. */
 function keepConversation(dir: string, id: unknown) {
 	if (typeof id !== "string" || !CONVERSATION_ID.test(id)) return;
 	if (keptConversation(dir) !== undefined) return;
 	freshFile(join(dir, CONVERSATION_FILE), id);
 }
 
-/**
- * The agy argv for a request. The prompt travels on stdin as stream-json, which refuses a prompt in argv, so `-p` takes
- * an empty value.
- */
+// The prompt travels on stdin as stream-json, which refuses a prompt in argv, so `-p` takes an empty value.
 function agyArgv(bin: string, req: HarnessRequest): string[] {
 	const conversation = keptConversation(req.session.dir);
 	return [
@@ -174,14 +156,11 @@ function agyArgv(bin: string, req: HarnessRequest): string[] {
 	];
 }
 
-/** The one stream-json line agy reads as the user's turn. */
 const userLine = (prompt: string) =>
 	`${JSON.stringify({ event: "user", message: { content: prompt } })}\n`;
 
-/**
- * An agent response's usage, which covers that one model call; a `result`'s usage sums the whole conversation.
- * agy counts thinking apart from output, so `tokens_out` adds it in and `tokens_reasoning` keeps it as the subset.
- */
+// An agent response's usage, which covers that one model call; a `result`'s usage sums the whole conversation.
+// agy counts thinking apart from output, so `tokens_out` adds it in and `tokens_reasoning` keeps it as the subset.
 function usageEvents(usage: JsonObject): HarnessEvent[] {
 	const thinking = finite(usage.thinking_tokens);
 	const metrics: Metrics = {
@@ -199,7 +178,6 @@ function usageEvents(usage: JsonObject): HarnessEvent[] {
 	];
 }
 
-/** A `result` payload's events: settled on `SUCCESS`, a fault with agy's error on `ERROR`, else the line raw. */
 function resultEvents(result: JsonObject, line: JsonObject): HarnessEvent[] {
 	if (result.status === "SUCCESS") return [{ kind: "settled" }];
 	if (result.status !== "ERROR") return [{ kind: "raw", data: line }];
@@ -216,20 +194,13 @@ function resultEvents(result: JsonObject, line: JsonObject): HarnessEvent[] {
 	];
 }
 
-/**
- * The size of what a finished tool step gave the model: its `output` where agy reports one, as for `run_command`,
- * else its error's message.
- */
 function toolResultBytes(info: JsonObject): number {
 	if (info.output !== undefined) return resultBytes(info.output);
 	const error = isObject(info.error) ? info.error : {};
 	return resultBytes(typeof error.message === "string" ? error.message : "");
 }
 
-/**
- * A tool step's event under `id`: its call while ACTIVE, its result size once DONE, and its result as an error once
- * ERROR. agy names the tool in its own terms, such as `write_file` for `write_to_file`.
- */
+// agy names the tool in its own terms, such as `write_file` for `write_to_file`.
 function toolEvents(
 	step: JsonObject,
 	id: string,
@@ -257,11 +228,8 @@ function toolEvents(
 	return [{ kind: "raw", data: line }];
 }
 
-/**
- * Maps the `step_update` payloads of a run in `conversation` to harness events, each step under
- * `<conversation>:<step_index>`. An agent response's text deltas, across its ACTIVE and DONE updates, are kept until
- * it is done.
- */
+// Each step is under `<conversation>:<step_index>`. An agent response's text deltas, across its ACTIVE and DONE updates,
+// are kept until it is done.
 function stepper(conversation: string) {
 	const texts = new Map<string, string>();
 	const respond = (step: JsonObject, id: string): HarnessEvent[] => {
@@ -283,16 +251,12 @@ function stepper(conversation: string) {
 	};
 }
 
-/** An agy stream-json line: `{"event": <name>, <name>: <payload>}`. */
+// An agy stream-json line: `{"event": <name>, <name>: <payload>}`.
 const payloadOf = (line: JsonObject): JsonObject => {
 	const payload = line[String(line.event)];
 	return isObject(payload) ? payload : {};
 };
 
-/**
- * The events of a first line that is not `init`: agy's own error when it is a failed `result`, as when its login
- * fails, else a fault naming what came.
- */
 function notInitEvents(line: JsonObject): HarnessEvent[] {
 	const payload = payloadOf(line);
 	if (line.event === "result" && payload.status === "ERROR")
@@ -305,16 +269,14 @@ function notInitEvents(line: JsonObject): HarnessEvent[] {
 	];
 }
 
-/** The `init` payload's events: the model it names as the environment; its tool list is agy's whole registry. */
+// The `init` payload's events: the model it names as the environment; its tool list is agy's whole registry.
 const initEvents = (init: JsonObject): HarnessEvent[] =>
 	typeof init.model === "string"
 		? [{ kind: "environment", model: init.model }]
 		: [];
 
-/**
- * Maps agy stream-json lines to events. The first line must be `init`, whose conversation id, beside its payload, is
- * kept in the session dir of `req` for later runs to resume. Unknown events pass through as raw, never fail.
- */
+// The first line must be `init`, whose conversation id is kept in the session dir of `req` for later runs to resume.
+// Unknown events pass through as raw, never fail.
 function parser(req: HarnessRequest): (line: JsonObject) => HarnessEvent[] {
 	let step: ReturnType<typeof stepper> | undefined;
 	return (line) => {
@@ -334,7 +296,7 @@ function parser(req: HarnessRequest): (line: JsonObject) => HarnessEvent[] {
 	};
 }
 
-/** agy takes its effort as part of the model id, never as a separate level. */
+// agy takes its effort as part of the model id, never as a separate level.
 const thinkingProblems = ({ thinking }: Runtime): RuntimeProblem[] =>
 	thinking === undefined
 		? []

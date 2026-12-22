@@ -50,7 +50,6 @@ const golden = async (name: string) => {
 	return parsed.ir;
 };
 
-/** Every worker reference in `ir`: each code node's worker and each `parMap` or `parFind` key function. */
 const refsOf = (ir: Ir): WorkerRef[] =>
 	ir.nodes.flatMap((n) => {
 		if (n.kind === "code") return [n.worker];
@@ -277,7 +276,6 @@ describe("a bare file", () => {
 		expect((await composed(ir, file)).ok).toBe(true);
 	});
 
-	// Seam: worker references and diagnostics from building a bare file.
 	test("names helpers by distinct relative paths and takes the sorted first export", async () => {
 		const dir = await scratch();
 		await Bun.write(

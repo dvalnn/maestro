@@ -142,22 +142,18 @@ const OTHER_MILESTONE_ID = 12;
 const ASK = "Make greet.sh greet by name.";
 
 const OWNER = "tiago";
-/** The value of `flag` in a start's argument list. */
 const argAfter = (args: string[], flag: string) =>
 	args[args.indexOf(flag) + 1] ?? "";
-/** Each `-c` config a start sets, in order. */
 const configsOf = (args: string[] = []) =>
 	args.flatMap((arg, i) => (args[i - 1] === "-c" ? [arg] : []));
-/** The config an encore sets before its cut: tests come first only on a first build. */
+// Tests come first only on a first build, so an encore sets this before its cut.
 const ENCORE_CONFIG = "classics.build.testFirst=false";
-/** What a start performs: `encore <id>` of the concert it continues, else `perform <composition file>`. */
 const started = (args: string[] = []) =>
 	args[0] === "encore"
 		? `encore ${args[1]}`
 		: `perform ${basename(args[1] ?? "")}`;
 let seeded = 1;
 
-/** Issue `number` in `state`, with a spec comment holding `data` when given. */
 const issue = (
 	number: number,
 	state: string,
@@ -184,7 +180,7 @@ const issue = (
 	};
 };
 
-/** `stored` with a reply mentioning the tick, which an encore of a concert to continue would be fed. */
+// A reply mentioning the tick, which an encore of a concert to continue would be fed.
 const answeredOnce = (stored: Stored) => {
 	stored.comments.push({
 		id: 900,
@@ -196,7 +192,6 @@ const answeredOnce = (stored: Stored) => {
 const specAt = (issue: Stored) => specCommentOf(issue.comments);
 const questionsAt = (issue: Stored) =>
 	issue.comments.filter((c) => isAsked(c, BOT)).map((c) => c.body);
-/** The tick's question comment after `lead`, offering `options`, its Markdown bullets. */
 const whichWay = (lead: string, options: string) =>
 	`<!-- maestro-tm-question -->\n\n### Maestro asks · 1 question\n\n---\n\n**Q1 · Which way should this ticket go?**\n\n${lead}\n\n${options}\n\n---\n\n<sub>Label the ticket with your choice.</sub>\n`;
 const dataAt = (issue: Stored) => dataOf(specAt(issue)?.body ?? "");
@@ -226,12 +221,7 @@ const children = [
 	{ ...CHILD, title: "Greet it", dependsOn: [0] },
 ];
 
-/**
- * A tick over `issues`, `concerts` and `results`, on fakes. `Options.presets` is `["stub"]`, so each start carries
- * `--preset stub`. The fake forge holds each issue by reference: its `body` and `comments` are the stored ones, and
- * writes edit them in place. `pins` is the list `pinned()` returns, so a test pins an issue by pushing its number. The
- * fake maestro records the argument list of each `start` in `starts` and `<id> in <dir>` of each `apply` in `applied`.
- */
+// The fake forge holds each issue by reference, so writes edit the `issues` passed in.
 function setup(
 	issues: Stored[],
 	concerts: Concert[] = [],
@@ -280,10 +270,6 @@ function setup(
 			},
 			options,
 		);
-	/**
-	 * Settles the publish concert the last tick started for issue `n` with `status` and the report `shown`, then runs
-	 * the tick again, which routes it.
-	 */
 	const published = async (
 		n: number,
 		shown: Partial<Report> = {},
@@ -324,7 +310,7 @@ const ready: Triage = {
 	area: "cli",
 	spec,
 };
-/** Issue 5, the original of `duplicate`: closed as completed, so it carries no `state/` label. */
+// Issue 5, the original of `duplicate`: closed as completed, so it carries no `state/` label.
 const done = (): Stored => ({
 	...issue(5, "x"),
 	labels: ["kind/bug"],
@@ -354,10 +340,8 @@ describe("a tick", () => {
 		expect(t.starts).toEqual([]);
 	});
 
-	/**
-	 * Each verdict: its triage, the labels it leaves, whether the issue stays open, what its spec comment shows and the
-	 * question comment it posts.
-	 */
+	// Each verdict: its triage, the labels it leaves, whether the issue stays open, what its spec comment shows and the
+	// question comment it posts.
 	const verdicts: [string, Triage, string[], boolean, string, string][] = [
 		[
 			"ready-for-agent",
@@ -1304,7 +1288,6 @@ const masterclassConcert = (id: string, status = "ok"): Concert => ({
 	tour: `${MILESTONE}.masterclass`,
 });
 
-/** Issue `n` in `state` with a ready spec and `risk/low`, as triage left it, then `data`. */
 const specced = (n: number, state: string, data: Data = {}) => {
 	const specced = issue(n, state, {
 		concert: "c0",
@@ -1327,11 +1310,9 @@ const rejected = (reason: string): Result => ({
 	outputs: {},
 });
 const CACHED = "/cache/maestro-factory/i7";
-/** The `--request` of a build of issue `n`'s spec, before anything an encore is fed. */
 const requestFor = (n: number) =>
 	`# #${n} Greet by name\n\n#### Context\n\nGreet the first argument.\n\nSubject: \`feat: greet by name\`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n#### Touches\n\n- \`greet.sh\`\n\n## The ask\n\n${ASK_LEAD}\n\n${ASK}\n`;
 
-/** `stored` with its spec written on main at `base`, and touching `touches` when given. */
 const written = (stored: Stored, base: string, touches?: string[]) => {
 	const data = dataAt(stored);
 	const result = data.result;
@@ -1653,7 +1634,6 @@ describe("sightings at triage", () => {
 
 describe("a spec ticket", () => {
 	const REQ = "When greet.sh is given a name, greet.sh shall greet it.";
-	/** A ready ticket with no spec comment whose body holds a spec touching `path`. */
 	const filed = (n: number, path = "greet.sh", reqs = REQ): Stored => {
 		const ticket = issue(n, "ready-for-agent");
 		ticket.body = `Greet.\n\nSubject: \`feat: greet\`\n\n## Requirements\n\n- ${reqs}\n\n## Touches\n\n- \`${path}\``;
@@ -1734,7 +1714,6 @@ describe("a spec ticket", () => {
 });
 
 describe("a stale spec", () => {
-	/** A tick over `issues` whose main changed `changed` since any spec's base. */
 	const landed = (issues: Stored[], changed: string[]) => {
 		const landing = fakeLanding();
 		landing.changed.push(...changed);
@@ -1758,7 +1737,6 @@ describe("a stale spec", () => {
 		expect(dataAt(t.find(7)).approved).toBe(1);
 	});
 
-	/** A re-triage gated for approval whose planner reworded the spec, and set `kept` when `kept`. */
 	const gated = (kept: boolean): Triage => ({
 		...ready,
 		verdict: "needs-approval",
@@ -2865,7 +2843,6 @@ describe("a build", () => {
 	});
 });
 
-/** `issue` with `risk/medium` in place of `risk/low`. */
 const atMedium = (stored: Stored) => {
 	stored.labels = stored.labels.map((l) =>
 		l === "risk/low" ? "risk/medium" : l,
@@ -2873,7 +2850,6 @@ const atMedium = (stored: Stored) => {
 	return stored;
 };
 
-/** PR `number` of issue `n`'s branch at `sha<n>`, merging into `base`. */
 const pullOf = (number: number, n: number, base = "main"): Pull => ({
 	number,
 	head: `maestro-tm/i${n}`,
@@ -2932,7 +2908,6 @@ describe("a merge", () => {
 	});
 });
 
-/** Review `id` by `author` requesting changes, official and kept unless `over` says otherwise. */
 const review = (id: number, over: Partial<Review> = {}): Review => ({
 	id,
 	state: "REQUEST_CHANGES",
@@ -3102,7 +3077,7 @@ describe("a PR that conflicts with main", () => {
 });
 
 describe("a PR behind main", () => {
-	/** A tick with in-review tickets `numbers`, each on a PR behind `main`, #7's PR 31 and the others' PR 30 + n. */
+	// #7's PR is 31 and the others' PR 30 + n.
 	function behind(numbers: number[], medium = false) {
 		const tickets = numbers.map((n) =>
 			specced(n, "in-review", { slice: `s${n}`, concert: `s${n}` }),
@@ -3238,7 +3213,7 @@ describe("a PR behind main", () => {
 // Seams: tick driven on fakeForge, fakeMaestro and fakeLanding, through `setup`.
 describe("a fresh slice that conflicts on landing", () => {
 	const BASE_SHA = "sha-base";
-	/** The head `fakeLanding` describes every landing as. */
+	// The head `fakeLanding` describes every landing as.
 	const HEAD = "abc123";
 	const conflictOf = {
 		paths: ["greet.sh", "gone.sh", "old.sh"],
@@ -3246,7 +3221,6 @@ describe("a fresh slice that conflicts on landing", () => {
 		deletedInHead: ["old.sh"],
 	};
 
-	/** A tick over slice `s1` of #7 that conflicts on its first apply and applies on the second. */
 	function conflictingSetup(
 		data: Data = {},
 		slice: Concert = { ...sliceConcert("s1", 7), base: BASE_SHA },
@@ -3400,7 +3374,6 @@ describe("a fresh slice that conflicts on landing", () => {
 		expect(dataAt(t.find(7)).conflict).toBeUndefined();
 	});
 
-	/** The one halt issue, and the ticket left in progress with no route or build. */
 	function expectHalted(t: ReturnType<typeof conflictingSetup>) {
 		expect(t.writes.filter((w) => w.startsWith("file "))).toHaveLength(1);
 		expect(t.find(100).labels).toContain(HALT);
@@ -3451,13 +3424,12 @@ describe("a fresh slice that conflicts on landing", () => {
 // Seams: tick's forge-visible PRs, issues and spec comments, and maestro start arguments, on fakes; the real jj
 // workspace is pinned in land.test.ts.
 describe("a landing check on moved main", () => {
-	/** The commit the landing describes the merge as: a full id, which an encore cut at it requires. */
+	// The commit the landing describes the merge as: a full id, which an encore cut at it requires.
 	const MERGE = "a".repeat(40);
-	/** Where the slice was cut: not the fake forge's `main`, `sha-main`, so main moved. */
+	// Where the slice was cut: not the fake forge's `main`, `sha-main`, so main moved.
 	const CUT = "c".repeat(40);
 	type Moved = ReturnType<typeof landsMoved>;
 
-	/** A tick landing ok slice `s1` of #7 cut at `CUT`, on `fakeLanding`. */
 	function landsMoved(
 		issues: Stored[] = [specced(7, "in-progress", { slice: "s1" })],
 		extra: Concert[] = [],
@@ -3485,7 +3457,7 @@ describe("a landing check on moved main", () => {
 			.find((c) => c.startsWith("target.base="))
 			?.slice("target.base=".length) ?? "";
 
-	/** A ticket whose `s1` landing check rejected, routed to an encore: its starts cleared, its check ok again. */
+	// Its starts cleared, its check ok again.
 	async function afterFailedCheck(attempts?: number, cut?: string) {
 		const t = landsMoved(
 			[specced(7, "in-progress", { slice: "s1", attempts })],
@@ -3695,7 +3667,6 @@ describe("a landing check on moved main", () => {
 	});
 
 	test("a ticket with a failed landing check receives no Check on main section when retried fresh, halted, or triaged again", async () => {
-		// Retried fresh after the encore settles rejected.
 		const retried = await afterFailedCheck();
 		await retried.run();
 		expect(stateOf(retried.find(7))).toBe("in-progress");
@@ -3726,7 +3697,6 @@ describe("a landing check on moved main", () => {
 			"## Check on main",
 		);
 
-		// Triaged again before the encore runs.
 		const triaged = await afterFailedCheck();
 		expect(stateOf(triaged.find(7))).toBe("ready-for-agent");
 		triaged.find(7).labels = [
@@ -3763,7 +3733,8 @@ describe("a landing check on moved main", () => {
 		});
 		t.results.started = { status: "ok", outputs: {} };
 		await t.run();
-		// The tick that shows the PR fails at its arming, a caught error that halts; the next one, once the halt closes, shows it again.
+		// The tick that shows the PR fails at its arming, a caught error that halts; the next one, once the halt closes,
+		// shows it again.
 		await t.published(7);
 		t.find(100).open = false;
 		await t.run();
@@ -3881,11 +3852,8 @@ const FINDINGS: Report = {
 	blocking: ["A seam breaks", "A caller is left behind"],
 };
 
-/**
- * Epic 9, its children filed as #5, closed, and #7, the last, its slice `s1` landed in `state` as the only section of
- * the low-risk batch PR #31, a draft at `sha9`; `epic` and `child` add to their data, and `cut` names a write that
- * fails once.
- */
+// Epic 9, its children filed as #5, closed, and #7, the last, its slice `s1` landed in `state` as the only section of
+// the low-risk batch PR #31, a draft at `sha9`; `cut` names a write that fails once.
 function epicWith(
 	state: string,
 	epic: Data = {},
@@ -3922,7 +3890,6 @@ function epicWith(
 	return { ...t, concerts, results, reports };
 }
 
-/** Has a hand push move every PR's head to `by-hand` as soon as the tick arms one. */
 function movesOnArm(t: ReturnType<typeof setup>) {
 	const { arm, pulls } = t.forge;
 	let moved = false;
@@ -4088,7 +4055,6 @@ describe("two slots in a tick", () => {
 
 describe("a publish", () => {
 	const LANDED = "d".repeat(40);
-	/** In-progress #7 whose slice `s1` landed as `LANDED`, with an optional started publish. */
 	const landed = (revisionBase?: string, concert?: string) =>
 		specced(7, "in-progress", {
 			revisionBase,
@@ -4444,7 +4410,7 @@ console.log(JSON.stringify(rows.filter((c) => (c.tour === tour || c.tour?.starts
 });
 
 describe("a split's children", () => {
-	/** Epic 9 filed `numbers` in order, its stack review routed unless `review` says otherwise; each child opens with `Part of #9`. */
+	// Each child opens with `Part of #9`.
 	const epicOf = (
 		numbers: number[],
 		review: Data = { stackReview: "r1", concert: "r1", reviewHead: "sha9" },
@@ -4472,7 +4438,7 @@ describe("a split's children", () => {
 	};
 
 	type Sibling = [string, Data?];
-	/** What #7 does: `cut`, the base it builds at, or `waits`, the dependencies its spec comment names. */
+	// `cut` is the base #7 builds at, `waits` the dependencies its spec comment names.
 	const gating: [string, Sibling, Sibling, { cut?: string; waits?: string }][] =
 		[
 			[
@@ -4616,7 +4582,6 @@ describe("a split's children", () => {
 			expect(t.writes.filter((w) => w.startsWith("arm"))).toEqual([]);
 		},
 	);
-	/** The batch PR #31, its head `sha9`, holding `body` and `title`. */
 	const batchPull = (
 		body = "<!-- batch #5 -->\n# #5 x\n\nCloses #5",
 		title = "WIP: Greet in steps",
@@ -4624,7 +4589,6 @@ describe("a split's children", () => {
 	const landed = (n: number, data: Data = {}) =>
 		child(n, "in-review", { slice: `s${n}`, concert: `s${n}`, ...data });
 	const tour = [sliceConcert("s5", 5), sliceConcert("s7", 7)];
-	/** The batch PR once #5 and #7 both landed: #7 is its tip. */
 	const both = `${batchPull().body}\n\n<!-- batch #7 -->\n# #7 y\n\nCloses #7`;
 
 	test("an owner's review of the batch PR encores its tip alone, cut at the head", async () => {
@@ -4686,7 +4650,6 @@ describe("a split's children", () => {
 		},
 	);
 
-	/** The restack concert `id` of epic #9's batch PR. */
 	const restackConcert = (id: string, status = "ok"): Concert => ({
 		id,
 		status,
@@ -4795,7 +4758,6 @@ describe("a split's children", () => {
 		},
 	);
 
-	/** Epic #9 whose restack `rs1` settled, `review` as its stack review, over batch PR #31 behind main at `sha9`. */
 	const restacking = (
 		review: Data,
 		result: Result = { status: "ok", outputs: {} },
@@ -4821,11 +4783,11 @@ describe("a split's children", () => {
 		t.options.routeOnly = true;
 		return t;
 	};
-	/** A fix over the small bound, in a file the commit's markers were in. */
+	// A fix over the small bound, in a file the commit's markers were in.
 	const LARGE: Fix = { small: false, diff: "-a\n+b\n", files: ["greet.sh"] };
 	const PUSHED = `push restacked-sha9 as maestro-tm/i9 from ${CACHED}`;
 
-	/** The writes that order the restack's push: the epic's edit, the review comment's, then the rewrite and push. */
+	// The writes that order the restack's push: the epic's edit, the review comment's, then the rewrite and push.
 	const epicWrites = (t: ReturnType<typeof setup>) => {
 		const names = new Map([
 			[`edit comment ${specAt(t.find(9))?.id}`, "edit epic"],
@@ -4871,7 +4833,8 @@ describe("a split's children", () => {
 			);
 			expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
 			const drafted = held.drafted ?? !review.stackReview;
-			// The epic is cleared, the dropped review says so, then the tip is cleared and the PR drafted, all before the push, so the review runs again on the new commits.
+			// The epic is cleared, the dropped review says so, then the tip is cleared and the PR drafted, all before the push,
+			// so the review runs again on the new commits.
 			expect(epicWrites(t)).toEqual([
 				...(review.stackReview ? ["edit epic"] : []),
 				...(review.findings ? ["edit review"] : []),
@@ -5043,7 +5006,6 @@ describe("a split's children", () => {
 		expect(dataAt(t.find(7)).revisionBase).toBe("rebased");
 	});
 
-	/** The settled batch PR #31 of #5 and #7 at `sha9`, behind `main`, a draft when #7's landing was one. */
 	const behindBatch = (draft = false) => {
 		const t = setup([epicOf([5, 7]), landed(5), landed(7)], tour);
 		t.pulls.push(
@@ -5256,7 +5218,6 @@ describe("a split's children", () => {
 		expect(t.writes).toContain(`rewrite #31: Greet in steps`);
 	});
 
-	/** The tip's revision of epic #9's batch PR at `sha9`, over the epic's review `review`, cut at `revisionBase`. */
 	const revised = async (
 		review: Data,
 		revisionBase: string,
@@ -5561,7 +5522,6 @@ describe("a stack review", () => {
 		expect(reviewsOf(t)).toHaveLength(0);
 	});
 
-	/** The epic's batch PR, which `epicWith` holds as #31. */
 	const batch = (t: ReturnType<typeof epicWith>) =>
 		t.pulls.find((p) => p.number === 31);
 	const rewrites = (t: ReturnType<typeof epicWith>) =>
@@ -5658,7 +5618,6 @@ describe("a stack review", () => {
 		expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
 	});
 
-	/** Epic #9 whose stack review `r1` rejected at `sha9`, with `epic` added to its data, and the tip #7 open. */
 	const rejectedEpic = (epic: Data = {}, state = "in-review") =>
 		epicWith(state, {
 			stackReview: "r1",
@@ -5691,7 +5650,6 @@ describe("a stack review", () => {
 			running: { concert: "started", head: "sha9" },
 		});
 		expect(dataAt(t.find(7)).findings).toBeUndefined();
-		// The PR stays a draft.
 		expect(rewrites(t)).toEqual([]);
 	});
 
@@ -6172,9 +6130,7 @@ test("a concert's title is its issue's, cut with an ellipsis past 60 characters"
 	expect(titled("x".repeat(61))).toBe(`factory: ${"x".repeat(59)}…`);
 });
 
-// Seam: a tick starts a masterclass with lessons and reports from settled concerts.
 describe("masterclass", () => {
-	/** `count` settled factory runs on issues `from` and up, newest first, slices and triages in turn. */
 	const runs = (from: number, count: number) =>
 		Array.from({ length: count }, (_, i) => {
 			const n = from + count - 1 - i;
@@ -6182,7 +6138,6 @@ describe("masterclass", () => {
 				? sliceConcert(`r${n}`, n, "rejected")
 				: triageConcert(`r${n}`, n);
 		});
-	/** Each run's report, carrying the lesson `lesson <n>`. */
 	const lessoned = (concerts: Concert[]): Record<string, Report> =>
 		Object.fromEntries(
 			concerts.map((c) => [
@@ -6190,7 +6145,6 @@ describe("masterclass", () => {
 				{ ...NO_REPORT, lessons: [`lesson ${c.id.slice(1)}`] },
 			]),
 		);
-	/** The `--lessons` file of runs on issues `from` and up, oldest first. */
 	const lessonsOf = (from: number, count: number, readBelow = 0) =>
 		[
 			"# Lessons of the newest factory runs",
@@ -6244,7 +6198,6 @@ describe("masterclass", () => {
 		expect(due.starts.map(started)).toEqual(["perform masterclass.ts"]);
 	});
 
-	/** Concert `c` with the start and settle times maestro lists. */
 	const timed = (c: Concert, startedAt: number, settledAt?: number) => ({
 		...c,
 		startedAt,
@@ -6254,8 +6207,6 @@ describe("masterclass", () => {
 		m0: { status: "ok", outputs: { masterclass: { proposals: [] } } },
 	};
 
-	// Seam: a tick's maestro start and the lessons, reports and sightings files passed to it.
-	// Concert listings and reports are supplied at the external maestro boundary.
 	test("an ok newest watermark counts late settlers and reads them before filling with read runs", async () => {
 		const mark = {
 			...masterclassConcert("m0"),
@@ -6328,7 +6279,6 @@ describe("masterclass", () => {
 		});
 	});
 
-	// Seams: a tick's masterclass input files and the operator's concert count at its start.
 	const handNamedMilestone = (milestone: string) => {
 		const factory = Array.from({ length: 10 }, (_, i) => ({
 			...(i === 0

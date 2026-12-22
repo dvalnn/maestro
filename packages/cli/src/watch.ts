@@ -56,20 +56,14 @@ import {
 	withStore,
 } from "./session";
 
-/** How often `watch` reads the record, in milliseconds. */
 const WATCH_POLL_MS = 100;
 const ESC = "\u001b";
-/** Erases from the cursor to the end of the screen. */
 const CLEAR_BELOW = `${ESC}[J`;
-/** Moves the cursor up `lines` lines, to column 1. */
 const cursorUp = (lines: number) => `${ESC}[${lines}F`;
-/** The event types a view's JSON lines show without `--events`: those that change an instance's state. */
 const STATE_CHANGES = new Set(["running", "settled", "reused"]);
-/** A height no frame reaches, so the final frame of a browsed watch shows every row. */
+// A height no frame reaches, so the final frame of a browsed watch shows every row.
 const EVERY_ROW = Number.POSITIVE_INFINITY;
-/** The terminal `--frames` draws for when stdout is none. */
 const FRAMES_TERMINAL = { columns: 120, rows: 40 };
-/** What separates the frames `--frames` prints, before the key that drew the next. */
 const FRAMES_RULE = "──";
 const KEY_TOKENS = /\s+/;
 
@@ -106,7 +100,6 @@ const jsonLines =
 			if (all || STATE_CHANGES.has(e.type)) deps.stdout(JSON.stringify(e));
 	};
 
-/** A text line per event: wrapped at the terminal's width on one, else one line each. */
 const eventLines =
 	(deps: Deps, color: boolean, terminal?: Terminal): Show =>
 	(events, row) => {
@@ -116,7 +109,6 @@ const eventLines =
 			deps.stdout(eventLine(row.ir, e, view, true, graph));
 	};
 
-/** What a graph view folds in and draws of a concert, read afresh from the record on each call. */
 function drawingOf(
 	deps: Deps,
 	store: Records,
@@ -126,7 +118,6 @@ function drawingOf(
 	let state: Seen = new Map();
 	const short = shortIds(store.ids());
 	return {
-		/** The instance states with `events` folded in, each annotated event also added to `sink` when given. */
 		fold(
 			events: readonly ConcertEvent[],
 			row: ConcertRecord,
@@ -137,7 +128,6 @@ function drawingOf(
 			state = seen(state, read);
 			return state;
 		},
-		/** Concert `row` at the terminal's size, what executes each agent instance and its tokens, and each instance's record. */
 		read(row: ConcertRecord) {
 			const hostText = hostTextOf(deps.hosts, row.ir);
 			const view = viewOf(row, color, {
@@ -155,14 +145,10 @@ function drawingOf(
 	};
 }
 
-/** What redraws text in place over the text before it, and takes it away. */
 type Redraw = {
 	draw(text: string): void;
 	erase(): void;
-	/**
-	 * Runs `output`, which prints elsewhere on the terminal, with the text taken away, and draws it again after: `fresh`'s
-	 * text when it gives one, none when it throws, else the text as it was.
-	 */
+	/** `fresh`'s text is drawn again after `output` when it gives one, none when it throws, else the text as it was. */
 	around<T>(output: () => T, fresh: () => string | undefined): T;
 };
 
@@ -175,11 +161,7 @@ const freshOr = (fresh: () => string | undefined, text: string | undefined) => {
 	}
 };
 
-/**
- * Writes lines through `write`, each text drawn over the one before when it changed. `columns` is the terminal's
- * current width, so a line that wrapped counts as the lines it took. `erase` leaves the cursor where the first text
- * began.
- */
+// `columns` is the terminal's current width, so a line that wrapped counts as the lines it took.
 function redrawn(write: (text: string) => void, columns: () => number): Redraw {
 	let last: string | undefined;
 	let shown = false;
@@ -231,7 +213,6 @@ function redrawn(write: (text: string) => void, columns: () => number): Redraw {
 	return self;
 }
 
-/** Redraws the frame in place, over the one before, when it changed. */
 function frames(
 	deps: Deps,
 	store: Records,
@@ -249,11 +230,8 @@ function frames(
 
 const PRINTERS = ["log", "info", "debug", "warn", "error"] as const;
 
-/**
- * Has what the process prints through `console`, and through `process.stdout` when `shared`, go through `around`, until
- * the returned function restores them. `process.stdout` is read only when `shared`: reading it makes fd 1 non-blocking,
- * which loses a large write to a slow pipe, and a pipe shares no terminal with the block.
- */
+// `process.stdout` is read only when `shared`: reading it makes fd 1 non-blocking, which loses a large write to a
+// slow pipe.
 function guarded(
 	around: <T>(output: () => T) => T,
 	shared: boolean,
@@ -273,11 +251,6 @@ function guarded(
 	};
 }
 
-/**
- * Draws the header, `now` and `last` of concert `first` on stderr, as wide as `terminal` says each time, redrawing as
- * the record changes. Anything the process prints meanwhile goes where the block was. Gives a `stop` that ends the
- * drawing, erases it and restores the printers. A tick whose redraw throws is skipped, and the next one tries again.
- */
 export function drawLiveBlock(
 	deps: Deps,
 	store: Records,
@@ -320,16 +293,8 @@ export function drawLiveBlock(
 	};
 }
 
-/**
- * How a watch ends: with the concert document after JSON lines, the closing block after the graph, else the closing
- * block's `concert` row alone.
- */
 type WatchEnd = "json" | "block" | "row";
 
-/**
- * How a watch shows events: as text on a terminal or for `--events` without `--json`, else as JSON lines; `live` when
- * on a terminal, and how it ends.
- */
 function showOf(
 	deps: Deps,
 	store: Records,
@@ -348,7 +313,6 @@ function showOf(
 		: { show: eventLines(deps, color, terminal), live, ending: "row" };
 }
 
-/** Shows the events of the concert `first` names until it settles or `quit` resolves, and gives its row as last read. */
 async function polled(
 	store: Records,
 	first: ConcertRecord,
@@ -374,10 +338,8 @@ async function polled(
 	}
 }
 
-/** Concert `row` browsed from `nav`, as the record holds it now. */
 type Render = (nav: Nav) => Browsed;
 
-/** `rendered` after each of `inputs` in turn, each drawn again before the next; none once one `ends` the view. */
 function pressed(
 	render: Render,
 	rendered: Browsed,
@@ -391,11 +353,6 @@ function pressed(
 	return next;
 }
 
-/**
- * Browses concert `first` on `screen` until `q`, keys moving the cursor and the poll stopping once it settled. Then
- * prints the frame with every row and the closing block on the main screen, and gives the concert's exit code, or
- * `EXIT.interrupted` when it had not settled.
- */
 async function browsed(
 	{ session, store, values }: Stored,
 	screen: Screen,
@@ -417,7 +374,6 @@ async function browsed(
 			instances,
 		});
 	};
-	/** Draws `next`, unless it is what is drawn and `force` is off. */
 	const paint = (next: Browsed, force: boolean) => {
 		shown = next;
 		const text = next.lines.join("\n");
@@ -453,10 +409,6 @@ async function browsed(
 	return closed(session, store, row, { color, ending: "block" });
 }
 
-/**
- * The inputs `keys` names, space-separated: each an input's name, such as `down`, or keys as typed, such as `j` or `[`.
- * @throws CliError, a usage error naming a token that names none.
- */
 function inputsOf(keys: string): Input[] {
 	return keys
 		.split(KEY_TOKENS)
@@ -471,10 +423,6 @@ function inputsOf(keys: string): Input[] {
 		});
 }
 
-/**
- * `--frames`: concert `row` as the record holds it now, browsed, then again after each of `inputs`, a rule naming
- * it before each; until one ends the view. Gives the concert's exit code once it settled, else `EXIT.ok`.
- */
 function framed(
 	{ session, store, values }: Stored,
 	row: ConcertRecord,
@@ -500,11 +448,6 @@ function framed(
 	return row.status === "running" ? EXIT.ok : exitOf(row.status);
 }
 
-/**
- * `show`, fed only the events under the instance `id` names, as the inspector selects them: `id` as `ls <concert>`
- * prints it, or a whole-segment ending of one node or scope id.
- * @throws CliError, a usage error, as `resolveInstanceName` does when `id` is neither, such as when it misplaces a key.
- */
 function narrowed(show: Show, row: ConcertRecord, id: string): Show {
 	const graph = indexGraph(row.ir);
 	const has = (node: string) => graph.nodes.has(node) || graph.scopes.has(node);
@@ -523,11 +466,6 @@ function narrowed(show: Show, row: ConcertRecord, id: string): Show {
 	return (events, read) => show(selectedUnder(graph, node, keys, events), read);
 }
 
-/**
- * The concert to watch, and the inputs `--frames` names, if given.
- * @throws CliError, a usage error, other than one concert, or a key `--frames`
- * names none of.
- */
 function watchChecked(values: Values, positionals: readonly string[]) {
 	const prefix = only(positionals, "concert", NAME_CONCERT);
 	const keys = textOf(values, "frames");
@@ -566,7 +504,6 @@ async function watched(
 	});
 }
 
-/** Ends the watch of the settled `row` as `ending` says, colored on the streams `color` names, and gives its exit code. */
 async function closed(
 	session: Located,
 	store: Records,

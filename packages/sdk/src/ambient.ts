@@ -66,7 +66,6 @@ export function frozen<T>(fn: () => T): T {
 	}
 }
 
-/** Puts `value` in place of `owner[key]`, keeping its attributes. Returns what puts the original back. */
 function replace(owner: object, key: string, value: unknown): () => void {
 	const original = Object.getOwnPropertyDescriptor(owner, key);
 	Object.defineProperty(owner, key, {

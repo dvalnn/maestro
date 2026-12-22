@@ -5,7 +5,6 @@ const ESC = "\u001b";
 const TAKE = `${ESC}[?1049h`;
 const GIVE = `${ESC}[?1049l`;
 
-/** A fake terminal and process recording what the screen does to them; `kill` makes its writes throw. */
 function fake({ rawThrows = false } = {}) {
 	const calls: string[] = [];
 	const listeners = new Map<string, (error: Error) => void>();

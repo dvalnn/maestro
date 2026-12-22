@@ -17,10 +17,8 @@ const USAGE = `usage: bun scripts/bench.ts start <arm> <dir> [<ticket>...] [-- <
        bun scripts/bench.ts table [--json]`;
 const TOUR = "bench";
 const SLICE_FILE = join(import.meta.dir, "../.maestro/slice.ts");
-/** How many of the bench's newest concerts the table reads. */
 const WINDOW = 200;
 
-/** The bench's fixed tickets. */
 export const TICKETS = [1128, 1131, 1118, 1119, 382, 953];
 
 type Row = {
@@ -45,10 +43,6 @@ type Row = {
 const tourOf = (arm: string, issue: number) => `${TOUR}.${arm}.i${issue}`;
 const TOUR_PATTERN = new RegExp(`^${TOUR}\\.([^.]+)\\.i(\\d+)$`);
 
-/**
- * The text of the recorded `<issue>.<ext>` in `dir`.
- * @throws Error naming the file when it is missing.
- */
 function recorded(dir: string, issue: number, ext: string) {
 	const file = join(dir, `${issue}.${ext}`);
 	if (!existsSync(file))
@@ -58,10 +52,6 @@ function recorded(dir: string, issue: number, ext: string) {
 	return readFileSync(file, "utf8").trim();
 }
 
-/**
- * The perform arguments of each of `issues`' replays: its recorded request, base and presets from `dir`, then `extra`.
- * @throws Error naming the first recorded file that is missing.
- */
 function plan(arm: string, dir: string, issues: number[], extra: string[]) {
 	return TICKETS.filter((issue) => issues.includes(issue)).map((issue) => {
 		const presets = recorded(dir, issue, "presets").split(/\s+/);
@@ -85,10 +75,6 @@ function plan(arm: string, dir: string, issues: number[], extra: string[]) {
 	});
 }
 
-/**
- * Starts the replays of `issues` under `arm` detached, printing `#<ticket> <concert id>` for each.
- * @throws Error when `arm` is not one tour segment, or a recorded file is missing.
- */
 async function start(
 	arm: string,
 	dir: string,
@@ -104,11 +90,9 @@ async function start(
 		console.log(`#${issue} ${await maestro().start(args)}`);
 }
 
-/** Whether concert `c` converged: it settled ok with nothing upheld, and its last review delivered. */
 const convergedOf = (c: Concert, report: Report) =>
 	c.status === "ok" && !unresolvedOf(report.upheld) && report.delivered !== 0;
 
-/** The lines added to test files and to source files among `added`, null for both when there is no changeset. */
 function testAndSourceLinesOf(added?: Record<string, number>) {
 	if (!added) return { testLines: null, sourceLines: null };
 	let testLines = 0;
@@ -121,7 +105,7 @@ function testAndSourceLinesOf(added?: Record<string, number>) {
 	return { testLines, sourceLines };
 }
 
-/** The row of concert `c` on `arm`'s ticket, `report` being none while it runs. */
+/** `report` is none while the concert runs. */
 export const rowOf = (
 	c: Concert,
 	[, arm = "", ticket = ""]: string[],
@@ -145,7 +129,6 @@ export const rowOf = (
 	elapsedMs: spend.elapsedMs,
 });
 
-/** The rows of every concert on the bench's tours, by arm, ticket, then start. */
 async function rows(): Promise<Row[]> {
 	const m = maestro();
 	const found = await Promise.all(
@@ -193,7 +176,6 @@ const HEADER = [
 	"time",
 ];
 
-/** `found` as an aligned text table. */
 function render(found: Row[]) {
 	const cells = [
 		HEADER,
@@ -231,7 +213,6 @@ function render(found: Row[]) {
 
 class UsageError extends Error {}
 
-/** The ticket numbers in `words`, all six when it is empty. */
 function ticketsOf(words: string[]) {
 	const all = TICKETS;
 	if (!words.length) return all;
@@ -262,7 +243,6 @@ async function main(argv: string[]) {
 	throw new UsageError("");
 }
 
-/** Whether `error` is a usage mistake: this script's own, or one `parseArgs` threw. */
 const isUsage = (error: unknown) =>
 	error instanceof UsageError ||
 	(error instanceof Error &&

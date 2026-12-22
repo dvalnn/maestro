@@ -21,7 +21,6 @@ import {
 	tokensOf,
 } from "./index";
 
-// Seam: the token total returned for reported metrics.
 test("token totals weigh named metrics by relative spend and ignore unpriced metrics", () => {
 	expect([
 		tokensOf({ tokens_in: 20 }),
@@ -49,7 +48,6 @@ const fixturesDir = `${import.meta.dir}/../fixtures`;
 // Ajv's raw keywords for "no allowed shape matched", which a plain-words message never names.
 const AJV_KEYWORD = /\b(?:oneOf|anyOf)\b/;
 
-// Seam: parseIr's loaded IR and structured refusals for authored port keys.
 test("shared and inline port schemas load as the same inline IR without a table", () => {
 	const inline = structuredClone({ ...fanoutFaninLoop, irVersion: "1.3" });
 	const shared = {
@@ -792,7 +790,6 @@ test.each<[string, object, Mutation, string, string | undefined]>([
 	},
 );
 
-// Seam: parseIr accepts versioned fields or refuses them at their JSON Pointer.
 test.each<[string, string[], string[], Mutation, object]>([
 	[
 		"/scopes/1/pack",
@@ -879,14 +876,12 @@ test.each<[string, string[], string[], Mutation, object]>([
 	},
 );
 
-// Seam: the IR package's exported minor-version comparison.
 test("readsFrom accepts a numeric minor at or above the threshold", () => {
 	expect(readsFrom("1.10", 5)).toBe(true);
 	expect(readsFrom("1.5", 5)).toBe(true);
 	expect(readsFrom("1.4", 5)).toBe(false);
 });
 
-// Seam: parseIr reports unsupported versions before examining the document's shape.
 test.each(["0.0", "2.0", "1.6"])(
 	"unsupported version %s gets IR.version alone even with newer fields and a broken shape",
 	(irVersion) => {

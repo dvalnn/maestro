@@ -13,13 +13,11 @@ const SHOWS = /\.? It shows: /;
 
 type Item = { text: string; points: string[] };
 
-/** Appends `text` to the last sub-bullet of `item`, else to its own text. */
 function continueItem(item: Item, text: string) {
 	if (item.points.length) item.points[item.points.length - 1] += ` ${text}`;
 	else item.text += ` ${text}`;
 }
 
-/** The top-level bullets of `lines`, each with its indented sub-bullets; an indented line continues the last. */
 function itemsOf(lines: readonly string[]): Item[] {
 	const items: Item[] = [];
 	for (const line of lines) {
@@ -33,7 +31,6 @@ function itemsOf(lines: readonly string[]): Item[] {
 	return items;
 }
 
-/** The text of each bullet in `lines`, its `**R1**`-style tag dropped. */
 const textsOf = (lines: readonly string[]) =>
 	itemsOf(lines).map((i) => i.text.replace(TAG, "").trim());
 
@@ -43,7 +40,7 @@ const pointsOf = (lines: readonly string[]) =>
 		points,
 	}));
 
-/** The fence that stays open after `line`, given the `open` one: a closing marker is as long and of the same kind. */
+// A closing fence marker is as long as the open one and of the same kind.
 function fenceAfter(line: string, open: string | undefined) {
 	const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
 	if (!marker) return open;
@@ -53,7 +50,6 @@ function fenceAfter(line: string, open: string | undefined) {
 		: open;
 }
 
-/** Each line of `body` with the heading or subject it holds, none inside a code fence; a fence marker is fenced. */
 function linesOf(body: string) {
 	let open: string | undefined;
 	return body.split(/\r?\n/).map((text) => {
@@ -68,7 +64,6 @@ function linesOf(body: string) {
 	});
 }
 
-/** A new section named `heading` in `named`, noting it in `repeated` when it is a known heading opened before. */
 function opened(
 	named: Map<string, string[]>,
 	repeated: string[],
@@ -81,11 +76,7 @@ function opened(
 	return lines;
 }
 
-/**
- * The body split into the lines before the first heading, minus its `Part of` and subject lines, and those under each
- * heading by its lower-case name. Fenced lines are text of their section. `repeated` names each known heading that
- * opens more than once.
- */
+// Fenced lines are text of their section.
 function sectionsOf(body: string) {
 	const intro: string[] = [];
 	const named = new Map<string, string[]>();
@@ -102,7 +93,6 @@ function sectionsOf(body: string) {
 	return { intro, named, repeated, subject };
 }
 
-/** Each hand run of `texts` as `run. It shows: shows`, and the faults of those that are not. */
 function handRuns(texts: readonly string[]) {
 	const runs: { run: string; shows: string }[] = [];
 	const faults: string[] = [];
@@ -142,11 +132,9 @@ const SUBJECT_SHAPE = new RegExp(
 );
 const PLACEHOLDER = /<[^<>\n]+>/;
 
-/** The first `<...>` of `text` outside an inline code span. */
 export const placeholderOf = (text: string) =>
 	PLACEHOLDER.exec(text.replace(/`[^`]*`/g, ""))?.[0];
 
-/** Each way commit `subject` breaks its shape, as a spec body's Subject line must keep it. */
 export function subjectFaults(subject: string | undefined) {
 	if (subject === undefined)
 		return [
@@ -174,7 +162,6 @@ function requirementFaults(requirements: readonly string[]) {
 	return [...held, ...earsFindings([...requirements])];
 }
 
-/** The repo paths of `touches`, and the faults of the items that are no path, name a placeholder or leave the repo. */
 function touchesOf(touches: readonly string[]) {
 	if (!touches.length)
 		return { paths: [], faults: ["There is no Touches list."] };
@@ -198,10 +185,6 @@ function touchesOf(touches: readonly string[]) {
 	return { paths, faults };
 }
 
-/**
- * The spec in issue `body`, its `touches` repo paths, and each fault that keeps it from being a spec ticket's: a missing,
- * repeated or placeholder part, a requirement off the EARS shape, a path outside the repo.
- */
 export function readSpec(body: string) {
 	const { intro, named, repeated, subject } = sectionsOf(body);
 	const lines = (name: string) => named.get(name) ?? [];
@@ -229,7 +212,6 @@ export function readSpec(body: string) {
 	return { spec, faults };
 }
 
-/** The spec body of `child`, as `readSpec` reads it: its context, Subject line, Requirements and Touches. */
 export const childBody = ({ what, subject, requirements, touches }: Child) =>
 	[
 		what,
@@ -240,7 +222,6 @@ export const childBody = ({ what, subject, requirements, touches }: Child) =>
 		touches.map((p) => `- \`${p}\``).join("\n"),
 	].join("\n\n");
 
-/** The fields of `child` that `readSpec` of its body reads back other than as written, named. */
 function drifted(child: Child, read: ReturnType<typeof readSpec>["spec"]) {
 	const fields: [string, unknown, unknown][] = [
 		["what", child.what.trim(), read.what],
@@ -258,7 +239,6 @@ function drifted(child: Child, read: ReturnType<typeof readSpec>["spec"]) {
 		);
 }
 
-/** A finding for each way child `n` of a split, 1-based, breaks the spec its ticket is built from. */
 export function childFindings(child: Child, n: number): string[] {
 	const { spec, faults } = readSpec(childBody(child));
 	const found = faults.length ? faults : drifted(child, spec);

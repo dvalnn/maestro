@@ -1,12 +1,10 @@
 import type { Row, Shown } from "./tree";
 
-/** A line of fitted rows: a row as it is, or a stretch of rows left out, by their states, at the stretch's least depth. */
 export type Fitted<R extends Row = Row> =
 	{ type: "row"; row: R } | { type: "hidden"; depth: number; states: Shown[] };
 
 const isPending = (row: Row) => row.shown === "pending";
 
-/** The rows fitting may hide, in the order it hides them: settled ones from the top, then pending ones from the bottom. */
 function hideOrder(rows: readonly Row[]): number[] {
 	const free = [...rows.entries()].filter(([, row]) => !row.pinned);
 	return [
@@ -15,7 +13,6 @@ function hideOrder(rows: readonly Row[]): number[] {
 	].map(([i]) => i);
 }
 
-/** How many lines `count` rows take once each stretch of `hidden` ones is one line. */
 function heightOf(count: number, hidden: ReadonlySet<number>): number {
 	let lines = 0;
 	for (let i = 0; i < count; i++)
@@ -40,7 +37,6 @@ function linesOf<R extends Row>(
 	return lines;
 }
 
-/** The fewest lines fitted rows take: one counting them all, however small the budget. */
 const MIN_LINES = 1;
 
 const counted = (rows: readonly Row[]): Fitted<never> => ({
@@ -49,11 +45,7 @@ const counted = (rows: readonly Row[]): Fitted<never> => ({
 	states: rows.map((row) => row.shown),
 });
 
-/**
- * The pinned rows when stretches between them overflow `budget`, and a line counting the rest when one is left:
- * - every pinned row while they fit;
- * - else the deepest ones, the leaf and its nearest ancestors first.
- */
+// Pinned rows over `budget` go shallowest first, so the leaf and its nearest ancestors stay.
 function cut<R extends Row>(rows: readonly R[], budget: number): Fitted<R>[] {
 	const pinned = rows.filter((row) => row.pinned);
 	const deepest = [...pinned].sort((a, b) => b.depth - a.depth);
@@ -69,11 +61,8 @@ function cut<R extends Row>(rows: readonly R[], budget: number): Fitted<R>[] {
 }
 
 /**
- * `rows` fitted to `budget` lines, at least one, as they are when they fit:
- * 1. rows are hidden, settled ones from the top, then pending ones from the bottom, each stretch one line;
- * 2. each hidden row that fits again is shown, in the same order, so a stretch of one shows its row;
- * 3. pinned rows are never hidden; when they and the stretches still overflow, `cut` keeps the pinned rows it can and
- *    one line counts the rest.
+ * Hides rows in `hideOrder`, then shows again each that fits, so a stretch of one shows its row. Pinned rows go only
+ * when they alone overflow `budget`, by `cut`.
  */
 export function fitted<R extends Row>(
 	rows: readonly R[],

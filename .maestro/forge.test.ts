@@ -38,7 +38,6 @@ const withShims = async <T>(run: () => Promise<T>) => {
 };
 
 type Call = { url: string; init: RequestInit };
-/** A `send` that records its calls and answers each with the `answer` of its path. */
 const recording = (answer: (url: string) => [number, unknown]) => {
 	const calls: Call[] = [];
 	const send: Send = async (url, init) => {

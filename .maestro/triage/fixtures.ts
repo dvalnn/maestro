@@ -35,7 +35,6 @@ export const spec: NonNullable<Proposal["spec"]> = {
 	excluded: [{ lead: "Flags", points: [] }],
 	subject: "feat(cli): greet by name",
 };
-/** A child that keeps every check, to which a test adds the fault it pins. */
 export const child: Child = {
 	title: "Parse the name",
 	what: "greet.sh reads no name yet.",

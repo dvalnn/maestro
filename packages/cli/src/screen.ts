@@ -3,7 +3,6 @@ import { messageOf } from "@maestro/ir";
 import type { Screen } from "./command";
 import { EXIT, SIGNAL_EXIT_BASE } from "./output";
 
-/** What a `Screen` drives: the terminal's input, a write to it, and the process it runs in. */
 export type Tty = {
 	stdin: {
 		setRawMode(raw: boolean): unknown;
@@ -12,7 +11,6 @@ export type Tty = {
 		resume(): unknown;
 		pause(): unknown;
 	};
-	/** Writes `text` to the terminal as it is. */
 	write(text: string): void;
 	process: {
 		pid: number;
@@ -21,23 +19,20 @@ export type Tty = {
 		kill(pid: number, signal: string): unknown;
 		exit(code: number): void;
 	};
-	/** Prints a line on stderr. */
 	stderr(line: string): void;
 };
 
 const ESC = "\u001b";
-/** The alternate screen with the cursor hidden, and back. */
+// The alternate screen with the cursor hidden.
 const TAKE_SCREEN = `${ESC}[?1049h${ESC}[?25l`;
 const GIVE_SCREEN = `${ESC}[?25h${ESC}[?1049l`;
 const HOME = `${ESC}[H`;
 const ERASE_LINE = `${ESC}[K`;
 const ERASE_BELOW = `${ESC}[J`;
-/** Ctrl-Z, which raw mode delivers as input instead of a stop. */
+// Raw mode delivers Ctrl-Z as input instead of a stop.
 const SUSPEND_KEY = "\u001a";
-/** The signals that end a process taking the screen, which gives it back first. */
 const ENDING = ["SIGTERM", "SIGHUP", "SIGINT"] as const;
 
-/** Runs `step`, ignoring what it throws. */
 function quietly(step: () => unknown): void {
 	try {
 		step();
@@ -46,11 +41,6 @@ function quietly(step: () => unknown): void {
 	}
 }
 
-/**
- * The terminal of `tty` as a `Screen`. While taken, Ctrl-Z or `SIGTSTP` gives it back and stops the process, and
- * `SIGCONT` then takes it again; a resize redraws; `SIGTERM`, `SIGHUP` and `SIGINT` give it back and exit with 128 plus the
- * signal's number; an uncaught error gives it back and exits 1; the process exiting gives it back.
- */
 export function fullScreen({ stdin, write, process, stderr }: Tty): Screen {
 	let onKey: ((chunk: string) => void) | undefined;
 	let taken = false;

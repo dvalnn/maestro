@@ -24,7 +24,6 @@ const task = (inputs: Record<string, unknown>, label?: string) =>
 const check = (text: Ref<string>) =>
 	hostNode("fake.check", { in: { text }, out: { text: Text(), logs: Text() } });
 
-/** Repair until green: check, then repair while the check is red, bounded by a param. */
 export const fixUntilGreen = composition(
 	"fix_until_green",
 	{
@@ -49,7 +48,6 @@ const Params = {
 const triedOn = (model: Ref<string>, prompt: string) =>
 	use(fixUntilGreen, { draft: task({ prompt, model }).out.text, prompt });
 
-/** Escalate over models: stop at the first that ends green. */
 export const escalate = composition(
 	"escalate",
 	{ params: Params, examples: [{}] },
@@ -61,7 +59,6 @@ export const escalate = composition(
 		),
 );
 
-/** Fan out over models, and keep the first that ends green. */
 export const fanout = composition(
 	"fanout",
 	{ params: Params, examples: [{}] },
@@ -72,7 +69,6 @@ export const fanout = composition(
 		),
 );
 
-/** Plan from several angles, then synthesize, falling back to a plan that succeeded (ADR 0006). */
 export const planPanel = composition(
 	"plan_panel",
 	{
@@ -103,5 +99,4 @@ export const planPanel = composition(
 	},
 );
 
-/** The IR of `planPanel`, emitted with the test context. */
 export const planPanelIr = () => buildValid(planPanel);

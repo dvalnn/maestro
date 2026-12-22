@@ -5,7 +5,6 @@ import { durationMs } from "@maestro/ir";
 
 const SCRIPT = join(import.meta.dir, "ears.ts");
 
-/** Runs the ears script with the whole plan on standard input. */
 function run(plan: string) {
 	const { exitCode, stdout, stderr } = Bun.spawnSync(["bun", SCRIPT], {
 		stdin: Buffer.from(plan),

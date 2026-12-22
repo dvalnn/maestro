@@ -17,7 +17,6 @@ import {
 	scan,
 } from "./plain-english";
 
-/** A git repository holding `files`, all tracked. */
 function repo(files: Record<string, string>) {
 	const dir = mkdtempSync(join(tmpdir(), "plain-english-"));
 	for (const [path, text] of Object.entries(files)) {
@@ -190,7 +189,6 @@ test("a footnote's prose is counted after its marker", async () => {
 
 const script = resolve(import.meta.dir, "plain-english.ts");
 
-/** A tracked checkout holding the script and its helper, a baseline and `files`. */
 function checkout(baseline: string, files: Record<string, string>) {
 	return repo({
 		"scripts/plain-english.ts": readFileSync(script, "utf8"),

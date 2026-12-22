@@ -58,7 +58,6 @@ import {
 const SOURCE = ["**/*.{ts,tsx,js,jsx,mjs,cjs,py,go,rs,sh}"];
 const TESTS = ["**/*.test.*", "**/*_test.*", "**/test/**", "**/tests/**"];
 
-/** The checklist sections, by the half of the review that rules on them, each with the paths that pull it in, none for always. */
 export const SECTIONS = {
 	behaviour: {
 		correctness: { text: CHECKLISTS.correctness },
@@ -81,7 +80,6 @@ export const SECTIONS = {
 
 const { tests: _tests, ...untestedBehaviour } = SECTIONS.behaviour;
 
-/** `SECTIONS` without the tests section. */
 const UNTESTED = {
 	behaviour: untestedBehaviour,
 	standards: SECTIONS.standards,
@@ -97,38 +95,17 @@ const IGNORE = [
 	"**/*.min.*",
 ];
 
-/**
- * The class of a changed `path` as the selector reads it by default: none when an ignore glob matches, else a test
- * when a test glob matches, else source when a source glob matches, else none.
- */
 export function classOf(path: string): "test" | "source" | undefined {
 	if (matchesAny(IGNORE, path)) return undefined;
 	if (matchesAny(TESTS, path)) return "test";
 	return matchesAny(SOURCE, path) ? "source" : undefined;
 }
 
-/** The selector's output of each seat: its own name when it sits, else nothing. */
 const SEAT_LISTS = Object.fromEntries(
 	SEATS.map((seat) => [seat, List(Text())]),
 ) as Record<SeatKey, Type<string[]>>;
 
-/**
- * A review whose lenses and checklist follow the change: one `changeset` node feeds the selector, which counts the
- * changed lines, picks the seats of that tier and assembles each half of the checklist from the paths touched.
- * - Each tier seats a behaviour lens and, on the same profile, a standards lens, each ruling on its half of
- *   `SECTIONS`. A standards lens sits only when its half picked a section.
- * - Above tiny, a consolidator rules on what they held and on the sightings given and the lenses', on files the whole
- *   change touched, and the tally rejects while a finding is upheld, or when no behaviour lens
- *   delivered a review: a standards lens's findings count, its delivering does not.
- * - A tiny change seats `lens` alone, on both halves, and no consolidator: every held finding stands, and no sighting, with a
- *   `review` of the held findings and a `verdict` of no criteria.
- * - The session carried is `session`, else the consolidator's, else, in a tiny change, the lens's.
- * - `tier` is the tier the change measured.
- * - With `tests` false, no lens's checklist holds the tests section, whatever paths the change touches.
- * - Given `since`, a lane version `change` extends, the patches the lenses read hold only what `change` added after it;
- *   the tier, the seats and the checklist still follow the whole change.
- * @throws BuildError `CFG.param` unless `tiny` < `small` < `medium` < `large`.
- */
+/** Rejects while a finding is upheld or held for the owner, or when no behaviour lens delivered a review: a standards lens's findings count, its delivering does not. Throws `CFG.param` unless `tiny` < `small` < `medium` < `large`. */
 export const tieredReview = composition(
 	"tiered_review",
 	{
@@ -226,7 +203,6 @@ export const tieredReview = composition(
 		// A review with no gate has no output to show, so its seats are told of none.
 		const shown = evidence.length ? output : undefined;
 		const named = shown ? evidence : [];
-		// What every lens reads: the change, its patches, spec and check output, and what it relays.
 		const reads = reviewReads({
 			change,
 			spec,
@@ -243,7 +219,6 @@ export const tieredReview = composition(
 			evidence: shown,
 		});
 		const { attached, relay } = reads;
-		// The selector reads the whole change's patches and returns the tier, the seats it fills and each half's checklist.
 		const lead = lensLead(TIERED, {
 			earlier: earlier !== undefined,
 			since: since !== undefined,
@@ -274,8 +249,8 @@ export const tieredReview = composition(
 				...SEAT_LISTS,
 			},
 		});
-		// A seat's lens rules on its half's checklist. The selector gives each seat a list of its own name
-		// when it sits and an empty one when not, so mapping over that list runs the lens once or not at all.
+		// The selector gives a seat a list of its own name when it sits and an empty one when not, so the lens runs once or not
+		// at all.
 		const seat = (key: SeatKey, call: typeof lens) => {
 			const { name, half } = SEAT_TIERS[key];
 			const lenses = iter.parMap(
@@ -298,7 +273,6 @@ export const tieredReview = composition(
 				counts: half === "behaviour",
 			};
 		};
-		// The tally holds what the lenses found, has the consolidator rule on it unless the tier is tiny, and settles the review.
 		const first = seat("lens", lens);
 		return tally(
 			reads,

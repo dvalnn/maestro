@@ -1,4 +1,3 @@
-// A bare composition file whose param shares its flag with a command's.
 import { composition, Text } from "@maestro/sdk";
 import { hostNode } from "@maestro/sdk/host";
 

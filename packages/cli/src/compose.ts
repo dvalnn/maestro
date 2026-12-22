@@ -72,13 +72,11 @@ import {
 } from "./session";
 
 const COMPOSE_OPTIONS = { ...COMMON, ...COMPOSE_FLAGS } as const;
-/** `compose --concert` reads the concert's recorded config, so it takes no `--preset` or `-c` (ADR 0019). */
+// `compose --concert` reads the concert's recorded config, so it takes no `--preset` or `-c` (ADR 0019).
 const CONCERT_OPTIONS = without(COMPOSE_OPTIONS, "preset", "config");
 
-/** The flags of `args`, read before `compose` knows its form: a `--concert` among them picks the recorded plan's. */
 const formFlags = (args: readonly string[]) => peek(COMPOSE_OPTIONS, args);
 
-/** Prepares the target in `args`. @returns the session and the preparation. */
 async function prepared(reading: Reading, args: readonly string[], deps: Deps) {
 	const session = await openSession(deps, overridesOf(peek(COMMON, args)));
 	return { session, prepared: await prepare(session, reading, args) };
@@ -90,13 +88,10 @@ const compositionRefused = (composition: string) =>
 		"Drop the composition, or drop --concert",
 	);
 
-/** What a concert's agents show under when its snapshot is not used, in a message to the user. */
 const DEFAULTS = "maestro's built-in defaults";
 
-/** What a plan is shown with: the command's flags, and the config and host roots its agents resolve under. */
 type Shown = { deps: Deps; values: Values; config: Composed; roots: Roots };
 
-/** What `--out` saves of concert `row`: its recorded IR, and the bundle of the composition file it was built from. */
 async function savingOf(row: ConcertRecord): Promise<Saving> {
 	const { ir, moduleDir, file } = row;
 	if (file === undefined) return { ir, moduleDir };
@@ -104,14 +99,8 @@ async function savingOf(row: ConcertRecord): Promise<Saving> {
 	return { ir, moduleDir, file: path, text: await bundled(path) };
 }
 
-/**
- * Shows the plan concert `prefix` was performed from: its recorded IR, expanded and bounded with no pre-flight, under
- * its config snapshot, else, saying why on stderr, under maestro's built-in defaults when the snapshot cannot be read
- * or does not compose. Reads no config file and loads no composition code (ADR 0019).
- * @throws CliError, a usage error, for a composition, no concert id, a param flag, `--preset`, `-c` or any other flag
- * `compose` does not take, or no such concert.
- * @throws CliError when the concert was recorded before snapshots.
- */
+// Falls back to built-in defaults, saying why on stderr, when the snapshot does not read or compose.
+// Loads no composition code (ADR 0019).
 async function showConcert(
 	args: readonly string[],
 	prefix: string | undefined,
@@ -159,17 +148,12 @@ async function save(saving: Saving, out: string) {
 const agentsIn = ({ deps, roots, config }: Shown, plan: Plan) =>
 	agentsOf(deps.hosts, roots, config, plan);
 
-/** The plan in full, then its `agents:` block when it has agent nodes. */
 async function planText(shown: Shown, plan: Plan): Promise<string> {
 	const agents = await agentsIn(shown, plan);
 	const text = listing(plan, colorOf(shown.deps, shown.values).out);
 	return agents.length ? `${text}\n${agentLines(agents)}` : text;
 }
 
-/**
- * Prints the summary, or the plan in full with `--plan`, and the graph with `--graph`, its authored flow with `--flow`,
- * which sets `--graph`.
- */
 async function print(shown: Shown, plan: Plan): Promise<void> {
 	const { deps, values } = shown;
 	const full = isSet(values, "plan");
@@ -183,7 +167,6 @@ async function print(shown: Shown, plan: Plan): Promise<void> {
 	if (graph) deps.stdout(isSet(values, "flow") ? flow(plan) : render(plan));
 }
 
-/** Prints `diagnostics` on stderr. */
 function printDiagnostics(
 	{ deps, values }: Shown,
 	diagnostics: readonly Diagnostic[],
@@ -192,7 +175,7 @@ function printDiagnostics(
 	for (const line of renderDiagnostics(diagnostics, err)) deps.stderr(line);
 }
 
-/** The edges into `node` as `{node, kind}`, one per source and kind in edge order; a `data` edge inside one fan-out gets `per: "item"`. */
+// A `data` edge inside one fan-out gets `per: "item"`.
 function inputsOf(
 	edges: Plan["ir"]["edges"],
 	node: string,
@@ -214,7 +197,6 @@ function inputsOf(
 	return inputs;
 }
 
-/** The `--plan --json` document: bounds, expansion, diagnostics and each node's id, kind and inputs, with no ports, edges or scopes. */
 function leanPlan(plan: Plan, agents: unknown) {
 	const { bounds, expansion, diagnostics, ir } = plan;
 	const fanOuts = ir.nodes
@@ -234,7 +216,6 @@ function leanPlan(plan: Plan, agents: unknown) {
 	};
 }
 
-/** Saves what `saving` gives with `--out`, and prints `plan` as the flags of `shown` say. */
 async function planShown(
 	shown: Shown,
 	plan: Plan,
@@ -261,7 +242,6 @@ async function planShown(
 	return EXIT.ok;
 }
 
-/** Pre-flights the composition `args` name, and shows its plan. */
 async function composeFile(
 	args: readonly string[],
 	deps: Deps,
@@ -327,7 +307,6 @@ type ConfigRow = {
 	flag?: string;
 };
 
-/** The values of `config` with where each came from: one row per key, a list as one value. */
 function rowsOf({ values, sources }: Composed): ConfigRow[] {
 	return sources
 		.filter(({ path }) => !Array.isArray(valueAt(values, path.slice(0, -1))))
@@ -341,24 +320,20 @@ function rowsOf({ values, sources }: Composed): ConfigRow[] {
 		}));
 }
 
-/** A row's layer as the table names it: a preset by its own name, such as `preset risky`. */
+// A preset shows by its own name, such as `preset risky`.
 const layerOf = ({ layer, file }: { layer: string; file?: string }) =>
 	layer === "preset" && file
 		? `preset ${basename(file, extname(file))}`
 		: layer;
 
-/** Whether `target` names a concert, not a composition: a composition is a file or `<pack>.<composition>`. */
+// A composition is a file or `<pack>.<composition>`.
 const isConcertName = (target: string | undefined): target is string =>
 	target !== undefined && /^[\w-]+$/.test(target);
 
-/** The first argument of `config`, which picks its form. */
 const configTarget = (args: readonly string[]) =>
 	splitFirst(COMMON, args).first;
 
-/**
- * What `config <concert> --json` adds to its `values`: the invocation the concert was performed with, and where its
- * composition came from: `moduleDir`, the directory its modules load from, and `file`, a bare file's name in it.
- */
+// `moduleDir` is the directory its modules load from, `file` a bare file's name in it.
 type Invocation = {
 	presets: readonly string[];
 	flags: readonly string[];
@@ -368,13 +343,8 @@ type Invocation = {
 	file?: string;
 };
 
-/** The cells a value, then a flag, gives up before its row outgrows the terminal. */
 const CONFIG_VALUE_FLOOR = 12;
 
-/**
- * Prints `rows` as a table, or with `--json` as `values` beside `invocation`'s fields. On a terminal a cut value is
- * followed by a hint to `again`, the command that repeats the invocation as JSON.
- */
 function printConfig(
 	deps: Deps,
 	again: string,
@@ -411,7 +381,6 @@ function printConfig(
 	return EXIT.ok;
 }
 
-/** `composed` with the params of concert `row`, as given, over it as a flag layer under its composition's key; a bare file's are left out. */
 function withParams(
 	composed: Composed,
 	{ pack, composition, params = {}, file }: ConcertRecord,
@@ -426,11 +395,6 @@ function withParams(
 	return layered([...composed.layers, given], deferredKeys(deps.hosts));
 }
 
-/**
- * Shows the config concert `prefix` was performed under, from its recorded snapshot alone (ADR 0019).
- * @throws CliError, a usage error, for a flag `config <concert>` does not take, or no such concert.
- * @throws CliError when its snapshot is missing, cannot be read or no longer composes.
- */
 async function configOfConcert(
 	args: readonly string[],
 	prefix: string,

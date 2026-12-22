@@ -15,7 +15,6 @@ import {
 } from "@maestro/ir";
 import type { ExpansionOf } from "./bounds";
 
-/** A group instance's expansion, with the item each iteration it lists delivers. */
 type Expanded = { expansion: Expansion; items: readonly unknown[] };
 
 type Expanding = {
@@ -25,7 +24,6 @@ type Expanding = {
 	limit: ((expansionOf: ExpansionOf) => Diagnostic[]) | undefined;
 };
 
-/** A value compose knows. */
 type Known = { value: unknown };
 
 const error = (
@@ -38,7 +36,6 @@ const error = (
 const expandedAt = (s: Expanding, group: string, keys: readonly string[]) =>
 	s.expanded.get(group)?.get(formatExpansion(keys));
 
-/** The key lists of the instances under `groups`, outermost first, through the iterations compose lists. */
 function instances(s: Expanding, groups: readonly string[]): string[][] {
 	let paths: string[][] = [[]];
 	for (const group of groups)
@@ -49,7 +46,6 @@ function instances(s: Expanding, groups: readonly string[]): string[][] {
 	return paths;
 }
 
-/** The value of `from` for the instance of `group` at `keys`, when it is an inner port of an enclosing group. */
 function innerValue(
 	s: Expanding,
 	group: GroupNode,
@@ -66,7 +62,6 @@ function innerValue(
 	return from.port === "item" ? { value: outer.items[i] } : undefined;
 }
 
-/** A group instance's `items`: a literal, or an enclosing group's item. */
 function itemsOf(
 	s: Expanding,
 	group: GroupNode,
@@ -83,7 +78,6 @@ function itemsOf(
 	return Array.isArray(items) ? items : undefined;
 }
 
-/** Whether every guard of a group instance is known true: one fed by a node result is not known (architecture 7). */
 const starts = (s: Expanding, group: GroupNode, keys: readonly string[]) =>
 	s.graph
 		.edgesInto(group.id)
@@ -94,7 +88,6 @@ const starts = (s: Expanding, group: GroupNode, keys: readonly string[]) =>
 				innerValue(s, group, e.from, keys)?.value === true,
 		);
 
-/** A `parMap` or `parFind`'s item keys (D-18), or the `SCOPE.key` error of two items keyed alike. */
 function groupKeys(
 	group: ParMapNode | ParFindNode,
 	name: string,
@@ -111,10 +104,7 @@ function groupKeys(
 	);
 }
 
-/**
- * Expands a `parMap` or `parFind` over a plain list, after checking its keys. A `parFind` stays a region, since its
- * count depends on the first member to settle.
- */
+// A `parFind` stays a region, since its count depends on the first member to settle.
 function keyedExpansion(
 	s: Expanding,
 	group: ParMapNode | ParFindNode,
@@ -133,13 +123,8 @@ function keyedExpansion(
 	return expands ? { expansion: { keys: named }, items } : region;
 }
 
-/**
- * How a group instance expands:
- * - a `parMap` over a plain list into one instance per item, counted when a key function names them, as that is called
- *   only at perform (ADR 0009), and a `parFind` over one is checked for duplicate keys the same way;
- * - a `map` or `fold` over a plain list into one instance per index;
- * - anything else, or a group with a guard compose does not know true, stays a region of up to its bound (CORE-05).
- */
+// A key function is called only at perform (ADR 0009), so a `parMap` it names is only counted. A group whose guard
+// compose does not know true stays a region of up to its bound (CORE-05).
 function expansionOf(
 	s: Expanding,
 	group: GroupNode,
@@ -171,14 +156,13 @@ function expansionOf(
 	return region;
 }
 
-/** The cap errors of the bounds so far, where a group instance not yet reached has no iterations. */
+// The cap errors of the bounds so far, where a group instance not yet reached has no iterations.
 function overCap(s: Expanding): Diagnostic[] {
 	const sofar: ExpansionOf = (group, path) =>
 		s.expanded.get(group.id)?.get(path)?.expansion ?? { keys: [] };
 	return s.limit?.(sofar) ?? [];
 }
 
-/** Expands each instance of `groups`, enclosing groups first, until a cap is passed. */
 function walk(s: Expanding, groups: readonly GroupNode[]) {
 	for (const group of groups)
 		for (const keys of instances(s, s.graph.groupsOf(group.id))) {
@@ -193,11 +177,7 @@ function walk(s: Expanding, groups: readonly GroupNode[]) {
 		}
 }
 
-/**
- * Expands each group instance whose items are plain values: literals, or an enclosing group's items (CORE-07,
- * architecture 4). No author code is called. With `limit`, the cap errors of the bounds so far are checked after each
- * group instance, and expansion stops at the first.
- */
+/** Calls no author code (CORE-07, architecture 4). */
 export function expand(
 	ir: Ir,
 	graph: GraphIndex,

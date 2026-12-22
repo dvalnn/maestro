@@ -17,11 +17,8 @@ import { checkConfig, checkHosts, checkTypes, checkWorkers } from "./checks";
 import { expand } from "./expand";
 
 export type ComposeInput = {
-	/** IR that `parseIr` accepted. */
 	ir: Ir;
-	/** The layered config. */
 	config: Composed;
-	/** The directories each host's setup names. */
 	roots: Roots;
 	/** The config schemas the engine owns, by top-level key (CFG-01). */
 	core: Readonly<Record<string, JsonSchema>>;
@@ -42,14 +39,12 @@ const hasError = (diagnostics: readonly Diagnostic[]) =>
 
 const HOST = "HOST";
 
-/** Gives a host's diagnostic the `HOST` prefix (sdk-spec: Diagnostics catalogue), unless it has it. */
 export function stampHost(d: Diagnostic): Diagnostic {
 	return d.code === HOST || d.code.startsWith(`${HOST}.`)
 		? d
 		: { ...d, code: `${HOST}.${d.code}` };
 }
 
-/** Each host's `validate` findings, a throw or a rejection being a `HOST.validate` error that names the host. */
 async function validations(
 	{ hosts, config, roots }: ComposeInput,
 	graph: GraphIndex,
@@ -75,13 +70,7 @@ async function validations(
 	return results.flat();
 }
 
-/**
- * Pre-flight (architecture 4): checks types, config and host nodes, loads every function the IR names, expands the
- * groups whose items are plain values, calls the hosts' `validate` hooks, and bounds the plan against the caps. It
- * calls no author code, writes nothing and starts no host node (NFR-02, ADR 0009). An error from expansion, a host's
- * `validate` or the bounds comes with the plan so far; one from the checks or the loading comes with none.
- * @throws Error when two hosts register one node kind, as `perform` does.
- */
+/** Calls no author code, writes nothing and starts no host node (NFR-02, ADR 0009). An error from expansion, a host's `validate` or the bounds comes with the plan so far; one from the checks or the loading comes with none. */
 export async function compose(input: ComposeInput): Promise<ComposeResult> {
 	const { ir, hosts } = input;
 	const graph = indexGraph(ir);
@@ -123,11 +112,7 @@ export async function compose(input: ComposeInput): Promise<ComposeResult> {
 		: { ok: true, plan };
 }
 
-/**
- * The plan of `ir`, which a concert already performed: its groups of plain values expanded and its bounds, with no
- * code loading, `validate` hook or cap, so it carries no diagnostic. A host's counts come from its `bounds` hook only
- * for a kind every node of which holds against the kind as the running host registers it; any other kind counts none.
- */
+/** A host's counts come from its `bounds` hook only for a kind every node of which holds against the kind as the running host registers it; any other kind counts none. */
 export function recordedPlan(ir: Ir, hosts: readonly Host[]): Plan {
 	const graph = indexGraph(ir);
 	const { expansion } = expand(ir, graph);

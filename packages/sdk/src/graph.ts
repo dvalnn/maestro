@@ -28,7 +28,6 @@ export type ConfiguredParams = Readonly<
 	Record<string, Readonly<Record<string, Readonly<Record<string, unknown>>>>>
 >;
 
-/** What the loader supplies to a build (ADR 0008). */
 export type BuildContext = {
 	pack: { id: string; version: string };
 	/**
@@ -41,9 +40,8 @@ export type BuildContext = {
 };
 
 /**
- * A typed value that exists only at perform time. It throws a `REF.value` diagnostic when coerced to a string, a
- * number or JSON. Truthiness cannot be trapped in JavaScript, so a guard, a condition and an `assert` check what they
- * receive instead.
+ * A typed value that exists only at perform time. Coercing it to a string, number or JSON throws `REF.value`.
+ * Truthiness cannot be trapped, so a guard, a condition and an `assert` check what they receive instead.
  */
 export interface Ref<T> {
 	readonly type: Type<T>;
@@ -56,10 +54,9 @@ export interface Ref<T> {
 	or(fallback: T, common?: Common): Ref<T>;
 }
 
-/** The most fields a typed `get` path names; past it, `PathOf` offers no longer path. */
+// The most fields a typed `get` path names; past it, `PathOf` offers no longer path.
 type MaxPathDepth = 8;
 
-/** The dotted field paths of `T`, up to `MaxPathDepth` fields, or any string when `T` is unknown. */
 export type PathOf<T> = unknown extends T ? string : Paths<T, []>;
 
 type Paths<T, Above extends unknown[]> = Above["length"] extends MaxPathDepth
@@ -74,7 +71,6 @@ type Paths<T, Above extends unknown[]> = Above["length"] extends MaxPathDepth
 				}[keyof T & string]
 			: never;
 
-/** The type of the field of `T` at the dotted `path`. */
 export type At<T, P extends string> = unknown extends T
 	? unknown
 	: P extends `${infer K}.${infer Rest}`
@@ -89,7 +85,6 @@ export type Refs<O extends Types> = {
 	readonly [K in keyof O]: Ref<ValueOf<O[K]>>;
 };
 
-/** What every node constructor returns (sdk-spec: Nodes and their results). */
 export interface Result<O extends Types = Types> {
 	readonly ok: Ref<boolean>;
 	/** Present when the node settled `rejected` or `failed`. */
@@ -97,7 +92,6 @@ export interface Result<O extends Types = Types> {
 	readonly out: Refs<O>;
 }
 
-/** Options every node takes (SDK-02). */
 export type Common = {
 	/** The last segment of the node id. Defaults to the constructor's name. */
 	label?: string;
@@ -147,7 +141,6 @@ type Source =
 
 let state: State | undefined;
 
-/** A `BuildError` located in the current scope. */
 export function fail(
 	code: string,
 	message: string,
@@ -209,7 +202,6 @@ export function withFrame<T>(frame: Frame, fn: () => T): T {
 	}
 }
 
-/** The frame of a group's body, or of a scope when `group` is false. */
 export function innerFrame(id: string, group: boolean): Frame {
 	const { groups } = current().frame;
 	return { path: id, groups: group ? [...groups, id] : groups };
@@ -217,7 +209,6 @@ export function innerFrame(id: string, group: boolean): Frame {
 
 const LABEL = /^[A-Za-z0-9_-]+$/;
 
-/** The id `segment` takes in the current frame. Characters an id cannot hold become `_`. */
 function idOf(segment: string): string {
 	const { path } = current().frame;
 	const safe = segment.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -357,7 +348,6 @@ export class ResultImpl implements Result {
 	}
 }
 
-/** A Ref to a group's `inner` port, readable only from the group's body. */
 export function innerRef(
 	group: string,
 	port: string,
@@ -394,7 +384,6 @@ const childrenOf = (v: unknown): unknown[] | undefined => {
 	return isPlainObject(v) ? Object.values(v) : undefined;
 };
 
-/** What keeps `value` from being a plain JSON value, if anything. */
 export function plainProblem(value: unknown): PlainProblem {
 	if (value instanceof RefImpl || value instanceof ResultImpl) return "ref";
 	if (isJsonScalar(value)) return undefined;
@@ -429,25 +418,22 @@ const jsonType = (v: unknown): string => {
 	return typeof v;
 };
 
-/** The JSON types of `values`, as a schema. */
 export function schemaOf(values: unknown[]): JsonSchema {
 	const types = [...new Set(values.map(jsonType))].toSorted();
 	if (types.length === 0) return {};
 	return { type: types.length === 1 ? types[0] : types };
 }
 
-/** The item schema of a list schema, or any value when it names none. */
 export const itemsOf = (list: JsonSchema): JsonSchema =>
 	typeof list === "object" && list.items !== undefined
 		? (list.items as JsonSchema)
 		: {};
 
-/** A schema that types a list: `type: "array"` or an `items` keyword. An untyped schema is not one. */
+// A schema that types a list: `type: "array"` or an `items` keyword. An untyped schema is not one.
 const isListSchema = (schema: JsonSchema) =>
 	typeof schema === "object" &&
 	(schema.type === "array" || schema.items !== undefined);
 
-/** The schema of field `key` of `at`, or nothing when `at` names no fields. */
 function fieldSchema(at: JsonSchema, key: string, path: string) {
 	if (isListSchema(at))
 		throw fail(
@@ -478,7 +464,6 @@ function pathSchema(schema: JsonSchema, path: string): JsonSchema {
 	return at;
 }
 
-/** Checks that a Ref can be read from the current frame. Returns its port source. */
 export function visible<T>(ref: RefImpl<T>): PortSource {
 	const s = current();
 	if (ref.owner !== s)
@@ -503,7 +488,7 @@ export function visible<T>(ref: RefImpl<T>): PortSource {
 const isBool = (schema: JsonSchema) =>
 	typeof schema === "object" && schema.type === "boolean";
 
-/** A visible Bool output of a node. @throws `REF.bool` naming `what` otherwise. */
+/** @throws `REF.bool` naming `what` when the value is not a visible Bool output of a node. */
 export function boolPort(
 	value: unknown,
 	what: string,
@@ -566,7 +551,6 @@ type StdlibOptions = Common & {
 	derived?: string;
 };
 
-/** A node of the engine's standard library (ADR 0008). */
 export function stdlib(
 	name: StdlibName,
 	inputs: Record<string, unknown>,
@@ -594,7 +578,6 @@ export function stdlib(
 	);
 }
 
-/** The last segment of the node a Ref reads, or `literal` for a Ref that stands for a plain value. */
 export const sourceOf = (ref: unknown): string =>
 	ref instanceof RefImpl && ref.source.kind === "port"
 		? lastSegment(ref.source.node)
@@ -608,10 +591,9 @@ const described = (value: unknown) =>
 		: { literal: value };
 
 /**
- * A stdlib node with one output, `value`, returned as a Ref. Its id is `derived` unless a label is given (sdk-spec:
- * Refs and mapping between nodes). A lift's id names its source and what it does: `x.or(d)` is `x_or`, and
- * `readJson(planner.out.plan)` is `planner_plan_json`, so two JSON outputs of one node need no labels.
- * @throws `SCOPE.duplicate` that says to reuse the earlier Ref when an identical lift already holds the id.
+ * Its id is `derived` unless a label is given: `readJson(planner.out.plan)` is `planner_plan_json`, so two JSON outputs of
+ * one node need no labels.
+ * @throws `SCOPE.duplicate` when an identical lift already holds the id, saying to reuse the earlier Ref.
  */
 export function lift(
 	name: StdlibName,
@@ -649,13 +631,11 @@ export type NodeSpec = {
 	/** Port name to a Ref, or to a plain value that becomes a literal. */
 	inputs: Record<string, unknown>;
 	out: Ports;
-	/** Kind-specific IR fields. */
 	fields: Record<string, unknown>;
 	/** Data inputs arrive as `Settled` (ADR 0006). */
 	fanin?: boolean;
 };
 
-/** Emits a node with its input edges, guard and tolerance. Returns its IR entry, which a group completes. */
 export function pushNode(spec: NodeSpec, common: Common): IrNode {
 	const s = current();
 	const id = claimId(common.label, spec.label);
@@ -705,14 +685,9 @@ export function addNode(spec: NodeSpec, common: Common): ResultImpl {
 type Wiring = {
 	ports: Ports;
 	literals: Record<string, unknown>;
-	/** Upstream nodes outside every enclosing group. */
 	upstream: Set<string>;
 };
 
-/**
- * Feeds each input port by an edge or a literal, leaving one given `undefined` unfed. Returns the upstream nodes outside
- * any enclosing group.
- */
 function wire(
 	node: IrNode,
 	inputs: Record<string, unknown>,

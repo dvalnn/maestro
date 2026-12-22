@@ -67,15 +67,13 @@ import {
 } from "./config";
 import { contextIn } from "./windows";
 
-/** The entry, a directory or a file, that makes a directory a git repository. */
+// A directory, or in a linked worktree a file.
 const GIT_ENTRY = ".git";
 
 type Finding = Omit<Diagnostic, "severity">;
 
-/** What a finding points at: a node, or the layer and concert that set a config value. */
 type At = Pick<Finding, "node" | "layer" | "concert">;
 
-/** The layer, and concert, that set the value at `path` of `config`, for a finding on that value. */
 function layerAt(config: Pick<Composed, "sources">, path: KeyPath): At {
 	const { layer, concert } = sourceOf(config, path) ?? {};
 	return {
@@ -84,17 +82,14 @@ function layerAt(config: Pick<Composed, "sources">, path: KeyPath): At {
 	};
 }
 
-/** An agent node and its config. */
 type AgentNode = { node: HostNode; kind: "agent"; config: AgentConfig };
 
-/** A repo node and the config of its kind. */
 type RepoNode =
 	| AgentNode
 	| { node: HostNode; kind: "check"; config: CheckConfig }
 	| { node: HostNode; kind: "apply"; config: ApplyConfig }
 	| { node: HostNode; kind: "commits"; config: CommitsConfig };
 
-/** Where a node's input comes from: an edge from a node's port, or a literal, such as a lane ref of another concert. */
 type InputSource = { node: string; port: string } | { literal: unknown };
 
 const error = (f: Finding): Diagnostic => ({ ...f, severity: "error" });
@@ -117,7 +112,6 @@ function repoNodes(graph: GraphIndex): RepoNode[] {
 		});
 }
 
-/** Where input `port` of `node` comes from, if anywhere. */
 function inputSource(
 	graph: GraphIndex,
 	node: IrNode,
@@ -134,10 +128,8 @@ function inputSource(
 const laneSource = (graph: GraphIndex, node: HostNode) =>
 	inputSource(graph, node, LANE_PORT);
 
-/** The profile an agent node's seat runs, when it resolved. */
 type SeatedOf = (node: HostNode) => Profile | undefined;
 
-/** Why `node` cannot extend `source`, a lane ref or a commits node's version, which only a fork or a read can take. */
 function unextendable(
 	graph: GraphIndex,
 	node: HostNode,
@@ -160,10 +152,7 @@ function unextendable(
 	};
 }
 
-/**
- * The node that took `source` before `id` did, as `first` records each source port by the side of it read. A loop's
- * state port is read inside its body and its output outside it, and the two never run together.
- */
+// A loop's state port is read inside its body and its output outside it, and the two never run together.
 function takenBy(
 	graph: GraphIndex,
 	id: string,
@@ -177,7 +166,6 @@ function takenBy(
 	return other;
 }
 
-/** The findings of one node extending `source`; `first` maps each extended output to its first extender. */
 function extensionFindings(
 	graph: GraphIndex,
 	node: HostNode,
@@ -210,7 +198,6 @@ function extensionFindings(
 	return found;
 }
 
-/** Lane extensions that would extend one version twice: two nodes extending one output, or one node once per iteration. */
 function doubleExtends(
 	graph: GraphIndex,
 	chained: [RepoNode, InputSource][],
@@ -221,7 +208,6 @@ function doubleExtends(
 	);
 }
 
-/** The groups around `id` that do not hold `source`, so run `id` once per iteration over one value of it. */
 const enclosing = (graph: GraphIndex, id: string, source: string) =>
 	graph
 		.groupsOf(id)
@@ -232,7 +218,6 @@ function repeats(graph: GraphIndex, id: string): boolean {
 	return isGroup(group) && boundOf(group.cardinality) > 1;
 }
 
-/** The group kinds that run their body's iterations side by side. */
 const PARALLEL = ["parMap", "parFind"];
 
 const isSession = (schema: unknown) =>
@@ -240,11 +225,8 @@ const isSession = (schema: unknown) =>
 
 const inside = (id: string, group: string) => id.startsWith(`${group}/`);
 
-/**
- * The agents whose `out.session` reaches port `port` of node `id`. A group's port carries what feeds it and what its
- * members leave at that port. A code node's session output carries its session input of the same name, else every
- * session input it has.
- */
+// A group's port carries what feeds it and what its members leave there. A code node's session output carries its
+// session input of the same name, else every session input it has.
 function sessionProducers(
 	graph: GraphIndex,
 	id: string,
@@ -276,7 +258,6 @@ function sessionProducers(
 	return (inputs.includes(port) ? [port] : inputs).flatMap(fed);
 }
 
-/** The nodes that run after `n` finishes: those its edges reach outside it, and the groups that hold it. */
 const nextOf = (graph: GraphIndex, n: string) => [
 	...graph.groupsOf(n),
 	...graph
@@ -285,7 +266,6 @@ const nextOf = (graph: GraphIndex, n: string) => [
 		.filter((to) => !inside(to, n)),
 ];
 
-/** Whether `b` runs after `a`: downstream of it by edges, or inside a group entered downstream of it. */
 function runsAfter(graph: GraphIndex, a: string, b: string): boolean {
 	const seen = new Set<string>();
 	const queue = [a];
@@ -297,7 +277,6 @@ function runsAfter(graph: GraphIndex, a: string, b: string): boolean {
 	return false;
 }
 
-/** A finding of `r` by the session rule its `message` breaks. */
 const sessionFinding = (r: AgentNode, message: string, hint: string) => ({
 	code: "HOST.session",
 	node: r.node.id,
@@ -305,7 +284,6 @@ const sessionFinding = (r: AgentNode, message: string, hint: string) => ({
 	hint,
 });
 
-/** The producers of the session `r` continues that its profile runs on another harness. */
 function harnessClashes(
 	seatedOf: SeatedOf,
 	r: AgentNode,
@@ -329,10 +307,6 @@ function harnessClashes(
 	});
 }
 
-/**
- * The agents that continue a session of `producers` too, and that neither run after `r` nor before it. `consumers`
- * maps each producer to its continuers so far, `r` added.
- */
 function rivals(
 	graph: GraphIndex,
 	r: AgentNode,
@@ -357,7 +331,6 @@ function rivals(
 	);
 }
 
-/** The producer of the session `r` continues from outside a group around `r` whose iterations run side by side. */
 function parallelTakes(
 	graph: GraphIndex,
 	r: AgentNode,
@@ -380,10 +353,6 @@ function parallelTakes(
 	return [];
 }
 
-/**
- * The session rules over the agents that continue a session from another node: one runner at a time, and one
- * harness per session.
- */
 function sessionRules(
 	graph: GraphIndex,
 	seatedOf: SeatedOf,
@@ -404,7 +373,6 @@ function sessionRules(
 	});
 }
 
-/** The checks `named` that config does not have, which check node `id` runs. */
 function checkNames(setup: RepoSetup, id: string, named: string[]): Finding[] {
 	const checks = Object.keys(setup.target?.checks ?? {});
 	return named
@@ -421,7 +389,6 @@ function checkNames(setup: RepoSetup, id: string, named: string[]): Finding[] {
 		}));
 }
 
-/** The checks a node runs or lets its agent run. */
 function checksNamed(r: RepoNode): string[] {
 	if (r.kind === "agent") return r.config.checks ?? [];
 	if (r.kind === "check")
@@ -429,7 +396,6 @@ function checksNamed(r: RepoNode): string[] {
 	return [];
 }
 
-/** The ids of the `agents` that name each check, by check name, in graph order. */
 function namedBy(agents: readonly AgentNode[]): Map<string, Set<string>> {
 	const by = new Map<string, Set<string>>();
 	for (const { node, config } of agents)
@@ -438,10 +404,6 @@ function namedBy(agents: readonly AgentNode[]): Map<string, Set<string>> {
 	return by;
 }
 
-/**
- * A finding for each check that `agents` may run but config lacks, or has without the hint an agent reads it by, naming
- * every agent that names it.
- */
 function agentChecks(
 	setup: RepoSetup,
 	agents: readonly AgentNode[],
@@ -473,7 +435,7 @@ function agentChecks(
 	});
 }
 
-/** Each name or type rule an agent's seat call breaks, which the SDK refuses at build and a hand-written graph can still break. */
+// The SDK refuses these at build; a hand-written graph can still break them.
 function callClashes({ node, config }: AgentNode): Finding[] {
 	return callProblems(config).map((p) => ({
 		code: `HOST.${p.field}`,
@@ -483,12 +445,10 @@ function callClashes({ node, config }: AgentNode): Finding[] {
 	}));
 }
 
-/** The checks a check node names that config does not have. */
 function names(setup: RepoSetup, r: RepoNode): Finding[] {
 	return r.kind === "check" ? checkNames(setup, r.node.id, checksNamed(r)) : [];
 }
 
-/** The config entries the graph's repo nodes read by name: each check a node names. A profile needs no entry. */
 export function needsRepo(graph: GraphIndex): KeyPath[] {
 	if (legacyAgents(graph).length) return [];
 	return repoNodes(graph).flatMap((r) =>
@@ -499,14 +459,10 @@ export function needsRepo(graph: GraphIndex): KeyPath[] {
 const within = (inner: string, outer: string) =>
 	inner === outer || inner.startsWith(outer + sep);
 
-/** The realpath of `path` when it exists, else its absolute spelling. */
 const realOrResolved = (path: string) =>
 	existsSync(path) ? realpathSync(path) : resolve(path);
 
-/**
- * How the bind of `real` reaches what a bind must not: the lanes, and for a writable one also the target repository.
- * A writable bind may not contain or lie inside either, or an agent could write them.
- */
+// A writable bind may not contain or lie inside the lanes or the target repository, or an agent could write them.
 function reach(
 	setup: RepoSetup,
 	real: string,
@@ -522,10 +478,6 @@ function reach(
 	return within(real, repo) ? "is inside the target repository" : undefined;
 }
 
-/**
- * A bind of `paths`, described by `what` and pointing `at`, that is relative or missing, or reaches the lanes or, when
- * `writable`, the target repository.
- */
 function bindProblems(
 	setup: RepoSetup,
 	paths: string[],
@@ -558,7 +510,6 @@ function bindProblems(
 	});
 }
 
-/** The binds of `label`, a check or the target's prepare, read-only then writable. */
 const checkBinds = (
 	setup: RepoSetup,
 	label: string,
@@ -569,7 +520,6 @@ const checkBinds = (
 	...bindProblems(setup, spec.writable, `${label} writable bind`, at, true),
 ];
 
-/** The binds of a check node's inline check. */
 function nodeBinds(setup: RepoSetup, r: RepoNode): Finding[] {
 	return r.kind === "check" && typeof r.config.check === "object"
 		? checkBinds(setup, "inline check", r.config.check, { node: r.node.id })
@@ -608,7 +558,6 @@ function targetProblems(setup: RepoSetup, host: HostSetup): Finding[] {
 	return [];
 }
 
-/** The `target.sparse` entries that are absolute or step out through `..`. */
 function sparseProblems(setup: RepoSetup, host: HostSetup): Finding[] {
 	const sparse = setup.target?.sparse;
 	return (Array.isArray(sparse) ? sparse : []).flatMap((entry) => {
@@ -630,7 +579,6 @@ function sparseProblems(setup: RepoSetup, host: HostSetup): Finding[] {
 	});
 }
 
-/** The agent nodes of `graph` built before profiles, each refused by name. */
 function legacyAgents(graph: GraphIndex): Finding[] {
 	return [...graph.nodes.values()].flatMap((n) =>
 		n.kind === AGENT_KIND && isLegacyAgent(n.config)
@@ -646,7 +594,6 @@ function legacyAgents(graph: GraphIndex): Finding[] {
 	);
 }
 
-/** An error when config still sets `roles`, which profiles replace. */
 function rolesProblems(setup: HostSetup): Diagnostic[] {
 	const { roles } = setup.config;
 	const unset =
@@ -662,7 +609,6 @@ function rolesProblems(setup: HostSetup): Diagnostic[] {
 	];
 }
 
-/** The profiles `names` resolve to under `setup`, and the errors of those that do not. */
 async function resolveAll(
 	names: readonly string[],
 	setup: HostSetup,
@@ -679,7 +625,6 @@ async function resolveAll(
 	return { profiles, errors };
 }
 
-/** `problem`, one a harness found in a field of `profile`, as a diagnostic located where the field is set. */
 const runtimeDiagnostic = (profile: Profile, problem: RuntimeProblem) =>
 	configDiagnostic(
 		"HOST.runtime",
@@ -688,10 +633,6 @@ const runtimeDiagnostic = (profile: Profile, problem: RuntimeProblem) =>
 		problem.fix.replaceAll(PROFILE_TOKEN, profile.name),
 	);
 
-/**
- * What is wrong with the harness extras `profile` names on `harness`: the harness takes none without an extras check,
- * else each problem its check finds; and a directory `bindProblems` refuses, as it refuses a read-only bind.
- */
 function harnessExtrasProblems(
 	profile: Profile,
 	harness: Harness,
@@ -718,10 +659,7 @@ function harnessExtrasProblems(
 	];
 }
 
-/**
- * The pre-flight findings of the harness extras of `profile` under `setup`, on its harness among `harnesses`; none
- * when that harness is not loaded, which pre-flight refuses on its own.
- */
+/** None when the profile's harness is not loaded, which pre-flight refuses on its own. */
 export function extrasFindings(
 	profile: Profile,
 	harnesses: readonly Harness[],
@@ -735,10 +673,7 @@ export function extrasFindings(
 		: [];
 }
 
-/**
- * What `profile` asks that `harness` cannot give, its context policy in tokens of the model's window kept under host
- * store `store`; a percentage `at` with no window kept is refused alone.
- */
+// A percentage `at` with no window kept is refused alone.
 function harnessProblems(
 	profile: Profile,
 	harness: Harness,
@@ -762,10 +697,6 @@ function harnessProblems(
 	return problems.map((p) => runtimeDiagnostic(profile, p));
 }
 
-/**
- * What `profile` asks that the loaded `harnesses` cannot give, its harness extras among it, and its read-only binds and
- * attachments that `bindProblems` refuses.
- */
 function profileProblems(
 	profile: Profile,
 	harnesses: readonly Harness[],
@@ -803,7 +734,6 @@ function profileProblems(
 	];
 }
 
-/** Each attachment of `profile` whose name the agent `r` reserves or takes from the graph already. */
 function attachmentClashes(r: AgentNode, profile: Profile): Finding[] {
 	const id = r.node.id;
 	const graph = Object.keys(r.config.attachments ?? {});
@@ -821,7 +751,6 @@ function attachmentClashes(r: AgentNode, profile: Profile): Finding[] {
 	});
 }
 
-/** An agent in a seat, keyed `<pack>/<composition id>/<seat>`, that an earlier agent of the same key holds with another bound profile or verdict. */
 function seatClashes(
 	graph: GraphIndex,
 	agents: readonly AgentNode[],
@@ -849,13 +778,11 @@ function seatClashes(
 	});
 }
 
-/** Where the seat of node `id` of `graph` sits: the graph's pack and the node's innermost composition. */
 const ownerOf = (graph: GraphIndex, id: string) => ({
 	pack: graph.pack,
 	composition: graph.compositionOf(id),
 });
 
-/** How to fix `path`, a key of `composition` claimed by no seat: its `near` seat, else the seat keys there or here, with how to list them for `composition` or the `root` one. */
 function unseatedFix(
 	path: string,
 	composition: string,
@@ -876,10 +803,6 @@ function unseatedFix(
 		: `${remove}: this concert seats no agent`;
 }
 
-/**
- * The seats `seats` rebinds in this concert's pack, in a composition of this concert that holds no such seat, each
- * refused by name.
- */
 function unseated(
 	graph: GraphIndex,
 	agents: readonly AgentNode[],
@@ -922,11 +845,6 @@ function unseated(
 	});
 }
 
-/**
- * The profile rules: the profile each seat runs, as `seats` binds it, resolves (ADR 0013) and its harness can run it,
- * config tunes no profile that no root holds and rebinds no seat a composition here lacks, profile attachments take no
- * name the agent has, and a seat name means one seat.
- */
 async function profileFindings(
 	graph: GraphIndex,
 	agents: AgentNode[],
@@ -960,10 +878,7 @@ async function profileFindings(
 	};
 }
 
-/**
- * The host's compose-time rules: agents built before profiles, the profiles agents run, the lane rules (HOST-02), the
- * session rules, names config must have, binds (HOST-11) and the target. A graph without repo nodes breaks only `seats`.
- */
+/** A graph without repo nodes breaks only `seats`. */
 export async function validateRepo(
 	graph: GraphIndex,
 	hostSetup: HostSetup,

@@ -5,7 +5,6 @@ import { call, classics, maestro, targetRepo } from "./testing/stub";
 
 type Node = { id: string; kind?: string; config?: unknown };
 
-/** The plan of `.maestro/landing-check.ts`. */
 const planOf = async () =>
 	JSON.parse(
 		await maestro([
@@ -27,7 +26,6 @@ test("landing-check composes one check running just check on a fresh lane, then 
 	expect(JSON.stringify(check)).toContain("fresh");
 });
 
-/** A stub perform of `.maestro/landing-check.ts` on a repository whose `just check` runs `recipe`. */
 async function performOn(recipe: string) {
 	const repo = targetRepo();
 	writeFileSync(join(repo, "justfile"), `check:\n\t${recipe}\n`);

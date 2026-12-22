@@ -1,4 +1,3 @@
-// A bare composition file whose one param has a description long enough to wrap in its help.
 import { code, composition, Text } from "@maestro/sdk";
 
 export function echoText(inputs: { text: string }): { text: string } {

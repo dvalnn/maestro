@@ -12,7 +12,6 @@ import type { Bind } from "../sandbox/index";
 /** What an agent runs on: its harness, and the model and thinking level in that harness's own terms. */
 export type Runtime = { harness: string; model: string; thinking?: string };
 
-/** What a harness loads for an agent as its adapter launches it (GLOSSARY: Agent environment), each list by name. */
 export type AgentEnvironment = {
 	/** The built-in tools the adapter names at launch, whatever the harness's defaults. */
 	tools: string[];
@@ -21,17 +20,13 @@ export type AgentEnvironment = {
 	mcp: string[];
 	hooks: string[];
 	contextFiles: string[];
-	/** `harness`: the harness compacts on its own terms. */
 	compaction: "harness";
 };
 
 type Switched =
 	"tools" | "subagents" | "skills" | "mcp" | "hooks" | "contextFiles";
 
-/**
- * Each part of an agent environment an adapter pins, its declared value beside the flags and variables that make it
- * true. Parts switched by one flag share one `argv` array, which launches once.
- */
+/** Parts switched by one flag share one `argv` array, which launches once. */
 export type Baseline = {
 	[P in Switched]: {
 		declared: AgentEnvironment[P];
@@ -40,7 +35,6 @@ export type Baseline = {
 	};
 };
 
-/** The environment `baseline` declares, and the argv and env that launch it. */
 export function baselineOf(baseline: Baseline): {
 	declared: AgentEnvironment;
 	argv: string[];
@@ -63,7 +57,6 @@ export function baselineOf(baseline: Baseline): {
 	};
 }
 
-/** The parts of an agent environment a harness can report loading, each a list of names. */
 const REPORTED = [
 	"tools",
 	"subagents",
@@ -75,9 +68,7 @@ const REPORTED = [
 
 type Reported = (typeof REPORTED)[number];
 
-/** What a harness reports it loaded at startup, each list by name. A part it does not report is absent. */
 export type ObservedEnvironment = {
-	/** The harness's own version. */
 	version?: string;
 	model?: string;
 } & Partial<Record<Reported, string[]>>;
@@ -109,15 +100,12 @@ export type Mark = (typeof MARKS)[number];
 export const isMark = (value: unknown): value is Mark =>
 	MARKS.some((mark) => mark === value);
 
-/** How a part of an agent environment stands against its report: `?` when the harness did not report it. */
 export type EnvironmentCheck = {
 	part: keyof AgentEnvironment;
 	mark: Mark;
-	/** One line per way the report contradicts the declaration. */
 	faults: string[];
 };
 
-/** The faults of `observed` names against `declared` ones: each extra loaded, each declared one missing. */
 const listFaults = (
 	declared: readonly string[],
 	observed: readonly string[],
@@ -130,7 +118,7 @@ const listFaults = (
 		.map((name) => `${name} declared, not loaded`),
 ];
 
-/** The faults of each reported part: a list that differs from the declared one. A subagent tool is a fault of `subagents` only. */
+// A subagent tool is a fault of `subagents` only.
 function faultsOf(
 	part: Reported,
 	declared: AgentEnvironment,
@@ -149,7 +137,7 @@ function faultsOf(
 	return listFaults(declared[part], seen);
 }
 
-/** Each part of `declared` checked against `observed`, in declaration order; compaction is never reported. */
+// Compaction is never reported, so it is never checked.
 export function environmentChecks(
 	declared: AgentEnvironment,
 	observed: ObservedEnvironment,
@@ -162,11 +150,9 @@ export function environmentChecks(
 	return [...checks, { part: "compaction", mark: "?", faults: [] }];
 }
 
-/** The faults across `checks`. */
 export const faultCount = (checks: readonly EnvironmentCheck[]) =>
 	checks.reduce((n, c) => n + c.faults.length, 0);
 
-/** A context policy's `at` as a profile gives it: a prompt size in tokens, or a share of the model's window. */
 export type ContextAt = { tokens: number } | { percent: number };
 
 /**
@@ -177,9 +163,7 @@ export type ContextPolicy<At = number> =
 	| { strategy: "handoff"; at: At; max: number }
 	| { strategy: "compact"; at: At; max?: number };
 
-/** A profile field a harness cannot honour, why, and the fix. */
 export type RuntimeProblem = {
-	/** The key under the profile, as in `runtime.thinking`. */
 	field:
 		| `runtime.${keyof Runtime}`
 		| `context.${"strategy" | "at" | "max"}`
@@ -190,13 +174,11 @@ export type RuntimeProblem = {
 	fix: string;
 };
 
-/** What a `RuntimeProblem` fix writes for the name of the profile it concerns. */
 export const PROFILE_TOKEN = "<profile>";
 
 /** Named, additive numbers (GLOSSARY: Metric), e.g. `tokens_in`. */
 export type Metrics = Record<string, number>;
 
-/** The token metric names adapters report. */
 export const METRIC = {
 	tokensIn: "tokens_in",
 	tokensOut: "tokens_out",
@@ -205,14 +187,10 @@ export const METRIC = {
 	tokensReasoning: "tokens_reasoning",
 } as const;
 
-/** Where an adapter's sandbox sees `HarnessRequest.outbox`. */
 export const OUTBOX = "/out";
-/** Where an adapter's sandbox sees `HarnessRequest.session.dir`. */
 export const SESSION_DIR = "/session";
-/** Where an adapter's sandbox sees `HarnessRequest.instructions`. */
 export const INSTRUCTIONS = "/instructions.md";
 
-/** A file the agent writes in the outbox: Markdown, or JSON valid against `schema`. */
 export type Output =
 	| { file: string; format: "json"; schema: JsonSchema }
 	| { file: string; format: "markdown" };
@@ -221,7 +199,6 @@ export type HarnessRequest = {
 	runtime: Runtime;
 	/** Any size: adapters stage it through stdin or a lane file, never argv. */
 	prompt: string;
-	/** Host directory of the lane the agent works in. */
 	lane: string;
 	/** Read-only binds from config, the profile, attachments and the checks the agent may run. Cannot widen write access. */
 	readOnly?: Bind[];
@@ -234,9 +211,8 @@ export type HarnessRequest = {
 	 * prompt, never replacing it. Without it the system prompt is unchanged.
 	 */
 	instructions?: string;
-	/** Host directory bound read-write at `OUTBOX`, outside the lane. The agent writes declared outputs there. */
+	/** Host directory bound read-write at `OUTBOX`, outside the lane. */
 	outbox: string;
-	/** The files the agent must write in the outbox. */
 	outputs: Output[];
 	/** The typed fields of the agent's final reply, by name, each with the JSON schema its value must match. Only the stub reads it. */
 	reply?: Record<string, JsonSchema>;
@@ -262,32 +238,24 @@ export type HarnessRequest = {
 
 export type HarnessEvent =
 	| { kind: "text"; text: string }
-	/** A tool call, with its arguments as the harness gave them. */
 	| { kind: "tool"; name: string; input: unknown; id?: string }
-	/**
-	 * A tool result's size in bytes as the agent's context took it, and whether the tool reported an error, paired with
-	 * its call by `id`; never its text.
-	 */
+	// A tool result's size in bytes as the agent's context took it, and whether the tool reported an error, paired with
+	// its call by `id`; never its text.
 	| { kind: "tool_result"; id?: string; bytes: number; error: boolean }
 	| { kind: "thinking"; text: string }
-	/** Usage reported by the harness. The run's metrics are the sum of these. */
+	// Usage reported by the harness. The run's metrics are the sum of these.
 	| { kind: "usage"; metrics: Metrics }
-	/** The prompt size of a model call in tokens, input and cache read and write together. */
+	// The prompt size of a model call in tokens, input and cache read and write together.
 	| { kind: "context"; used: number }
-	/** The model's context window in tokens, as the harness reports it. */
 	| { kind: "window"; tokens: number }
-	/** The harness compacted the session's context. */
 	| { kind: "compaction" }
-	/** What the harness reports it loaded, once at its startup. */
+	// What the harness reports it loaded, once at its startup.
 	| ({ kind: "environment" } & ObservedEnvironment)
-	/** The harness finished all its work and will not continue on its own. A run without one is `failed`. */
+	// The harness finished all its work and will not continue on its own. A run without one is `failed`.
 	| { kind: "settled" }
-	/**
-	 * The harness cannot be trusted to continue: the run is killed and fails with `reason`. `transient` says the
-	 * provider error behind it may pass, so the same session may try again.
-	 */
+	// The harness cannot be trusted to continue: the run is killed and fails with `reason`. `transient` says the
+	// provider error behind it may pass, so the same session may try again.
 	| { kind: "fault"; reason: string; transient?: boolean }
-	/** A well-formed harness event the adapter has no model for. */
 	| { kind: "raw"; data: unknown };
 
 export type HarnessResult = {
@@ -331,7 +299,6 @@ export interface Harness {
 	extrasProblems?(dir: string): RuntimeProblem[];
 }
 
-/** The problem of each top-level entry of extras directory `dir` named like one of `owned`, the files harness `harness` writes itself. */
 export const ownedEntryProblems = (
 	harness: string,
 	owned: readonly string[],
@@ -346,7 +313,6 @@ export const ownedEntryProblems = (
 			fix: `Rename or drop ${entry} in the extras directory`,
 		}));
 
-/** Whether `path` is a real directory, not a link to one. */
 export function isRealDir(path: string): boolean {
 	try {
 		return lstatSync(path).isDirectory();
@@ -356,10 +322,8 @@ export function isRealDir(path: string): boolean {
 }
 
 /**
- * Keeps the config dir `owned` an adapter owns under a session dir while it is a real directory, as the earlier run
- * left it. Else rebuilds it from nothing, so a link the sandboxed agent planted in its place is unlinked, not followed,
- * and copies the harness extras dir `extras` into it, links as links. A failed copy removes the dir and throws, so the
- * next spawn copies whole.
+ * Keeps a real directory at `owned` as the earlier run left it; anything else there, such as a link the sandboxed agent
+ * planted, is unlinked, not followed. A failed copy removes the dir, so the next spawn copies whole.
  */
 export function mintOwnedDir(owned: string, extras: string | undefined): void {
 	if (isRealDir(owned)) return;
@@ -377,7 +341,6 @@ export function mintOwnedDir(owned: string, extras: string | undefined): void {
 	}
 }
 
-/** The problem of a `thinking` level that is none of `levels`, the documented levels of harness `harness`. */
 export const thinkingProblems = (
 	harness: string,
 	levels: readonly string[],
@@ -393,17 +356,13 @@ export const thinkingProblems = (
 				},
 			];
 
-/** A `window` event of `tokens`, none when it is not a whole number of at least 1. */
 export const windowEvents = (tokens: unknown): HarnessEvent[] =>
 	Number.isSafeInteger(tokens) && Number(tokens) > 0
 		? [{ kind: "window", tokens: Number(tokens) }]
 		: [];
 
-/** What a harness does under a context policy. */
 export type ContextSupport = {
-	/** It emits a compaction event when it compacts. */
 	compactions: boolean;
-	/** It sets its own compaction point from `at`. */
 	compact: boolean;
 };
 

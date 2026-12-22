@@ -47,7 +47,6 @@ export const fixUntilClean = composition(
 		{ maxFixes, tests, checks, grounds },
 		{ lane, session, spec, brief, sightings },
 	) => {
-		/** Repair `from` until green, then review it in `carried` with the `seen` sightings and the gate's, given what the round `before` it settled. */
 		const gateAndReview = (
 			from: typeof lane,
 			carried: typeof session,

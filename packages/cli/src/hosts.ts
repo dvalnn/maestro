@@ -37,7 +37,6 @@ const STUB_REPORT = { summary: "stub" };
 const STUB_REPLY = { report: STUB_REPORT };
 const STUB_VERDICT = { outcome: "ok", report: STUB_REPORT };
 
-/** The scripted file `file` for `req`'s agent: under its instance id, else its node id, else none. */
 function scripted(dir: string, req: HarnessRequest, file: string) {
 	const instance = req.instance ?? "";
 	const nodeId = instance.replace(/\[[^\]]*\]/g, "");
@@ -50,7 +49,6 @@ function scripted(dir: string, req: HarnessRequest, file: string) {
 	return undefined;
 }
 
-/** The value of reply field `name` of `req`: its scripted `<name>.json` in `dir` parsed, else the placeholder of `schema`. */
 function fieldValue(
 	dir: string | undefined,
 	req: HarnessRequest,
@@ -76,7 +74,6 @@ function fieldValue(
 	}
 }
 
-/** `envelope` with each typed field `req` declares, scripted in `dir` or else a placeholder, as reply text. */
 const withFields = (
 	envelope: object,
 	req: HarnessRequest,
@@ -92,7 +89,6 @@ const withFields = (
 		),
 	});
 
-/** The outputs of `req` taken from `dir` where it holds them, else the placeholder. */
 function scriptedOutputs(dir: string, req: HarnessRequest): StubStep[] {
 	if (!existsSync(dir) || !statSync(dir).isDirectory())
 		throw failure(
@@ -108,7 +104,6 @@ function scriptedOutputs(dir: string, req: HarnessRequest): StubStep[] {
 	});
 }
 
-/** The events of `req`'s agent: one per line of the `events.jsonl` file of `dir` for it, each taking `delayMs`. */
 function scriptedEvents(
 	dir: string | undefined,
 	req: HarnessRequest,
@@ -132,7 +127,6 @@ function scriptedEvents(
 		});
 }
 
-/** The reply text of a verdict agent: the `verdict` file of `dir` for `req`, else `ok`. */
 function scriptedVerdict(dir: string | undefined, req: HarnessRequest) {
 	const text = dir ? scripted(dir, req, VERDICT_FILE)?.text.trim() : undefined;
 	if (text === undefined || text === "ok") return STUB_VERDICT;
@@ -145,7 +139,7 @@ function scriptedVerdict(dir: string | undefined, req: HarnessRequest) {
 	return { outcome: "rejected", report: { ...STUB_REPORT, summary: reason } };
 }
 
-/** The stub loads nothing: it runs a shell script. */
+// The stub loads nothing: it runs a shell script.
 const STUB_DECLARED: AgentEnvironment = {
 	tools: [],
 	subagents: false,
@@ -156,7 +150,6 @@ const STUB_DECLARED: AgentEnvironment = {
 	compaction: "harness",
 };
 
-/** The stub's startup report: what it declares, each part laid over by the JSON object `MAESTRO_STUB_ENVIRONMENT` holds. */
 function stubEnvironment(text: string | undefined): StubStep {
 	const { skills, mcp, hooks, contextFiles } = STUB_DECLARED;
 	const own = { tools: [], subagents: [], skills, mcp, hooks, contextFiles };
@@ -175,12 +168,8 @@ function stubEnvironment(text: string | undefined): StubStep {
 }
 
 /**
- * The harnesses the CLI ships, their credentials read from `env`. The `stub` harness reports its environment, writes a
- * placeholder for each declared output, then replies an `ok` envelope, taking `MAESTRO_STUB_DELAY` per agent turn; a
- * stub turn fails when it is not a duration. With `MAESTRO_STUB_OUTPUTS=<dir>` it takes outputs and a verdict from
- * `<dir>/<instance id>/` or `<dir>/<node id>/`, each reply field from its `<field>.json` there, and the events of its
- * `events.jsonl` before them, and with `MAESTRO_STUB_ENVIRONMENT=<json>` the parts it reports loaded and the model's
- * `window`.
+ * The `stub` harness is scripted by `MAESTRO_STUB_DELAY` per turn, `MAESTRO_STUB_OUTPUTS=<dir>` for outputs, verdict,
+ * reply fields and events, and `MAESTRO_STUB_ENVIRONMENT=<json>` for the environment it reports.
  */
 export const builtinHarnesses = (env: Record<string, string | undefined>) => [
 	piHarness({ agentDir: env.PI_CODING_AGENT_DIR || undefined }),
@@ -212,12 +201,10 @@ export const builtinHarnesses = (env: Record<string, string | undefined>) => [
 	},
 ];
 
-/** The hosts the CLI ships, on `builtinHarnesses(env)`. */
 export const builtinHosts = (
 	env: Record<string, string | undefined>,
 ): Host[] => [repoHost({ harnesses: builtinHarnesses(env) })];
 
-/** What each agent node of `plan` will run: its profile and the runtime that resolves to. */
 export async function agentsOf(
 	hosts: readonly Host[],
 	roots: Roots,
@@ -228,7 +215,6 @@ export async function agentsOf(
 	return host ? agentRuntimes(plan.ir, config, host, roots) : [];
 }
 
-/** The `agents:` block: the table the host gives, indented. */
 export function agentLines(agents: readonly AgentRuntime[]): string {
 	return `agents:\n${table(agentTable(agents)).replace(/^/gm, "  ")}`;
 }

@@ -1,4 +1,3 @@
-// A bare composition: a check reads the lane ref it is given and finds the mark there.
 import { check, Lane, read } from "@maestro/host-repo-sdk";
 import { composition } from "@maestro/sdk";
 

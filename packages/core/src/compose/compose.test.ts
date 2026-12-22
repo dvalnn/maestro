@@ -206,7 +206,6 @@ describe("bounds (D-23)", () => {
 		});
 	});
 
-	// Seam: the plan a recorded concert shows, under hosts that changed since it ran.
 	test("a recorded plan counts a host's kinds only where every node holds against the kind as it stands", async () => {
 		const ir = await golden("fanout-fanin-loop.json");
 		expect(recordedPlan(ir, [calls()]).bounds).toEqual(

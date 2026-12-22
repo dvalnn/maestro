@@ -16,7 +16,6 @@ const kind = (name: string): NodeKind => ({
 	cancel: () => Promise.resolve(),
 });
 
-/** A host named `fake` with the kinds `fake.task` and `fake.check`, claiming config namespace `fake`. */
 export function fakeHost(over: Partial<Host> = {}): Host {
 	return {
 		name: "fake",
@@ -32,12 +31,10 @@ export function fakeHost(over: Partial<Host> = {}): Host {
 	};
 }
 
-/** The function of a `test.ts` export a test does not give, which throws when called. */
 const unset = (name: string) => () => {
 	throw new Error(`'${name}' is not given to this test`);
 };
 
-/** Stand-ins for the stdlib exports the fixtures name. The real stdlib is the SDK's, which core does not depend on. */
 const STDLIB: Readonly<Record<string, CodeEntry>> = {
 	firstOk: unset("firstOk"),
 	not: unset("not"),
@@ -45,10 +42,6 @@ const STDLIB: Readonly<Record<string, CodeEntry>> = {
 	get: unset("get"),
 };
 
-/**
- * Loads a worker reference from `functions` by export name. Else it loads a `test.ts` export as `unset`, a
- * `maestro:stdlib` export from `STDLIB`, and any other module from the golden fixtures directory of ir.
- */
 export function loader(
 	functions: Readonly<Record<string, CodeEntry | KeyFunction>> = {},
 ): LoadCode {
@@ -67,7 +60,6 @@ export function loader(
 	};
 }
 
-/** An IR that `parseIr` accepts. */
 export function valid(value: unknown): Ir {
 	const parsed = parseIr(value);
 	if (!parsed.ok)
@@ -75,15 +67,12 @@ export function valid(value: unknown): Ir {
 	return parsed.ir;
 }
 
-/** A golden IR fixture of ir, by file name. */
 export const golden = async (name: string) =>
 	valid(await Bun.file(resolve(GOLDEN, name)).json());
 
-/** The SDK-built IR committed beside this file, by file name. */
 export const sdkBuilt = async (name: string) =>
 	valid(await Bun.file(resolve(import.meta.dir, name)).json());
 
-/** Composes `ir` with the fake host, the golden loader, no config, packs or caps, unless `over` says otherwise. */
 export const composeWith = (ir: Ir, over: Partial<ComposeInput> = {}) =>
 	compose({
 		ir,
@@ -97,14 +86,12 @@ export const composeWith = (ir: Ir, over: Partial<ComposeInput> = {}) =>
 		...over,
 	});
 
-/** The data root the fixtures compose under. */
 export const DATA_ROOT = "/data";
 
 const STRING = { type: "string" };
 
 export const HASH = `sha256:${"0".repeat(64)}`;
 
-/** A code node whose worker is export `name` of a test module, with `over` merged on top. */
 export const code = (id: string, name: string, over: object = {}) => ({
 	id,
 	kind: "code",
@@ -118,14 +105,12 @@ export const code = (id: string, name: string, over: object = {}) => ({
 	...over,
 });
 
-/** An edge carrying `port` of one node to the same port of another. */
 export const data = (from: string, to: string, port = "text") => ({
 	kind: "data",
 	from: { node: from, port },
 	to: { node: to, port },
 });
 
-/** A valid IR of `nodes` and `edges`, with `over` merged on top and the last node as its result. */
 export const irOf = (
 	nodes: object[],
 	edges: object[] = [],

@@ -11,13 +11,8 @@ export type Enrichment = Readonly<Record<string, unknown>>;
 export type HostEvent = Readonly<Record<string, unknown>>;
 
 /**
- * What an event says about its instance (CORE-10):
- * - `running`: it started.
- * - `settled`: it settled, with its outcome, reason and host enrichment.
- * - `reused`: a resume kept its `ok` record from before.
- * - `awaiting`: it holds for a ruling on its approval request (ADR 0021), still `running`.
- * - `progress`: its host emitted `event`, stored as given.
- * - `log`: its worker wrote `line`, or its cancel hook failed.
+ * What an event says about its instance (CORE-10). `reused`: a resume kept its `ok` record. `awaiting`: it holds for an
+ * approval ruling (ADR 0021), still `running`. `log`: its worker wrote `line`, or its cancel hook failed.
  */
 export type EventBody =
 	| { type: "running" }

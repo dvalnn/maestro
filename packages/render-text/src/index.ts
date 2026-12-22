@@ -16,7 +16,6 @@ import { label, START, STOP } from "./mermaid";
 
 export { flow } from "./flow";
 
-/** Longest value or key list a text form shows before it cuts with an ellipsis. */
 const MAX_SHOWN = 40;
 
 const SEVERITIES: readonly Severity[] = ["error", "warning"];
@@ -33,13 +32,11 @@ const counted = (n: number | string, noun: string) =>
 const shownExpansion = (e: Expansion) =>
 	"keys" in e ? cut(e.keys.join(", ")) : amount(e);
 
-/** `n`'s expansion `e` as shown: a loop's region by its steps, `0 to N` when it tests first, else `1 to N`. */
 const expansionOf = (n: IrNode, e: Expansion) =>
 	n.kind === "loop" && "upTo" in e
 		? `${n.test.at === "start" ? 0 : 1} to ${e.upTo}`
 		: shownExpansion(e);
 
-/** The plan in one line: node instances, each host count, then its diagnostics counted by severity. The name is bold when `color`. */
 export function summary(plan: Plan, color = false): string {
 	const { bounds, diagnostics } = plan;
 	const parts = [
@@ -57,7 +54,7 @@ export function summary(plan: Plan, color = false): string {
 const instance = (graph: GraphIndex, node: string, path: string) =>
 	graph.instanceName({ node, expansion: path });
 
-/** The widest cell of each column of `rows`, in terminal cells without color codes, whatever the length of each row. */
+/** Widths are in terminal cells without color codes. */
 export const widthsOf = (rows: readonly (readonly string[])[]): number[] =>
 	rows.reduce<number[]>((widths, row) => {
 		for (const [i, cell] of row.entries()) {
@@ -66,10 +63,6 @@ export const widthsOf = (rows: readonly (readonly string[])[]): number[] =>
 		return widths;
 	}, []);
 
-/**
- * `rows` aligned into columns two spaces apart, one line per row without trailing spaces. A cell's width is in terminal
- * cells and leaves out its color codes.
- */
 export function columns(rows: readonly (readonly string[])[]): string[] {
 	const widths = widthsOf(rows);
 	return rows.map((row) =>
@@ -80,11 +73,9 @@ export function columns(rows: readonly (readonly string[])[]): string[] {
 	);
 }
 
-/** `columns(rows)` with each line indented by two. */
 const table = (rows: readonly string[][]): string[] =>
 	columns(rows).map((line) => `  ${line}`.trimEnd());
 
-/** Each node's instance count, then a line per expanded group instance. */
 function nodeLines(plan: Plan, graph: GraphIndex): string[] {
 	const heads = table(
 		plan.ir.nodes.map((n) => {
@@ -101,7 +92,6 @@ function nodeLines(plan: Plan, graph: GraphIndex): string[] {
 	]);
 }
 
-/** The plan in full: each node with its kind, instance count and expansions, then its bounds; `color` as in `summary`. */
 export function listing(plan: Plan, color = false): string {
 	const graph = indexGraph(plan.ir);
 	const { bounds } = plan;
@@ -117,7 +107,6 @@ export function listing(plan: Plan, color = false): string {
 	].join("\n");
 }
 
-/** A group header's label: its kind, then its expansion alone for one path or `<path>: <expansion>` per path. */
 function groupLabel(plan: Plan, g: GroupNode): string {
 	const paths = Object.entries(plan.expansion[g.id] ?? {});
 	const [only] = paths;
@@ -130,11 +119,9 @@ function groupLabel(plan: Plan, g: GroupNode): string {
 	return label(g.kind, ...facts);
 }
 
-/** A code node's kind line: the worker export only when it is not the node's own name. */
 const worked = (kind: string, name: string, exported: string) =>
 	exported === name ? kind : `${kind} ${exported}`;
 
-/** The shape of a body or top-level node `n`, labelled `name`. */
 function shape(n: Exclude<IrNode, GroupNode>, name: string): string {
 	if (n.kind === "assert") return `{${label(name, "assert")}}`;
 	if (n.kind === "approval") return `{{${label(name, "approval")}}}`;
@@ -144,7 +131,6 @@ function shape(n: Exclude<IrNode, GroupNode>, name: string): string {
 	return `[${label(name, worked("code", name, n.worker.export))}]`;
 }
 
-/** The innermost scope or group whose body holds `id`, by id prefix. */
 const container = (containers: readonly string[], id: string) =>
 	containers
 		.filter((c) => id.startsWith(`${c}/`))
@@ -155,10 +141,8 @@ const portPair = (e: DataEdge) =>
 		? `${e.from.port}`
 		: `${e.from.port} to ${e.to.port}`;
 
-/** An edge as drawn: a `data` edge carries the ports of every `data` edge between its pair of nodes. */
 type Merged = { edge: IrEdge; ports: string[] };
 
-/** The edges with each `data` edge after the first between a pair of nodes folded into it, as its list of ports. */
 function mergeData(edges: readonly IrEdge[]): Merged[] {
 	const merged = new Map<string, Merged>();
 	for (const [i, e] of edges.entries()) {
@@ -184,7 +168,6 @@ function edgeLine(
 	return `${from} -.->|${label(after)}| ${to}`;
 }
 
-/** The ids that occur at least twice in `names`, in the order their second occurrence appears. */
 function repeated(names: readonly string[]): string[] {
 	const seen = new Set<string>();
 	const twice = new Set<string>();
@@ -192,16 +175,12 @@ function repeated(names: readonly string[]): string[] {
 	return [...twice];
 }
 
-/** The Mermaid ids a node is drawn with: the node itself and the fork and join bars beside it. */
 type Names = ReadonlyMap<string, { node: string; fork: string; join: string }>;
 
 const barDeclaration = (id: string | undefined, shape: "fork" | "join") =>
 	`${id}@{ shape: ${shape}, label: " " }`;
 
-/**
- * The nodes that get a fork bar (two or more outgoing edges) and a join bar (two or more incoming), by id.
- * Data edges are walked before the others, so a node a guard or ordering edge makes crowded is declared last.
- */
+// Data edges are walked before the others, so a node a guard or ordering edge makes crowded is declared last.
 function crowds(edges: readonly Merged[]) {
 	const walk = [
 		...edges.filter((m) => m.edge.kind === "data"),
@@ -213,11 +192,10 @@ function crowds(edges: readonly Merged[]) {
 	};
 }
 
-/** An edge from an enclosing group into its body reads an inner port: it orders nothing before or after the body. */
+// An edge from an enclosing group into its body reads an inner port: it orders nothing before or after the body.
 const isInner = (graph: GraphIndex, { edge }: Merged) =>
 	graph.groupsOf(edge.to.node).includes(edge.from.node);
 
-/** The ids with a fork or join bar, and the edges: each fork bar fed before its first edge, each join bar drained after its last. */
 function wire(graph: GraphIndex, names: Names, edges: readonly Merged[]) {
 	const counted = edges.filter((m) => !isInner(graph, m));
 	const { forks, joins } = crowds(counted);
@@ -254,7 +232,6 @@ const carried = (n: GroupNode) =>
 			? Object.values(n.members)
 			: [];
 
-/** The body node a group's `test` or `cond` reads, when it has one. */
 const tested = (n: GroupNode) =>
 	n.kind === "loop"
 		? n.test.port.node
@@ -262,10 +239,7 @@ const tested = (n: GroupNode) =>
 			? n.cond.node
 			: undefined;
 
-/**
- * The dashed edges that tie a group's body to its header, one per member or tested node: the labels `next` for the
- * member the next iteration starts from and `test` for the node its condition reads, joined, or none for another member.
- */
+// The `next` label marks the member the next iteration starts from, `test` the node its condition reads.
 const bodyLinks = (plan: Plan, ids: ReadonlyMap<string, string>) =>
 	plan.ir.nodes.filter(isGroup).flatMap((n) => {
 		const back = carried(n);
@@ -284,7 +258,6 @@ const bodyLinks = (plan: Plan, ids: ReadonlyMap<string, string>) =>
 		});
 	});
 
-/** The top-level nodes no edge from outside orders after something: none enters the node or its body. */
 const roots = (plan: Plan, graph: GraphIndex) =>
 	plan.ir.nodes.filter((n) => {
 		const within = (id: string) => id === n.id || id.startsWith(`${n.id}/`);
@@ -305,7 +278,6 @@ type Diagram = {
 	containers: readonly string[];
 };
 
-/** The Mermaid lines of what lies directly in `parent`, or at the top when it is `undefined`: subgraphs, nodes, then the bars beside them. */
 function body(d: Diagram, parent: string | undefined, depth: number): string[] {
 	const pad = "  ".repeat(depth);
 	const inside = (id: string) => container(d.containers, id) === parent;
@@ -331,7 +303,7 @@ function body(d: Diagram, parent: string | undefined, depth: number): string[] {
 	return [...subgraphs, ...nodes, ...bars(d, parent, pad)];
 }
 
-/** The declarations of the bars of the nodes drawn directly in `parent`: a group's header is drawn in its own subgraph. */
+// A group's header is drawn in its own subgraph.
 function bars(d: Diagram, parent: string | undefined, pad: string): string[] {
 	const home = (id: string) => {
 		const n = d.graph.nodes.get(id);
@@ -347,11 +319,7 @@ function bars(d: Diagram, parent: string | undefined, pad: string): string[] {
 	].map(([id, shape]) => `${pad}${barDeclaration(id, shape)}`);
 }
 
-/**
- * A static Mermaid flowchart of the plan, with start and end markers and dashed edges tying each group's body to its
- * header.
- * The README's "Drawing rules" section holds the drawing rules.
- */
+/** The README's "Drawing rules" section holds the drawing rules. */
 export function render(plan: Plan): string {
 	const names: Names = new Map(
 		plan.ir.nodes.map((n, i) => [

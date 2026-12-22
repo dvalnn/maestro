@@ -21,32 +21,22 @@ import {
 const ESSAY = join(import.meta.dir, "fixtures/essay.ts");
 const TOOL = { kind: "tool", name: "bash", input: { command: "ls" } };
 const TERMINAL = () => ({ columns: 120, rows: 40 });
-/** A terminal whose viewport holds fewer rows than the greet concert's tree. */
 const SHORT = () => ({ columns: 120, rows: 10 });
-/** A terminal too narrow for `DETAIL` on one row. */
 const NARROW = () => ({ columns: 50, rows: 40 });
-/** A tool call's detail past the narrow terminal's width. */
 const DETAIL = "over the lane and read what it printed";
 const ESC = "\u001b";
-/** A redraw: the cursor up some lines to column 1, then the screen cleared below it. */
 const REDRAW = new RegExp(`^${ESC}\\[\\d+F${ESC}\\[J`);
 const SGR = new RegExp(`${ESC}\\[[\\d;]*m`);
 const STATE_CHANGES = ["running", "settled", "reused"];
-/** How long the held step stays running once watched, so several polls draw the same frame. */
+// Several polls draw the same frame while the held step stays running.
 const HOLD_MS = 400;
 const START = new Date("2026-10-19T00:00:00Z");
 
 const linesOf = (text: string) => text.split("\n").map((l) => JSON.parse(l));
 
-/** Ctrl-C as raw mode delivers it. */
 const CTRL_C = "\u0003";
-/** The cursor row of a frame drawn without color. */
 const CURSOR = /^>/;
 
-/**
- * A screen that keeps what it is asked, drawn lines plain, and after each draw `ready` holds for presses the next of
- * `keys`, if any; `press` sends more input once the keys are spent.
- */
 function fakeScreen(
 	keys: readonly string[] = [],
 	ready: (lines: readonly string[]) => boolean = () => true,
@@ -75,7 +65,6 @@ function fakeScreen(
 	return { screen, calls, draws, press };
 }
 
-/** A `ready` for `fakeScreen` that holds once a draw meets each of `steps` in turn. */
 function inTurn(...steps: ((lines: readonly string[]) => boolean)[]) {
 	let at = 0;
 	return (lines: readonly string[]) => {
@@ -85,15 +74,12 @@ function inTurn(...steps: ((lines: readonly string[]) => boolean)[]) {
 	};
 }
 
-/** Whether a draw is the inspector's. */
 const inspecting = (lines: readonly string[]) =>
 	lines.some((l) => l.startsWith("◆ inspect "));
 
-/** Where the cursor row is among a frame's lines. */
 const cursorAt = (lines: readonly string[] = []) =>
 	lines.findIndex((l) => CURSOR.test(l));
 
-// Seam: watch's JSON Lines on stdout, including its final concert document.
 test("watch JSON stays compact for every event on and off a terminal", async () => {
 	const w = await world();
 	const performed = await w.call(["perform", ...GREET], { hosts: [hostOf()] });
@@ -508,7 +494,6 @@ describe("watch on a running concert", async () => {
 	});
 	const id = await announced.promise;
 
-	/** `watch id` with `args`, its stdout writes kept apart, each seen by `look`. */
 	const watching = async (
 		args: string[],
 		over: Parameters<typeof w.call>[1] = {},
@@ -544,7 +529,6 @@ describe("watch on a running concert", async () => {
 		},
 	});
 	const narrow = watching(["--events"], { terminal: NARROW });
-	/** Whether the cursor row shows `echo` running. */
 	const onEcho = (lines: readonly string[]) =>
 		/^> +● echo .* running /.test(lines[cursorAt(lines)] ?? "");
 	const quitter = fakeScreen([CTRL_C], onEcho);
@@ -552,7 +536,6 @@ describe("watch on a running concert", async () => {
 		terminal: TERMINAL,
 		screen: quitter.screen,
 	});
-	/** An inspector draw that shows `echo` settled `ok`. */
 	const echoSettled = (lines: readonly string[]) =>
 		inspecting(lines) && lines.some((l) => /^ +\+\S+ {2}ok$/.test(l));
 	const inspector = fakeScreen(

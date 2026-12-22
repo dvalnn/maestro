@@ -38,17 +38,14 @@ import { deferredKeys } from "./config";
 
 const FLAG_PREFIX = "--";
 
-/** A param's flag name, without the dashes: its declared name in kebab-case. */
 export const flagName = (param: string) =>
 	param
 		.replaceAll("_", "-")
 		.replace(/([a-z0-9])([A-Z])/g, "$1-$2")
 		.toLowerCase();
 
-/** A param's flag: its name in kebab-case, so `maxRepairs` and `max_repairs` are `--max-repairs`. */
 export const flagOf = (param: string) => FLAG_PREFIX + flagName(param);
 
-/** The flag whose name, without the dashes, is `name`. */
 export const flagFor = (name: string) => FLAG_PREFIX + name;
 
 export type ParamRequest = {
@@ -56,18 +53,15 @@ export type ParamRequest = {
 	layers: readonly Layer[];
 	pack: string;
 	compositions: readonly Described[];
-	/** The installed packs whose compositions' params the layers give to every build, under any root. */
 	installed?: readonly { id: string; compositions: readonly Described[] }[];
-	/** The name of the composition to build. */
 	root: string;
-	/** The root's example input set, which fills params no config file or flag gives (D-19). Absent when the verb reads none. */
+	/** The root's example input set, which fills params no config file or flag gives (D-19). */
 	example?: Readonly<Record<string, unknown>>;
-	/** The root's param values given as flags, by param name. */
 	flags?: Readonly<Record<string, unknown>>;
 	hosts: readonly Host[];
 	/** The directory a file param's relative path from `source` resolves against. */
 	base: (source: Source | undefined) => string;
-	/** The directory a file param's relative path in the example set resolves against: the composition file's, or the pack's. */
+	/** The directory a file param's relative path in the example set resolves against. */
 	exampleDir: string;
 	/** The root comes from a bare file, whose own params no config key can reach. */
 	bare?: boolean;
@@ -76,17 +70,14 @@ export type ParamRequest = {
 };
 
 type Params = {
-	/** The config with the flags on top and the example set filling the root params nothing else gives, optional ones only when none is given. */
+	/** The config with the flags on top and the example set filling the root params nothing else gives. */
 	composed: Composed;
 	/** The root's params as given, without their declared defaults, which its build fills in. */
 	root: Record<string, unknown>;
-	/** Each composition's params as given, for the build context. */
 	configured: ConfiguredParams;
-	/** The files the root's file params name, to stage into the concert under the references the params hold. */
 	staged: Staged[];
 };
 
-/** How one composition's params are read: where they sit in the config, and how a diagnostic names each. */
 type Reading = {
 	ajv: Validator;
 	config: Composed;
@@ -100,7 +91,6 @@ type Reading = {
 	lax: boolean;
 };
 
-/** A param's name in a diagnostic: with its flag for the root, else by its config key. */
 const naming = (r: Reading, name: string) =>
 	r.root
 		? `param '${name}' (${flagOf(name)}) of '${r.path.join(".")}'`
@@ -116,11 +106,6 @@ type Read = { value: unknown; staged: Staged[] } | Refused;
 type Converted = { value: unknown; staged?: Staged } | Refused;
 type Refuse = (message: string, hint: string) => Refused;
 
-/**
- * `value` with each value its schema marks read from its text: an artifact's as the path of a file, a host type's by
- * that host's `param`.
- * @returns the value and the files to stage, or why a marked value cannot be read.
- */
 function typed(
 	r: Reading,
 	name: string,
@@ -149,7 +134,6 @@ function typed(
 // Covers the backslash and the control characters the IR's artifact path pattern refuses in a segment.
 const UNSAFE_NAME = /[\\\p{Cc}]/u;
 
-/** The bytes of the file at `path`, or undefined when it cannot be read. */
 function bytesOf(path: string): Uint8Array | undefined {
 	try {
 		return readFileSync(path);
@@ -158,7 +142,6 @@ function bytesOf(path: string): Uint8Array | undefined {
 	}
 }
 
-/** Why `bytes` do not parse as JSON, or undefined when they do. */
 function notJson(bytes: Uint8Array): string | undefined {
 	try {
 		JSON.parse(new TextDecoder().decode(bytes));
@@ -167,10 +150,6 @@ function notJson(bytes: Uint8Array): string | undefined {
 	}
 }
 
-/**
- * The reference to the file a marked value names, resolved as the paths of the layer that set that value are, and that
- * file to stage under it.
- */
 function fileOf(
 	r: Reading,
 	name: string,
@@ -201,7 +180,6 @@ function fileOf(
 	return { value: ref, staged: { source, ref, from: flagOf(name) } };
 }
 
-/** A marked value parsed by the `param` of the host that owns its type, from its text. */
 function hostValue(
 	r: Reading,
 	name: string,
@@ -236,7 +214,6 @@ function hostValue(
 	};
 }
 
-/** What to do about a missing root param: the flag, the config key a pack has, the example set a verb reads. */
 function requiredHint(r: Reading, name: string): string {
 	const flag = flagOf(name);
 	const ways = [`Pass ${flag}`];
@@ -245,10 +222,6 @@ function requiredHint(r: Reading, name: string): string {
 	return ways.join(", or ");
 }
 
-/**
- * Why `name` may not take the artifact its schema marks: a root param that takes a directory, or another composition's
- * param that the config gives a file.
- */
 function artifactError(
 	r: Reading,
 	name: string,
@@ -278,7 +251,6 @@ function artifactError(
 	return undefined;
 }
 
-/** The diagnostics that stop `name` before its value is read: a root param that is missing, or an artifact refused. */
 function declarationErrors(
 	r: Reading,
 	name: string,
@@ -303,7 +275,6 @@ function declarationErrors(
 	return [];
 }
 
-/** The mapping at `path` in `values`, empty when there is none. */
 function sectionAt(
 	values: Readonly<Record<string, unknown>>,
 	path: KeyPath,
@@ -312,10 +283,6 @@ function sectionAt(
 	return isPlainObject(section) ? section : {};
 }
 
-/**
- * One composition's params from the config, each marked value read as a file or through its host, then checked against
- * its schema.
- */
 function paramsOf(r: Reading): Read {
 	const given = sectionAt(r.config.values, r.path);
 	const values: Record<string, unknown> = {};
@@ -349,7 +316,6 @@ function paramsOf(r: Reading): Read {
 	return diagnostics.length ? { diagnostics } : { value: values, staged };
 }
 
-/** The params of `composition` that may be absent: neither required nor defaulted. */
 function optionalParams(composition: Described | undefined): string[] {
 	const { properties = {}, required = [] } = composition?.params ?? {};
 	return Object.entries(properties)
@@ -361,10 +327,7 @@ function optionalParams(composition: Described | undefined): string[] {
 		.map(([name]) => name);
 }
 
-/**
- * The part of the root's example set that `set`, the root's params the layers and flags give, leaves to it: each
- * param `set` lacks, an optional one only when `set` has none of the root's optional params (D-19).
- */
+// Optional params only when `set` has none of the root's optional params (D-19).
 function exampleFill(
 	request: ParamRequest,
 	set: Readonly<Record<string, unknown>>,
@@ -382,19 +345,8 @@ function exampleFill(
 	);
 }
 
-/**
- * Resolves params, lowest first: the config layers, then the flags, with a composition's keys under
- * `<pack>.<composition>`. The example set is no layer: it gives the root's value for each param the rest leave unset,
- * an optional one only when the rest give none of the root's optional params, and no merge tag acts on it. Every
- * composition of the pack and of each installed pack is read, so a subcomposition's configured params reach its `use`
- * through the build context; a bare file's own compositions are read with no layers. Only the root's must hold every
- * required param. Declared defaults are left to the build. A root file param's value is the path of a file, resolved
- * against `base` of the layer that set that value, or `exampleDir` for the example set, and becomes the reference that
- * file is staged under.
- * @throws ConfigError for a missing required root param, a value off its schema, a typed param no host reads or that
- * does not parse, a file param whose file cannot be read or, for `core.json-file`, is not JSON, a root param that takes
- * a directory, or another composition's param the config gives a file.
- */
+// The example set is no layer: it fills what the rest leave unset, and no merge tag acts on it.
+// Declared defaults are left to the build. Only the root must hold every required param.
 export function paramValues(request: ParamRequest): Params {
 	const { pack, root } = request;
 	const rooted = (

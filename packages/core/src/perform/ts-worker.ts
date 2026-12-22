@@ -19,27 +19,18 @@ import {
 } from "../shared";
 import type { PortCheck } from "./execute";
 
-/** What a worker announces before its first invocation. */
 type Handshake = { runtime: string; version: string; irVersion: string };
 
 /** One code node instance to settle, as plain data so it can cross a process boundary. */
 export type Invocation = {
 	instance: NodeInstance;
 	worker: WorkerRef;
-	/** The node's input ports, which `inputs` are checked against. */
 	in?: Ports;
 	inputs: Inputs;
-	/**
-	 * `CodeContext` without `path`, which the worker derives from `artifacts`, the area's absolute path, and without
-	 * `log`, which is `invoke`'s, and without `signal`, which `invoke` makes.
-	 */
+	/** `CodeContext` without `path`, which the worker derives from `artifacts`, the area's absolute path, `log`, which is `invoke`'s, and `signal`, which `invoke` makes. */
 	context: Omit<CodeContext, "path" | "log" | "signal"> & { artifacts: string };
 };
 
-/**
- * Executes the code nodes of one runtime (architecture 9, worker protocol). It gets each function through
- * `LoadCode`.
- */
 export interface Worker {
 	readonly handshake: Handshake;
 	/** `log` takes the instance's log lines, which core stores in the record, until `invoke` settles. */
@@ -53,11 +44,7 @@ export interface Worker {
 
 const CANCELLED: NodeResult = { outcome: "failed", reason: "cancelled" };
 
-/**
- * The in-process worker of the `ts` runtime (CORE-14). It settles each invocation through `invokeCode`, with the
- * function `loadCode` resolves (ADR 0008). `cancel` aborts the invocation's signal and settles it `failed` at once, abandoning
- * a function that ignores the signal. A line the function logs once its invocation has settled is dropped.
- */
+/** `cancel` aborts the invocation's signal and settles it `failed` at once, abandoning a function that ignores the signal. A line the function logs once its invocation has settled is dropped. */
 export function tsWorker(loadCode: LoadCode, check: PortCheck): Worker {
 	const cancels = new Map<string, () => void>();
 	return {
@@ -128,7 +115,6 @@ const isRejection = (value: unknown): value is Rejection<Outputs> =>
 	Object.keys(value).every((field) => REJECTION_FIELDS.has(field)) &&
 	(value.outputs === undefined || isOutputs(value.outputs));
 
-/** Parses what a code function returned (ADR 0008). */
 function nodeResultOf(returned: unknown): NodeResult {
 	if (isOutputs(returned)) return { outcome: "ok", outputs: returned };
 	if (isRejection(returned)) {
@@ -138,7 +124,6 @@ function nodeResultOf(returned: unknown): NodeResult {
 	return { outcome: "failed", reason: misshapen(returned) };
 }
 
-/** Why `returned` is neither outputs nor a `Rejection`, with the fix last. */
 function misshapen(returned: unknown): string {
 	if (!isRecord(returned))
 		return `the function returned ${shapeOf(returned)}, not outputs. Return an object keyed by output port`;
@@ -158,18 +143,12 @@ const shapeOf = (value: unknown) => {
 		: String(value);
 };
 
-/** `value` with every object in it frozen, in place. */
 function frozen<T>(value: T): T {
 	if (typeof value !== "object" || value === null) return value;
 	for (const field of Object.values(value)) frozen(field);
 	return Object.freeze(value);
 }
 
-/**
- * Settles one call of a code function (ADR 0008): `inputs` are checked against `in`, `fn` is called with
- * `context.env` frozen, and its return is parsed. A throw settles `failed` with its message, and its stack goes to
- * `context.log`.
- */
 async function invokeCode(
 	fn: Loaded,
 	call: { in?: Ports; inputs: Inputs; context: CodeContext },

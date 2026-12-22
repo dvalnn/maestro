@@ -17,10 +17,6 @@ type Value<T = unknown> = { value: T };
 const isRecord = (v: unknown): v is Record<string, unknown> =>
 	typeof v === "object" && v !== null && !Array.isArray(v);
 
-/**
- * The field of `value` at the dotted `path`.
- * @throws when a field on the path is missing, naming the path.
- */
 export function get({ value, path }: { value: unknown; path: string }): Value {
 	let at = value;
 	for (const key of path.split(".")) {
@@ -31,10 +27,7 @@ export function get({ value, path }: { value: unknown; path: string }): Value {
 	return { value: at };
 }
 
-/**
- * `value`'s value when it settled `ok`, else `fallback`.
- * @throws when `value` failed, so the node settles `failed` (ADR 0006).
- */
+/** @throws when `value` failed, so the node settles `failed` (ADR 0006). */
 export function or({
 	value,
 	fallback,
@@ -50,7 +43,7 @@ export function or({
 const ajv = validator();
 
 /**
- * The content of the JSON file `file`. Rejects when it is not JSON or does not match `schema`.
+ * Rejects when the file is not JSON or does not match `schema`.
  * @throws when the file cannot be read.
  */
 export async function readJson(
@@ -74,18 +67,16 @@ export async function readJson(
 	return { value };
 }
 
-/** `value`, unchanged. */
 export function when({ value }: Value): Value {
 	return { value };
 }
 
-/** `value` negated. */
 export function not({ value }: Value<boolean>): Value<boolean> {
 	return { value: !value };
 }
 
 /**
- * The entry of `table` under `key`. An array takes a number key only.
+ * An array takes a number key only.
  * @throws when there is no such entry, naming the key.
  */
 export function lookup({
@@ -101,15 +92,10 @@ export function lookup({
 	return { value: Reflect.get(table, key) };
 }
 
-/** A reducer's ports: a `parMap` or `map`'s `results`, or one `Settled` input per output, `in0` to `inN`. */
 type ReducerPorts =
 	| { results: readonly Settled<unknown>[] }
 	| { [port: `in${number}`]: Settled<unknown> };
 
-/**
- * The one `Settled` list a reducer reads, in input order.
- * @throws when the ports are not `results` or exactly `in0` to `in(n-1)`.
- */
 function settledOf(ports: ReducerPorts): readonly Settled<unknown>[] {
 	if ("results" in ports) return ports.results;
 	const names = Object.keys(ports);
@@ -140,10 +126,6 @@ export function firstOk(ports: ReducerPorts): Value | Rejection {
 	return reject(reason);
 }
 
-/**
- * The values of the `ok` inputs, in input order.
- * @throws when the ports are not `results` or exactly `in0` to `in(n-1)`.
- */
 export function okOnly(ports: ReducerPorts): Value<unknown[]> {
 	return {
 		value: settledOf(ports).flatMap((s) =>
@@ -152,10 +134,6 @@ export function okOnly(ports: ReducerPorts): Value<unknown[]> {
 	};
 }
 
-/**
- * Every input as `Settled`, in input order.
- * @throws when the ports are not `results` or exactly `in0` to `in(n-1)`.
- */
 export function allSettled(
 	ports: ReducerPorts,
 ): Value<readonly Settled<unknown>[]> {

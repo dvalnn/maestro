@@ -34,7 +34,6 @@ const failed = (reason: string): Settled<unknown> => ({
 });
 const skipped: Settled<unknown> = { outcome: "skipped" };
 
-/** A reducer's ports as a fan-in node with one input per output has them. */
 const ins = (...inputs: Settled<unknown>[]) =>
 	Object.fromEntries(inputs.map((s, i) => [`in${i}`, s])) as {
 		in0: Settled<unknown>;

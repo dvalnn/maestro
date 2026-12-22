@@ -18,22 +18,15 @@ import type { Live } from "./live";
 import { pathBinds, runLines, type Sandboxed, tailOf } from "./run-lines";
 import type { TargetStore } from "./store";
 
-/** The base a lane is cut at: `base`, else `target.base`, else the target's `HEAD`. */
 export const baseOf = (setup: RepoSetup, base?: string) =>
 	base ?? setup.target?.base ?? DEFAULT_BASE;
 
-/** How many changed files a refusal names. */
 const LISTED_CHANGES = 10;
 const PREPARE = "target.prepare";
 
-/** The version node instance `instance` of `concert` writes: `<concert id>.<node instance id>`. */
 export const versionAt = (concert: string, { id }: HostInstance): Version =>
 	`${concert}.${id}`;
 
-/**
- * The version `value`, a lane input, names.
- * @throws Error when it is not a version.
- */
 export function laneVersion(value: unknown): Version {
 	if (typeof value !== "string")
 		throw new Error(
@@ -42,14 +35,9 @@ export function laneVersion(value: unknown): Version {
 	return value;
 }
 
-/** An instance's lane, and whether it is a `read`, which yields no version. */
 type InstanceLane = { lane: Lane; read: boolean };
 
-/**
- * The lane `input` gives the instance whose version is `at`. `value` is its `lane` input, a version, for every mode
- * but `fresh`.
- * @throws Error when `value` is not a version, or the lanes refuse it.
- */
+// `value` is the `lane` input, a version, for every mode but `fresh`.
 async function openLane(
 	store: TargetStore,
 	setup: RepoSetup,
@@ -69,7 +57,6 @@ async function openLane(
 	return { lane: await open(version, at), read };
 }
 
-/** A running instance of `concert`: its live state, and where its progress events go. */
 type InstanceRun = {
 	concert: string;
 	instance: HostInstance;
@@ -77,19 +64,13 @@ type InstanceRun = {
 	emit: HostContext["emit"];
 };
 
-/** The changed files `files` as a refusal names them, up to `LISTED_CHANGES`. */
 export function changeList(files: string[]): string {
 	const more = files.length - LISTED_CHANGES;
 	const named = files.slice(0, LISTED_CHANGES).join(", ");
 	return more > 0 ? `${named} and ${more} more` : named;
 }
 
-/**
- * Runs `spec`, the target's prepare, in `lane`'s sandbox as a check runs, emitting an event as each line starts and ends.
- * Its cache is overlaid and named in its variable only when the host path exists and bwrap can overlay; else the
- * lines run without it.
- * @throws Error when a line does not exit 0, or the lines changed content `seal` would record.
- */
+// The cache is overlaid and named in its variable only when the host path exists and bwrap can overlay; else the lines run without it.
 async function prepare(
 	lane: Lane,
 	setup: RepoSetup,
@@ -114,11 +95,7 @@ async function prepare(
 		);
 }
 
-/**
- * Runs `body` in the lane `input` gives `run`, after the target's prepare when the lane was checked out. The lane is
- * dropped unless the result carries it, so a failed, cancelled or `read` instance leaves none.
- * @throws Error when the lane cannot be opened, or its prepare fails.
- */
+// The lane is dropped unless the result carries it, so a failed, cancelled or `read` instance leaves none.
 export async function withLane(
 	store: TargetStore,
 	setup: RepoSetup,
@@ -142,13 +119,11 @@ export async function withLane(
 	}
 }
 
-/** The lane's own read-only binds, then the paths config and the node bind read-only at their own paths. */
 export const readOnlyBinds = (lane: Lane, ...paths: string[][]): Bind[] => [
 	...lane.readOnly,
 	...pathBinds(...paths),
 ];
 
-/** The sandbox the target's own lines run in: `lane`, the config's binds and PATH, and an empty log. */
 export const sandboxed = (
 	lane: Lane,
 	setup: RepoSetup,
@@ -164,10 +139,8 @@ export const sandboxed = (
 	log: [],
 });
 
-/** The schema of a lane version port. */
 export const LANE_SCHEMA = { [MAESTRO_TYPE]: LANE_TYPE, type: "string" };
 
-/** The lane ports of a node whose lane input is `input`: a version in unless fresh, a version out unless read. */
 export const lanePorts = (input: LaneInput): { in: Ports; out: Ports } => ({
 	in: input.mode === "fresh" ? {} : { [LANE_PORT]: LANE_SCHEMA },
 	out: input.mode === "read" ? {} : { [LANE_PORT]: LANE_SCHEMA },

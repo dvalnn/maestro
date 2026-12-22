@@ -2,17 +2,13 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
 import { pointerSegments, registerMaestroType } from "./maestro-type";
 import type { JsonSchema } from "./types";
 
-/** The message of a thrown value, an `Error` or not. */
 export const messageOf = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
 
 export type Validator = Ajv2020;
 
-/**
- * The one schema validator of the process, as each instance compiles the draft 2020-12 meta-schema anew. It caches
- * each schema it compiles, and registers none by `$id`, so two schemas with one `$id` do not clash. `format` is an
- * annotation only: neither compose nor perform validates it.
- */
+// The one schema validator of the process, as each instance compiles the meta-schema anew. It registers no schema by
+// `$id`, so two with one `$id` do not clash. `format` is an annotation only: neither compose nor perform validates it.
 const shared = registerMaestroType(
 	new Ajv2020({
 		allErrors: true,
@@ -23,13 +19,9 @@ const shared = registerMaestroType(
 	}),
 );
 
-/** The process's schema validator. */
 export const validator = (): Validator => shared;
 
-/**
- * One message per way `data` violates `schema`, each led by `subject` of the offending position's path segments. A key
- * off its `propertyNames` is named by its own path, once.
- */
+/** A key off its `propertyNames` is named by its own path, once. */
 export function violations(
 	ajv: Validator,
 	schema: JsonSchema,

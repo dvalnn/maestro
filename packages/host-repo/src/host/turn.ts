@@ -19,24 +19,18 @@ import type { Bind } from "../sandbox/index";
 import { previousPath } from "./frame";
 import type { Session } from "./store";
 
-/** Under a session's home: its last settled turn, which names the directory of its attachments' copies. */
+// Under a session's home; names the directory of its attachments' copies.
 const TURN_FILE = "turn.json";
-/** The name prefix of a directory of one turn's attachment copies, under a session's home. */
 const COPIES = "attachments-";
 
-/** What one turn of a session was given. */
 export type Turn = {
 	task: string;
-	/** The content digest of each attachment, by name. */
 	attachments: Record<string, string>;
-	/** The commit its working copy stood on. */
 	commit: string;
-	/** The digest of the frame's `## Reply` section. */
 	reply: string;
 };
 
 const TEXT = { type: "string" } as const;
-/** A kept turn, and the directory under the session's home holding its attachments' copies. */
 type Kept = Turn & { copies: string };
 
 const KEPT_SCHEMA = {
@@ -54,7 +48,6 @@ const KEPT_SCHEMA = {
 
 const ajv = validator();
 
-/** The SHA-256 of a file's bytes, a link's target, or a directory's sorted entries with their digests. */
 function digestOf(path: string): string {
 	const stats = lstatSync(path);
 	if (stats.isSymbolicLink()) return sha256Hex(`link\0${readlinkSync(path)}`);
@@ -65,7 +58,6 @@ function digestOf(path: string): string {
 	return sha256Hex(`dir\0${entries.join("")}`);
 }
 
-/** The content digest of each attachment at its host path in `sources`, by name. */
 export const digests = (sources: Record<string, string>) =>
 	Object.fromEntries(
 		Object.entries(sources).map(([name, src]) => [
@@ -76,7 +68,6 @@ export const digests = (sources: Record<string, string>) =>
 
 const turnFile = (session: Session) => join(session.home, TURN_FILE);
 
-/** The last settled turn of `session`, or `undefined` when the store holds none or it is malformed. */
 function keptTurn(session: Session): Kept | undefined {
 	const file = turnFile(session);
 	let value: unknown;
@@ -90,13 +81,8 @@ function keptTurn(session: Session): Kept | undefined {
 		: (value as Kept);
 }
 
-/** Whether `session` has a readable last settled turn to continue from. */
 export const hasTurn = (session: Session) => keptTurn(session) !== undefined;
 
-/**
- * The last settled turn of `session`.
- * @throws Error when the store holds none, or it is malformed.
- */
 function lastTurn(session: Session): Kept {
 	const kept = keptTurn(session);
 	if (!kept)
@@ -106,7 +92,6 @@ function lastTurn(session: Session): Kept {
 	return kept;
 }
 
-/** The attachments line, and the earlier copies a changed attachment binds under `previousPath`. */
 function attachmentsSince(session: Session, last: Kept, now: Turn) {
 	const parts: string[] = [];
 	const readOnly: Bind[] = [];
@@ -131,10 +116,8 @@ function attachmentsSince(session: Session, last: Kept, now: Turn) {
 	return { line: parts.join("; ") || "unchanged", readOnly };
 }
 
-/** What the host knows of this run alone: how its lane was opened, and whether its turn declares outputs. */
 export type RunFacts = {
 	lane: Pick<Lane, "checkedOut" | "base" | "standing">;
-	/** Whether the turn declares outputs. */
 	declaresOutputs: boolean;
 };
 
@@ -153,11 +136,6 @@ function workingCopy(last: Turn, now: Turn, run: RunFacts, standing: Standing) {
 	return `${moved}; \`git diff ${last.commit} ${now.commit}\` shows what changed${gone}`;
 }
 
-/**
- * The user message of a turn that continues `session`, given `now`: what changed since its last settled turn, then
- * `task` as laid out, and `run`'s facts, and the earlier copies of its changed attachments to bind read-only.
- * @throws Error as `lastTurn` does.
- */
 export async function continuation(
 	session: Session,
 	now: Turn,
@@ -183,10 +161,7 @@ export async function continuation(
 	};
 }
 
-/**
- * Keeps `turn` as the last settled turn of `session`, with a copy of each attachment at its host path in `sources`. One
- * rename replaces the earlier turn, so a run cut short leaves that one in place.
- */
+/** One rename replaces the earlier turn, so a run cut short leaves that one in place. */
 export function keepTurn(
 	session: Session,
 	turn: Turn,

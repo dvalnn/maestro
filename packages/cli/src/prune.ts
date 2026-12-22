@@ -71,7 +71,6 @@ const PRUNE_OPTIONS = {
 	},
 } as const satisfies Options;
 
-/** A concert that stays, and why. */
 type Failure = { id: string; reason: string; fix: boolean };
 
 const FILTER_FLAGS = [
@@ -82,10 +81,6 @@ const FILTER_FLAGS = [
 	"composition",
 ] as const;
 
-/**
- * The filter of the prune flags.
- * @throws CliError, a usage error, for a bad filter value or `--status running`.
- */
 function prunable(values: Values): ConcertFilter {
 	const filter = filterOf(values);
 	if (filter.status === "running")
@@ -96,7 +91,6 @@ function prunable(values: Values): ConcertFilter {
 	return filter;
 }
 
-/** The time before which a concert must have settled to be pruned, or infinity when `--before` is absent. */
 function cutoffOf(values: Values): number {
 	const before = textOf(values, "before");
 	return before === undefined
@@ -104,14 +98,9 @@ function cutoffOf(values: Values): number {
 		: Date.now() - parseDuration("--before", before);
 }
 
-/** The concerts to prune: those named, or those matching `filter` that settled before `cutoff`; `--all` is the empty filter at any age. */
 type Selection =
 	{ named: readonly string[] } | { filter: ConcertFilter; cutoff: number };
 
-/**
- * The selection the flags and positionals make.
- * @throws CliError, a usage error, for a selection that is none or more than one, or a bad filter value.
- */
 function selectionChecked(
 	values: Values,
 	positionals: readonly string[],
@@ -132,10 +121,6 @@ function selectionChecked(
 	return { cutoff: cutoffOf(values), filter: prunable(values) };
 }
 
-/**
- * The selection of `--all`: every settled concert.
- * @throws CliError, a usage error, when ids or a filter come with it.
- */
 function everyChecked(
 	positionals: readonly string[],
 	filtered: boolean,
@@ -148,10 +133,6 @@ function everyChecked(
 	return { filter: {}, cutoff: Number.POSITIVE_INFINITY };
 }
 
-/**
- * The settled concerts to prune: those named, or those matching the filters, at any age when `--before` is absent.
- * @throws CliError for a named concert that is running.
- */
 function selected({ store }: Stored, selection: Selection): ConcertRecord[] {
 	if ("named" in selection) {
 		const named = concertsOf(store, selection.named);
@@ -165,10 +146,6 @@ function selected({ store }: Stored, selection: Selection): ConcertRecord[] {
 		.filter((c) => c.settledAt !== undefined && c.settledAt < cutoff);
 }
 
-/**
- * The bytes `concert` holds now: its directory under the data root, and what each host reports holding for it under
- * its config as `openRecorded` opens it. A host that cannot measure its share counts none, and why goes to stderr.
- */
 async function measured(
 	{ session, store, values }: Stored,
 	concert: ConcertRecord,
@@ -188,7 +165,6 @@ async function measured(
 	return use;
 }
 
-/** `measured`, kept in the record when every host measured its share. */
 async function remeasured(
 	stored: Stored,
 	concert: ConcertRecord,
@@ -198,12 +174,10 @@ async function remeasured(
 	return bytes;
 }
 
-/** The bytes `concert` holds: the record's size, else `remeasured`. */
 async function diskOf(stored: Stored, concert: ConcertRecord): Promise<number> {
 	return concert.diskUse ?? remeasured(stored, concert);
 }
 
-/** What prune has each host free for a concert: all it holds, or only what it can make again, such as working copies. */
 type Freeing = {
 	verb: "release" | "drop";
 	free: (host: Host, concert: string, setup: HostSetup) => unknown;
@@ -219,11 +193,7 @@ const DROP: Freeing = {
 	free: (host, concert, setup) => host.resources?.dropWork?.(concert, setup),
 };
 
-/**
- * Frees what each host holds for `row` as `freeing` says, under its recorded config.
- * @returns why the concert stays as it was, if it does: its snapshot does not read or compose, or a host cannot free
- * it. Only the host's failure is one the user can fix and prune again.
- */
+// Only the host's failure is one the user can fix and prune again.
 async function released(
 	{ session, store }: Stored,
 	row: ConcertRecord,
@@ -255,11 +225,6 @@ const running = (row: ConcertRecord): Failure => ({
 	fix: true,
 });
 
-/**
- * Releases what each host holds for `concert`, then drops its rows and directory. The concert stays when it is running
- * by now, or `released` says why it stays.
- * @returns why it stays, if it does.
- */
 async function pruneOne(
 	stored: Stored,
 	concert: string,
@@ -295,10 +260,8 @@ async function confirmed(
 
 type Outcome = { pruned: string[]; freed: number; failures: Failure[] };
 
-/** What prune does to one concert, `size` being what it holds: the bytes freed, or why it stays as it was. */
 type Step = (concert: ConcertRecord, size: number) => Promise<number | Failure>;
 
-/** Takes `step` on each of `targets` in turn, `sizes` being what each holds. */
 async function pruneAll(
 	targets: readonly ConcertRecord[],
 	sizes: readonly number[],
@@ -342,10 +305,6 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 const concertsWord = (count: number) =>
 	`${count} concert${count === 1 ? "" : "s"}`;
 
-/**
- * Lists `targets`, each with its status, time and size, and prunes nothing. `total` is what pruning them would free,
- * undefined when that cannot be told before, as for `--work`.
- */
 function rehearsed(
 	{ session: { deps }, values, json }: Stored,
 	targets: readonly ConcertRecord[],
@@ -386,7 +345,6 @@ function rehearsed(
 	return EXIT.ok;
 }
 
-/** Whether to go on with `count` concerts: none to change, `--yes`, or the user says yes to `question`. */
 async function proceeds(
 	{ session, values }: Stored,
 	count: number,
@@ -408,7 +366,6 @@ function finished(stored: Stored, outcome: Outcome) {
 	return outcome.failures.length > 0 ? EXIT.failed : EXIT.ok;
 }
 
-/** Prunes `targets` whole, each sized as the record keeps it. */
 async function prunedWhole(stored: Stored, targets: readonly ConcertRecord[]) {
 	const sizes = await Promise.all(targets.map((c) => diskOf(stored, c)));
 	const total = sizes.reduce((sum, size) => sum + size, 0);
@@ -422,10 +379,6 @@ async function prunedWhole(stored: Stored, targets: readonly ConcertRecord[]) {
 	return finished(stored, await pruneAll(targets, sizes, whole));
 }
 
-/**
- * Has each host drop what it can make again for `concert`, then keeps the size it measures after.
- * @returns the bytes freed from `before`, the size measured just before, or why the concert stays as it was.
- */
 async function leanOne(
 	stored: Stored,
 	concert: ConcertRecord,
@@ -438,7 +391,6 @@ async function leanOne(
 	return before - (await remeasured(stored, row));
 }
 
-/** Drops the working copies of each of `targets`, sized afresh, and keeps the rest of each. */
 async function prunedWork(stored: Stored, targets: readonly ConcertRecord[]) {
 	const sizes = await Promise.all(
 		targets.map(async (c) => (await measured(stored, c)).bytes),

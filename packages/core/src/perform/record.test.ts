@@ -21,9 +21,9 @@ import {
 } from "./record";
 
 const OPENERS = 6;
-/** How long after spawning the openers they all open at once, in milliseconds: longer than a process takes to start. */
+// Longer than a process takes to start.
 const OPEN_AT_MS = 1000;
-/** How long another process holds the write lock, in milliseconds: well inside the record's busy timeout. */
+// Well inside the record's busy timeout.
 const HOLD_MS = 200;
 const IR_FIXTURE = join(
 	import.meta.dir,
@@ -32,7 +32,6 @@ const IR_FIXTURE = join(
 const A = { node: "a", expansion: "" };
 const V4 = 4;
 const CURRENT_VERSION = 11;
-/** The record store schema at version 4, the oldest one an upgrade starts from. */
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -103,7 +102,6 @@ CREATE INDEX events_by_concert ON events (concert, seq);
 let dir = "";
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-/** Creates a version-4 record store at `path`, holding the settled concert `c`. */
 async function v4Store(path: string): Promise<void> {
 	const db = new Database(path);
 	db.exec(V4_SCHEMA);
@@ -116,7 +114,6 @@ async function v4Store(path: string): Promise<void> {
 	db.close();
 }
 
-/** Each table's columns, by table name. */
 function columns(path: string): Record<string, unknown[]> {
 	const db = new Database(path, { readonly: true });
 	const tables = db
@@ -149,11 +146,7 @@ async function fixtureIr(file = IR_FIXTURE): Promise<Ir> {
 	return parsed.ir;
 }
 
-/**
- * Executes `body` in a new process, after a prelude that opens the record store at `path` as `record` once the clock
- * reaches `at`.
- * @returns The process's stderr when it fails, else ''.
- */
+// Returns the process's stderr when it fails, else ''.
 async function inProcess(path: string, body: string, at = 0): Promise<string> {
 	const script = join(dir, `${Bun.randomUUIDv7()}.ts`);
 	const module = JSON.stringify(join(import.meta.dir, "record.ts"));
@@ -690,7 +683,6 @@ test("a tour slug is dot-separated lower-case hyphen-joined words of at most 64 
 	});
 });
 
-/** Perform options over one alpha host whose facts and code `behaviour` steers, in a fresh store under `dir`. */
 async function factsFixture(behaviour: {
 	environment: Host["environment"];
 	code?: () => Promise<() => unknown>;
@@ -721,7 +713,6 @@ async function factsFixture(behaviour: {
 	return { path, host, options };
 }
 
-// Seam: perform's record and its refusal of an encore with the same loaded IR, config and host facts.
 test("shared and inline IR give the same recorded IR and encore fingerprint", async () => {
 	const { path, options } = await factsFixture({
 		environment: () => ({ place: "/checkout" }),
@@ -755,7 +746,6 @@ test("shared and inline IR give the same recorded IR and encore fingerprint", as
 	}
 });
 
-// Seam: perform's attempts and the facts a reopened record reader returns.
 test("a concert records each host's facts at perform start and replaces them on resume", async () => {
 	let place = "/checkout/first";
 	let fail = true;
@@ -803,7 +793,6 @@ test("a concert records each host's facts at perform start and replaces them on 
 	}
 });
 
-// Seam: what a reader of the record sees while an attempt is in progress.
 test("a reader sees a new concert's facts in its running row", async () => {
 	const held = Promise.withResolvers<void>();
 	let settled = false;
@@ -837,7 +826,6 @@ test("a reader sees a new concert's facts in its running row", async () => {
 	}
 });
 
-// Seam: what a reader of the record sees while a resume is in progress.
 test("a resume shows no facts until its hosts give its own, then shows them during the attempt", async () => {
 	const hosts = Promise.withResolvers<void>();
 	const code = Promise.withResolvers<void>();
@@ -880,7 +868,6 @@ test("a resume shows no facts until its hosts give its own, then shows them duri
 	}
 });
 
-// Seam: a resume's limits and the record while its hosts give their facts.
 test("a resume counts the time its hosts take to give their facts against its timeout", async () => {
 	let slow = false;
 	const { options } = await factsFixture({
@@ -906,7 +893,6 @@ test("a resume counts the time its hosts take to give their facts against its ti
 	expect((await resumed.done).outcome).toBe("failed");
 });
 
-// Seam: perform's attempts that fail before a node starts, and the facts a reopened record reader returns.
 test("a concert whose staged file is gone still records its facts, and a resume whose host fails keeps none of the earlier attempt's", async () => {
 	let broken = false;
 	const { path, options } = await factsFixture({
@@ -940,7 +926,6 @@ test("a concert whose staged file is gone still records its facts, and a resume 
 	}
 });
 
-// Seam: a resume whose host fails, and the files it staged before.
 test("a resume whose host fails stages nothing, keeps the earlier staged file and reports the host", async () => {
 	let broken = false;
 	const { options } = await factsFixture({
@@ -974,7 +959,6 @@ test("a resume whose host fails stages nothing, keeps the earlier staged file an
 	expect(await Bun.file(kept).text()).toBe("one");
 });
 
-// Seam: a reopened record reader over a column a later version wrote.
 test("a facts column that is not JSON of an object of objects is read as no facts", async () => {
 	const { path, options } = await factsFixture({
 		environment: () => ({ place: "/checkout" }),
@@ -999,7 +983,6 @@ test("a facts column that is not JSON of an object of objects is read as no fact
 	}
 });
 
-// Seam: perform writes the snapshot, and a reopened record reader returns it.
 test("a performed concert records the text of each parsed config layer, lowest first, which parses again to the same config", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");

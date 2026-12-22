@@ -9,17 +9,14 @@ import {
 } from "../harness/index";
 import { PROFILES, type Profile } from "../profile/index";
 
-/**
- * Under the host store, outside the record, which pre-flight cannot read: the context window of each model in tokens,
- * by harness, then by model as profiles name it. `agent probe` and every agent turn keep what the harness
- * reports.
- */
+// Under the host store, outside the record, which pre-flight cannot read: the context window of each model in tokens,
+// by harness, then by model as profiles name it. `agent probe` and every agent turn keep what the harness
+// reports.
 const WINDOWS_FILE = "windows.json";
 const PERCENT = 100;
 
 type Windows = Record<string, Record<string, number>>;
 
-/** The windows of `models`, each a whole number of at least 1; any other entry is left out. */
 const modelWindows = (models: Record<string, unknown>) =>
 	Object.fromEntries(
 		Object.entries(models).flatMap(([model, tokens]) =>
@@ -29,7 +26,6 @@ const modelWindows = (models: Record<string, unknown>) =>
 		),
 	);
 
-/** The windows kept under host store `store`; none when the file is missing or malformed. */
 function windowsAt(store: string): Windows {
 	let value: unknown;
 	try {
@@ -45,14 +41,12 @@ function windowsAt(store: string): Windows {
 	);
 }
 
-/** The context window of `runtime`'s model in tokens, as last kept under host store `store`. */
 export function windowOf(store: string, { harness, model }: Runtime) {
 	const windows = windowsAt(store);
 	const models = Object.hasOwn(windows, harness) ? windows[harness] : undefined;
 	return models && Object.hasOwn(models, model) ? models[model] : undefined;
 }
 
-/** Keeps `tokens` as the context window of `runtime`'s model under host store `store`, over the one kept before. */
 export function keepWindow(
 	store: string,
 	{ harness, model }: Runtime,
@@ -69,7 +63,6 @@ export function keepWindow(
 	renameSync(aside, path);
 }
 
-/** `at` in tokens, a percentage of `window` rounded down; undefined for a percentage without a window. */
 const tokensOf = (at: ContextAt, window: number | undefined) =>
 	"tokens" in at
 		? at.tokens
@@ -77,15 +70,11 @@ const tokensOf = (at: ContextAt, window: number | undefined) =>
 			? undefined
 			: Math.floor((window * at.percent) / PERCENT);
 
-/** A profile's context policy as its harness takes it, and the model's window, or why it cannot be. */
 export type ContextIn =
 	| { context?: ContextPolicy; window?: number }
 	| { message: string; fix: string };
 
-/**
- * `profile`'s context policy with `at` in tokens, and its model's window, as kept under host store `store`. A stub
- * profile's policy that no window known puts in tokens is dropped, not refused: the stub runs no model.
- */
+// A stub profile's policy that no window known puts in tokens is dropped, not refused: the stub runs no model.
 export function contextIn(profile: Profile, store: string): ContextIn {
 	const { runtime, context } = profile.fields;
 	const window = windowOf(store, runtime);

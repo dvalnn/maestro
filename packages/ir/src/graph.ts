@@ -22,16 +22,12 @@ import type {
 /** The IR version this package emits and reads. See README.md for the compatibility policy. */
 export const IR_VERSION = "1.5";
 
-/** The outputs every node has beside its declared ones. */
 export const IMPLICIT_OUT = {
 	ok: { type: "boolean" },
 	reason: { type: "string" },
 } satisfies Ports;
 
-/**
- * The value of output `port` of an instance that settled as `settled` with its declared `outputs`: an implicit output
- * derived from the outcome, else the declared output. `reason` is absent on an `ok` instance.
- */
+/** `reason` is absent on an `ok` instance. */
 export function outputValue(
 	settled: { outcome: Outcome; reason?: string },
 	outputs: Readonly<Record<string, unknown>> | undefined,
@@ -55,12 +51,10 @@ const GROUP_KINDS: ReadonlySet<string> = new Set([
 export const isGroup = (n: IrNode | undefined): n is GroupNode =>
 	n !== undefined && GROUP_KINDS.has(n.kind);
 
-/** A group whose `results` hold each member settled. */
 export const collects = <N extends { kind: string }>(
 	n: N | undefined,
 ): n is N & (MapNode | ParMapNode) => n?.kind === "parMap" || n?.kind === "map";
 
-/** The most iterations a group may have. */
 export const boundOf = (c: Cardinality) => ("exact" in c ? c.exact : c.upTo);
 
 /**
@@ -81,13 +75,9 @@ export const STDLIB_MODULE = "maestro:stdlib";
 /** The ports a loop's state carries beside its member's outputs: the status ports, and the iteration's index. */
 export const LOOP_STATE = ["ok", "reason", "index"] as const;
 
-/** The ports a fold's accumulator carries beside its member's outputs: a loop's, and the item. */
 export const FOLD_STATE = [...LOOP_STATE, "item"] as const;
 
-/**
- * `ir` with each worker reference, a code node's `worker` and a group's `key` (ADR 0008), replaced by what `change`
- * gives for it. `change` gets the id of the node naming the reference, once per reference, in node order.
- */
+/** `change` gets the id of the node naming the reference, once per reference, in node order. */
 export function mapWorkers(
 	ir: Ir,
 	change: (ref: WorkerRef, node: string) => WorkerRef,
@@ -116,21 +106,16 @@ const list = (xs: string[]) => `[${xs.toSorted().join(", ")}]`;
 export type GraphIndex = {
 	nodes: ReadonlyMap<string, IrNode>;
 	scopes: ReadonlyMap<string, Scope>;
-	/** The id minus its last segment, or `undefined` for a top-level id. */
 	parent(id: string): string | undefined;
 	/** Enclosing scopes and groups: the id's proper prefixes, nearest first. */
 	ancestors(id: string): string[];
 	/** Enclosing groups, outermost first. Scopes do not affect execution, so they are left out. */
 	groupsOf(id: string): string[];
-	/**
-	 * The instance's display name, such as `lens[risk]/skeptic`.
-	 * @throws when the expansion is not a path with one key per enclosing group.
-	 */
+	/** @throws when the expansion is not a path with one key per enclosing group. */
 	instanceName(instance: NonNullable<ArtifactRef["producer"]>): string;
 	/**
 	 * The node and keys a name selects: one instance, or with keys left off the later groups, every instance under it.
-	 * Not a strict inverse of `instanceName`. `undefined` when a key is malformed or misplaced. It does not check that
-	 * the node exists, so a caller validates the node.
+	 * `undefined` when a key is malformed or misplaced. It does not check the node exists.
 	 */
 	parseSelector(text: string): { node: string; keys: string[] } | undefined;
 	/** The id of the innermost composition holding `id`: its nearest enclosing scope's, else the root's. */
@@ -209,7 +194,6 @@ export function upstreamIn(
 
 const NODE_PATH = /^\/nodes\/(\d+)(?:\/|$)/;
 
-/** The id of the node `path` points into, when `ir`, valid IR or not, has a string id there. */
 function nodeAt(ir: unknown, path: string): string | undefined {
 	const index = NODE_PATH.exec(path)?.[1];
 	if (index === undefined) return undefined;
@@ -224,7 +208,6 @@ function nodeAt(ir: unknown, path: string): string | undefined {
 		: undefined;
 }
 
-/** An error at `path` in `ir`, naming the node the path points into. */
 export function irError(
 	ir: unknown,
 	code: string,
@@ -296,7 +279,6 @@ function checkerOf(ir: Ir) {
 	};
 }
 
-/** Whether `id` is a phase of a fold, `<fold>/first` or `<fold>/step`, under which the fold's body nodes may sit. */
 function isFoldPhase(id: string, nodes: ReadonlyMap<string, IrNode>) {
 	const fold = parentOf(id);
 	const phase = id.slice((fold?.length ?? -1) + 1);
@@ -351,7 +333,7 @@ function checkLiterals(n: IrNode, path: string, { feed, report }: Graph) {
 	}
 }
 
-/** Returns the dependency the edge adds between nodes at one level, if any. */
+// Returns the dependency the edge adds between nodes at one level, if any.
 function checkEdge(e: IrEdge, path: string, graph: Graph): [string, string][] {
 	for (const id of [e.from.node, e.to.node]) {
 		if (!graph.nodes.has(id))
@@ -404,7 +386,7 @@ function checkEdgePorts(
 	feed(to.id, e.to.port);
 }
 
-/** Fan-in is explicit: a group's results leave it only through collect edges, and collect edges only carry them. */
+// Fan-in is explicit: a group's results leave it only through collect edges, and collect edges only carry them.
 function checkFanIn(
 	e: IrEdge,
 	from: IrNode,
@@ -431,7 +413,7 @@ function checkFanIn(
 	}
 }
 
-/** Rejects an edge that leaves a group body. Returns the dependency the edge adds, if any. */
+// Returns the dependency the edge adds, if any.
 function checkBoundary(
 	from: IrNode,
 	to: IrNode,
@@ -502,10 +484,7 @@ function checkGroup(g: GroupNode, path: string, graph: Graph) {
 	checkCardinality(g, path, graph.report);
 }
 
-/**
- * Checks that members, `cond` and `test` sit in the group's own body. Returns the member whose outputs the group
- * mirrors, when there is one.
- */
+// Returns the member whose outputs the group mirrors, when there is one.
 function checkBody(g: GroupNode, path: string, graph: Graph) {
 	const members = Object.values(g.members).map((id) =>
 		bodyNode(g, id, "member", path, graph),
@@ -528,10 +507,7 @@ function checkBody(g: GroupNode, path: string, graph: Graph) {
 	return member;
 }
 
-/**
- * Checks the two phases of fold `g`: its `first` nodes, made from the first item, and the rest of its body, made from
- * each later item and the accumulator. Returns `step`, whose outputs the fold mirrors.
- */
+// Returns `step`, whose outputs the fold mirrors.
 function checkFold(g: FoldNode, path: string, graph: Graph) {
 	const once = g.first.map((id) => bodyNode(g, id, "first", path, graph));
 	const first = graph.nodes.get(g.members.first);
@@ -567,7 +543,7 @@ function checkFold(g: FoldNode, path: string, graph: Graph) {
 	return step;
 }
 
-/** Checks that the `first` phase of fold `g` reads only the item and the index, as no accumulator exists yet. */
+// No accumulator exists yet.
 function checkFirstReads(
 	g: FoldNode,
 	inFirst: (id: string) => boolean,
@@ -589,11 +565,6 @@ function checkFirstReads(
 		);
 }
 
-/**
- * Checks the test of `g`:
- * - at `start`, a Bool state port of `g`, or a Bool port of a body node that does not read `member`;
- * - at `end`, a Bool port of a body node.
- */
 function checkTest(
 	g: LoopNode,
 	member: IrNode | undefined,
@@ -617,7 +588,6 @@ function checkTest(
 	}
 }
 
-/** Checks that `port` is a Bool state port of `g`. */
 function statePort(g: LoopNode, port: string, path: string, graph: Graph) {
 	const schema =
 		g.inner && Object.hasOwn(g.inner, port) ? g.inner[port] : undefined;
@@ -631,7 +601,6 @@ function statePort(g: LoopNode, port: string, path: string, graph: Graph) {
 	else checkBool(g, `${g.id}.${port}`, schema, "test", path, graph);
 }
 
-/** Checks that `ref`, the `role` of `g`, is a Bool port of a node in its body. Returns that node. */
 function boolPort(
 	g: GroupNode,
 	ref: PortRef,
@@ -657,7 +626,6 @@ function boolPort(
 	return n;
 }
 
-/** Checks that `schema`, of port `name`, the `role` of `g`, has type boolean. */
 function checkBool(
 	g: GroupNode,
 	name: string,
@@ -675,7 +643,7 @@ function checkBool(
 		);
 }
 
-/** A test read before the step reads only the loop state: neither it nor a body node it reads depends on the member. */
+// A test read before the step reads only the loop state: neither it nor a body node it reads depends on the member.
 function checkStartTest(
 	g: LoopNode,
 	test: IrNode,
@@ -717,7 +685,6 @@ function bodyNode(
 	return n;
 }
 
-/** The ports `g` must declare, given `state`, the out ports of the member it mirrors. */
 function wantedPorts(g: GroupNode, state: string[]) {
 	if (g.kind === "loop")
 		return { in: state, inner: [...state, ...LOOP_STATE], out: state };
@@ -727,7 +694,7 @@ function wantedPorts(g: GroupNode, state: string[]) {
 	return { in: items, inner: ["item"], out: collects(g) ? ["results"] : state };
 }
 
-/** `state` is the out ports of the member a group mirrors. */
+// `state` is the out ports of the member a group mirrors.
 function checkGroupPorts(
 	g: GroupNode,
 	state: string[],
@@ -754,8 +721,8 @@ function checkGroupPorts(
 	expect("out", names(g.out), wanted.out);
 }
 
-// Only a parMap over literal items, or a group over an empty literal list, has an exact size. Every other group may
-// stop early or depends on a result, so it declares an upper bound, equal to the item count when known.
+// Only a parMap over literal items, or a group over an empty literal list, has an exact size; any other group may stop
+// early or depends on a result, so it declares an upper bound.
 const literalSize = (kind: string, count: number): Cardinality =>
 	kind === "parMap" || count === 0 ? { exact: count } : { upTo: count };
 
@@ -773,7 +740,7 @@ function checkCardinality(g: GroupNode, path: string, report: Report) {
 	);
 }
 
-/** One cycle as a closed path of node ids (first id repeated last), or undefined. */
+// One cycle as a closed path of node ids (first id repeated last), or undefined.
 function findCycle(edges: [string, string][]): string[] | undefined {
 	const next = new Map<string, string[]>();
 	for (const [a, b] of edges) next.set(a, [...(next.get(a) ?? []), b]);

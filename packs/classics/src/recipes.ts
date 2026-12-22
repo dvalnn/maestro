@@ -53,7 +53,6 @@ type Pardon = ValueOf<typeof Excused>;
 
 const REQUEST = "Add a greet function";
 
-/** A fresh build with the spec and brief a review reads. */
 function built() {
 	const spec = code(toMarkdown, {
 		in: { text: REQUEST },
@@ -74,7 +73,6 @@ const STRONG_TASK =
 
 const LENS = "correctness";
 
-/** Fix ladder: fix rounds on the builder seat, then, only while the last round is fixable, a gated, reviewed fix on a stronger seat. */
 export const fixLadder = composition(
 	"fix_ladder",
 	{
@@ -162,7 +160,6 @@ export const fixLadder = composition(
 	},
 );
 
-/** The findings `upheld`, their `round`, those held for the `owner` and the declines `excused`, unchanged. */
 export function carried(held: {
 	upheld: Held[];
 	round: number;
@@ -173,10 +170,8 @@ export function carried(held: {
 }
 
 /**
- * The lane the ladder ends in, from the `cheap` rounds' last tally, the `strong` builder and the strong panel's tally
- * `again`: the cheap tally's when the strong builder skipped, else the strong tally's. Rejects with the reason of a
- * rejected tally.
- * @throws when the strong builder failed, or the tally it ends in failed or skipped, so the node settles `failed`.
+ * The cheap tally's lane when the strong builder skipped, else the strong tally's; rejects with a rejected tally's reason.
+ * Throws when the strong builder failed, or the tally it ends in failed or skipped.
  */
 export function lastRan({
 	rungs: [cheap, strong, again],
@@ -190,7 +185,6 @@ export function lastRan({
 	throw new Error(last?.reason ?? "the fix ladder's last tally did not run");
 }
 
-/** Lens fusion: the same lens on two harness families, a skeptic over each, one tally over both. */
 export const lensFusion = composition(
 	"lens_fusion",
 	{
@@ -245,9 +239,7 @@ export const lensFusion = composition(
 
 const VOTERS = ["a", "b", "c"];
 
-/**
- * One ruling per finding of the lens, held when most of the voters hold it (each counts once), with the holders' whys joined.
- */
+/** Held when most voters hold it, each counting once, with the holders' whys joined. */
 export function majority({
 	findings,
 	votes,
@@ -271,7 +263,6 @@ export function majority({
 	};
 }
 
-/** Ruling vote: three skeptics rule on one lens's findings, and a finding stands when most of them hold it. */
 export const rulingVote = composition(
 	"ruling_vote",
 	{
@@ -333,7 +324,6 @@ export const rulingVote = composition(
 
 const AREAS = ["src", "docs"];
 
-/** Audit sweep: a lens per area over the base, with no change under review. */
 export const auditSweep = composition(
 	"audit_sweep",
 	{
@@ -368,7 +358,6 @@ export const auditSweep = composition(
 const PLAN_LENS =
 	"Rule on the plan in spec.md alone: whether it would build what the request asks, and what it leaves out. The change is the unbuilt base.";
 
-/** Plan review: a planner writes the plan, and the panel rules on it over a sealed base. */
 export const planReview = composition(
 	"plan_review",
 	{

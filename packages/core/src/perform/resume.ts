@@ -9,10 +9,8 @@ import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord, sha256Hex } from "../shared";
 import type { InstanceRecord } from "./record";
 
-/** What a resume may reuse of a recorded `ok` instance. */
 export type Kept = { key: string; outputs: Outputs };
 
-/** The `ok` instances in `instances` that carry a key, by `instanceKey`. */
 export function keptOf(
 	instances: readonly InstanceRecord[],
 ): Map<string, Kept> {
@@ -23,13 +21,9 @@ export function keptOf(
 	return kept;
 }
 
-/** A node that is not a group: it executes, or settles, as one instance. */
 export type Leaf = Exclude<IrNode, GroupNode>;
 
-/**
- * The resume key of a leaf instance (architecture 7): a SHA-256 over its node as the IR holds it and its input
- * values, with each input artifact standing for its content hash and object keys in order.
- */
+/** Each input artifact stands for its content hash, and object keys are in order (architecture 7). */
 export function resumeKey(node: Leaf, inputs: Inputs): string {
 	const hashes = new Map<unknown, unknown>();
 	for (const [port, schema] of Object.entries(node.in ?? {}))

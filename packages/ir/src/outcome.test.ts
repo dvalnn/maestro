@@ -69,7 +69,6 @@ test("settledSchema accepts exactly the named skip causes and only on skipped va
 
 const fixturesDir = `${import.meta.dir}/../fixtures`;
 
-/** Map `results` ports and the inputs `collect` edges feed: each holds a list of Settled. */
 function settledLists(ir: Ir): JsonSchema[] {
 	const results = ir.nodes.flatMap((n) =>
 		collects(n) && n.out?.results ? [n.out.results] : [],

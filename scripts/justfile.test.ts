@@ -27,12 +27,10 @@ for arg in "$@"; do
 done
 `;
 
-/** Runs `just test ...args` against the repository's `justfile` with a stub `bun` recording its arguments. */
 function runJustTest(...args: string[]) {
 	return runJustTestWith({}, ...args);
 }
 
-/** Like `runJustTest`, with `env` added, another `justfile` and a stub `nproc` printing `nproc` when given. */
 function runJustTestWith(
 	{
 		env = {},
@@ -155,10 +153,7 @@ test("just test runs the default targets without a pattern flag when given no ar
 const parallelFlag = (args: string[]) =>
 	args.find((arg) => arg.startsWith("--parallel"));
 
-/**
- * Runs `just test` with a stub `nproc` on a copy of the justfile that reads `load` in place of /proc/loadavg,
- * or a missing file when `load` is undefined; `runnable` is the fourth field's runnable count.
- */
+// `load` stands in for /proc/loadavg, a missing file when undefined; `runnable` is its fourth field.
 function runWithLoad(nproc: number, load?: string, runnable = 1) {
 	const dir = mkdtempSync(join(tmpdir(), "justfile-load-"));
 	dirs.push(dir);

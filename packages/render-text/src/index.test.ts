@@ -3,7 +3,6 @@ import type { Plan } from "@maestro/ir";
 import { parseIr } from "@maestro/ir";
 import { columns, listing, render, summary } from "./index";
 
-/** A plan golden of ir, by name. */
 const plan = async (name: string): Promise<Plan> =>
 	structuredClone((await import(`@maestro/ir/plans/${name}`)).default);
 

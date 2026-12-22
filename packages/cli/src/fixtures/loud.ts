@@ -1,4 +1,3 @@
-// A bare composition file whose code node prints.
 import { code, composition, Text } from "@maestro/sdk";
 
 export function shout(inputs: { text: string }): { text: string } {

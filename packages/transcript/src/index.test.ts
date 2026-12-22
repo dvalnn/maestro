@@ -37,7 +37,6 @@ afterEach(() => {
 		setEnv(name, caller[name]);
 });
 
-// Seam: the committed file a transcript is compared with, and the colored copy left for a picture.
 describe("transcript", () => {
 	test("writes a section without color under its name and its terminal's edge, then holds the code to it", async () => {
 		const dir = await scratch();
@@ -61,7 +60,6 @@ describe("transcript", () => {
 	});
 });
 
-// Seam: the SVG a colored transcript is drawn as.
 describe("picture", () => {
 	test("draws each cell in its color at its column, wraps a line at the terminal's width, and leaves a panel blank where it lacks the section", () => {
 		const styled = `${DIM}${RED}g${RESET}h${REVERSE}i${RESET}${GREY}j`;
@@ -113,7 +111,6 @@ describe("picture", () => {
 	});
 });
 
-// Seam: which sections a base and this tree draw side by side.
 describe("differing", () => {
 	test("names a section that changed in width or lines, or that only one side holds", () => {
 		const s = (name: string, columns: number, line = "a") => ({
@@ -128,7 +125,6 @@ describe("differing", () => {
 });
 
 describe("until", () => {
-	/** The gaps between the end of one check and the start of the next, and how long each check took. */
 	async function observe(took: number) {
 		const starts: number[] = [];
 		const ends: number[] = [];

@@ -95,7 +95,7 @@ export {
 	validator,
 	violations,
 } from "./validator";
-/** The published IR JSON Schema (draft 2020-12). Also at packages/ir/ir.schema.json. */
+// The published IR JSON Schema (draft 2020-12). Also at packages/ir/ir.schema.json.
 export { irSchema };
 
 const validateShape = validator().compile(irSchema);
@@ -105,10 +105,8 @@ const { major: MAJOR, minor: MINOR } = versionParts(IR_VERSION) as {
 	minor: number;
 };
 
-/**
- * Each token metric's weight, as its price relative to fresh input, from the providers' prices.
- * A `tokens_*` metric not named here counts 0, so a new kind needs a weight on purpose.
- */
+// Each token metric's weight, as its price relative to fresh input, from the providers' prices.
+// A `tokens_*` metric not named here counts 0, so a new kind needs a weight on purpose.
 const TOKEN_WEIGHTS: ReadonlyMap<string, number> = new Map([
 	["tokens_in", 1],
 	["tokens_out", 5],
@@ -118,7 +116,6 @@ const TOKEN_WEIGHTS: ReadonlyMap<string, number> = new Map([
 	["tokens_reasoning", 0],
 ]);
 
-/** The token metrics of `metrics` weighed by relative spend, summed, then rounded to the nearest whole token. */
 export const tokensOf = (metrics: Readonly<Record<string, number>>) =>
 	Math.round(
 		Object.entries(metrics).reduce(
@@ -130,7 +127,6 @@ export const tokensOf = (metrics: Readonly<Record<string, number>>) =>
 const THOUSAND = 1_000;
 const MILLION = 1_000_000;
 
-/** `n` as `1.2M` from a million, `15.5k` from a thousand, else as it is. */
 export function compact(n: number): string {
 	if (n < THOUSAND) return String(n);
 	const thousands = (n / THOUSAND).toFixed(1);
@@ -139,7 +135,7 @@ export function compact(n: number): string {
 		: `${(n / MILLION).toFixed(1)}M`;
 }
 
-/** Checked before the shape, so IR of another major gets this error and not a pile of schema errors. */
+// Checked before the shape, so IR of another major gets this error and not a pile of schema errors.
 function checkVersion(value: unknown): Diagnostic | undefined {
 	const v = (value as { irVersion?: unknown } | null)?.irVersion;
 	const parts = typeof v === "string" ? versionParts(v) : undefined;
@@ -190,7 +186,7 @@ export function parseIr(value: unknown): ParseResult {
 
 const quote = (v: unknown) => JSON.stringify(v);
 
-/** Plain-words rewrites of Ajv messages, keyed by Ajv keyword. Other keywords keep Ajv's message. */
+// Plain-words rewrites of Ajv messages, keyed by Ajv keyword. Other keywords keep Ajv's message.
 const SHAPE_MESSAGES: Record<string, (p: ErrorObject["params"]) => string> = {
 	enum: (p) => `must be one of ${p.allowedValues.map(quote).join(", ")}`,
 	const: (p) => `must be ${quote(p.allowedValue)}`,
@@ -213,7 +209,6 @@ type Hint = (p: ErrorObject["params"], path: string) => string;
 const removeExtra: Hint = (p, path) =>
 	`Remove '${p.additionalProperty ?? p.unevaluatedProperty}' from ${path}, or correct its spelling`;
 
-/** The next step for an Ajv keyword. Other keywords get `schemaHint`. */
 const SHAPE_HINTS: Record<string, Hint> = {
 	enum: (p, path) =>
 		`Set ${path} to one of ${p.allowedValues.map(quote).join(", ")}`,
@@ -236,10 +231,8 @@ function shapeDiagnostics(value: unknown): Diagnostic[] {
 	const isExtra = (e: (typeof errors)[number]) =>
 		e.keyword === "unevaluatedProperties" ||
 		e.keyword === "additionalProperties";
-	// A failed branch drops the properties it evaluated, so an extra-property error is dropped when
-	// another error sits on its own path. An unevaluatedProperties error is also dropped when any
-	// error, an extra-property one included, sits beneath its path. The extra property shows on
-	// the next parse.
+	// A failed branch drops the properties it evaluated, so an extra-property error is dropped when another error sits on
+	// its path, and an unevaluatedProperties error when any error sits beneath it. It shows on the next parse.
 	const paths = errors.map((e) => e.instancePath);
 	const otherPaths = errors
 		.filter((e) => !isExtra(e))

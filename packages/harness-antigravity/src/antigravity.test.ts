@@ -15,7 +15,6 @@ import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { antigravityHarness, declared } from "./index";
 
 const FIXTURES = join(import.meta.dir, "../fixtures/1.5.20");
-/** The conversation id the recorded runs carry, scrubbed. */
 const CONVERSATION = "0f3a9c2e-5b71-4d8e-9a10-6c2b7e4d1f05";
 const TOKEN = join("antigravity-cli", "antigravity-oauth-token");
 const dirs: string[] = [];
@@ -41,7 +40,6 @@ const request = (
 	...over,
 });
 
-/** A user `.gemini` dir holding a token file of `token`. */
 function geminiWith(token = '{"access_token":"ya29.stand-in-access"}') {
 	const dir = join(tmp("home"), ".gemini");
 	mkdirSync(join(dir, "antigravity-cli"), { recursive: true });
@@ -49,10 +47,6 @@ function geminiWith(token = '{"access_token":"ya29.stand-in-access"}') {
 	return dir;
 }
 
-/**
- * A stand-in `agy`: records its argv, stdin, env, owned home and agent file to the outbox, runs `script`, then replays
- * `lines` on stdout.
- */
 function standIn(lines: string[], script = "", geminiDir = geminiWith()) {
 	const home = tmp("bin");
 	const bin = join(home, "agy");
@@ -377,7 +371,6 @@ describe("stand-in agy", () => {
 		});
 	});
 
-	// Seam: the adapter's streamed usage and final metrics for a recorded agy run.
 	test("a tool run reports each tool as it starts under agy's name, its result size and error when done, paired by conversation and step, and its responses' usage adds up to agy's own total", async () => {
 		const run = antigravityHarness(standIn(fixture("tool"))).run(request("x"));
 		const seen = await drain(run.events);

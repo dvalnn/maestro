@@ -13,13 +13,12 @@ import {
 	USAGE_EXIT,
 } from "./run-lines";
 
-/** Where an agent's sandbox sees the staged checks, and so its `check` command on PATH. */
+// Where an agent's sandbox sees the staged checks, and so its `check` command on PATH.
 const ROOT = "/maestro/checks";
 const SCRIPT_MODE = 0o755;
-/** Seconds a line gets after `timeout(1)` asks it to stop, before it is killed. */
+// Seconds a line gets after `timeout(1)` asks it to stop, before it is killed.
 const KILL_GRACE_S = 2;
 
-/** What an agent that can run checks needs beyond its profile. */
 export type AgentChecks = {
 	readOnly: Bind[];
 	writable: Bind[];
@@ -27,13 +26,9 @@ export type AgentChecks = {
 	env: Record<string, string>;
 };
 
-/** The variable the `check` command hands a run's output directory to the script in, which then names it to the lines. */
+// The variable the `check` command hands a run's output directory to the script in, which then names it to the lines.
 const RUN_OUTPUT = "MAESTRO_RUN_OUTPUT";
 
-/**
- * The script of one check: its env, the lane's `base` and the run's output directory, then each line echoed and run,
- * the first that does not exit 0 ending it.
- */
 function body(name: string, spec: CheckSpec, base: string): string {
 	const env = Object.entries(checkEnv(spec, base)).map(
 		([k, v]) => `export ${k}=${quote(v)}`,
@@ -46,7 +41,6 @@ function body(name: string, spec: CheckSpec, base: string): string {
 	return [...env, ...lines, ""].join("\n");
 }
 
-/** The `check` command: runs the named check under its timeout if it has one, prints its output's tail and its verdict. */
 function command(checks: [string, CheckSpec][]): string {
 	const cases = checks.map(([name, spec], i) => {
 		const run = `sh ${ROOT}/${i}.sh`;
@@ -82,10 +76,8 @@ printf "check '%s': %s\\n" "$1" "$verdict"
 const NONE: AgentChecks = { readOnly: [], writable: [], env: {} };
 
 /**
- * Writes the `check` command and the scripts of `checks` under `dir/checks`, and the binds and environment an agent that
- * runs them needs. Its PATH is the `check` command's directory, then `path`. The scripts hold the checks' env values, so
- * `dir` is never an artifact. The command runs a check as the host's own check node would, with its timeout, if any, and
- * its exit classification, but in the agent's sandbox: the binds of every check apply to all of it.
+ * The scripts hold the checks' env values, so `dir` is never an artifact. A check runs as the host's own check node
+ * would, but in the agent's sandbox, so the binds of every check apply to all of them.
  */
 export function stageChecks(
 	dir: string,

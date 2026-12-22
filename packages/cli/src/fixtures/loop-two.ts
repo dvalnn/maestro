@@ -8,7 +8,6 @@ const task = (label: string, text?: unknown) =>
 		out: { text: Text() },
 	});
 
-/** A loop whose step is `draft`, a `fan` of no items and `check`, that goes on while `check` is rejected, then `after`. */
 export const loopTwo = composition("loop_two", { examples: [{}] }, () => {
 	const result = loop.while((s) => not(s.ok), {
 		init: task("seed"),

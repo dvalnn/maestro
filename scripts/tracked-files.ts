@@ -1,7 +1,6 @@
 import { statSync } from "node:fs";
 import { resolve } from "node:path";
 
-/** Whether `path` exists; only a missing path is false, any other access error throws. */
 function exists(path: string): boolean {
 	try {
 		statSync(path);
@@ -12,7 +11,7 @@ function exists(path: string): boolean {
 	}
 }
 
-/** The git-tracked files under `root` matching `pathspecs`, by repo-relative path; a file deleted from the working tree is left out. */
+/** A file deleted from the working tree is left out. */
 export function trackedFiles(root: string, ...pathspecs: string[]): string[] {
 	const result = Bun.spawnSync(["git", "ls-files", "-z", "--", ...pathspecs], {
 		cwd: root,

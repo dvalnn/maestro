@@ -81,14 +81,11 @@ import { tsWorker } from "./ts-worker";
 
 type PerformBase = {
 	hosts: readonly Host[];
-	/** The composed config the concert was composed under, from which each host gets its own namespaces. */
 	config: Composed;
-	/** The directories each host's setup names. */
 	roots: Roots;
 	loadCode: LoadCode;
-	/** The file of the record store the concert is written to. */
 	recordPath: string;
-	/** What a new concert's row keeps beside its IR. A resumed concert keeps its own. */
+	/** A resumed concert keeps its own. */
 	origin?: ConcertOrigin;
 	/** The directory of the workspace a new concert is performed in, which its config snapshot records (ADR 0019). */
 	workspaceDir?: string;
@@ -96,28 +93,17 @@ type PerformBase = {
 	dir: string;
 	/** The most node instances executing at once in this concert (D-26). A positive integer. */
 	concurrency: number;
-	/** Files from outside the concert, copied into its artifact area before any node starts. */
 	stage?: readonly Staged[];
-	/**
-	 * The ceiling: past its wall clock from the concert's start, or once the concert's token sum passes its tokens as an
-	 * instance settles, the concert is cancelled and settles `failed` naming the limit. None by default.
-	 */
 	limits?: ConcertLimits;
-	/** How often a held approval reads the record for its ruling, in milliseconds. `APPROVAL_POLL_MS` by default. */
 	approvalPollMs?: number;
 };
 
-/** How often a held approval reads the record for its ruling by default, in milliseconds. */
 const APPROVAL_POLL_MS = 1000;
 
 /**
- * `ir` passed `parseIr`, and each code reference in it carries its code's current `codeHash` (ADR 0008). The concert is
- * one of:
- * - a new one, without `resume`;
- * - a new one with `encore`, an encore of the concert it names, whose hosts get that id in `HostContext.encore`;
- * - the one `resume` names, which failed or was rejected: it keeps its id, takes `ir` in place of its stored IR, and
- *   reuses each `ok` instance whose resume key still matches (architecture 7). It stays the encore its row records,
- *   whatever `encore` says.
+ * `ir` passed `parseIr`, and each code reference carries its current `codeHash` (ADR 0008). With `resume`, `ir` replaces
+ * the stored IR and only an `ok` instance whose resume key still matches is reused (architecture 7); `encore` is then
+ * ignored.
  */
 export type PerformOptions = PerformBase & {
 	ir: Ir;
@@ -125,32 +111,27 @@ export type PerformOptions = PerformBase & {
 	encore?: string;
 };
 
-/** A concert being performed. */
 export type Concert = {
 	id: string;
-	/** Settles with the result once every node instance has settled. */
 	done: Promise<ConcertResult>;
 	/**
-	 * Cancels running instances through their kind's hook, latest started first, and settles them `failed`. No other
-	 * instance starts or gets a record. The concert settles `failed`, its result with no node (architecture 7).
+	 * No other instance starts or gets a record. The concert settles `failed`, its result with no node (architecture 7).
 	 */
 	cancel(): Promise<void>;
 };
 
-/** `PerformOptions` once the record store is open for writing, with each host's facts as one attempt obtains them. */
 type Opened = Omit<PerformOptions, "recordPath"> & {
 	record: RecordWriter;
 	kinds: Kit["kinds"];
 	env: () => Promise<Record<string, Facts>>;
 };
 
-/** What a concert takes from its record as it starts: the instances a resume may reuse, and the concert it encores. */
 type Entered = { kept: Map<string, Kept>; encore?: string };
 
-/** What an abandoned call settles with, which its halt then replaces. */
+// Never recorded: the call is abandoned only on a halt, and `executeIn` settles it with that halt.
 const ABANDONED: HostNodeResult = { outcome: "failed", reason: "abandoned" };
 
-/** The IR minor from which a skipped `Settled` names its cause (ADR 0023). */
+// The IR minor from which a skipped `Settled` names its cause (ADR 0023).
 const CAUSES_MINOR = 5;
 
 const CANCELLED: Halt = {
@@ -158,18 +139,12 @@ const CANCELLED: Halt = {
 	reason: "the concert was cancelled",
 };
 
-/**
- * Why the instances of a frame stop: each instance not yet settled settles with this. A `failed` halt outranks a
- * `skipped` one, which a sibling that ended the group gives.
- */
+// A `failed` halt outranks a `skipped` one, which a sibling that ended the group gives.
 type Halt =
 	| { outcome: "failed"; reason: string }
 	| { outcome: "skipped"; reason: string; skip: "cancelled" };
 
-/**
- * One instantiation of a body: the top level, or one item or iteration of a group, with that group's inner port
- * values. `keys` is the expansion path, one key per enclosing group.
- */
+// `keys` is the expansion path, one key per enclosing group.
 type Frame = {
 	readonly keys: readonly string[];
 	readonly parent?: Frame;
@@ -181,26 +156,22 @@ type Frame = {
 	halt?: Halt;
 };
 
-/**
- * How an instance ended, and the next step of the result rule from it (architecture 7). `reused` is an `ok` instance a
- * resume kept, which has no new record. A skipped one names its `skip` cause (ADR 0023).
- */
+// `cause` is the next state the result rule follows (architecture 7), while `skip` is the cause the record keeps (ADR
+// 0023). `reused` is an `ok` instance a resume kept, which has no new record.
 type Ending = (
 	| Executed
 	| (Extract<Settling, { outcome: "skipped" }> & { skip: SkipCause })
 ) & { cause?: State; reused?: true };
 
-/** A settled instance. `order` counts settlements within the concert. */
+// `order` counts settlements within the concert.
 type State = NodeInstance & Ending & { order: number };
 
 type Running = { frame: Frame; cancel(): Promise<void>; halted?: Halt };
 
 type Slots = { acquire(): Promise<void>; release(): void };
 
-/**
- * `started` holds the instance keys `record.start` took. `inflight` holds each node settling, until it has. `kept`
- * holds the instances a resume may reuse, by instance key.
- */
+// `started` holds the instance keys `record.start` took, `inflight` each node settling until it has, `kept` the
+// instances a resume may reuse.
 type Live = {
 	id: string;
 	index: GraphIndex;
@@ -220,14 +191,11 @@ type Live = {
 };
 
 /**
- * Starts performing a concert, a new one or the one `options.resume` names. Code nodes execute in process through
- * `loadCode`, host nodes through their host, and every instance and event goes to the record at `recordPath`, which
- * stays open until the concert settles. Every refusal rejects:
- * @throws RangeError when `concurrency` is not a positive integer, `limits.timeout` is not a whole number of
- * milliseconds from 1 to `MAX_TIMEOUT`, or `limits.tokens` is not a positive integer.
- * @throws Error when two hosts register one node kind, or the concert to resume or encore is unknown.
- * @throws Unresumable when the concert to resume is running, or settled `ok`.
- * @throws Unencorable when the concert to encore is running, or was performed from the same IR, config and host facts.
+ * Every refusal rejects.
+ * @throws RangeError for a bad `concurrency` or `limits`.
+ * @throws Error for a duplicate kind or unknown concert.
+ * @throws Unresumable when it is running or `ok`.
+ * @throws Unencorable when its chain is running or nothing changed.
  */
 export async function perform(options: PerformOptions): Promise<Concert> {
 	const { concurrency, recordPath } = options;
@@ -242,8 +210,8 @@ export async function perform(options: PerformOptions): Promise<Concert> {
 		environments(options.hosts, (host) =>
 			hostSetup(host, options.config, options.roots),
 		);
-	// A new concert is recorded with its facts. A host that cannot give them fails it once it is recorded, so the
-	// fingerprint goes without them. A resume restarts at once, so its timeout covers the hosts, and records them then.
+	// A new concert is recorded with its facts; a host that cannot give them fails it once recorded, so the fingerprint
+	// goes without them. A resume restarts at once, so its timeout covers the hosts.
 	const started = options.resume === undefined ? obtain() : undefined;
 	const facts = await started?.catch(() => undefined);
 	const record = openWriter(recordPath);
@@ -273,11 +241,6 @@ export async function perform(options: PerformOptions): Promise<Concert> {
 
 const isCount = (n: number) => Number.isInteger(n) && n >= 1;
 
-/**
- * Refuses limits no timer or count holds.
- * @throws RangeError when `timeout` is not a whole number of milliseconds from 1 to `MAX_TIMEOUT`, or `tokens` is not
- * a positive integer.
- */
 function checkLimits({ timeout, tokens }: ConcertLimits): void {
 	if (timeout !== undefined && !(isCount(timeout) && timeout <= MAX_TIMEOUT))
 		throw new RangeError(
@@ -289,14 +252,12 @@ function checkLimits({ timeout, tokens }: ConcertLimits): void {
 		);
 }
 
-/** A digest of what a new concert is performed from: its IR, its config's values and each host's facts. */
 const fingerprintOf = (
 	ir: Ir,
 	config: Composed,
 	facts: Record<string, Facts>,
 ) => sha256Hex(canonicalJson({ ir, config: config.values, facts }));
 
-/** The snapshot of `config` the record keeps, performed in `workspaceDir`. */
 const snapshotOf = (
 	{ layers }: Composed,
 	workspaceDir: string | undefined,
@@ -305,7 +266,6 @@ const snapshotOf = (
 	layers: layers.flatMap(({ parsed }) => (parsed ? [parsed] : [])),
 });
 
-/** Records the concert as running, and finds what a resume may reuse of it and the concert it encores. */
 function enter(
 	id: string,
 	opened: Opened,
@@ -330,10 +290,7 @@ function enter(
 	return { kept: new Map(), encore };
 }
 
-/**
- * Performs the concert and records its result. A throw halts the running instances `failed` and waits for every node
- * to settle, so the concert settles `failed` with no node and none stays running.
- */
+// A throw halts the running instances `failed` and waits for every node to settle, so none stays running.
 async function conduct(
 	id: string,
 	ir: Ir,
@@ -373,10 +330,7 @@ async function conduct(
 	return result;
 }
 
-/**
- * Has each host drop what it can make again for the settling concert `concert`. Never the concert an encore continues,
- * which a resume may be running. A host that fails keeps what it holds, and the concert settles as it would have.
- */
+// Never the concert an encore continues, which a resume may be running. A host that fails keeps what it holds.
 async function dropWork(options: Opened, concert: string) {
 	for (const host of options.hosts)
 		try {
@@ -389,10 +343,8 @@ async function dropWork(options: Opened, concert: string) {
 		}
 }
 
-/**
- * Keeps in the record the disk each of `concerts` holds: the concert settling, and the concert it encores, whose
- * sessions it continued. One a host cannot measure, or that is gone, keeps none, so `prune` measures it instead.
- */
+// The concert it encores is measured again, as this one continued its sessions. One a host cannot measure, or that is
+// gone, keeps none, so `prune` measures it instead.
 async function keepDiskUse(
 	options: Opened,
 	concerts: readonly (string | undefined)[],
@@ -468,10 +420,8 @@ async function performed(
 		: resultOf(returned);
 }
 
-/** Whether IR of `irVersion`, a version `parseIr` reads, is 1.5 or later. */
 const namesCauses = (irVersion: string) => readsFrom(irVersion, CAUSES_MINOR);
 
-/** The facts of this attempt's hosts, which a resume keeps in the record as it obtains them. */
 async function recordedFacts(
 	id: string,
 	{ env, record, resume }: Opened,
@@ -481,7 +431,6 @@ async function recordedFacts(
 	return facts;
 }
 
-/** Tells each host that concert `id` resumes, one at a time, before any instance starts. */
 async function resumeHosts(
 	id: string,
 	hosts: readonly Host[],
@@ -515,10 +464,7 @@ function slots(size: number): Slots {
 	};
 }
 
-/**
- * The result rule (architecture 7): `returned` when `ok`, else the end of its chain of causes, where one skipped by its
- * own guard counts as rejected.
- */
+// The result rule (architecture 7).
 function resultOf(returned: State): ConcertResult {
 	let state = returned;
 	while (state.outcome !== "ok" && state.cause) state = state.cause;
@@ -536,7 +482,6 @@ function resultOf(returned: State): ConcertResult {
 	return { ...instance, outcome, reason: state.reason };
 }
 
-/** Settles every node of `nodes` in `frame`, each once its upstreams have. */
 function startFrame(
 	c: Live,
 	nodes: readonly IrNode[],
@@ -577,10 +522,7 @@ async function settleNode(c: Live, node: IrNode, frame: Frame): Promise<State> {
 	return settle(c, instance, ending);
 }
 
-/**
- * Records how `instance` settled, unless it was reused or never started in a halted concert (architecture 7), and halts
- * the concert once a recorded instance with metrics takes its token sum past `limits.tokens`.
- */
+// Unrecorded when reused, or never started in a halted concert (architecture 7).
 function settle(c: Live, instance: NodeInstance, ending: Ending): State {
 	const recorded = c.started.has(instanceKey(instance)) || !c.root.halt;
 	if (recorded && !ending.reused) {
@@ -590,7 +532,6 @@ function settle(c: Live, instance: NodeInstance, ending: Ending): State {
 	return { ...ending, ...instance, order: c.order++ };
 }
 
-/** The timer that halts the concert once `timeout` milliseconds pass, none without one. */
 function wallClock(
 	timeout: number | undefined,
 	running: ReadonlySet<Running>,
@@ -604,7 +545,6 @@ function wallClock(
 	);
 }
 
-/** Halts the concert once its token sum passes `limits.tokens`. */
 function checkTokens(c: Live): void {
 	const { tokens } = c.limits;
 	if (tokens === undefined || c.root.halt) return;
@@ -626,11 +566,9 @@ function start(
 
 const isFanIn = (node: IrNode) => node.kind === "code" && node.fanin === true;
 
-/** An edge from an enclosing group reads one of its inner ports. */
 const isInner = (c: Live, edge: IrEdge) =>
 	c.index.groupsOf(edge.to.node).includes(edge.from.node);
 
-/** The settled states of the nodes with an edge into `node`, by id, leaving out inner ports. */
 async function upstreams(
 	c: Live,
 	node: IrNode,
@@ -648,7 +586,6 @@ async function upstreams(
 	return new Map(states.map((s) => [s.node, s]));
 }
 
-/** The frame on `frame`'s chain that holds `id`'s instance: the one as deep as `id` sits in groups. */
 function frameOf(c: Live, frame: Frame, id: string): Frame {
 	const depth = c.index.groupsOf(id).length;
 	let at = frame;
@@ -662,7 +599,6 @@ function stateIn(frame: Frame, id: string): Promise<State> {
 	return state;
 }
 
-/** The worst halt of `frame` and the frames around it. */
 function haltOf(frame: Frame): Halt | undefined {
 	let worst: Halt | undefined;
 	for (let at: Frame | undefined = frame; at; at = at.parent)
@@ -670,7 +606,6 @@ function haltOf(frame: Frame): Halt | undefined {
 	return worst;
 }
 
-/** `halt` when it outranks `current`, else `current`. */
 const worseOf = (current: Halt | undefined, halt: Halt): Halt =>
 	current && worstOutcome([current.outcome, halt.outcome]) === current.outcome
 		? current
@@ -679,15 +614,11 @@ const worseOf = (current: Halt | undefined, halt: Halt): Halt =>
 const shown = (c: Live, instance: NodeInstance) =>
 	c.index.instanceName(instance);
 
-/** The first of `states` to settle. */
 const firstSettled = (states: readonly (State | undefined)[]) =>
 	states.filter((s) => s !== undefined).sort((a, b) => a.order - b.order)[0];
 
-/**
- * `skipped` when an upstream settled other than `ok` and nothing tolerates it (CORE-04), naming the first such to
- * settle as the cause, or when a guard is not true, naming as the cause an upstream not `ok` whose status port the
- * guard reads.
- */
+// Names the first non-`ok` upstream to settle as the cause (CORE-04), or for a false guard the one whose status port it
+// reads.
 function gate(
 	c: Live,
 	node: IrNode,
@@ -722,10 +653,7 @@ function gate(
 	};
 }
 
-/**
- * Whether `source`'s outcome keeps `node` from starting. A fan-in node takes any outcome over a `data` or `collect`
- * edge (ADR 0006). `rejected` passes where `tolerates` admits it.
- */
+// A fan-in node takes any outcome over a `data` or `collect` edge (ADR 0006).
 function blocks(
 	node: IrNode,
 	edges: readonly IrEdge[],
@@ -737,10 +665,7 @@ function blocks(
 	return !(source.outcome === "rejected" && tolerates(node, from));
 }
 
-/**
- * `skipped` when `node` reads a declared output of an upstream that rejected without outputs, naming the first such
- * upstream as the cause (ADR 0008). A fan-in node takes that upstream `Settled` instead.
- */
+// A rejection may carry no outputs (ADR 0008), so a reader of its declared ports is skipped.
 function unproduced(
 	c: Live,
 	node: IrNode,
@@ -762,13 +687,11 @@ function unproduced(
 	}
 }
 
-/** Whether `state` rejected without outputs, though its node's `out` declares `port`. */
 const lacks = (c: Live, state: State, port: string) =>
 	state.outcome === "rejected" &&
 	state.outputs === undefined &&
 	Object.hasOwn(c.index.nodes.get(state.node)?.out ?? {}, port);
 
-/** The member a `loop` or `fold` state port that `edge` reads carries over from the previous iteration, if any. */
 function carriedBy(c: Live, frame: Frame, edge: IrEdge): State | undefined {
 	const group = c.index.nodes.get(edge.from.node);
 	const port = edge.from.port ?? "";
@@ -790,7 +713,7 @@ function edgeValue(
 		if (at.group === edge.from.node) return at.inner[port];
 }
 
-/** `node`'s input values, a copy so no instance changes another's. A fan-in node gets each `data` input `Settled`. */
+// A copy, so no instance changes another's.
 function gather(
 	c: Live,
 	node: IrNode,
@@ -809,14 +732,12 @@ function gather(
 	return structuredClone(inputs);
 }
 
-/** `inputs` without the ports `node` holds in `literals`: the wired ones, which the record keeps. */
 function wiredInputs(node: IrNode, inputs: Inputs): Inputs {
 	return Object.fromEntries(
 		Object.entries(inputs).filter(([port]) => !(port in (node.literals ?? {}))),
 	);
 }
 
-/** A fan-in input: `value` as `Settled`. */
 function asSettled(
 	c: Live,
 	state: State | undefined,
@@ -826,10 +747,6 @@ function asSettled(
 	return settledOf(c, state, state.outputs !== undefined, value);
 }
 
-/**
- * `state` as `Settled`, with `value` when `ok`, or when `rejected` with `complete` outputs (ADR 0006, ADR 0008), and
- * its cause when skipped under IR that names one (ADR 0023).
- */
 function settledOf<T>(
 	c: Live,
 	state: State,
@@ -884,10 +801,6 @@ async function settleLeaf(
 	return asserted(node, inputs);
 }
 
-/**
- * Holds an approval instance `running` (ADR 0021): it records the request under `key`, then reads the record every
- * `approvalPollMs` until a ruling lands, and settles by it, or with its halt once halted.
- */
 async function hold(
 	c: Live,
 	node: ApprovalNode,
@@ -924,12 +837,8 @@ async function hold(
 	}
 }
 
-/**
- * Executes a code or host instance in its own scratch directory, which goes once its outputs are moved (ADR 0007). A
- * code instance that settles `failed` keeps it, and logs where. A halted instance settles with its halt once its
- * cancel hook has returned and the event loop has turned, keeping the metrics and enrichment its call reported by
- * then. Its call is abandoned, and a later result is ignored.
- */
+// A failed code instance keeps its scratch directory. A halted one settles with its halt once its cancel hook returns
+// and the event loop has turned, so a call the hook settles gives its metrics; a later result is ignored.
 async function execute(
 	c: Live,
 	node: CodeNode | HostNode,
@@ -1005,10 +914,7 @@ async function executeIn(
 		: await finish(c.kit, node, instance, scratch, reported);
 }
 
-/**
- * Halts `frame` and the frames inside it: each running instance there is cancelled through its hook, latest started
- * first, so dependents go before what they depend on, and settles with the worst halt it was given.
- */
+// Latest started first, so dependents go before what they depend on.
 async function halt(
 	running: ReadonlySet<Running>,
 	frame: Frame,
@@ -1019,7 +925,6 @@ async function halt(
 	for (const r of inside) await stop(r, reason);
 }
 
-/** Gives a running instance `reason`, the worst it was given, and cancels it on its first halt. */
 async function stop(r: Running, reason: Halt): Promise<void> {
 	const cancelled = r.halted !== undefined;
 	r.halted = worseOf(r.halted, reason);
@@ -1063,10 +968,7 @@ function groupEnding(
 	return serial(c, node, frame, instance, first);
 }
 
-/**
- * A loop's first state: its inputs, `ok` unless a node whose data feeds it rejected, a tolerated rejection taking the
- * first such to settle.
- */
+// `ok` unless a node whose data feeds it rejected; a tolerated rejection takes the first such to settle.
 function firstState(
 	c: Live,
 	node: LoopNode,
@@ -1099,7 +1001,6 @@ const childFrame = (
 	states: new Map(),
 });
 
-/** A group's items, or why they cannot be expanded. */
 function itemsOf(
 	c: Live,
 	node: Exclude<GroupNode, LoopNode>,
@@ -1124,17 +1025,12 @@ function itemsOf(
 
 type Parallel = ParMapNode | ParFindNode;
 
-/** How a group that takes its result from a member ends over no items. */
 const noItems = (c: Live, node: GroupNode, instance: NodeInstance): Ending => ({
 	outcome: "skipped",
 	reason: `${node.kind} '${shown(c, instance)}' has no items`,
 	skip: "no-items",
 });
 
-/**
- * The item keys of a `parMap` or `parFind` (D-18), each from its key function when it has one, sanitized by
- * `itemKey`, or why they cannot name its members: a throwing key function, or two items keyed alike.
- */
 async function keysOf(
 	c: Live,
 	node: Parallel,
@@ -1166,10 +1062,6 @@ const keyFix = (node: Parallel) =>
 
 type Member = { settled: Settled<unknown>; state: State };
 
-/**
- * A member's `Settled` value, its one result's outputs or a record of them by result name, and the entry whose
- * outcome it takes (ADR 0006).
- */
 async function memberOf(
 	c: Live,
 	node: GroupNode,
@@ -1191,11 +1083,8 @@ async function memberOf(
 	return { settled: settledOf(c, state, complete, value), state };
 }
 
-/**
- * A `parMap` or `parFind`: one body instance per item, all at once. Once a member ends the group, the others are
- * halted as `skipped` (ADR 0006): with `stop`, a parMap's first member to settle non-`ok`; a parFind's first member to
- * settle failed or meeting `cond`.
- */
+// Once a member ends the group, the others are halted as `skipped` (ADR 0006): with `stop`, a parMap's first member to
+// settle non-`ok`; a parFind's first member to settle failed or meeting `cond`.
 async function parallel(
 	c: Live,
 	node: Parallel,
@@ -1235,11 +1124,6 @@ async function parallel(
 	return ended ?? endingOf(lastSettled(members));
 }
 
-/**
- * How a member that settled as `state` in `frame` ends its group, or nothing when it does not:
- * - a parMap with `stop`, at a non-`ok` member;
- * - a parFind, as `found` reads its `cond`.
- */
 async function endsGroup(
 	node: Parallel,
 	frame: Frame,
@@ -1251,11 +1135,6 @@ async function endsGroup(
 		: undefined;
 }
 
-/**
- * How a `find` or `parFind` ends on the member that settled as `last` in `frame`, or nothing when it goes on:
- * - `failed` when the member or the `cond` node failed;
- * - as `last` when `cond` holds.
- */
 async function found(
 	node: FindNode | ParFindNode,
 	frame: Frame,
@@ -1270,9 +1149,6 @@ async function found(
 const lastSettled = (members: readonly Member[]) =>
 	members.map((m) => m.state).toSorted((a, b) => b.order - a.order)[0] as State;
 
-/**
- * A `map`: one body instance per item, in order. With `stop` it starts no item after a non-`ok` member.
- */
 async function inOrder(
 	c: Live,
 	node: MapNode,
@@ -1293,10 +1169,6 @@ async function inOrder(
 	return collectedEnding(node, members);
 }
 
-/**
- * A `parMap` or `map`'s ending over its `members`, its `results` holding each settled. With `continue` it is `ok`.
- * With `stop` it takes the worst member outcome and the reason of the first such member (ADR 0006).
- */
 function collectedEnding(
 	node: ParMapNode | MapNode,
 	members: readonly Member[],
@@ -1309,11 +1181,6 @@ function collectedEnding(
 	return { ...endingOf(first), outputs: { results } };
 }
 
-/**
- * Why the members of `node` are cancelled when the one that settled as `state` ends it as `ending`:
- * - a parFind's member that met its `cond`;
- * - otherwise the instance that settled as the group ends.
- */
 function cancelled(
 	c: Live,
 	node: Parallel,
@@ -1326,7 +1193,6 @@ function cancelled(
 		: `cancelled: ${by} ${ending.outcome}`;
 }
 
-/** Halts every member frame but `member`, cancelling them as `skipped` for `reason` (ADR 0006). */
 async function haltOthers(
 	c: Live,
 	frames: readonly Frame[],
@@ -1343,12 +1209,6 @@ async function haltOthers(
 
 type Serial = FindNode | FoldNode | LoopNode;
 
-/**
- * A `find`, `fold` or `loop` entered on `first`, its inputs as outputs: one body instance per item or iteration, in
- * order. A `find` stops after its last item or at a `cond` that holds, a `fold` after its last item, a `loop` at its
- * bound or at a test that does not hold, and a `fold` or `loop` at a member it cannot carry on from. Each ends with its
- * last state's outcome and outputs: its last member's, or a loop's first state when it takes no step.
- */
 async function serial(
 	c: Live,
 	node: Serial,
@@ -1383,13 +1243,9 @@ async function serial(
 
 type StartTest = { port: PortRef; nodes: IrNode[] };
 
-/** Body nodes performed together, and the member whose state they end on. */
 type Phase = { nodes: readonly IrNode[]; member: string };
 
-/**
- * The body of `node` split into the phases each iteration performs: a loop's test at `start`, performed first; a
- * fold's `first`, performed on the first item in place of its step; and the step.
- */
+// A fold's `first` is performed on the first item in place of its step.
 function phasesOf(
 	c: Live,
 	node: Serial,
@@ -1417,11 +1273,6 @@ function phasesOf(
 	};
 }
 
-/**
- * How a loop ends at its test at `start` in `frame`, before its step, or nothing when the test holds:
- * - on a state port, as `state` when the port is not `true`;
- * - on a body node, as `loopTest` reads it once its nodes are performed.
- */
 async function startTest(
 	c: Live,
 	frame: Frame,
@@ -1434,11 +1285,6 @@ async function startTest(
 	return loopTest(frame, test.port, state);
 }
 
-/**
- * How a loop ends at its test `port` in `frame`, or nothing when the test holds:
- * - `failed` when the test node failed;
- * - as `state` when the port does not read `true`, as when the test node rejected without it.
- */
 async function loopTest(
 	frame: Frame,
 	port: PortRef,
@@ -1449,14 +1295,9 @@ async function loopTest(
 	return holds(read, port.port) ? undefined : state;
 }
 
-/** Whether output `port` of `read` is `true`. */
 const holds = (read: State, port: string) =>
 	outputValue(read, read.outputs, port) === true;
 
-/**
- * How `node` ends after the iteration in `frame` whose member settled `last`, or nothing when it goes on: at a member
- * it cannot carry on from, at a find's `cond` that holds, or as a loop's test at `end` ends it.
- */
 async function endAfter(
 	node: Serial,
 	frame: Frame,
@@ -1468,7 +1309,6 @@ async function endAfter(
 		return loopTest(frame, node.test.port, endingOf(last));
 }
 
-/** A member's outcome, outputs and skip cause as its group's ending. */
 function endingOf(last: State): Ending {
 	if (last.outcome === "ok") return { outcome: "ok", outputs: last.outputs };
 	const { reason, outputs } = last;
@@ -1477,18 +1317,13 @@ function endingOf(last: State): Ending {
 		: { outcome: last.outcome, reason, outputs, cause: last };
 }
 
-/** The inner ports of a carried `state`: its outputs, `ok`, and `reason` when not `ok`. */
 const stateInner = (state: Ending): Inputs => ({
 	...state.outputs,
 	ok: state.outcome === "ok",
 	...(state.outcome !== "ok" && { reason: state.reason }),
 });
 
-/**
- * How many members `node` entered on `first` may have, and the inner port values of each given the last state, or
- * how it ends without one: `skipped` with no items. A loop's state, and a fold's after its first item, carry `ok` and
- * `reason` beside the outputs.
- */
+// A loop's state, and a fold's after its first item, carry `ok` and `reason` beside the outputs.
 function stepsOf(
 	c: Live,
 	node: Serial,
@@ -1520,10 +1355,6 @@ function stepsOf(
 	};
 }
 
-/**
- * Whether `node` goes on past a member that settled as `last`. A `find` leaves that to `found`. A `fold` or `loop`
- * carries `ok` state, and `rejected` when tolerated.
- */
 const carries = (node: Serial, last: State) =>
 	node.kind === "find" ||
 	last.outcome === "ok" ||

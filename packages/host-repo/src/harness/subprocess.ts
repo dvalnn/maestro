@@ -30,7 +30,6 @@ export interface SubprocessAdapter {
 	parser(req: HarnessRequest): (event: JsonObject) => HarnessEvent[];
 }
 
-/** A JSON object, as a harness prints one per stdout line. */
 export type JsonObject = Record<string, unknown>;
 
 export const isObject = (v: unknown): v is JsonObject =>
@@ -52,11 +51,9 @@ export function resultBytes(content: unknown): number {
 	return Buffer.byteLength(text ?? "", "utf8");
 }
 
-/** `v` when it is a finite number, else 0. */
 export const finite = (v: unknown): number =>
 	typeof v === "number" && Number.isFinite(v) ? v : 0;
 
-/** Whether HTTP status `status` is one a provider error may pass with: a timeout, rate limit or server error. */
 const transientStatus = (status: number) =>
 	status === 408 || status === 429 || (status >= 500 && status <= 599);
 
@@ -64,7 +61,6 @@ const TRANSIENT_TEXT =
 	/overloaded|rate.?limit|timed?[ -]?out|ECONNRESET|ECONNREFUSED|EPIPE|socket hang up|fetch failed|connection (?:error|reset)/i;
 const LEADING_STATUS = /^(?:API Error:?\s*)?(\d{3})\b/i;
 
-/** Whether a provider error with API status `status`, if known, and message `text` may pass. */
 export function isTransient(status: unknown, text: string): boolean {
 	const stated = typeof status === "number" ? status : undefined;
 	const leading = Number(LEADING_STATUS.exec(text.trim())?.[1]);
@@ -97,7 +93,7 @@ type Tally = {
 	transient?: boolean;
 };
 
-/** A consumer that stops iterating `events` closes the stream, and the run carries on without it. */
+// A consumer that stops iterating `events` closes the stream, and the run carries on without it.
 function ignoreClosed(f: () => void) {
 	try {
 		f();
@@ -114,10 +110,6 @@ function fold(tally: Tally, e: HarnessEvent) {
 	}
 }
 
-/**
- * Folds `e` into `tally` and enqueues it, except a usage event that reports nothing or a blank text. Kills `proc` on a
- * fault.
- */
 async function forward(
 	proc: SandboxedProcess,
 	e: HarnessEvent,
@@ -132,7 +124,6 @@ async function forward(
 	if (e.kind === "fault") await proc.kill().catch(() => {});
 }
 
-/** Forwards parsed events and folds them into `tally`. Returns why reading stopped early, if it did. */
 async function pump(
 	proc: SandboxedProcess,
 	parse: (line: string) => HarnessEvent[],
@@ -151,7 +142,6 @@ async function pump(
 	}
 }
 
-/** `error` is why the run failed before its exit status counts, if it did. */
 function settle(
 	exit: ExitStatus,
 	tally: Tally,

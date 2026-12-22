@@ -15,7 +15,6 @@ const CHAR = String.raw`[^/\\\x00-\x1f\x7f]`;
 const NOT_DOT = String.raw`[^/\\.\x00-\x1f\x7f]`;
 const SEGMENT = String.raw`(?:${NOT_DOT}${CHAR}*|\.${NOT_DOT}${CHAR}*|\.\.${CHAR}+)`;
 
-/** The JSON Schema of `ArtifactRef`, closed to its fields, with the path and hash rules. */
 export const artifactRefSchema = {
 	type: "object",
 	required: ["path", "contentHash"],

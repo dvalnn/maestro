@@ -14,14 +14,11 @@ import { type Run, WORK } from "./frame";
 import { pathBinds } from "./run-lines";
 import { contextIn } from "./windows";
 
-/** The user message of a probe. The harness reports its environment before the model answers it. */
+// The user message of a probe. The harness reports its environment before the model answers it.
 const PROBE_PROMPT = "Reply with ok.";
 
-/**
- * The request that starts `profile`'s agent as a concert would, under `scratch`, an empty directory: the same sandbox
- * binds, instructions, attachments and harness extras, an empty lane, no checks and no outputs. A context policy
- * that needs a window none is known for is left out, as the probe is what finds it.
- */
+// Mirrors the request `execute` in agent.ts gives an agent, so the probe sees the same environment. A context policy
+// that needs a window none is known for is left out, as the probe is what finds it.
 export function probeRequest(
 	profile: Profile,
 	setup: HostSetup,
@@ -66,14 +63,11 @@ export function probeRequest(
 	};
 }
 
-/** How long a probe waits for the environment report before it stops the harness. */
 const PROBE_TIMEOUT_MS = 60_000;
 const MS_PER_S = 1000;
 
-/** What a probe saw: the harness's environment report and the model's context window in tokens, each if reported. */
 export type Probed = { observed?: ObservedEnvironment; window?: number };
 
-/** Notes what `e` reports in `seen`. Returns whether `seen` then holds both the environment and the window. */
 function note(seen: Probed, e: HarnessEvent): boolean {
 	if (e.kind === "window") seen.window = e.tokens;
 	if (e.kind === "environment") {
@@ -83,12 +77,6 @@ function note(seen: Probed, e: HarnessEvent): boolean {
 	return seen.observed !== undefined && seen.window !== undefined;
 }
 
-/**
- * Starts `harness` on `req` and kills it once it has reported both its environment and the model's window, or once
- * `timeoutMs` pass. Returns what it reported, nothing when it reported neither before its run ended.
- * @throws Error with the run's reason when it failed on its own, even after a partial report, or when the time ran out
- * with no report.
- */
 export async function probe(
 	harness: Harness,
 	req: HarnessRequest,

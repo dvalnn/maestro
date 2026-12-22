@@ -1,4 +1,4 @@
-/** The factory's state machine, mirrored by docs/agents/factory.md and checked against it by a drift test. */
+// The factory's state machine, mirrored by docs/agents/factory.md and checked against it by a drift test.
 
 export const STATES = [
 	"needs-triage",
@@ -16,10 +16,7 @@ export type State = (typeof STATES)[number];
 export type Node = State | "new" | "closed";
 export type Actor =
 	"owner" | "tick" | "triage" | "slice" | "masterclass" | "auto-merge";
-/**
- * A move of the state machine. An owner's move out of a state has a `turn`: the label or action that takes it and, as
- * an imperative, what it does.
- */
+/** An owner's move has a `turn`: the label or action that takes it, and an imperative text. */
 export type Transition = {
 	from: Node;
 	to: Node;

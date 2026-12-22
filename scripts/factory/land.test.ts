@@ -33,7 +33,7 @@ const jj = (cwd: string, ...args: string[]) => {
 	return run.stdout.toString().trim();
 };
 
-/** A jj repository whose commits `feat` and, on it, `top` are an owner's, with `main` beneath them. */
+// A jj repository whose commits `feat` and, on it, `top` are an owner's, with `main` beneath them.
 function repository() {
 	const dir = mkdtempSync(join(tmpdir(), "factory-land-"));
 	jj(dir, "git", "init");
@@ -60,7 +60,6 @@ const who = (dir: string, revision: string) =>
 	);
 const WHO = "Tour Manager|tm@forge.example|Tour Manager|tm@forge.example";
 
-/** An SSH key pair at a fresh path. */
 function keyFile() {
 	const path = join(mkdtempSync(join(tmpdir(), "factory-key-")), "key");
 	const made = Bun.spawnSync(["ssh-keygen", "-q", "-N", "", "-f", path]);
@@ -239,7 +238,8 @@ test("behind tells a head main is no ancestor of, mergeBase where they forked, a
 	const moved = jj(dir, "log", "-r", "main", "--no-graph", "-T", "commit_id");
 	expect(await lands.behind(top, moved)).toBe(true);
 	expect(await lands.mergeBase(top, moved)).toBe(base);
-	// A revset names the parents of a commit: `top`'s is `feat`, which `moved` lacks, and `feat`'s is `base`, which it has.
+	// A revset names the parents of a commit: `top`'s is `feat`, which `moved` lacks, and `feat`'s is `base`, which it
+	// has.
 	expect(await lands.behind(moved, `${top}-`)).toBe(true);
 	expect(await lands.behind(moved, `${feat}-`)).toBe(false);
 	const work = join(mkdtempSync(join(tmpdir(), "factory-rebase-")), "ws");
@@ -275,12 +275,7 @@ test("behind tells a head main is no ancestor of, mergeBase where they forked, a
 	expect(await lands.rebase(work, top, clash)).toBe("conflicted");
 });
 
-/**
- * The patches of a restack's changeset in a fresh directory: `feat` adds `b`, then `fix` adds `c` and a plain `e`, `c`
- * with conflict markers unless `markers` is false, that a resolver patch clears by writing the files of `resolved`,
- * unless it is `false`. With `dash`, `c` ends in a `- ` line the resolver removes. With `signed` false the patches carry no signature. With `first`, `b` has markers too, which a resolver patch of `feat` clears. Each is a git commit
- * named as its lane version is, so format-patch writes its subject as the real one is.
- */
+// Each patch is a git commit named as its lane version is, so format-patch writes its subject as the real one is.
 function restackChangeset(
 	resolved: Record<string, string> | false = { c: "c\n" },
 	{ markers = true, first = false, signed = true, dash = false } = {},
@@ -432,7 +427,8 @@ test("restack re-creates each commit past main from the changeset's patches, a r
 		[{ c: "c\n", b: "b2\n" }, { first: true }, 3],
 		// A binary file counts as infinite lines.
 		[{ c: "\0\0" }, {}, 1],
-		// A rejected apply with no markers (main deleted the file) and no resolver patch is no small fix, though a restack that rejected none is.
+		// A rejected apply with no markers (main deleted the file) and no resolver patch is no small fix, though a restack
+		// that rejected none is.
 		[false, { markers: false }, 1],
 		[false, { markers: false }, 0],
 	];
@@ -493,10 +489,6 @@ test("changed names the given paths that differ between two commits, a path adde
 	expect(await lands.changed(main, top, [])).toEqual([]);
 });
 
-/**
- * A jj repository whose `main` holds a package with one local dependency, its lockfile and `.maestro/slice.ts`, and the
- * commit of `main`.
- */
 function treeRepository() {
 	const dir = mkdtempSync(join(tmpdir(), "factory-tree-"));
 	jj(dir, "git", "init");

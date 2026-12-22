@@ -10,7 +10,6 @@ import type { Options, Values } from "./command";
 import { paint, table, usageError, wrapping } from "./output";
 import { flagFor, flagName, flagOf } from "./params";
 
-/** The flags a composition's params add to a command, and the param each one sets. */
 type ParamFlags = {
 	options: Options;
 	/** Param name by flag name, without the dashes. */
@@ -29,17 +28,11 @@ const typeOf = (schema: JsonSchema) =>
 const itemsOf = (schema: JsonSchema): JsonSchema =>
 	isPlainObject(schema) && isPlainObject(schema.items) ? schema.items : true;
 
-/** Whether `taken` has the flag `key`, or for a boolean one its negation `no-<key>`. */
 const takes = (taken: Options, key: string) =>
 	Object.hasOwn(taken, key) ||
 	(key.startsWith(NEGATION) &&
 		taken[key.slice(NEGATION.length)]?.type === "boolean");
 
-/**
- * The flag of each param of `composition`, in kebab-case. A list takes its flag repeated, a boolean takes `--name` and
- * `--no-name`, anything else, a file among them, one value.
- * @throws CliError, a usage error, when two params share a flag, or a param's flag is one of `taken`, the command's own.
- */
 export function paramFlags(
 	composition: Described,
 	taken: Options,
@@ -76,7 +69,6 @@ export function paramFlags(
 	return { options, params };
 }
 
-/** @throws CliError, a usage error naming `flag`, when `value` is not a number. */
 function numberOf(flag: string, value: string): number {
 	const number = Number(value);
 	if (value.trim() === "" || !Number.isFinite(number))
@@ -87,10 +79,6 @@ function numberOf(flag: string, value: string): number {
 	return number;
 }
 
-/**
- * One flag value as the param's value: a file's path is resolved against `cwd`, text and a host type's value stay text,
- * a number is read, anything else is JSON.
- */
 function read(
 	flag: string,
 	schema: JsonSchema,
@@ -114,10 +102,6 @@ function read(
 	}
 }
 
-/**
- * The param values the flags in `values` set, by param name, a file's path absolute.
- * @throws CliError, a usage error naming the flag, for a value that does not read as its param's type.
- */
 export function flagValues(
 	composition: Described,
 	{ params }: ParamFlags,
@@ -137,7 +121,6 @@ export function flagValues(
 	return given;
 }
 
-/** A param as its flag takes it. */
 export type ParamEntry = {
 	name: string;
 	flag: string;
@@ -164,7 +147,6 @@ function typeLabel(schema: JsonSchema): string {
 	return TYPE_LABELS[String(schema.type)] ?? JSON_LABEL;
 }
 
-/** Each param of `composition`, in declaration order. */
 export function paramEntries(composition: Described): ParamEntry[] {
 	const { properties, required } = composition.params;
 	return Object.entries(properties).map(([name, schema]) => {
@@ -182,18 +164,15 @@ export function paramEntries(composition: Described): ParamEntry[] {
 	});
 }
 
-/** A flag with its value's placeholder, as typed: a bool takes none. */
 export const flagUsage = (p: ParamEntry) =>
 	p.type === TYPE_LABELS.boolean ? p.flag : `${p.flag} <${p.type}>`;
 
-/** An item as one flag occurrence takes it: text as is, anything else as JSON. */
 function shownItem(value: unknown): string {
 	return typeof value === "string" && value !== ""
 		? value
 		: JSON.stringify(value);
 }
 
-/** A default as typed: a list's items as its flag repeated per item (an empty list as nothing), anything else as one item. */
 function shownDefault(p: ParamEntry, value: unknown, color: boolean): string {
 	if (p.type !== TYPE_LABELS.array || !Array.isArray(value))
 		return shownItem(value);
@@ -201,7 +180,6 @@ function shownDefault(p: ParamEntry, value: unknown, color: boolean): string {
 	return value.map((v) => `${flag} ${shownItem(v)}`).join(" ");
 }
 
-/** What a param falls back to when absent: nothing (`required`), its default, or `optional`. */
 function fallback(p: ParamEntry, color: boolean): string {
 	if (p.required) return "required";
 	return p.default === undefined
@@ -209,10 +187,6 @@ function fallback(p: ParamEntry, color: boolean): string {
 		: shownDefault(p, p.default, color);
 }
 
-/**
- * The `Params` block of `composition`: per param its flag, its fallback and its description. With `color` the heading
- * is bold and the flags cyan. With `columns` above 0 the descriptions wrap at that width.
- */
 export function paramsBlock(
 	composition: Described,
 	color = false,

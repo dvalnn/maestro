@@ -39,7 +39,6 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: "op@x",
 };
 
-/** A git repository with one commit on `main`. */
 async function toyTarget(): Promise<string> {
 	const target = await scratch();
 	for (const args of [
@@ -52,7 +51,6 @@ async function toyTarget(): Promise<string> {
 	return target;
 }
 
-/** Writes workspace profile `name` in `cwd`: its `profile.yaml`, and `files` beside it by path. */
 function profileIn(
 	cwd: string,
 	name: string,
@@ -65,14 +63,9 @@ function profileIn(
 		writeFileSync(join(dir, path), text);
 }
 
-/** Config lines that run profile `smoke` on `harness` and `model`. */
 const SMOKE_RUNTIME = (harness: string, model = "none") =>
 	`profiles:\n  smoke:\n    runtime:\n      harness: ${harness}\n      model: ${model}\n`;
 
-/**
- * A world whose workspace config points the repo host at a toy target, with `extra` config lines, and whose workspace
- * holds profile `smoke` with instructions and no runtime.
- */
 async function repoWorld(extra = "", env: Record<string, string> = {}) {
 	const w = await world();
 	const target = await toyTarget();
@@ -89,7 +82,6 @@ async function repoWorld(extra = "", env: Record<string, string> = {}) {
 	return { ...w, call, target };
 }
 
-// Seam: both ls JSON documents place a concert from the record, even when its snapshot cannot be read.
 test("ls carries the performed checkout facts without a readable snapshot and omits them for an older concert", async () => {
 	const w = await repoWorld();
 	writeFileSync(
@@ -161,7 +153,6 @@ test("a missing target.repo exits 2 when -c gave it, and 1 when a config file di
 	expect(filed.err).toContain("does not exist");
 });
 
-// Seam: ls reports the settled concert's disk use; a lane ref works until full prune.
 test("a lane ref names a version by the instance id ls shows, ls shows its disk use and prune frees it", async () => {
 	const w = await repoWorld();
 	const marked = await w.call(["perform", join(REPO, "mark.ts")]);
@@ -195,7 +186,6 @@ test("a lane ref names a version by the instance id ls shows, ls shows its disk 
 	).toMatchObject({ code: 1 });
 });
 
-/** A composition of one stub agent declaring outputs, then a check. */
 async function smokeFile() {
 	const file = join(await scratch(), "smoke.ts");
 	writeFileSync(
@@ -355,7 +345,6 @@ test("perform loads saved shared plan IR and its inline twin with the same recor
 	expect(sharedRefusal).toEqual(inlineRefusal);
 });
 
-// Transcript: the plan views of a composition with a group, which read the IR in memory, and a refused seat input.
 test("compose prints the plan, its graph and its flow, and refuses a param in a seat input", async () => {
 	const w = await repoWorld();
 	const view = async (flag: string) => {
@@ -412,7 +401,6 @@ test("a malformed MAESTRO_STUB_DELAY fails the stub agent, naming it", async () 
 	expect(done.out + done.err).toContain("MAESTRO_STUB_DELAY");
 });
 
-/** A composition of a stub agent with a markdown output in a scope, and two more under a parMap. */
 async function artsFile() {
 	const file = join(await scratch(), "arts.ts");
 	writeFileSync(
@@ -486,7 +474,6 @@ function stringLeaves(value: unknown): string[] {
 	return Object.values(value).flatMap(stringLeaves);
 }
 
-// Seam: ls's agent row and detail documents after real repo-host execution, with artifacts read through art ls.
 test("ls <concert> <instance> --json gives one step in full without duplicate report or host bookkeeping", async () => {
 	const scripts = await scratch();
 	await Bun.write(join(scripts, "a/map.json"), '{"tier":"small"}');
@@ -673,7 +660,6 @@ test("artifact lists a concert's artifacts, prints an instance's files by a uniq
 			"utf8",
 		);
 	const notes = listed.find((a) => a.port === "notes")?.path ?? "";
-	/** Stdout of `art show <id> ...args` exactly as written. */
 	const raw = async (...args: string[]) => {
 		const written: string[] = [];
 		const done = await w.call(["art", "show", id, ...args], {
@@ -805,7 +791,6 @@ test("artifact lists a concert's artifacts, prints an instance's files by a uniq
 	});
 });
 
-/** A composition of an agent of profile smoke, after a code node that fails while `gate` is missing. */
 async function gated(gate = "/"): Promise<string> {
 	const file = join(await scratch(), "gated.ts");
 	writeFileSync(
@@ -829,7 +814,6 @@ export const gated = composition("gated", { examples: [{}] }, () => {
 	return file;
 }
 
-/** A composition of two stub agents, of profiles smoke and other. */
 async function pairFile() {
 	const file = join(await scratch(), "pair.ts");
 	writeFileSync(
@@ -846,7 +830,6 @@ export const pair = composition("pair", { examples: [{}] }, () => {
 	return file;
 }
 
-/** A composition of three stub agents, of profiles smoke, other and third. */
 async function trioFile() {
 	const file = join(await scratch(), "trio.ts");
 	writeFileSync(
@@ -864,7 +847,6 @@ export const trio = composition("trio", { examples: [{}] }, () => {
 	return file;
 }
 
-// Seam: compose seats a profile whose runtime names a harness the CLI registers.
 test("compose seats a profile on the antigravity harness", async () => {
 	const w = await repoWorld(SMOKE_RUNTIME("antigravity", "gemini-4-neon-high"));
 	const composed = await w.call(["compose", await smokeFile()]);
@@ -890,7 +872,6 @@ const SEAT_INPUTS = {
 	attachments: 'attachments: { brief: { artifact: request, hint: "input" } }',
 };
 
-/** A bare composition in `w` handing its root file param straight to a seat as `input`, and the compose args for it. */
 async function refusedCompose(w: { cwd: string }, input: string) {
 	const file = join(w.cwd, "refused.ts");
 	await Bun.write(join(w.cwd, "request.md"), "Read me.\n");
@@ -907,7 +888,7 @@ export const refused = composition("refused", { params: { request: Markdown() },
 	return ["compose", file, "--request", "request.md"];
 }
 
-// Seam: compose's refusal status and JSON diagnostics for a bare repo composition; the human output is in compose.txt.
+// The human output is in compose.txt.
 test.each([
 	["TYPE.relay", SEAT_INPUTS.relay],
 	["TYPE.attachments", SEAT_INPUTS.attachments],
@@ -1091,7 +1072,6 @@ describe("profiles with no runtime", () => {
 });
 
 describe("profiles", () => {
-	// Seam: real repo-host execution and its CLI record and staged instructions.
 	test("resume and encore keep stub profile layers and the recorded workspace outside it", async () => {
 		const w = await repoWorld();
 		profileIn(
@@ -1195,7 +1175,6 @@ describe("profiles", () => {
 		);
 	});
 
-	// Seam: compose's JSON for a plan with a resolved agent.
 	test("compose --plan --json includes resolved agents in the lean plan", async () => {
 		const w = await repoWorld(
 			"profiles:\n  smoke:\n    runtime:\n      harness: stub\n      model: none\n      thinking: low\n",
@@ -1350,10 +1329,8 @@ describe("profiles", () => {
 	});
 });
 
-/**
- * Each real harness behind its gate: the agent's instructions and file, and the metrics it reports. pi's model is one
- * the presets seat. claude thinks at high: at low, haiku streams no thinking text and drops the instructed word.
- */
+// pi's model is one the presets seat. claude thinks at high: at low, haiku streams no thinking text and drops the
+// instructed word.
 type RealHarness = {
 	gate: string;
 	harness: string;
@@ -1453,14 +1430,12 @@ function seedDroppedInstance(dataHome: string, id: string) {
 }
 
 describe("changeset", () => {
-	/** Git `args` in `repo`, its stdout trimmed. */
 	const git = (repo: string, ...args: string[]) => {
 		const p = Bun.spawnSync(["git", "-C", repo, ...args], { env: GIT_ENV });
 		if (p.exitCode !== 0) throw new Error(`git ${args[0]}: ${p.stderr}`);
 		return p.stdout.toString().trim();
 	};
 
-	/** A concert of `file` whose changeset rewrites `a.txt` of the target, committed as `base` before it, and `cs`. */
 	async function edited(file = "edit.ts", base = "one\n") {
 		const w = await repoWorld();
 		writeFileSync(join(w.target, "a.txt"), base);
@@ -1476,7 +1451,6 @@ describe("changeset", () => {
 
 	type World = Awaited<ReturnType<typeof edited>>;
 
-	/** The changeset artifact path of `instance` in concert `id`, relative to the concert's artifacts directory. */
 	async function artifactPath(w: World, id: string, instance: string) {
 		const artifacts = await w.call(["art", "ls", id, "--json"]);
 		expect(artifacts.code).toBe(0);
@@ -1491,14 +1465,12 @@ describe("changeset", () => {
 		return { absolute: artifact.path as string, path };
 	}
 
-	/** Runs `sql` with `args` against the record of `w`. */
 	const amend = (w: World, sql: string, args: (string | number)[]) => {
 		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 		db.run(sql, args);
 		db.close();
 	};
 
-	// Seam: prune --work JSON and exit status, ls's retained disk use, and cs show/apply on the kept concert.
 	test("prune --work measures afresh and keeps the concert and its changeset", async () => {
 		const w = await edited();
 		const { id } = w;
@@ -1569,7 +1541,6 @@ describe("changeset", () => {
 		expect(a(w.target)).toBe("edited\n");
 	});
 
-	/** Performs a composition of two changeset steps, `firstSet` then `laterSet`, whose result makes none. */
 	async function twoSets(w: World, name: string) {
 		const file = join(await scratch(), `${name}.ts`);
 		await Bun.write(
@@ -1589,7 +1560,6 @@ export const ${name} = composition("${name}", { examples: [{}] }, () => {
 		return idOf(done);
 	}
 
-	/** Records `node`'s step of concert `id` as settled at `at`, with `status`. */
 	const settle = (
 		w: World,
 		id: string,
@@ -1603,7 +1573,7 @@ export const ${name} = composition("${name}", { examples: [{}] }, () => {
 			[at, status, id, `%${node}`],
 		);
 
-	/** Records the steps of concert `id` in the order of `nodes`, which the record lists by insertion. */
+	// The record lists the steps by insertion.
 	const recordInOrder = (w: World, id: string, nodes: string[]) => {
 		nodes.forEach((node, i) => {
 			amend(
@@ -1614,13 +1584,12 @@ export const ${name} = composition("${name}", { examples: [{}] }, () => {
 		});
 	};
 
-	/** `instance` of fan.ts with its other item, `lens` for `risk` and back. */
 	const swapItem = (instance: string) =>
 		instance.includes("[lens]")
 			? instance.replace("[lens]", "[risk]")
 			: instance.replace("[risk]", "[lens]");
 
-	/** Rewrites the changeset of `instance` in concert `id`, so its diff adds its item's name, not `nested`. */
+	// Its diff adds its item's name, not `nested`.
 	async function markDiff(w: World, id: string, instance: string) {
 		const item = instance.includes("[lens]") ? "lens" : "risk";
 		const { absolute } = await artifactPath(w, id, instance);
@@ -1747,7 +1716,6 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect((await w.cs("show", id)).code).toBe(1);
 	});
 
-	// Seam: ls <concert> --json's changeset pointer, compared with art ls and cs show.
 	test("ls names the result node's changeset even when another settles later", async () => {
 		const w = await edited("pick.ts");
 		const shown = await w.cs("show", w.id);
@@ -1877,7 +1845,6 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(a(clone)).toBe("one\n");
 	});
 
-	// Seam: changeset refusals name the uncomposable key and the supported checkout recovery.
 	test("changeset show and apply suggest -C when the recorded config no longer composes", async () => {
 		const w = await edited();
 		const host = repoHost({ harnesses: [] });
@@ -1916,7 +1883,6 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(a(w.target)).toBe("edited\n");
 	});
 
-	// Seam: recorded changeset commands work even when the installed-pack directory cannot be scanned.
 	test("changeset show and apply read the recorded checkout without scanning installed packs", async () => {
 		const w = await edited();
 		const expected = (await w.cs("show", w.id)).out;
@@ -2324,7 +2290,6 @@ describe("changeset --partial", () => {
 });
 
 describe("MAESTRO_STUB_OUTPUTS", () => {
-	/** A fixture dir holding `files`, each keyed by its path under it. */
 	async function fixtures(files: Record<string, string>) {
 		const dir = await scratch();
 		for (const [path, text] of Object.entries(files)) {
@@ -2408,7 +2373,6 @@ describe("MAESTRO_STUB_OUTPUTS", () => {
 		expect(done.out + done.err).toContain("rows.json");
 	});
 
-	/** A loop of two verdict agents `a`, each replying a `tag` field a code node reads and refuses with. */
 	async function tagged() {
 		const file = join(await scratch(), "tagged.ts");
 		writeFileSync(

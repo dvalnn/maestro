@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { scan } from "./domain-words";
 
-/** A packages directory holding `files`, by path relative to it. */
 function packages(files: Record<string, string>) {
 	const dir = mkdtempSync(join(tmpdir(), "domain-words-"));
 	for (const [path, text] of Object.entries(files)) {

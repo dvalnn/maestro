@@ -2,7 +2,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Runs `command` in `cwd`; a failure throws with the command's output, unless it `mayFail`. */
 export function run(cwd: string, command: string[], env = {}, mayFail = false) {
 	const ran = Bun.spawnSync(command, { cwd, env: { ...process.env, ...env } });
 	if (ran.exitCode !== 0 && !mayFail)
@@ -10,7 +9,6 @@ export function run(cwd: string, command: string[], env = {}, mayFail = false) {
 	return ran.stdout.toString();
 }
 
-/** Unpacks revision `base` of the repository at the working directory into the empty directory `tree`, with no git directory. */
 export async function unpackBase(base: string, tree: string) {
 	// An archive and no worktree: a sandboxed lane's git directory is read-only.
 	const archive = join(tree, "base.tar");
@@ -19,10 +17,6 @@ export async function unpackBase(base: string, tree: string) {
 	await rm(archive);
 }
 
-/**
- * Calls `use` with a temporary git repository of one commit holding revision `base` of the repository at the working
- * directory, its dependencies installed, and removes it after.
- */
 export async function withBaseTree<T>(
 	base: string,
 	use: (tree: string) => Promise<T>,

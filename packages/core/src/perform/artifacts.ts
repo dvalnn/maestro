@@ -26,16 +26,14 @@ import { sha256Hex, walk } from "../shared";
 
 const HASH_PREFIX = "sha256:";
 
-/** A concert's artifact area and the directory its instances' scratch directories go in, both absolute. */
+/** Both absolute, since code nodes are given paths under them. */
 export type ConcertDirs = { artifacts: string; scratch: string };
 
-/** The directories of concert `concert` under the absolute directory `root`. */
 export const concertDirs = (root: string, concert: string): ConcertDirs => ({
 	artifacts: join(root, concert, "artifacts"),
 	scratch: join(root, concert, "scratch"),
 });
 
-/** The bytes held under `dir`, 0 when it is not there. */
 async function sizeOf(dir: string): Promise<number> {
 	const entries = await walk(dir).catch(() => []);
 	const sizes = await Promise.all(
@@ -51,13 +49,11 @@ async function sizeOf(dir: string): Promise<number> {
 	return sizes.reduce((sum, size) => sum + size, 0);
 }
 
-/** What `diskUseOf` measured: the bytes, and each host that could not measure its share, which counts none. */
 export type DiskUse = {
 	bytes: number;
 	failures: { host: string; error: unknown }[];
 };
 
-/** The bytes concert `concert` holds: its directory under `root`, and what each of `hosts` reports holding for it. */
 export async function diskUseOf(
 	root: string,
 	concert: string,
@@ -90,11 +86,9 @@ export const scratchDir = (dirs: ConcertDirs) =>
 	mkdtemp(join(dirs.scratch, "i"));
 
 /**
- * `outputs` with each plain path at an artifact position of `ports` moved from `scratch` into `area` and replaced by
- * its `ArtifactRef`, and the references made (ADR 0007). A reference passed on stays as it is. Every path is checked
- * before any is moved.
- * @throws Error when such a path is not absolute, does not exist, lies outside `scratch`, or is not the kind of entry
- * its type names.
+ * Every path is checked before any is moved. A reference passed on stays as it is (ADR 0007).
+ * @throws Error when a path is not absolute, does not exist, lies outside `scratch`, or is not its type's kind of
+ *   entry.
  */
 export async function collectArtifacts(
 	ports: Ports | undefined,
@@ -160,25 +154,16 @@ async function moveInto(
 	};
 }
 
-/**
- * A file from outside the concert, the reference it is staged under in the concert's artifact area, and `from`, how an
- * error names what gave it, such as a flag.
- */
+/** `from` is how an error names what gave the file, such as a flag. */
 export type Staged = { source: string; ref: ArtifactRef; from: string };
 
-/**
- * The reference of a file of `bytes` staged as `name`, without a producer. Its directory is named by the file's digest,
- * so the same content keeps the same reference, and no directory `collectArtifacts` makes shares its name.
- */
+/** Its directory is named by the file's digest, so the same content keeps the same reference, and no directory `collectArtifacts` makes shares its name. */
 export function stagedRef(name: string, bytes: Uint8Array): ArtifactRef {
 	const hex = sha256Hex(bytes);
 	return { path: `${hex}/${name}`, contentHash: HASH_PREFIX + hex };
 }
 
-/**
- * Copies each source of `staged` into `area` at its reference's path.
- * @throws Error when a source is gone, or its content no longer matches its reference's hash, its copy then removed.
- */
+/** @throws Error when a source is gone, or its content no longer matches its reference's hash, its copy then removed. */
 export async function stage(
 	area: string,
 	staged: readonly Staged[],
@@ -203,10 +188,8 @@ export async function stage(
 	}
 }
 
-/**
- * The SHA-256 of a file's bytes, or of a directory's sorted entry list: each entry's relative path, its kind, and
- * its file digest or link target, each field NUL-terminated.
- */
+// The SHA-256 of a file's bytes, or of a directory's sorted entry list: each entry's relative path, its kind, and
+// its file digest or link target, each field NUL-terminated.
 async function digest(path: string): Promise<string> {
 	if (!(await lstat(path)).isDirectory()) return fileDigest(path);
 	const entries = await walk(path);

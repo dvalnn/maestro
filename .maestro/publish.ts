@@ -39,11 +39,7 @@ export * from "@maestro/classics/code";
 
 const WRITER_TASK = task(WRITER, PLAIN, FIGURES);
 
-/**
- * The checks' outputs: the `seen` directory of transcript pictures, the `guards` directory holding `guards.json` and
- * the `proof` directory of the prover's results and script, each empty when its check did not settle ok or, for
- * `proof`, was not composed.
- */
+/** Each is empty when its check did not settle ok or, for `proof`, was not composed. */
 export function checksOf(
 	{
 		seen,
@@ -70,10 +66,7 @@ export function checksOf(
 	};
 }
 
-/**
- * The writer's PR body, unchanged, with the checks' `seen`, `guards` and `proof`; the body is an empty file when the
- * writer delivered none.
- */
+/** The body is an empty file when the writer delivered none. */
 export function published(
 	{
 		written,
@@ -95,7 +88,6 @@ export function published(
 	return { pr, seen, guards, proof };
 }
 
-/** The PR body's writer: a cheap seat that only reads the finished change. */
 const writer = seat("writer");
 
 export const publish = composition(

@@ -58,7 +58,6 @@ import {
 	Upheld,
 } from "./types";
 
-/** Every checklist section's text, by section name. */
 export const CHECKLISTS = {
 	correctness: CORRECTNESS,
 	spec: SPEC,
@@ -69,7 +68,6 @@ export const CHECKLISTS = {
 	"agent-doc": AGENT_DOC,
 };
 
-/** Each panel lens's role, and the checklist sections it rules on, in order. */
 const PANEL = {
 	correctness: {
 		role: LENS_CORRECTNESS,
@@ -79,14 +77,12 @@ const PANEL = {
 	tests: { role: LENS_TESTS, sections: ["tests"] },
 } as const;
 
-/** Each panel lens's role, by lens name. */
 export const ROLES = {
 	correctness: PANEL.correctness.role,
 	spec: PANEL.spec.role,
 	tests: PANEL.tests.role,
 };
 
-/** Each panel lens's checklist, by lens name: each of its sections under `### <name>`. */
 export const LENS_CHECKLISTS = Object.fromEntries(
 	Object.entries(PANEL).map(([name, { sections }]) => [
 		name,
@@ -94,24 +90,19 @@ export const LENS_CHECKLISTS = Object.fromEntries(
 	]),
 ) as Record<keyof typeof PANEL, string>;
 
-/** A lens's task: its `role`, its `checklist`, then how it is done. */
 const lensTask = (role: string, checklist: string) =>
 	task(role, checklist, CHECKLIST);
 
-/** `table` of the `names` alone. */
 export const only = (table: Record<string, string>, names: readonly string[]) =>
 	Object.fromEntries(names.map((name) => [name, table[name] as string]));
 
-/** What a skeptic reads for a lens that rules on no checklist, when another lens of its panel has one. */
 const NO_CHECKLIST = "This lens rules on no checklist.";
 
-/** The fragment on the output of the `checks` a seat reads instead of running them, none when there are none. */
 const evidenceParts = (checks: readonly string[]) =>
 	checks.length
 		? [fill(EVIDENCE, { checks: checks.map((c) => `\`${c}\``).join(", ") })]
 		: [];
 
-/** Each call's task: its own prompt file, then the fragments it rules by, which a flag or a param can add. */
 export const TASKS = {
 	lens: {
 		correctness: lensTask(ROLES.correctness, LENS_CHECKLISTS.correctness),
@@ -134,14 +125,12 @@ export const TASKS = {
 	},
 };
 
-/** The param saying the target's checks already passed on the change under review. */
 export const gated = Bool({
 	default: false,
 	description:
 		"Whether the target's checks already passed on the change: its lenses then run none and are told so",
 });
 
-/** A lens's task: `own`, after `AGAIN` on a re-review and `LENS_SINCE` when the patches are `since` only, then `GATED` when the change is `gated`, then `EVIDENCE` naming the `evidence` checks. */
 export const lensLead = (
 	own: string,
 	{
@@ -164,19 +153,14 @@ export const lensLead = (
 		...evidenceParts(evidence),
 	);
 
-/** Each lens a review can rule through, by name, as the task of its lens. */
 export const LENSES = TASKS.lens;
 
 const LENS_NAMES = ["correctness", "spec", "tests"] as const;
 type LensName = (typeof LENS_NAMES)[number];
 
 /**
- * A lens per lens name, a skeptic over each lens that rejected unless `skeptics` is false, the findings held, and, with
- * `consolidate`, a consolidator ruling on them and on the `sightings` given and the lenses' and skeptics' on files the
- * change touched. Given `owed`, the findings an earlier round held for the owner, or `excused`, the declines an earlier
- * round accepted, its lenses and consolidator read them and its tally carries them. Ends in the tally of the change, which rejects while a finding is upheld or `owed`, or when
- * no lens delivered a review, and, given a consolidator, a `review` rendered from its verdict.
- * @throws BuildError `CFG.param` when it has neither a `session` to carry nor a consolidator's.
+ * Rejects while a finding is upheld or `owed`, or when no lens delivered a review. Throws when it has neither a
+ * `session` to carry nor a consolidator's.
  */
 export const panel = composition(
 	"panel",
@@ -256,7 +240,6 @@ export const panel = composition(
 		},
 	) => {
 		const ground = grounds || undefined;
-		// The checklist of each lens that has one; a `checklists` name that is no lens is left out.
 		const ruled = Object.fromEntries(
 			Object.keys(lenses).flatMap((name) =>
 				Object.hasOwn(checklists, name)
@@ -276,7 +259,6 @@ export const panel = composition(
 				),
 			]),
 		);
-		// A skeptic and the consolidator read the checklists the lenses ruled on, when any lens has one.
 		const anyRuled = Object.keys(ruled).length > 0;
 		const consolidated = anyRuled
 			? literal(
@@ -362,7 +344,6 @@ export const panel = composition(
 	},
 );
 
-/** The params of an entry that reviews a lane version or target commits. */
 export const SUBJECT = {
 	change: Optional(Lane),
 	revs: Optional(
@@ -373,10 +354,6 @@ export const SUBJECT = {
 	),
 };
 
-/**
- * The lane version `change` names, or the target commits `revs` names, or undefined when neither is given.
- * @throws BuildError `CFG.param` naming composition `id` when both are given.
- */
 export function subjectOf(
 	id: string,
 	change: string | undefined,
@@ -393,10 +370,6 @@ export function subjectOf(
 	return undefined;
 }
 
-/**
- * The lane version under review: `change`, or the target commits `revs` names.
- * @throws BuildError `CFG.param` naming composition `id` unless exactly one is given.
- */
 export function reviewed(
 	id: string,
 	change: string | undefined,

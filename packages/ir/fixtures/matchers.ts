@@ -1,6 +1,5 @@
 import { expect } from "bun:test";
 
-/** Matches a non-blank text that holds every needle literally, in any order. */
 export const carrying = (...needles: string[]) =>
 	expect.stringMatching(
 		new RegExp(

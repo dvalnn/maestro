@@ -9,45 +9,34 @@ import { dirname, join } from "node:path";
 import { mailDiff } from "@maestro/classics";
 import type { Account } from "../../.maestro/forge";
 
-/** The directory a tree sits in under its commit, so `maestro ls` names a factory concert's workspace after it. */
+// The directory a tree sits in under its commit, so `maestro ls` names a factory concert's workspace after it.
 const TREE_DIR = "maestro-tm";
 
-/** How much of a failed command's output a landing error keeps. */
 const OUTPUT_TAIL = 2000;
 
-/** The command that installs a tree's dependencies as its lockfile has them. */
 const INSTALL = ["bun", "install", "--frozen-lockfile"];
 
 /** The jj workspace a slice lands in (factory.md, Rules, Landing and PRs). */
 export type Landing = {
-	/** Brings the commits `origin` gained since the last fetch into the repository. */
 	fetch(): Promise<void>;
-	/** The change of `commit` against its parent, as a git diff. */
 	diff(commit: string): Promise<string>;
-	/** Each of `paths` whose content differs between commits `from` and `to`. */
 	changed(
 		from: string,
 		to: string,
 		paths: readonly string[],
 	): Promise<string[]>;
-	/**
-	 * Creates workspace `name` at `dir` on revision `base`, colocated with git, in place of any a failed landing left
-	 * there.
-	 */
+	/** In place of any workspace a failed landing left there. */
 	open(dir: string, name: string, base: string): Promise<void>;
 	/**
-	 * Describes the change of the workspace at `dir` as `message` and returns its commit id. The workspace moves to a new
-	 * empty change on it, so git sees a clean checkout at the commit, as `maestro cs apply` requires.
+	 * The workspace moves to a new empty change, so git sees a clean checkout at the commit, as `maestro cs apply`
+	 * requires.
 	 */
 	describe(dir: string, message: string): Promise<string>;
-	/** The description of `revision` in the workspace at `dir`. */
 	description(dir: string, revision: string): Promise<string>;
-	/** Folds the change of the workspace at `dir` into its parent, described as `message`, and returns its commit id. */
 	squash(dir: string, message: string): Promise<string>;
 	/**
-	 * Re-creates each commit of `onto..head`, oldest first, on commit `onto` in the workspace at `dir`, described as it
-	 * is, authored and signed as the account, and returns the new tip's commit id; `"conflicted"` when any copy conflicts.
-	 * The workspace moves to a new empty change on the tip, as `describe` leaves it.
+	 * Authored and signed as the account; `"conflicted"` when any copy conflicts. Leaves the workspace on a new empty
+	 * change, as `describe` does.
 	 */
 	rebase(
 		dir: string,
@@ -55,12 +44,9 @@ export type Landing = {
 		onto: string,
 	): Promise<{ commit: string } | "conflicted">;
 	/**
-	 * Re-creates each commit of `onto..head`, oldest first, on commit `onto` in the workspace at `dir` from the patches
-	 * the restack concert's changeset at `changeset` holds, one commit for each `apply` patch with the patches that fix
-	 * it folded in. Each commit keeps its original description, and its author unless the account made it; all are
-	 * signed. Returns the new tip's commit id, and leaves the workspace on a new change on it; `"refused"` when the
-	 * changeset does not hold one commit per original, or a commit it creates introduces a conflict marker. `fix` is
-	 * what the resolvers changed (`Fix`), given the `rejected` apply steps of the concert.
+	 * One commit per `apply` patch, its fix patches folded in; each keeps its original description and author, unless the
+	 * account made it. `"refused"` when the changeset does not hold one commit per original, or a commit introduces a
+	 * conflict marker.
 	 */
 	restack(
 		dir: string,
@@ -69,23 +55,14 @@ export type Landing = {
 		changeset: string,
 		rejected: number,
 	): Promise<{ commit: string; fix: Fix } | "refused">;
-	/** The commit where commit `head` forked from commit `onto`: their newest common ancestor. */
 	mergeBase(head: string, onto: string): Promise<string>;
 	/** Whether the revset `onto` holds a commit that is no ancestor of commit `head`, so `head` cannot fast-forward it. */
 	behind(head: string, onto: string): Promise<boolean>;
-	/** Forgets workspace `name` and removes `dir`. */
 	close(dir: string, name: string): Promise<void>;
-	/**
-	 * The commit `revision` names in the repository.
-	 * @throws Error when it names none or more than one.
-	 */
 	commit(revision: string): Promise<string>;
 	/**
-	 * A jj workspace of the repository at the commit `revision` names, at `root/<commit>/maestro-tm`, with its dependencies
-	 * installed, and returns its directory. It reuses the tree there, installs again to heal a half install, rebuilds a
-	 * commit's directory whose tree is no workspace and removes every other tree under `root` except those of the commits in `keep`,
-	 * which running concerts perform in; `"all"` keeps every tree.
-	 * @throws Error when `revision` names no single commit, or the workspace or its install fails.
+	 * Installs again to heal a half install, and removes every other tree under `root` except those of the commits in
+	 * `keep`, which running concerts perform in; `"all"` keeps every tree.
 	 */
 	tree(
 		revision: string,
@@ -93,10 +70,8 @@ export type Landing = {
 		keep: readonly string[] | "all",
 	): Promise<string>;
 	/**
-	 * Merges commit `head` onto commit `onto` and, when they conflict only in ways a builder can be told, commits the
-	 * merge with git's conflict markers left in, `onto` its parent, and returns it; else returns the paths it cannot
-	 * tell, uncommitted; undefined when they merge cleanly.
-	 * @throws Error when the merge cannot run.
+	 * Commits the merge with git's conflict markers left in when they conflict only in ways a builder can be told, else
+	 * returns the paths it cannot tell, uncommitted; undefined when they merge cleanly.
 	 */
 	conflicts(
 		head: string,
@@ -105,9 +80,8 @@ export type Landing = {
 };
 
 /**
- * A conflicting merge's `commit` and its conflicted `paths`: each holds git's markers but those in `deletedOnto`, which
- * `onto` deleted and the merge holds as `head` changed it, and `deletedInHead`, which `head` deleted and it holds as
- * `onto` changed it.
+ * Each path holds git's markers, but those in `deletedOnto` (`onto` deleted it, the merge holds `head`'s change) and
+ * `deletedInHead`.
  */
 export type Conflicts = {
 	commit: string;
@@ -116,10 +90,8 @@ export type Conflicts = {
 	deletedInHead: string[];
 };
 
-/**
- * The stages of each path in git's `merge-tree -z` conflicted file entries, `<mode> <oid> <stage>\t<path>` each: 1 is
- * the merge base, 2 the merge's first side, 3 its second.
- */
+// The stages of each path in git's `merge-tree -z` conflicted file entries, `<mode> <oid> <stage>\t<path>` each: 1 is
+// the merge base, 2 the merge's first side, 3 its second.
 function stagesOf(entries: readonly string[]) {
 	const stages = new Map<string, string>();
 	for (const entry of entries) {
@@ -131,11 +103,8 @@ function stagesOf(entries: readonly string[]) {
 	return stages;
 }
 
-/**
- * The patch files of the restack changeset at `dir`, grouped by the commit they re-create: a patch the `apply` node
- * wrote starts a group, and a patch a resolver wrote joins the one before. A patch file's subject
- * names the lane version that wrote it, `<concert>.<instance>`, possibly folded onto continuation lines.
- */
+// A patch the `apply` node wrote starts a group, and a patch a resolver wrote joins the one before. A patch's subject
+// names the lane version that wrote it, `<concert>.<instance>`, possibly folded onto continuation lines.
 function patchGroups(dir: string) {
 	const groups: string[][] = [];
 	const patches = readdirSync(dir)
@@ -155,22 +124,17 @@ function patchGroups(dir: string) {
 	return groups;
 }
 
-/** The most lines (added plus removed) the resolvers of a restack change for the fix to be small. */
+// Added plus removed lines.
 const SMALL_FIX_LINES = 20;
 
-/** A line a patch adds that opens or closes a conflict marker. */
 const MARKER = /^\+(<{7}|>{7})( |\r?$)/m;
 
 /**
- * What the resolvers of a restack changed: `small` when they changed `SMALL_FIX_LINES` lines or fewer and only files
- * their commit's `apply` patch left conflict markers in, and every rejected apply step has a resolver patch (a conflict
- * with no markers, as a file `main` deleted, or one no resolver fixed, leaves none); their `diff`, and the `files` they
- * changed, which are undefined when a rejected apply step has no resolver patch: the restack is then unfixed, and
- * no list of files stands for what it changed.
+ * `small`: at most `SMALL_FIX_LINES` changed, only in files the `apply` patch left conflict markers in, every rejected
+ * step resolved. `files` is undefined when a rejected apply step has no resolver patch.
  */
 export type Fix = { small: boolean; diff: string; files?: string[] };
 
-/** The files `patch` adds a conflict marker to. */
 function markedFiles(patch: string) {
 	const marked = new Set<string>();
 	let path = "";
@@ -181,7 +145,7 @@ function markedFiles(patch: string) {
 	return marked;
 }
 
-/** Each file `patch` changes with the lines it adds plus removes there, a binary file's being infinite. */
+// A binary file counts as infinite lines.
 async function changedIn(patch: string) {
 	const numstat = await run(dirname(patch), [
 		"git",
@@ -201,7 +165,6 @@ async function changedIn(patch: string) {
 		});
 }
 
-/** The `Fix` of the resolver patches in `groups`, as `patchGroups` makes them, of a restack with `rejected` apply steps. */
 async function fixOf(
 	groups: readonly string[][],
 	rejected: number,
@@ -230,13 +193,11 @@ async function fixOf(
 	};
 }
 
-/** The jj fileset naming exactly the file at root-relative `path`. */
 const rootFile = (path: string) => `root-file:${JSON.stringify(path)}`;
 
-/** Pins colour off on every jj command, so a template read does not depend on the operator's `ui.color`. */
+// Pins colour off on every jj command, so a template read does not depend on the operator's `ui.color`.
 const NO_COLOR = ["--color", "never"];
 
-/** The stdout, the `tail` of the output and the exit code of `command` in `cwd`. */
 async function capture(cwd: string, [program, ...args]: string[]) {
 	const command = [
 		program ?? "",
@@ -252,10 +213,6 @@ async function capture(cwd: string, [program, ...args]: string[]) {
 	return { out, err, tail: `${out}${err}`.trim().slice(-OUTPUT_TAIL), code };
 }
 
-/**
- * The stdout of `command` in `cwd` and its exit code, one of `codes`.
- * @throws Error with the tail of its output when it exits with another.
- */
 async function exec(cwd: string, command: string[], codes: number[]) {
 	const { out, tail, code } = await capture(cwd, command);
 	if (!codes.includes(code))
@@ -263,29 +220,18 @@ async function exec(cwd: string, command: string[], codes: number[]) {
 	return { out, code };
 }
 
-/**
- * The stdout of `command` in `cwd`.
- * @throws Error with the tail of its output when it exits non-zero.
- */
 const run = async (cwd: string, command: string[]) =>
 	(await exec(cwd, command, [0])).out;
 
-/**
- * The local bookmark a conflicted merge is committed under for jj to import it, then forgotten, so no ref is left while
- * jj still knows the commit.
- */
+// The local bookmark a conflicted merge is committed under for jj to import it, then forgotten, so no ref is left while
+// jj still knows the commit.
 const CONFLICTS = "maestro-tm/conflicts";
 
-/**
- * The jj config that leaves a pushed branch rewritable, which jj's default protects as an untracked remote bookmark:
- * a revision squashes into the PR head it was cut at.
- */
+// Leaves a pushed branch rewritable, which jj's default protects as an untracked remote bookmark: a revision squashes
+// into the PR head it was cut at.
 const REWRITABLE = 'revset-aliases."immutable_heads()"="trunk() | tags()"';
 
-/**
- * The jj config that makes `account` author and committer of what jj writes, and signs it with the SSH key at
- * `signingKey` when there is one. It rides each command's `--config`, so no jj config file changes.
- */
+// It rides each command's `--config`, so no jj config file changes.
 function identity(account: Account, signingKey?: string) {
 	const settings = [
 		`user.name=${JSON.stringify(account.name)}`,
@@ -301,10 +247,6 @@ function identity(account: Account, signingKey?: string) {
 	return settings.flatMap((setting) => ["--config", setting]);
 }
 
-/**
- * The commit `revision` names in the repository at `repo`.
- * @throws Error when it names none or more than one.
- */
 async function commitOf(repo: string, revision: string) {
 	const commits = (
 		await run(repo, [
@@ -325,7 +267,6 @@ async function commitOf(repo: string, revision: string) {
 	return commit;
 }
 
-/** Landing workspaces of the jj repository at `repo`, whose commits `account` authors and, given `signingKey`, signs. */
 export function landing(
 	repo: string,
 	account: Account,
@@ -334,7 +275,6 @@ export function landing(
 	const as = identity(account, signingKey);
 	const forget = (name: string) =>
 		run(repo, ["jj", "workspace", "forget", name]);
-	/** Makes the account author of `revision` in the workspace at `dir`, and returns the commit id of its head. */
 	const claim = async (dir: string, revision: string) => {
 		await run(dir, [
 			"jj",
@@ -356,7 +296,6 @@ export function landing(
 			])
 		).trim();
 	};
-	/** The `template` of `revision` in the workspace at `dir`. */
 	const show = async (dir: string, revision: string, template: string) =>
 		(
 			await run(dir, [
@@ -369,7 +308,6 @@ export function landing(
 				template,
 			])
 		).trim();
-	/** The commit ids of `range` in the workspace at `dir`, oldest first. */
 	const commitsOf = async (dir: string, range: string) =>
 		(
 			await run(dir, [
@@ -385,10 +323,7 @@ export function landing(
 		)
 			.split("\n")
 			.filter(Boolean);
-	/**
-	 * Whether a commit of `range` in the workspace at `dir` adds a conflict marker. `just check` parses no marker in a
-	 * file it does not read, so git looks at each commit's own change for an added `<<<<<<<` or `>>>>>>>` line.
-	 */
+	// `just check` parses no marker in a file it does not read, so git looks at each commit's own change.
 	const hasMarker = async (dir: string, range: string) => {
 		for (const made of await commitsOf(dir, range)) {
 			const diff = await run(dir, [
@@ -404,10 +339,6 @@ export function landing(
 		}
 		return false;
 	};
-	/**
-	 * A new change on `parent` in the workspace at `dir` that holds the `patches` and the description of `original`,
-	 * and its author unless the account is.
-	 */
 	const recreate = async (
 		dir: string,
 		original: string,
@@ -445,7 +376,7 @@ export function landing(
 		await forget(name);
 		rmSync(dir, { recursive: true, force: true });
 	};
-	/** The name of the workspace of the tree of `commit`, apart from `tree-<commit>`, a tree made before `TREE_DIR`. */
+	// Apart from `tree-<commit>`, the name of a tree made before `TREE_DIR`.
 	const treeName = (commit: string) => `${TREE_DIR}-${commit.slice(0, 12)}`;
 	return {
 		fetch: async () => {

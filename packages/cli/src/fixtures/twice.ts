@@ -1,4 +1,3 @@
-// A bare composition file that exports one function under two names.
 import { code, composition, Text } from "@maestro/sdk";
 import { exclaim } from "./demo/helpers";
 

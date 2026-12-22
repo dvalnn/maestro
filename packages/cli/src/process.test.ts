@@ -31,7 +31,6 @@ const TESTKIT = join(import.meta.dir, "../../testkit/src/index");
 const WAIT_LIMIT_MS = 5000;
 const SLOW_READER_MS = 500;
 
-/** An executable named `maestro.ts`, as the real one is, over a `fakeHost` built from the source `hostOptions`. */
 async function fakeMaestro(hostOptions: string) {
 	const file = join(await scratch(), "maestro.ts");
 	await Bun.write(
@@ -55,7 +54,6 @@ process.exit(
 	return file;
 }
 
-/** An executable named `maestro.ts` whose `echo/echo` node never settles. */
 const hanging = () =>
 	fakeMaestro(`{
 	steps: {
@@ -64,7 +62,6 @@ const hanging = () =>
 	},
 }`);
 
-/** An executable named `maestro.ts` whose host emits a pre-flight warning with a `concert fake` line. */
 const warningDetach = () =>
 	fakeMaestro(`{
 	validate: () => [
@@ -81,7 +78,7 @@ const warningDetach = () =>
 	},
 }`);
 
-/** The session id of process `pid`, the sixth field of its `/proc/<pid>/stat`. */
+// The sixth field of its `/proc/<pid>/stat`.
 function sessionOf(pid: number) {
 	const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 	return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[3]);
@@ -105,7 +102,6 @@ test("wait exits 4 at an approval hold, and kill still settles the held concert 
 	await child.exited;
 });
 
-// Seam: a detached command's stdout, stderr and exit code, including their bytes and write order.
 const DETACHED_ID = "01a208a7-a190-7521-992d-4549fe729973";
 const WARNING_BYTES = Buffer.from([
 	119, 97, 114, 110, 105, 110, 103, 58, 32, 0xc3, 0xa9, 0xff, 10, 10,
@@ -283,7 +279,6 @@ describe("a concert in another process", () => {
 			},
 		]);
 	});
-	// Seam: a detached run's refusal document forwarded to the parent's terminal stdout.
 	test("a detached perform refusal stays compact on a terminal before any concert is announced", async () => {
 		const w = await world();
 		const refused = await w.call(
@@ -477,7 +472,6 @@ describe("a concert in another process", () => {
 });
 
 describe("the real maestro.ts", () => {
-	// Seam: the bytes and exit status a slow reader receives from the CLI's stdout pipe.
 	test("delivers a whole output through a slow non-blocking stdout", async () => {
 		const w = await world();
 		const text = "aé🦜z".repeat(200_000);
@@ -529,7 +523,6 @@ describe("the real maestro.ts", () => {
 		expect((await new Response(child.stdout).text()).length).toBe(expected);
 	});
 
-	// Seam: the CLI's exit status and remaining output when a pipe reader closes.
 	test("stops quietly, exiting 0, when the reader of stderr is gone", async () => {
 		const w = await world();
 		const child = w.spawn(["not-a-command"]);
@@ -549,7 +542,6 @@ describe("the real maestro.ts", () => {
 });
 
 describe("resume", () => {
-	// Seam: result documents expose the config a host received; ls reads each persisted snapshot.
 	test("resume overrides last one attempt, and an encore keeps the performed presets and -c with its own -c above them, in its snapshot and resume", async () => {
 		const w = await world();
 		const host: Host = {
@@ -906,7 +898,6 @@ export const work = composition("work", { examples: [{}] }, () => {
 		expect(refused.err).toMatch(/\n {2}\S/);
 	});
 
-	// Seam: resume exit code and JSON outputs when the pack is rebuilt while the resumed concert runs.
 	test("a resumed concert runs its code nodes from the module bytes read at resume start even if the pack is rebuilt mid-run", async () => {
 		const w = await world();
 		const performed = await w.call(["perform", ...GREET], {
@@ -1092,7 +1083,6 @@ describe("kill", () => {
 });
 
 describe("a file param", () => {
-	// Seam: file contents in perform and encore result documents, and the snapshot values ls exposes.
 	test("a recorded file param keeps its value and base across folders and refuses an unchanged encore", async () => {
 		const w = await world();
 		const source = await demoSource(

@@ -1,5 +1,3 @@
-// A bare composition: a check's version leaves as a changeset, then a later check rejects the concert.
-
 import { changeset, check, fresh, read } from "@maestro/host-repo-sdk";
 import { composition } from "@maestro/sdk";
 

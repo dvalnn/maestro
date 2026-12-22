@@ -1,7 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** The lines a path's diffs add and remove inside hunks. */
 export type Changed = { added: number; removed: number };
 
 const PATCH_EXT = ".patch";
@@ -26,7 +25,7 @@ const ESCAPES: Record<string, number> = {
 };
 const OCTAL_LENGTH = 4;
 
-/** Git's C-style quoting of a path undone: the escapes `\ooo`, `\\`, `\"`, `\t` and the like. */
+// Git's C-style path quoting undone.
 function unquote(quoted: string): string {
 	const bytes = quoted.split(/(\\\d{3}|\\.)/).flatMap((part) => {
 		if (!part.startsWith("\\")) return [...Buffer.from(part)];
@@ -37,13 +36,12 @@ function unquote(quoted: string): string {
 	return Buffer.from(bytes).toString("utf8");
 }
 
-/** The path a `+++ b/`, `--- a/`, `rename from` or `rename to` header line names, unquoted; undefined for any other line. */
 function pathOf(line: string): string | undefined {
 	const quoted = QUOTED_PATH.exec(line)?.[1];
 	return quoted === undefined ? PLAIN_PATH.exec(line)?.[1] : unquote(quoted);
 }
 
-/** The path a header naming one path twice, as a mode change, an empty new file and a binary file do, names. */
+// A header naming one path twice: a mode change, an empty new file or a binary file.
 function sameBothSides(header: string): string | undefined {
 	const first = header.split("\n")[0] ?? "";
 	const quoted = SAME_QUOTED.exec(first)?.[1];
@@ -52,10 +50,7 @@ function sameBothSides(header: string): string | undefined {
 	return plain === undefined || plain.length < 1 ? undefined : plain;
 }
 
-/**
- * The paths one file's diff touches, each with the lines its hunks add and remove: the new path holds them all, any
- * other path, a rename's old one among them, counts 0.
- */
+// The new path holds every line; any other path, a rename's old one among them, counts 0.
 function countFile(file: string): [string, Changed][] {
 	const [header = "", ...hunks] = file.split(HUNK_START);
 	const named = header.split("\n").flatMap((line) => pathOf(line) ?? []);
@@ -77,9 +72,8 @@ function countFile(file: string): [string, Changed][] {
 }
 
 /**
- * The diff of one format-patch `mail`, from its first `diff --git` line, without its message and without git's default
- * signature: the last `-- ` line when only a version line that starts with a digit and blank lines follow it. Empty when
- * the mail holds no diff.
+ * The diff of one format-patch `mail`, without its message and git's default signature: a last `-- ` line followed by
+ * a digit-led version line. Empty when the mail holds no diff.
  */
 export function mailDiff(mail: string): string {
 	const end = mail.indexOf(MESSAGE_END);
@@ -94,10 +88,6 @@ export function mailDiff(mail: string): string {
 	);
 }
 
-/**
- * Adds to `lines`, by path, the lines the diffs of `patch` add and remove inside a hunk.
- * A path touched without a hunk counts 0; a commit message and git's default signature count none.
- */
 function countPatch(patch: string, lines: Map<string, Changed>) {
 	for (const mail of patch.split(MAIL_START)) {
 		for (const file of mailDiff(mail).split(DIFF_START).slice(1)) {
@@ -112,10 +102,7 @@ function countPatch(patch: string, lines: Map<string, Changed>) {
 	}
 }
 
-/**
- * The lines added and removed per path by the `*.patch` files in changeset directory `dir`, summed over every commit:
- * a line a later commit rewrites counts again.
- */
+/** The lines added and removed per path by the `*.patch` files in `dir`, summed over every commit, so a line a later commit rewrites counts again. A path touched without a hunk is still a key, at 0. */
 export function linesOf(dir: string): Map<string, Changed> {
 	const lines = new Map<string, Changed>();
 	for (const name of readdirSync(dir).sort())

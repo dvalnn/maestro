@@ -16,7 +16,6 @@ import {
 	sourceWords,
 } from "./index";
 
-/** A row of a section: a key and its value, the words of the source that set it, a check mark and its faults. */
 export type SectionRow = {
 	key: string;
 	value: string;
@@ -25,10 +24,8 @@ export type SectionRow = {
 	faults?: string[];
 };
 
-/** A line under a section's rows; `dim` for a hint. */
 export type SectionFoot = { text: string; dim?: boolean };
 
-/** A view's section: a title, with `value` and the words of the `source` that set it on its line, then rows and foot lines. */
 export type Section = {
 	title: string;
 	value?: string;
@@ -37,25 +34,20 @@ export type Section = {
 	foot?: SectionFoot[];
 };
 
-/** What a harness reported it loaded when probed; `observed` absent when it reported nothing. */
 export type ProbeReport = { observed?: ObservedEnvironment };
 
-/** What a profile's sections need besides the profile: its model's window and where to look. */
 export type SectionsView = {
 	roots: Roots;
 	home?: string;
 	window?: number;
-	/** The command that probes the profile, which a declared-only environment points at. */
 	probeCommand?: string;
 };
 
 type Places = Pick<SectionsView, "roots" | "home">;
 
-/** `path` relative inside `base` or the workspace, else from `~` under home. */
 const readable = (path: string, base: string | undefined, places: Places) =>
 	tildeOf(readablePath(path, base, places.roots), places.home);
 
-/** Where profile directory `dir` of profile `name` sits: a pack's within the pack, any other as `readable`. */
 function placeOf(dir: string, name: string, places: Places): string {
 	if (profileRoot(dir, places.roots) !== "pack")
 		return `${readable(dir, undefined, places)}/`;
@@ -67,7 +59,6 @@ function placeOf(dir: string, name: string, places: Places): string {
 const isDirectory = async (path: string) =>
 	(await stat(path).catch(() => undefined))?.isDirectory() ?? false;
 
-/** `path` as `readable` within the profile directory, or relative to it within its namespace directory, with a trailing `/` for a directory. */
 async function hostPath(path: string, s: Inspection, places: Places) {
 	const shown = path.startsWith(dirname(s.dir) + sep)
 		? relative(s.dir, path)
@@ -75,13 +66,11 @@ async function hostPath(path: string, s: Inspection, places: Places) {
 	return (await isDirectory(path)) ? `${shown}/` : shown;
 }
 
-/** The words of the source of the value at dotted `key`; none for the profile's own file. */
 function wordsAt(s: Inspection, key: string): string | undefined {
 	const source = s.sources[key];
 	return source && sourceWords(source);
 }
 
-/** A row whose value the source at `key` may have set. */
 const sourcedRow = (
 	s: Inspection,
 	key: string,
@@ -107,7 +96,6 @@ function headSection(s: Inspection, places: Places): Section {
 
 const RUNTIME_KEYS = ["harness", "model", "thinking"] as const;
 
-/** The runtime rows of `s`; with `version`, the harness row carries the version the harness reported. */
 function runtimeSection(s: Inspection, version?: string): Section {
 	const rows = RUNTIME_KEYS.flatMap((key): SectionRow[] => {
 		const value = s.runtime[key];
@@ -146,7 +134,6 @@ async function instructionsSections(
 	];
 }
 
-/** The extras directory of `s` and its source, then its top-level entries, each directory's with a trailing `/`. */
 async function extrasSections(
 	s: Inspection,
 	places: Places,
@@ -169,7 +156,6 @@ async function extrasSections(
 
 type Bound = { key: string; host: string; agent: string; words?: string };
 
-/** A `host`/`agent` table under section `title`, one row per bind; nothing when there is none. */
 function boundSections(title: string, rows: Bound[]): Section[] {
 	if (!rows.length) return [];
 	const width = Math.max(
@@ -205,7 +191,6 @@ async function attachmentSections(
 	return boundSections("Attachments", rows);
 }
 
-/** Read-only binds, each at its own host path in the agent's sandbox. */
 function readOnlySections(s: Inspection, places: Places): Section[] {
 	const rows = s.readOnly.map((path, i) => ({
 		key: "",
@@ -223,10 +208,6 @@ function limitsSections(s: Inspection): Section[] {
 	return rows.length ? [{ title: "Limits", rows }] : [];
 }
 
-/**
- * The context policy's rows, then the model's window in tokens where one is known, with what it is kept for after a
- * probe, or `? not reported` after one that kept none.
- */
 function contextSections(
 	s: Inspection,
 	window: number | undefined,
@@ -253,7 +234,6 @@ type EnvironmentRow = {
 	value: string;
 };
 
-/** The rows of `declared`, the environment harness `harness` launches with. */
 function environmentRows(
 	declared: AgentEnvironment,
 	harness: string,
@@ -273,7 +253,6 @@ function environmentRows(
 	];
 }
 
-/** The checklist of `declared` against `report`, its title naming the harness, the fault count last. */
 function reportSection(
 	declared: AgentEnvironment,
 	harness: string,
@@ -307,7 +286,6 @@ function reportSection(
 	};
 }
 
-/** The Environment section: declared only, with a dim pointer at `probe`, or checked against `report`. */
 function environmentSection(
 	s: Inspection,
 	view: SectionsView,
@@ -344,7 +322,6 @@ function environmentSection(
 	};
 }
 
-/** The sections of `s`, as `agent show` and `agent probe` print them; one with nothing to show is left out. */
 export async function profileSections(
 	s: Inspection,
 	view: SectionsView,
@@ -362,10 +339,6 @@ export async function profileSections(
 	];
 }
 
-/**
- * The sections of `agent probe`: the title, the runtime rows with the harness's probed version, the context window,
- * the harness extras and the environment checklist. The rest stays `profileSections`'s.
- */
 export async function probeSections(
 	s: Inspection,
 	view: SectionsView,

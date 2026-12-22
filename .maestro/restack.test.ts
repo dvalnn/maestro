@@ -8,7 +8,6 @@ import { classics, maestro } from "./testing/stub";
 
 type Node = { id: string; kind: string };
 
-/** The plan of `.maestro/restack.ts` composed under `--preset medium` with the packed classics. */
 const planOf = async (): Promise<Node[]> =>
 	JSON.parse(
 		await maestro([

@@ -73,21 +73,18 @@ afterEach(async () => {
 	for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-/** A reader of the record store in `dir`, closed when the test ends. */
 function readerIn(dir: string): Records {
 	const record = openRecord(join(dir, "record.db"));
 	cleanups.push(async () => record.close());
 	return record;
 }
 
-/** The record of concert `id`. */
 function recorded(record: Records, id: string) {
 	const found = record.find(id);
 	if (!found) throw new Error(`no concert '${id}' in the record`);
 	return found;
 }
 
-/** A temporary directory for one test's record store and concert directories. */
 async function workspace() {
 	const dir = await mkdtemp(join(tmpdir(), "maestro-perform-"));
 	cleanups.push(() => rm(dir, { recursive: true, force: true }));
@@ -96,7 +93,6 @@ async function workspace() {
 
 type Fn = (inputs: never, context: CodeContext) => unknown;
 
-/** Resolves a worker reference by its export name alone. */
 const loader =
 	(fns: Readonly<Record<string, Fn>>): LoadCode =>
 	async (ref) => {
@@ -105,14 +101,11 @@ const loader =
 		return fn as CodeEntry;
 	};
 
-/** The `codeHash` of the code a worker reference names as it is now. */
 type CodeHash = (ref: WorkerRef) => string;
 
-/** The directory `options` names, or a new workspace's. */
 const storage = async (options: { dir?: string }) =>
 	options.dir ?? (await workspace()).dir;
 
-/** `perform` under no config, with the data root and record store in `options.dir`. */
 const start = (
 	options: Omit<PerformOptions, "config" | "recordPath" | "roots"> & {
 		dir: string;
@@ -126,7 +119,6 @@ const start = (
 		...options,
 	});
 
-/** Performs `source`, an IR or the id of a concert to resume, with its code hashed by `options.codeHash`. */
 async function play(source: Ir | string, options: StubOptions = {}) {
 	const dir = await storage(options);
 	const concert = await stubConcert(source, {
@@ -200,7 +192,7 @@ const byInstance = (instances: InstanceRecord[]) =>
 
 type MemberValue = { text: string };
 
-/** The fixture's `merge`, reading each member's outputs (ADR 0004). */
+// The fixture's `merge`, reading each member's outputs (ADR 0004).
 function merge(ports: { parts: Settled<MemberValue>[]; separator: string }) {
 	const texts = ports.parts.flatMap((p) =>
 		p.outcome === "ok" && p.value.text ? [p.value.text] : [],
@@ -208,7 +200,6 @@ function merge(ports: { parts: Settled<MemberValue>[]; separator: string }) {
 	return { text: texts.join(ports.separator), nonEmpty: texts.length > 0 };
 }
 
-/** A promise that settles once `count` calls to `arrive` have been made. */
 function barrier(count: number) {
 	const all = Promise.withResolvers<void>();
 	let arrived = 0;
@@ -348,7 +339,6 @@ test("a loop that tolerates rejected carries a rejected iteration into one that 
 const BOOL = { type: "boolean" };
 const LOOP_INNER = { ok: BOOL, reason: STRING, index: { type: "integer" } };
 
-/** A body node `<loop>/more`, true while `<loop>/<member>` is not `ok`. */
 const notOk = (loop: string, member: string) => ({
 	node: code(`${loop}/more`, "not", {
 		in: { value: BOOL },
@@ -358,7 +348,6 @@ const notOk = (loop: string, member: string) => ({
 	test: { at: "end" as const, port: { node: `${loop}/more`, port: "value" } },
 });
 
-/** A loop fed by `seed` that goes on while its step is not `ok`, the step reading the state's `text`. */
 const loopGraph = (tolerate: boolean) => {
 	const more = notOk("loop", "step");
 	return graph(
@@ -412,7 +401,6 @@ const FINDINGS = { type: "array", items: STRING };
 
 const lintMore = notOk("loop", "lint");
 
-/** A tolerant loop, going on while its code member `lint` rejects, that reads the last state's findings as `seen`. */
 const lintLoop = graph(
 	[
 		{
@@ -643,11 +631,6 @@ test("a loop that tolerates rejected starts from rejected state and goes on whil
 
 const COUNT = { n: Int(), done: Bool() };
 
-/**
- * A loop of `kind` from an `init` node to `step` nodes, at most 2, that goes on while its state, or a doWhile's step:
- * - is not `done`, by default;
- * - is `ok`, given `"ok"`.
- */
 const counting = (
 	kind: "while" | "doWhile",
 	cond: "notDone" | "ok" = "notDone",
@@ -668,7 +651,6 @@ const counting = (
 		),
 	);
 
-/** Performs `ir` with `init` settling as given and each step adding one to `n`, settling as `step` gives for it. */
 async function countFrom(
 	ir: Ir,
 	init: HostNodeResult,
@@ -951,7 +933,6 @@ test("fan-in receives skip causes in IR 1.5 without changing the IR 1.4 ending",
 		relayed: "upstream",
 	};
 	const ports = Object.keys(causes);
-	/** A find over one item, whose one member `<id>/work` is its result and its `cond`. */
 	const findOfOne = (id: string): IrNode => ({
 		id,
 		kind: "find",
@@ -1041,11 +1022,8 @@ test("fan-in receives skip causes in IR 1.5 without changing the IR 1.4 ending",
 	expect(current.values).toMatchObject(Object.fromEntries(namedSkips));
 });
 
-/**
- * A stopping `parMap` over `x` and `y` whose member `m/t` waits on `m/pre`, so `m/pre` can reject a member's upstream.
- * `gather` fans in the group's `Settled` through its implicit `ok` port, which carries the cause the group takes from
- * its first worst member.
- */
+// A stopping `parMap` whose member `m/t` waits on `m/pre`, so `m/pre` can reject a member's upstream.
+// `gather` fans in the group's `Settled`, carrying the cause the group takes from its first worst member.
 const stoppingBehindUpstream = graph(
 	[
 		{
@@ -1070,7 +1048,6 @@ const stoppingBehindUpstream = graph(
 	"gather",
 );
 
-/** Plays `stoppingBehindUpstream` with `m/pre` rejecting for the member `rejecting` and pending for the other. */
 async function gatherGroup(rejecting: string) {
 	const seen: unknown[] = [];
 	await play(stoppingBehindUpstream, {
@@ -1104,7 +1081,6 @@ test("a stopping parMap takes the cancelled cause of its first worst member", as
 	]);
 });
 
-/** A loop fed by `seed`, tested `at` on `loop/done.ok`, `done` reading the state beside the step. */
 const doneOkLoop = (at: "start" | "end") =>
 	graph(
 		[
@@ -1404,9 +1380,8 @@ test("a cancelled host instance whose execute never settles is abandoned, and th
 });
 
 const TOKENS_SPENT = 6;
-/** How long a spawned concert's `limits.timeout` would hold its process, in milliseconds. */
+// How long a spawned concert's `limits.timeout` would hold its process, in milliseconds.
 const HELD_MS = 30_000;
-/** How long a spawned concert's process may take to exit once it settles, in milliseconds. */
 const EXIT_WITHIN_MS = 10_000;
 const spending: HostNodeResult = {
 	outcome: "ok",
@@ -1414,7 +1389,6 @@ const spending: HostNodeResult = {
 	metrics: { tokens_out: 1, tokens_cache_read: 6 },
 };
 
-// Seam: the concert's settled outcome and record under a concert cap.
 test("an instance settling past limits.tokens cancels its running siblings, and the concert settles failed naming the limit", async () => {
 	const sibling = Promise.withResolvers<void>();
 	const host = fakeHost({
@@ -1580,10 +1554,6 @@ test("a concert past limits.timeout cancels the instance that never settles, and
 	]);
 });
 
-/**
- * A `parMap` over `x` and `y` that stops, whose members' `m/t` reads the item, `m/slow` goes beside it and
- * `m/after` follows it.
- */
 const stopping = graph(
 	[
 		{
@@ -1953,7 +1923,6 @@ test.each<[string, Fn, string, Pick<IrNode, "in" | "literals">?]>([
 	},
 );
 
-/** A group `g` over `a`, `b` and `c`, with `fields`, whose member `g/t` takes the item as its prompt and has `out`. */
 const overItems = (
 	fields: Record<string, unknown>,
 	out: Ports = { text: STRING },
@@ -2173,11 +2142,9 @@ test.each([
 	expect(performed.filter((k) => k.includes("check"))).toEqual(checks);
 });
 
-/** How often a held approval in these tests reads its ruling, in milliseconds. */
 const APPROVAL_POLL_MS = 5;
 const OK: Ruling = { outcome: "ok" };
 
-/** `draft` feeds the approval `hold`, which `publish` waits on. */
 const approvalGraph = () =>
 	graph(
 		[
@@ -2198,7 +2165,6 @@ const approvalGraph = () =>
 		"publish",
 	);
 
-/** Performs `ir`, `approvalGraph` by default, in `dir` or a new workspace, and waits until its request opens. */
 async function heldConcert(
 	options: { dir?: string; ir?: Ir; approvalPollMs?: number } = {},
 ) {
@@ -2223,7 +2189,6 @@ async function heldConcert(
 	return { dir, concert, record, request };
 }
 
-/** A pattern a message matches when it carries every one of `words`, in any order. */
 const carries = (...words: string[]) =>
 	new RegExp(words.map((word) => `(?=[\\s\\S]*${word})`).join(""));
 
@@ -2545,7 +2510,6 @@ describe("readJson over a planner's file", () => {
 		}),
 	);
 
-	/** Performs `planned` with the planner writing `content` to its file. */
 	const perform = (content: string) =>
 		play(planned, {
 			script: {
@@ -2931,7 +2895,6 @@ const CHANGED = `sha256:${"1".repeat(64)}`;
 const UNCHANGED = worker("").codeHash;
 const INTEGER = { type: "integer" };
 
-/** The current hashes of a loader that finds `changed` exports altered. */
 const hashes =
 	(...changed: string[]): CodeHash =>
 	(ref) =>
@@ -2942,7 +2905,6 @@ const executed = (calls: string[], names: string[]) =>
 		names.map((n) => [n, calls.filter((c) => c === n).length]),
 	);
 
-/** The first line a child process writes to `stream`. */
 async function firstLine(stream: ReadableStream<Uint8Array>) {
 	const { value } = await stream.getReader().read();
 	return new TextDecoder().decode(value).trim();

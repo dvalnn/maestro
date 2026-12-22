@@ -10,7 +10,6 @@ import type { Composition, Types } from "@maestro/sdk";
 import { buildNamed, type CodeFn } from "@maestro/sdk/loader";
 import { fakeHost } from "./fake-host";
 
-/** The data root a composed graph is given unless a test gives its own. */
 const TEST_DATA_ROOT = "/data";
 
 const TEST_CORE_VALUES = {
@@ -23,10 +22,7 @@ const TEST_CORE_VALUES = {
 const TEST_MODULE = "test.ts";
 const ZERO_HASH = `sha256:${"0".repeat(64)}`;
 
-/**
- * Builds `root` with `params` into its IR, naming each function of `code` as an export of `test.ts`.
- * @throws `BuildError` for any build diagnostic, `BUILD.unstable` when two builds differ.
- */
+/** @throws `BuildError` for any build diagnostic, `BUILD.unstable` when two builds differ. */
 export function buildIr<P extends Types, R>(
 	root: Composition<P, Types, R>,
 	params: Parameters<typeof buildNamed>[2] = {},

@@ -28,14 +28,13 @@ import {
 
 afterEach(cleanup);
 
-/** The whole agent run: it waits out two 500ms check timeouts and a kill, each slower on a loaded machine. */
+// The whole agent run: it waits out two 500ms check timeouts and a kill, each slower on a loaded machine.
 const AGENT_RUN_TEST_MS = 60_000;
 
 const builder = { profile: "builder", seat: "builder" };
 type Dirs = { store: string; dataRoot: string; repo: string };
 const markdown = (file: string) => ({ file, format: "markdown" });
 
-/** A target config whose checks are `checks`. */
 function configWith(checks: Record<string, unknown>) {
 	const config = configOf(toyTarget());
 	return {
@@ -407,7 +406,6 @@ describe("agent-runnable checks and attachments", () => {
 });
 
 describe("sandbox.path", () => {
-	/** A config whose `sandbox.path`, unless `set` is false, is a directory holding a `hello` tool, and the directory lines write their PATH to. */
 	function pathed(
 		target: (out: string) => Record<string, unknown>,
 		set = true,

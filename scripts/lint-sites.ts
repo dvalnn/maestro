@@ -36,7 +36,6 @@ function diagnosticOf(entry: unknown): Diagnostic[] {
 	];
 }
 
-/** The diagnostics in Biome's `--reporter=json` output, past any notice printed before the JSON. */
 export function diagnosticsOf(json: string): Diagnostic[] {
 	// Biome prints a notice before the JSON.
 	const start = json.indexOf('{"summary"');
@@ -45,13 +44,12 @@ export function diagnosticsOf(json: string): Diagnostic[] {
 	return Array.isArray(list) ? list.flatMap(diagnosticOf) : [];
 }
 
-/** The messages a rule's `register_diagnostic` calls give; a plugin diagnostic carries its message and no rule name. */
+/** A plugin diagnostic carries its message and no rule name. */
 export function ruleMessages(grit: string) {
 	const found = grit.matchAll(/message\s*=\s*"((?:[^"\\]|\\.)*)"/g);
 	return [...found].map((m) => (m[1] ?? "").replace(/\\(.)/g, "$1"));
 }
 
-/** The `<path>:<line>` of each plugin diagnostic in Biome's `--reporter=json` output whose message is one of `messages`. */
 export function parseSites(json: string, messages: string[]) {
 	return diagnosticsOf(json).flatMap((d) => {
 		const isRule =
@@ -83,7 +81,7 @@ function sitesIn(tree: string, messages: string[]) {
 	}
 }
 
-/** Lists `plugin` in the base's `biome.json` plugins, as the base predates a rule the head adds. */
+// The base predates a rule the head adds.
 function registerPlugin(tree: string, plugin: string) {
 	const path = join(tree, "biome.json");
 	const config: unknown = JSON.parse(readFileSync(path, "utf8"));

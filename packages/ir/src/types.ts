@@ -4,13 +4,11 @@ import type { Outcome } from "./outcome";
 
 export type Severity = "error" | "warning";
 
-/** Config keys from the top level down. */
 export type KeyPath = readonly string[];
 
 /**
- * The layers a config value comes from, lowest first. `example` marks a value taken from the composition's example
- * set, which `compose` uses for a param no file or flag gives. `directory` marks a base that `layeredOver` puts
- * beneath a subtree of the config.
+ * The layers a config value comes from, lowest first. `example` is the composition's example set, for a param no file
+ * or flag gives. `directory` is a base `layeredOver` puts beneath a subtree of the config.
  */
 export type LayerName =
 	| "default"
@@ -22,9 +20,9 @@ export type LayerName =
 	| "flag";
 
 /**
- * A finding about a graph (CORE-17), from ir, the SDK or core. `code` is stable, with a prefix from the sdk-spec
- * Diagnostics catalogue, and any `error` stops compose. `hint` is the next step. Without `node`, `scope`, `source` and
- * `path` it is about the whole IR.
+ * A finding about a graph (CORE-17). `code` is stable, with a prefix from the sdk-spec Diagnostics catalogue, and any
+ * `error` stops compose. `hint` is the next step. Without `node`, `scope`, `source` and `path` it is about the whole
+ * IR.
  */
 export type Diagnostic = {
 	code: string;
@@ -112,7 +110,7 @@ export type OnError = "stop" | "continue";
 
 type ItemsGroup = GroupBase & { items?: unknown[] };
 
-/** An optional worker naming each item, in place of `itemKey` (D-18, ADR 0008). */
+// An optional worker naming each item, in place of `itemKey` (D-18, ADR 0008).
 type Keyed = ItemsGroup & { key?: WorkerRef };
 
 export type ParMapNode = Keyed & { kind: "parMap"; onError: OnError };
@@ -150,7 +148,6 @@ export type LoopNode = GroupBase & {
 export type GroupNode =
 	ParMapNode | MapNode | FindNode | ParFindNode | FoldNode | LoopNode;
 
-/** A node whose kind a host registers, namespaced as `<host>.<kind>`. */
 export type HostNode = NodeBase & {
 	kind: `${string}.${string}`;
 	config?: Record<string, unknown>;
@@ -191,6 +188,5 @@ export type Ir = {
 	result: { node: string };
 };
 
-/** What `parseIr` gives: the loaded IR, or the diagnostics that refuse it. */
 export type ParseResult =
 	{ ok: true; ir: Ir } | { ok: false; diagnostics: Diagnostic[] };

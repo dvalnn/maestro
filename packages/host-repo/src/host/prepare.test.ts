@@ -43,10 +43,8 @@ import {
 
 afterEach(cleanup);
 
-/** Prints the node instance whose lane the shell is in, read from the lane's `.git` file. */
 const NODE = `basename "$(dirname "$(sed 's/^gitdir: //' .git)")"`;
 
-/** Config whose target is `target` with `prepare`, and no checks. */
 const prepared = (target: string, prepare: unknown) =>
 	configOf(target, { target: { repo: target, base: "main", prepare } });
 
@@ -82,7 +80,6 @@ const laneOf = (
 		node,
 	);
 
-/** The prepare events of `concert` in the record at `recordPath`. */
 function prepareEvents(recordPath: string, concert: string) {
 	const record = openRecord(recordPath);
 	const events = record

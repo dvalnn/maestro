@@ -14,12 +14,11 @@ import {
 } from "./types";
 
 const ID_VAR = "MAESTRO_SANDBOX_ID";
-/** The shell every agent runs under. Claude Code picks its shell from `SHELL`, and without it prefers zsh. */
+// The shell every agent runs under. Claude Code picks its shell from `SHELL`, and without it prefers zsh.
 const SANDBOX_SHELL = "/bin/bash";
 const STDERR_TAIL = 64 * 1024;
-/** Values shorter than this are not masked, so a short credential cannot garble the output it appears in. */
+// Values shorter than this are not masked, so a short credential cannot garble the output it appears in.
 const MIN_MASKED_LENGTH = 8;
-/** How long a kill waits for the sandbox's processes to go. */
 const KILL_WAIT_MS = 2500;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -44,7 +43,6 @@ export function runProcesses(id: string): number[] {
 	return pids;
 }
 
-/** Whether `path` is an executable regular file on the host. */
 export function isExecutable(path: string): boolean {
 	try {
 		accessSync(path, constants.X_OK);

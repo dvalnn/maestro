@@ -20,7 +20,6 @@ writeFileSync(lessons, "## c1 · t1\n\n- a lesson\n");
 const backlog = join(scratch, "backlog.md");
 writeFileSync(backlog, "# Backlog\n\n- #7 Greet\n");
 
-/** A stub perform of the masterclass, the planner replying `masterclass`. */
 async function performed(masterclass: unknown) {
 	const data = mkdtempSync(join(scratch, "data-"));
 	return JSON.parse(
@@ -172,7 +171,6 @@ test("compose seats the planner with the lessons and the backlog attached, the l
 	expect(attached.lessons?.hint).toStartWith("first, ");
 });
 
-/** The masterclass CLI with separate lessons and reports, and a scripted planner reply. */
 async function withReports(
 	mode: string,
 	scripted: unknown,
@@ -250,7 +248,6 @@ test("the planner receives reports beside lessons and backlog and settles one re
 	expect(concert.outputs.masterclass).toEqual(scripted);
 });
 
-// Seam: the masterclass CLI's composed attachments and recorded planner inputs.
 test("masterclass feeds parameter-file attachments from code nodes", async () => {
 	const result = await withReports(
 		"compose",

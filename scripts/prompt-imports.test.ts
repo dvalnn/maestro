@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { scan } from "./prompt-imports";
 
-/** A repository root holding `files`, by path relative to it. */
 function repo(files: Record<string, string>) {
 	const dir = mkdtempSync(join(tmpdir(), "prompt-imports-"));
 	for (const [path, text] of Object.entries(files)) {

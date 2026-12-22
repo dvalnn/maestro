@@ -8,10 +8,7 @@ import {
 	parseExpansion,
 } from "@maestro/ir";
 
-/**
- * One line of a layout: a heading, a scope's name or a loop's `round <n>`, or an IR node with one of its instances,
- * absent when the node never ran.
- */
+/** An item's instance is absent when its node never ran. */
 export type Item<T> =
 	| { type: "heading"; depth: number; text: string; round: boolean }
 	| {
@@ -22,12 +19,11 @@ export type Item<T> =
 			instance?: T;
 	  };
 
-/** An IR node, or a scope, which has no node, with what sits inside it. */
+/** A scope has no `node`. */
 export type Entry = { id: string; node?: IrNode; children: Entry[] };
 
 export const lastSegment = (id: string) => id.slice(id.lastIndexOf("/") + 1);
 
-/** The authored shape of `ir`: each node once, nested by its nearest enclosing scope or group, each level in IR order. */
 export function shapeOf(ir: Ir, graph: GraphIndex): Entry[] {
 	const roots: Entry[] = [];
 	const entries = new Map<string, Entry>();
@@ -49,10 +45,7 @@ export function shapeOf(ir: Ir, graph: GraphIndex): Entry[] {
 const within = (instance: NodeInstance, expansion: string) =>
 	instance.expansion.startsWith(expansion);
 
-/**
- * `instances` laid out as the IR nests them: a scope as a heading over its members, a group's members under it, and a
- * loop's members by round, each round's in node order. A node with no instance, in a round or at all, gives one row without it.
- */
+/** A node with no instance, in a round or at all, gives one row without it. */
 export function layout<T extends NodeInstance>(
 	ir: Ir,
 	instances: readonly T[],
@@ -81,7 +74,6 @@ export function layout<T extends NodeInstance>(
 		return [...keys].sort((a, b) => Number(a) - Number(b));
 	};
 
-	/** The members of `entry` at `depth`, those of one `expansion`. */
 	const members = (entry: Entry, depth: number, expansion: string) => {
 		const keys = entry.node?.kind === "loop" ? rounds(entry, expansion) : [];
 		if (keys.length === 0)
@@ -133,7 +125,6 @@ export function layout<T extends NodeInstance>(
 	return shapeOf(ir, graph).flatMap((e) => lay(e, 0, ""));
 }
 
-/** `instances` in the order `layout` lists them. */
 export const arranged = <T extends NodeInstance>(
 	ir: Ir,
 	instances: readonly T[],

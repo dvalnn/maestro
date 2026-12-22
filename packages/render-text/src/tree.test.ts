@@ -18,7 +18,6 @@ const OK = { type: "settled", outcome: "ok" } as const;
 const settled = (outcome: "rejected" | "failed", reason: string) =>
 	({ type: "settled", outcome, reason }) as const;
 
-/** Events with their seq in list order, each at `ms` after the start. */
 const eventsOf = (
 	list: readonly [node: string, expansion: string, ms: number, EventBody][],
 ): ConcertEvent[] =>
@@ -30,7 +29,7 @@ const eventsOf = (
 		...body,
 	}));
 
-/** Each row as `<indent><marker><glyph> <name>  <state>  <note>`. */
+// Each row as `<indent><marker><glyph> <name>  <state>  <note>`.
 const drawn = (
 	ir: Ir,
 	events: readonly ConcertEvent[],

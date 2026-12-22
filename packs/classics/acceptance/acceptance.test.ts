@@ -57,13 +57,11 @@ afterAll(() => {
 const WRONG = '#!/bin/sh\necho "Hello, $1!"\n';
 const RIGHT =
 	'#!/bin/sh\nname="$1"\n[ -n "$name" ] || name=world\necho "Hello, $name!"\n';
-/** An agent's final reply, `envelope` as JSON. */
 const replying = (envelope: object): StubStep => ({
 	emit: { type: "text", text: JSON.stringify(envelope) },
 });
 const DONE = replying({ report: { summary: "done" } });
 const APPROVED = replying({ outcome: "ok", report: { summary: "done" } });
-/** The final reply that settles the agent of `req` ok, for its kind. */
 const done = (req: HarnessRequest) => (req.verdict ? APPROVED : DONE);
 const FIX: StubStep[] = [{ write: "greet.sh", content: RIGHT }, DONE];
 const BLOCKED = replying({
@@ -71,7 +69,6 @@ const BLOCKED = replying({
 	blocked: "the checks ask for two greetings at once",
 });
 const RUNTIME = { harness: "stub", model: "none" };
-/** The pack's source tree, laid out as its bundle is. */
 const PACK = join(import.meta.dir, "..");
 const ROOTS: Roots = { user: "/nonexistent", packs: { classics: PACK } };
 const {
@@ -86,13 +83,11 @@ const CODE: Readonly<
 	...classicsWorkers,
 };
 
-/** The greet.sh each task's build writes, so T1 goes red and T2 is `RIGHT` but still red. */
+// T1 goes red and T2 is `RIGHT` but still red.
 const BUILT: Record<TaskName, string> = { t1: WRONG, t2: RIGHT };
 
-/** Each task's repair: T1's writes `RIGHT`, and T2's, seeing an unsatisfiable check, reports blocked. */
 const REPAIRED: Record<TaskName, StubStep[]> = { t1: FIX, t2: [BLOCKED] };
 
-/** A task's target and workspace, and a stub harness that builds `BUILT[name]` and repairs with `repair`. */
 async function stubbed(
 	name: TaskName,
 	repair: (req: HarnessRequest) => StubStep[] = () => REPAIRED[name],
@@ -128,7 +123,6 @@ async function stubbed(
 	return { dir, target, hosts, config, ir, builds, repairs };
 }
 
-/** Performs task `name` with stubbed agents, and its trace as `compare maestro` extracts it. */
 async function performedTask(
 	name: TaskName,
 	repair?: (req: HarnessRequest) => StubStep[],
@@ -177,7 +171,6 @@ test("a trace's files are its last check's, and its target is clean only as setu
 	expect((await extract()).clean).toBe(false);
 });
 
-// Masterclass seams: the planner's mounted inputs and lane, and the performed entry's outcome, files and value.
 const NOTES =
 	"## c-old · greeter · read\n\n- An earlier lesson\n\n## c-new · greeter\n\n- Keep usage examples in sync\n";
 const REPORTS =
@@ -384,7 +377,6 @@ test("settles ok with no files when no proposal cites a fresh concert", async ()
 	});
 });
 
-// Seams: the consolidator's staged relay, its typed verdict, and the review's settled tally.
 const sighting = (text: string, path = "greet.sh") => ({
 	path,
 	text,

@@ -11,7 +11,6 @@ import {
 	wrapping,
 } from "./output";
 
-// Seam: the one-document JSON text the shared formatter returns for the command's stdout.
 const formatJson: (value: unknown, deps: Deps) => string = jsonOf;
 const jsonDeps: Deps = {
 	hosts: [],
@@ -154,7 +153,6 @@ describe("table fit", () => {
 });
 
 describe("table wraps its last column under itself", () => {
-	// Seam: the lines `table` returns at a width narrower than 20 cells, where the last column keeps only what is left.
 	test("a last column left few cells wraps at those cells and every line fits the width", () => {
 		expect(
 			table([["a", "one two three four five six"]], false, wrapping(10)),
@@ -165,7 +163,6 @@ describe("table wraps its last column under itself", () => {
 		);
 	});
 
-	// Seam: the narrowest a last column breaks at, two cells: a wide character still advances there.
 	test("a last column two cells wide breaks at two cells, and a narrower one breaks there too", () => {
 		expect(table([["a", "ab cd"]], false, wrapping(5))).toBe("a  ab\n   cd");
 		expect(table([["a", "中文字"]], false, wrapping(3))).toBe(

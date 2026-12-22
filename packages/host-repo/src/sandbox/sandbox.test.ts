@@ -147,7 +147,6 @@ describe("confinement", () => {
 		expect(canOverlay()).toBe(true);
 	});
 
-	/** What `script` prints, run in a fresh process (the probe caches) whose PATH holds only `bin`. */
 	const withPath = (bin: string, script: string) =>
 		Bun.spawnSync(
 			[
@@ -160,7 +159,7 @@ describe("confinement", () => {
 			.stdout.toString()
 			.trim();
 
-	/** A directory holding a bwrap whose help, as bwrap before 0.10's, names no `--overlay-src`. */
+	// A directory holding a bwrap whose help, as bwrap before 0.10's, names no `--overlay-src`.
 	const oldBwrap = () => {
 		const bin = tmp("bin");
 		writeFileSync(
@@ -301,13 +300,11 @@ describe("secrets", () => {
 	);
 });
 
-/** Sandboxes killed at once while starting, in rounds a millisecond later each. */
 const STARTUP_KILLS = 20;
 const STARTUP_ROUNDS = 4;
-/** How long a test that starts many sandboxes may take on a slow or loaded machine. */
+// How long a test that starts many sandboxes may take on a slow or loaded machine.
 const MANY_SANDBOXES_MS = 30_000;
 
-/** Starts `STARTUP_KILLS` sandboxes, kills them all `ms` later while they start, and gives the processes left. */
 async function survivorsOfKillAfter(ms: number) {
 	const runs = Array.from({ length: STARTUP_KILLS }, () =>
 		bubblewrap.start({

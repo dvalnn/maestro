@@ -18,10 +18,8 @@ export const ENVELOPE_KEYS = ["report", "blocked", "outcome"];
 /** The attachment directory holding a continuing agent's earlier copies of its changed attachments. */
 export const PREVIOUS = "previous";
 
-/** The names no attachment takes: the agent's own ports, and `PREVIOUS`. */
 export const RESERVED_ATTACHMENTS = [...AGENT_IN_PORTS, PREVIOUS];
 
-/** The four fields of an agent node's config that a seat call fills, as the IR carries them. */
 export type CallConfig = {
 	attachments?: Record<string, unknown>;
 	relay?: readonly { name: string; schema: JsonSchema }[];
@@ -29,7 +27,6 @@ export type CallConfig = {
 	reply?: Record<string, JsonSchema>;
 };
 
-/** One way a seat call breaks the rules on what it may name and type. */
 export type CallProblem = { name: string; message: string; hint: string } & (
 	| { rule: "name"; field: "attachment" | "relay" | "output" | "reply" }
 	| { rule: "type"; field: "relay" | "reply" }
@@ -52,7 +49,6 @@ const holdsArtifact = (schema: JsonSchema) =>
 const isMarkdown = (schema: JsonSchema) =>
 	typeof schema === "object" && schema[MAESTRO_TYPE] === CORE_TYPES.markdown;
 
-/** The names `field` may not take, each with what holds it. */
 function barred(
 	field: Field,
 	config: CallConfig,
@@ -148,9 +144,8 @@ function replyProblems(config: CallConfig) {
 }
 
 /**
- * Every rule a seat call's names and types break, in declaration order: attachments, then relays, then outputs, then
- * reply fields, one problem at most per entry with its name rules before its type rule. A caller that throws takes the
- * first, so the order is part of the interface.
+ * At most one problem per entry, its name rules before its type rule. A caller that throws takes the first, so the
+ * declaration order is part of the interface.
  */
 export function callProblems(config: CallConfig): CallProblem[] {
 	return [

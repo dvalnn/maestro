@@ -9,7 +9,6 @@ import { json, world } from "./fixtures/world";
 
 afterEach(cleanup);
 
-/** A composition of one host node with a config. */
 const STAFFED = `import { composition, Optional, Text } from "@maestro/sdk";
 import { hostNode } from "@maestro/sdk/host";
 
@@ -28,7 +27,6 @@ export const draft = composition(
 );
 `;
 
-/** A host that names the config its nodes read: a key per node twice, and a check. */
 const needy = {
 	...fakeHost(),
 	needs: (graph: GraphIndex) => [
@@ -40,7 +38,6 @@ const needy = {
 	],
 };
 
-/** A world with the `staffed` pack installed in its data home's packs directory, which no config lists. */
 async function staffed(text = STAFFED) {
 	const w = await world();
 	const source = join(await scratch(), "staffed.ts");
@@ -52,7 +49,6 @@ async function staffed(text = STAFFED) {
 }
 
 describe("repertoire", () => {
-	// Seam: repertoire's terminal, piped and JSON output for pack and composition selections.
 	test("repertoire cuts listing descriptions on a terminal and leaves them whole in a pipe and JSON", async () => {
 		const doc =
 			"A detailed description of this composition explains its purpose and the steps it takes for every reader without losing the ending.";
@@ -197,7 +193,6 @@ describe("repertoire", () => {
 		}
 	});
 
-	// Seam: repertoire's terminal and piped stdout for packs.
 	test("pack listings distinguish ids, versions, home paths and composition names on a terminal", async () => {
 		const w = await staffed();
 		const terminal = () => ({ columns: 200, rows: 24 });
@@ -285,7 +280,6 @@ describe("repertoire", () => {
 		});
 	});
 
-	// Seam: repertoire <pack>.<composition> stdout and --json for list param defaults.
 	test("repertoire shows a list param's default as repeated flags in list order, and keeps the raw array in --json", async () => {
 		const w =
 			await staffed(`import { composition, Enum, Int, List, Struct, Text } from "@maestro/sdk";

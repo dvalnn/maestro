@@ -16,7 +16,6 @@ import { classify } from "./risk";
 import type { Checked, Proposal, Triage } from "./schemas";
 import { findingsOf, settle } from "./verdict";
 
-// Seam: settle returns the triage verdict, its owner questions and the spec handed on.
 test("a ready plan without acceptance asks no question about a proving command", () => {
 	const proposal = {
 		...ready,

@@ -1,5 +1,3 @@
-// Worked examples of the repo host SDK: a review round, build-then-repair with a seat, and N lanes merged by a fold.
-
 import { readFileSync } from "node:fs";
 import type { ArtifactRef, CodeContext, Settled } from "@maestro/ir";
 import {
@@ -39,7 +37,6 @@ type Round = {
 	skeptic: { verdicts: ArtifactRef };
 };
 
-/** The verdicts of every lens whose skeptic settled, as one text. */
 export function byFinding(
 	{ runs }: { runs: Settled<Round>[] },
 	ctx: CodeContext,
@@ -62,10 +59,7 @@ const consolidator = seat("consolidator", {
 	out: { summary: MarkdownOut("review.md") },
 });
 
-/**
- * A lens and its skeptic per lens, then a consolidator. `lenses` is how many of the lenses to run, refused at build time
- * unless it is between one and all of them.
- */
+/** `lenses` is refused at build time unless it is between one and all of the lenses. */
 export const review = composition(
 	"review",
 	{
@@ -112,7 +106,6 @@ export const review = composition(
 
 const builder = seat("builder", { checks: ["test"] });
 
-/** Build, then repair in the builder's session while check `test` is red, bounded by a param; the result is the patch. */
 export const buildThenRepair = composition(
 	"build_then_repair",
 	{
@@ -151,7 +144,6 @@ export const buildThenRepair = composition(
 const resolver = seat("resolver");
 const implementer = seat("implementer");
 
-/** The changeset of `item` applied to `lane`, and a resolver extending the result on a conflict: the merged version. */
 function merge(
 	lane: LaneInput<"fresh" | "extend">,
 	item: Ref<{ changeset: ArtifactRef }>,
@@ -173,10 +165,6 @@ function merge(
 	return firstOk([resolved.out.lane, applied.out.lane]);
 }
 
-/**
- * Implementers in parallel, one per task, then the changesets of those that settled `ok` folded into one lane by
- * apply, in task order.
- */
 export const fold = composition(
 	"fold",
 	{

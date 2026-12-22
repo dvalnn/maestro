@@ -2,7 +2,6 @@ import { dirname, join, relative, resolve } from "node:path";
 
 const EXIT_FOUND = 1;
 const SHARED_PROMPTS = ".maestro/prompts/";
-/** A relative import or re-export of a Markdown file, static or dynamic. */
 const MARKDOWN_IMPORT =
 	/\b(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']*\.md)["']/g;
 
@@ -17,12 +16,7 @@ const sources = (root: string, under: string) =>
 		return !parts.includes("node_modules") && !parts.includes("dist");
 	});
 
-/**
- * The prompt directories, relative to the root and ending in `/`, that `file` may import from. A `.maestro/` file belongs
- * to the composition its first segment names (`triage.ts`, `triage.test.ts`, `triage/ears.ts`), which owns
- * `.maestro/<id>/prompts/`; a file outside every composition, such as `shared.ts`, owns no directory that exists. A pack
- * file may import only its pack's `src/prompts/`.
- */
+// A `.maestro/` file belongs to the composition its first segment names (`triage.ts`, `triage/ears.ts`), which owns `.maestro/<id>/prompts/`; a file outside every composition, such as `shared.ts`, owns none. A pack file may import only its pack's `src/prompts/`.
 function allowed(file: string): string[] {
 	const [top, owner] = file.split("/");
 	if (top === "packs") return [`packs/${owner}/src/prompts/`];
@@ -36,10 +30,7 @@ function foreign(root: string, file: string, source: string): string[] {
 		.filter((target) => !permitted.some((dir) => target.startsWith(dir)));
 }
 
-/**
- * The foreign prompt imports under `root`'s `.maestro/` and `packs/*`, each as `<file>: imports <prompt>`, both
- * relative to `root`. A composition imports only its own prompts and `.maestro/prompts/`; a pack only its `src/prompts/`.
- */
+/** Each is `<file>: imports <prompt>`, both relative to `root`; a composition may also import `.maestro/prompts/`. */
 export async function scan(root: string): Promise<string[]> {
 	const found: string[] = [];
 	for (const file of [

@@ -1,18 +1,14 @@
 import type { Deps, Pager } from "./command";
 import type { Environment } from "./config";
 
-/** The pager when `PAGER` is unset. `-F` quits when the output fits a screen, `-R` keeps color, `-X` leaves it shown. */
+// `-F` quits when the output fits a screen, `-R` keeps color, `-X` leaves it shown.
 const DEFAULT_PAGER = "less -FRX";
-/** What `LESS` is for a pager that reads it, when the user set none. */
 const DEFAULT_LESS = "FRX";
-/** The `TERM` of a terminal that cannot drive a pager. */
 const DUMB_TERM = "dumb";
-/** What a shell exits with when it finds no such command. */
 const SHELL_NOT_FOUND = 127;
-/** A `PAGER` that pages nothing, as git takes it. */
+// Git takes `cat` as no pager.
 const NO_PAGER = "cat";
 
-/** The shell command of the pager `env` names, `PAGER` as git runs it; `undefined` when paging is off: `PAGER` is empty or `cat`. */
 function pagerCommand(env: Environment): string | undefined {
 	const command = (env.PAGER ?? DEFAULT_PAGER).trim();
 	return command === "" || command === NO_PAGER ? undefined : command;
@@ -21,8 +17,7 @@ function pagerCommand(env: Environment): string | undefined {
 const ignore = () => {};
 
 /**
- * Starts `command` as a pager under `sh -c`, its stdin a pipe and its other streams the terminal's. While it runs
- * Ctrl-C is ignored here, so the pager takes it and the terminal is left as the pager leaves it.
+ * Ctrl-C is ignored here while the pager runs, so the pager takes it and leaves the terminal as it likes.
  * @throws Error when the shell cannot be started.
  */
 export function startPager(
@@ -48,7 +43,7 @@ export function startPager(
 			try {
 				await child.stdin.end();
 			} catch {
-				// Closed already, as above.
+				// Closed already.
 			}
 			const code = await child.exited;
 			process.off("SIGINT", ignore);
@@ -64,12 +59,7 @@ const defined = (env: Environment) =>
 		),
 	);
 
-/**
- * Runs `run` with deps whose stdout goes to the user's pager when `wanted`, stdout is a terminal and `TERM` is set and
- * not `dumb`, else with `deps` as they are. The pager starts at the first write, so a command that prints nothing opens
- * none, and it is closed and waited for when `run` ends. When it cannot start, or the shell finds it missing, the
- * output goes to `deps.stdout` as it is.
- */
+/** The pager starts at the first write, so a command that prints nothing opens none. */
 export async function withPager<T>(
 	deps: Deps,
 	wanted: boolean,

@@ -13,12 +13,11 @@ import { join, resolve as resolvePath } from "node:path";
 import type { Bind } from "../sandbox/index";
 
 /**
- * A lane version, written `<concert id>.<node instance id>`: the node instance that produced it. The same text is a
- * lane ref (D-27). Concert ids hold no `.`, so the first `.` splits the two.
+ * Written `<concert id>.<node instance id>`; the same text is a lane ref (D-27). Concert ids hold no `.`, so the first
+ * `.` splits the two.
  */
 export type Version = string;
 
-/** A patch series against `base`, the target commit its lane chain was cut from. */
 export type Changeset = { base: string; patches: string[] };
 
 /**
@@ -28,20 +27,17 @@ export type Changeset = { base: string; patches: string[] };
  */
 export type ApplyStrategy = "3way" | "clean";
 
-/** How one commit stands to another; see `Lane.standing`. */
 export type Standing = "holds" | "held" | "apart";
 
 export interface Lane {
-	/** Host directory of the working copy. This is `SandboxSpec.lane`. */
 	readonly dir: string;
 	/**
 	 * Host paths to bind read-only at the same paths (`SandboxSpec.readOnly`), so that git works in the lane: the
 	 * lane's own git directory and the store's objects. git there can read and diff but never write.
 	 */
 	readonly readOnly: Bind[];
-	/** Whether the working copy was checked out from a commit, rather than moved in place by an `extend`. */
 	readonly checkedOut: boolean;
-	/** The target commit the lane chain was cut from. */
+	/** The target commit the lane chain was cut from, not the commit a fork or extend opened at. */
 	readonly base: string;
 	/** The commit the working copy stands on: the one it was opened at, or the one `seal` recorded. */
 	head(): string;
@@ -60,9 +56,8 @@ export interface Lane {
 	/** The working copy's content as a changeset from the lane chain's base. Records no version and no ref. */
 	changeset(): Promise<Changeset>;
 	/**
-	 * Applies the changeset's patches in order to the working copy and returns the lane-relative files that conflict,
-	 * none when it applied. `3way` stops at the first conflicting patch with its markers left in place; `clean`
-	 * applies all or nothing.
+	 * Returns the lane-relative files that conflict. `3way` stops at the first conflicting patch, markers left in place;
+	 * `clean` applies all or nothing.
 	 * @throws on a malformed patch or objects the store lacks; the working copy is left as it was.
 	 */
 	apply(changeset: Changeset, strategy?: ApplyStrategy): Promise<string[]>;
@@ -75,25 +70,22 @@ export interface Lane {
  * whatever an earlier run of `at` left, its lane and its version.
  */
 export interface Lanes {
-	/** `base` is any revision of the target. */
 	fresh(base: string, at: Version): Promise<Lane>;
 	/** A new lane holding `v`'s content. Any number of times, from any concert (lane refs, D-27). */
 	fork(v: Version, at: Version): Promise<Lane>;
 	/** `fork` for a node that only reads; the two differ in what a failure calls it. */
 	read(v: Version, at: Version): Promise<Lane>;
 	/**
-	 * Continues `v`'s working copy in place (ignored files kept) as node instance `at`'s lane. When `at` extended `v`
-	 * before, or `v`'s working copy is gone, it checks out `v`'s sealed content instead. A failed extend leaves `v`'s
-	 * one extension unused.
-	 * @throws if another instance extended `v` since the last `releaseExtensions`, or `v` belongs to another concert.
+	 * Continues `v`'s working copy in place (ignored files kept) as instance `at`'s lane, or checks out its sealed content.
+	 * @throws if another instance extended `v` since the last `releaseExtensions`, or `v` is of another concert.
 	 */
 	extend(v: Version, at: Version): Promise<Lane>;
 	/** Frees every version of `concert` for one more `extend`. Its versions and lanes stay. */
 	releaseExtensions(concert: string): Promise<void>;
 	/**
-	 * Records the target commits `revs` names (`A..B`, `C^!`, or a bare `B` from `base`) as version `at`, its base the
-	 * one merge base of the head and the commit `revs` excludes. It opens no lane.
-	 * @throws on a revision git cannot resolve, a range with no commit in it, or one that is not one linear series.
+	 * Records the commits `revs` names (`A..B`, `C^!`, or a bare `B` from `base`) as version `at`, based on the merge
+	 * base of the range's ends. Opens no lane.
+	 * @throws on an unresolvable, empty or nonlinear `revs`.
 	 */
 	commits(revs: string, base: string, at: Version): Promise<void>;
 	/**
@@ -119,13 +111,11 @@ export type Sparse = string[] | { patterns: string[] };
 export type LanesOptions = {
 	/** The target repository. Only read: its checkout, refs and objects are never written (HOST-03). */
 	target: string;
-	/** Directory owned by maestro holding the store and the lanes of this target. */
 	root: string;
-	/** What a checked-out working copy is narrowed to. */
 	sparse?: Sparse;
 };
 
-/** Git with a fixed identity and no system or user config, so the operator's settings cannot change a version. */
+// Fixed identity and no system or user config, so the operator's settings cannot change a version.
 const GIT_ENV = {
 	PATH: process.env.PATH ?? "/usr/bin:/bin",
 	GIT_CONFIG_NOSYSTEM: "1",
@@ -137,22 +127,19 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: "maestro@localhost",
 };
 
-/** The base a lane is cut at when neither a lane input nor `target.base` names one. */
 export const DEFAULT_BASE = "HEAD";
 
-/** `git merge-base` exits 1 when the commits share no ancestor. */
+// `git merge-base` exits 1 when the commits share no ancestor.
 const NO_COMMON_ANCESTOR = 1;
 
-/** `git merge-base --is-ancestor` exits 1 when the first commit is not an ancestor of the second. */
+// `git merge-base --is-ancestor` exits 1 when the first commit is not an ancestor of the second.
 const NOT_ANCESTOR = 1;
 
-/** A ref `extend` holds under a version: `<concert>/<node>/extended` or `<concert>/<node>/extended-by/<node>`. */
 const EXTENSION_REF = /^refs\/maestro\/[^/]+\/[^/]+\/extended(-by\/[^/]+)?$/;
 
-/** The fix line of revisions git cannot resolve to commits of the target. */
 const REVS_FIX = "Pass A..B, C^!, or a branch, tag or commit id";
 
-/** git's well-known empty tree. As the attribute source it disables the lane's `.gitattributes` (git >= 2.40). */
+// git's well-known empty tree. As the attribute source it disables the lane's `.gitattributes` (git >= 2.40).
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 async function spawnGit(
@@ -174,7 +161,6 @@ async function spawnGit(
 	return { out, err, code };
 }
 
-/** A git command that exited non-zero: `stderr` is git's own words, `where` the repository it ran against. */
 class GitError extends Error {
 	constructor(
 		readonly cmd: string | undefined,
@@ -185,7 +171,6 @@ class GitError extends Error {
 	}
 }
 
-/** The repository git ran against: `-C`'s directory, else the store's `--git-dir`. */
 function ranAgainst(args: string[]) {
 	const c = args.indexOf("-C");
 	if (c >= 0) return args[c + 1];
@@ -194,7 +179,6 @@ function ranAgainst(args: string[]) {
 		?.slice("--git-dir=".length);
 }
 
-/** The commit `base` names in the repository `target`, or `null` when git cannot resolve it there. */
 export async function revisionOf(
 	target: string,
 	base: string,
@@ -225,10 +209,8 @@ type FsError = Error & { code: string; path?: string };
 const isFsError = (e: unknown): e is FsError =>
 	e instanceof Error && typeof (e as FsError).code === "string";
 
-/** Errnos that mean the lane root cannot be written. */
 const UNWRITABLE = new Set(["EACCES", "EPERM", "EROFS", "ENOSPC", "ENOTDIR"]);
 
-/** What went wrong of a raw failure, where it happened (none for a missing git) and the fix. */
 function reasonOf(e: unknown, root: string) {
 	if (e instanceof GitError) {
 		const at = e.where ?? root;
@@ -256,10 +238,7 @@ function reasonOf(e: unknown, root: string) {
 	};
 }
 
-/**
- * The failure of `what`, as the user reads it: what failed and where, then the fix. A raw fs or git error is
- * rewritten; an error the lanes raised on purpose is returned as it is.
- */
+/** Rewrites a raw fs or git failure of `what` for the user; an error the lanes raised on purpose is returned as it is. */
 export function describeFailure(
 	what: string,
 	e: unknown,
@@ -271,7 +250,6 @@ export function describeFailure(
 	return new Error(`cannot ${what}${where}: ${r.why}\n${r.fix}`);
 }
 
-/** What each method does in the user's words, given its arguments. */
 type Names = Record<string, (args: unknown[]) => string>;
 
 const LANES_NAMES: Names = {
@@ -296,7 +274,6 @@ const laneNames = (at: Version): Names => ({
 	discard: () => `discard lane ${at}`,
 });
 
-/** `obj` with each method's raw failures run through `describeFailure`, so no call site wraps its own. */
 function guarded<T extends object>(obj: T, root: string, names: Names): T {
 	const out: Record<string, unknown> = { ...(obj as Record<string, unknown>) };
 	for (const [op, fn] of Object.entries(obj)) {
@@ -318,7 +295,7 @@ function guarded<T extends object>(obj: T, root: string, names: Names): T {
 
 const value = async (...a: Parameters<typeof git>) => (await git(...a)).trim();
 
-/** A ref- and filename-safe, reversible spelling of an id: no `/`, no `.`, nothing git forbids in a ref. */
+// A ref- and filename-safe, reversible spelling of an id: no `/`, no `.`, nothing git forbids in a ref.
 const enc = (s: string) =>
 	encodeURIComponent(s).replace(
 		/[.!~*'()]/g,
@@ -429,10 +406,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		return sha;
 	}
 
-	/**
-	 * What `git rev-parse` prints for `args` in the target.
-	 * @throws with git's own error and the fix line when it refuses them.
-	 */
 	async function parsedRevs(...args: string[]): Promise<string[]> {
 		const { out, err, code } = await spawnGit([
 			"-C",
@@ -444,7 +417,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		return out.split("\n").filter(Boolean);
 	}
 
-	/** The commit object `sha` of the target names, fetched into the store. */
 	const peeled = async (sha: string) => {
 		const [commit = ""] = await parsedRevs(
 			"--verify",
@@ -462,10 +434,7 @@ export function openLanes(options: LanesOptions): Lanes {
 			`'${revs}' is not one linear series of commits. Pass A..B or C^! with no merge in it`,
 		);
 
-	/**
-	 * The head `revs` names in the target, and `from`, the commit it excludes, or `base` when it excludes none (`bare`),
-	 * both fetched into the store.
-	 */
+	// The head `revs` names and `from`, the commit it excludes, or `base` when it excludes none (`bare`).
 	async function ends(revs: string, base: string) {
 		// `--` makes git refuse a name it cannot resolve, rather than drop it as a path.
 		const names = await parsedRevs(
@@ -490,11 +459,7 @@ export function openLanes(options: LanesOptions): Lanes {
 		};
 	}
 
-	/**
-	 * The one merge base of `from` and `head`; of several, git gives one, and they imply a merge in the range, which
-	 * the merge check refuses.
-	 * @throws when the two share no history, or git refuses them.
-	 */
+	// git gives one of several merge bases; several imply a merge in the range, which the merge check refuses.
 	async function mergeBaseOf(revs: string, from: string, head: string) {
 		const found = await spawnGit(G("merge-base", from, head));
 		if (found.code === NO_COMMON_ANCESTOR)
@@ -503,11 +468,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		return found.out.trim();
 	}
 
-	/**
-	 * The head and the base of the series `revs` names, fetched into the store: the base is the one merge base of the
-	 * head and the commit `revs` excludes, else `base`.
-	 * @throws when git cannot resolve `revs`, or it names no commit past its base, or no one linear series.
-	 */
 	async function series(revs: string, base: string) {
 		const { head, from, bare } = await ends(revs, base);
 		const mergeBase = await mergeBaseOf(revs, from, head);
@@ -554,7 +514,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		}
 	}
 
-	// Whether `ancestor` is `commit` or one of its ancestors; throws when git fails for another reason.
 	async function isAncestor(ancestor: string, commit: string) {
 		const found = await spawnGit(
 			G("merge-base", "--is-ancestor", ancestor, commit),
@@ -564,10 +523,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		throw new Error(found.err.trim());
 	}
 
-	/**
-	 * The commit of version `since`, which `v`, at `commit`, extends.
-	 * @throws when `since` is not an ancestor of `v`.
-	 */
 	async function sinceCommit(v: Version, commit: string, since: Version) {
 		const from = (await resolve(since)).commit;
 		if (!(await isAncestor(from, commit)))
@@ -587,7 +542,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		if (names.length) await updateRefs(names.map((r) => `delete ${r}`));
 	};
 
-	// Takes back what an earlier run of `at` left: its lane, and its version with the refs under it.
 	async function takeBack(at: Version) {
 		const p = paths(at);
 		rmSync(p.home, { recursive: true, force: true });
@@ -753,7 +707,6 @@ export function openLanes(options: LanesOptions): Lanes {
 		return checkedOutAt(at, commit, base);
 	}
 
-	// Moves `v`'s working copy, ignored files kept, to be `at`'s lane.
 	async function moveIn(v: Version, at: Version, commit: string, base: string) {
 		const to = (await claim(at)).home;
 		try {
@@ -838,7 +791,7 @@ export function openLanes(options: LanesOptions): Lanes {
 	);
 }
 
-/** Each patch starts with format-patch's fixed `From <sha> Mon Sep 17 ...` line, which no diff line can match. */
+// Each patch starts with format-patch's fixed `From <sha> Mon Sep 17 ...` line, which no diff line can match.
 function splitMbox(mbox: string): string[] {
 	if (!mbox) return [];
 	return mbox
@@ -846,7 +799,6 @@ function splitMbox(mbox: string): string[] {
 		.filter(Boolean);
 }
 
-/** Git run on one lane: the store, the lane's working copy and its index. */
 type LaneGit = {
 	dir: string;
 	wt: string[];
@@ -854,7 +806,7 @@ type LaneGit = {
 	at: Version;
 };
 
-/** Paths as written: `-z` output is never quoted. */
+// Paths as written: `-z` output is never quoted.
 const nulFields = async (l: LaneGit, args: string[], stdin?: string) =>
 	(await git([...l.wt, ...args, "-z"], l.idx, stdin))
 		.split("\0")
@@ -862,19 +814,15 @@ const nulFields = async (l: LaneGit, args: string[], stdin?: string) =>
 
 const GITLINK = "160000";
 
-/**
- * The entries of `-z` `diff-tree --no-renames` output, which gives each as a `:<old mode> <new mode> <old sha> <new sha>
- * <status>` field, then its path.
- */
+// The entries of `-z` `diff-tree --no-renames` output: a `:<old mode> <new mode> <old sha> <new sha> <status>` field,
+// then its path.
 const diffEntries = (fields: string[]) =>
 	fields.flatMap((f, i) =>
 		i % 2 ? [] : [{ mode: f.split(" ")[1], path: fields[i + 1] ?? "" }],
 	);
 
-/**
- * The files a patch touches, a rename giving both names.
- * @throws if the patch is malformed
- */
+// The files a patch touches, a rename giving both names.
+// @throws if the patch is malformed
 async function patchFiles(l: LaneGit, patch: string) {
 	// `-z` numstat: `<added>\t<deleted>\t<path>`, or for a rename `<added>\t<deleted>\t` then old and new path.
 	return (await nulFields(l, ["apply", "--numstat"], patch)).flatMap((f) => {
@@ -883,7 +831,6 @@ async function patchFiles(l: LaneGit, patch: string) {
 	});
 }
 
-/** The conflicting files, empty when the patch applied cleanly. */
 async function applyPatch(l: LaneGit, patch: string, strategy: ApplyStrategy) {
 	const mode = strategy === "3way" ? "--3way" : "--index";
 	// git apply resolves the patch's paths against the working directory, not the work tree.
@@ -902,11 +849,6 @@ async function applyPatch(l: LaneGit, patch: string, strategy: ApplyStrategy) {
 	return unmerged.length ? [...new Set(unmerged)] : patchFiles(l, patch);
 }
 
-/**
- * The first conflicting patch's files, empty when every patch applied cleanly. A `clean` conflict leaves the working
- * copy as it was.
- * @throws on a malformed patch or a base the store lacks
- */
 async function applyChangeset(
 	l: LaneGit,
 	cs: Changeset,

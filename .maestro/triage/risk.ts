@@ -3,7 +3,7 @@ import { posix } from "node:path";
 export const RISKS = ["low", "medium", "high"] as const;
 export type Risk = (typeof RISKS)[number];
 
-/** The areas, in the order that breaks a tie (triage-labels.md). */
+/** The order that breaks a tie (triage-labels.md). */
 export const AREAS = [
 	"core",
 	"cli",
@@ -28,33 +28,23 @@ const AREA_PATHS: Record<Area, readonly string[]> = {
 	factory: ["scripts/factory/", ".maestro/"],
 };
 
-/** Markdown that sets a contract: a path ending in `/` is a directory holding every path under it, any other a file. */
+// A path ending in `/` is a directory holding every path under it, any other a file.
 const CONTRACT_DOCS = [
 	"docs/requirements.md",
 	"docs/sdk-spec.md",
 	"docs/adr/",
 	"GLOSSARY.md",
 ];
-/**
- * Paths besides Markdown that set a contract, read as `CONTRACT_DOCS` is: the public API, and `mise.toml`, whose harness
- * pins ship in a release. The factory's own tooling and the manifests are not: the owner reads them when merging.
- */
+// `mise.toml`'s harness pins ship in a release; the factory's own tooling and the manifests are not contracts, the owner reads them when merging.
 const CONTRACT_PATHS = ["packages/ir/", "packages/sdk/", "mise.toml"];
-/** The fewest paths besides docs and tests that make a change wide. */
 const WIDE = 8;
-/** The most paths of a narrow change: a low-risk one, or a direct ruling's. */
 export const NARROW = 3;
 const TEST_FILE = /\.test\.ts$/;
 const MARKDOWN = /\.md$/;
 
-/** Whether `path` is the directory `dir`, which ends in `/`, or under it. */
 const under = (path: string, dir: string) =>
 	path.startsWith(dir) || path === dir.slice(0, -1);
 
-/**
- * Each of `touches` normalised to a repo-relative path, and those that are not one: absolute, or climbing out of the
- * repo, or the repo itself.
- */
 export function scopeOf(touches: string[]): {
 	paths: string[];
 	outside: string[];
@@ -77,7 +67,6 @@ const setsContract = (path: string) =>
 const isDocOrTest = (path: string) =>
 	under(path, "docs/") || MARKDOWN.test(path) || TEST_FILE.test(path);
 
-/** The risk of touching `touches`, and each rule that fired. */
 function riskOf(
 	touches: string[],
 	contract: string,
@@ -103,7 +92,6 @@ function riskOf(
 	return { risk: "medium", reasons };
 }
 
-/** The area holding most of `touches`, a tie going to the area first in `AREAS`, or none when no path is in one. */
 function areaOf(touches: string[]): { area?: Area } {
 	const inArea = (t: string, p: string) =>
 		p.endsWith("/") ? under(t, p) : t.startsWith(p);
@@ -113,14 +101,6 @@ function areaOf(touches: string[]): { area?: Area } {
 	return held(best) ? { area: best } : {};
 }
 
-/**
- * The risk and area of a change that touches `touches`, each normalised and those outside the repo left
- * out, and each risk rule that fired:
- * - high, when a path other than a test sets a contract, `WIDE` paths or more are neither docs nor tests, or the trimmed
- *   `contract` is not empty;
- * - low, when one to `NARROW` paths are all docs or tests;
- * - medium, otherwise.
- */
 export function classify(
 	touches: string[],
 	contract: string,

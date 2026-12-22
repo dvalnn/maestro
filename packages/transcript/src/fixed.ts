@@ -1,8 +1,8 @@
 import { setSystemTime, spyOn } from "bun:test";
 
 /**
- * Fixes what varies between runs, in this process, until `restore`: the clock stands at `start` and moves only by
- * `at`, and each new concert id is the next of a fixed sequence. A process the code under test starts is not reached.
+ * Fixes the clock at `start`, moving only by `at`, and each new concert id to the next of a fixed sequence, until
+ * `restore`. A process the code under test starts is not reached.
  */
 export function fixedRun(start: number) {
 	let made = 0;
@@ -13,7 +13,6 @@ export function fixedRun(start: number) {
 	}) as never);
 	setSystemTime(new Date(start));
 	return {
-		/** Moves the clock to `ms` after the start. */
 		at(ms: number) {
 			setSystemTime(new Date(start + ms));
 		},
@@ -24,10 +23,6 @@ export function fixedRun(start: number) {
 	};
 }
 
-/**
- * Waits until `seen` holds, awaiting it when it returns a promise and checking again after a pause of 2 ms or as long as the last check took, whichever is longer; throws, naming
- * `limit` and `seen`, when it does not hold within `limit` ms.
- */
 export async function until(
 	seen: () => boolean | Promise<boolean>,
 	limit = 2000,

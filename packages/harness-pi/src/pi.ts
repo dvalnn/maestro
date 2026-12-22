@@ -39,11 +39,10 @@ import {
 } from "@maestro/host-repo/harness";
 import type { SandboxBackend } from "@maestro/host-repo/sandbox";
 
-/** The `session.version` of pi's JSON header this adapter reads. */
+// The `session.version` of pi's JSON header this adapter reads.
 const SESSION_VERSION = 3;
 const AGENT_DIR_VAR = "PI_CODING_AGENT_DIR";
 const PI_BIN = "pi";
-/** The levels pi's `--thinking` documents. */
 const THINKING_LEVELS = [
 	"off",
 	"minimal",
@@ -54,20 +53,12 @@ const THINKING_LEVELS = [
 	"max",
 ];
 const AUTH_FILE = "auth.json";
-/**
- * The agent dir maestro owns under the session dir, as `PI_CODING_AGENT_DIR`, so nothing of the user's pi dir but
- * `auth.json` reaches pi. It holds `auth.json`, the user's file bound read-write over it so a token refresh writes
- * through, and under a `compact` policy maestro's own `settings.json`. A file bound there, not a link, puts pi's
- * `auth.json.lock` beside it in this dir, as pi 1.5.2 locks the resolved path; that keeps concurrent agents from
- * locking each other on a refresh. A lost write means logging in again. What it reads from harness extras, and
- * why no check is added, is under "Harness extras" in the host-repo README.
- */
+// Nothing of the user's pi dir but `auth.json` reaches pi. It is bound, not linked: pi 1.5.2 locks the resolved path,
+// so a link would put `auth.json.lock` in the user's dir and concurrent agents would block each other refreshing.
 const SESSION_AGENT = "agent";
-/** The fields of a provider entry in pi's `auth.json` that hold a credential: an API key, an OAuth token pair. */
 const CREDENTIAL_FIELDS = ["key", "access", "refresh"];
 const FAILED_STOPS = new Set(["error", "aborted"]);
 
-/** Events that carry nothing the adapter reports. */
 const IGNORED = new Set([
 	"agent_start",
 	"agent_end",
@@ -85,11 +76,7 @@ const CONTEXT_SUPPORT: ContextSupport = {
 
 const SETTINGS_FILE = "settings.json";
 
-/**
- * The owned agent dir's settings under `context`, given the model's `window`: under `compact`, pi's compaction on with
- * the reserve that starts it at `at`, as pi compacts past its window less `reserveTokens` (pi docs/compaction.md).
- * None otherwise, and when `at` is not below `window`, so pi keeps its defaults.
- */
+// pi compacts past its window less `reserveTokens` (pi docs/compaction.md).
 function settingsOf(
 	context: ContextPolicy | undefined,
 	window: number | undefined,
@@ -103,7 +90,6 @@ function settingsOf(
 	return { compaction: { enabled: true, reserveTokens: window - context.at } };
 }
 
-/** A `compact` policy pi cannot take: its compaction point needs the model's window. */
 function compactProblems(
 	context: ContextPolicy | undefined,
 	window: number | undefined,
@@ -119,13 +105,11 @@ function compactProblems(
 	];
 }
 
-/** A compaction pi finished: neither aborted nor failed. */
 const compactionEvents = (e: JsonObject): HarnessEvent[] =>
 	e.aborted === true || e.errorMessage !== undefined
 		? []
 		: [{ kind: "compaction" }];
 
-/** pi usage keys and the metric each is summed into. */
 const USAGE_METRICS = {
 	input: METRIC.tokensIn,
 	output: METRIC.tokensOut,
@@ -209,17 +193,11 @@ function resultEvent(e: JsonObject): HarnessEvent {
 	};
 }
 
-/** The `customType` of the session entry the reporter extension appends. */
 const ENVIRONMENT_ENTRY = "maestro-environment";
 const REPORTER_FILE = "maestro-environment.js";
-/** Where the sandbox sees the reporter extension, bound read-only. */
 const REPORTER_PATH = `/${REPORTER_FILE}`;
 
-/**
- * A pi extension that, at the first run's start, appends what pi loaded and the model's window as a custom entry, which
- * `--mode json` streams as `entry_appended`. `skills` follows pi's prompt-customizer example, `window` its
- * border-status-editor example; `contextFiles` is read only when pi gives it.
- */
+// Appends what pi loaded and the model's window as a custom entry, which `--mode json` streams as `entry_appended`.
 const REPORTER = `const names = (list, key) =>
 	Array.isArray(list) ? list.map((x) => (typeof x === "string" ? x : x?.[key])) : undefined;
 export default function (pi) {
@@ -238,7 +216,6 @@ export default function (pi) {
 }
 `;
 
-/** The environment and window the reporter extension's entry carries; any other entry is no event. */
 function entryEvents(e: JsonObject): HarnessEvent[] {
 	const entry = isObject(e.entry) ? e.entry : {};
 	if (entry.type !== "custom" || entry.customType !== ENVIRONMENT_ENTRY)
@@ -275,10 +252,7 @@ function eventsOf(e: JsonObject): HarnessEvent[] {
 	}
 }
 
-/**
- * Maps pi `--mode json` lines to events. The first event must be the session header. Unknown types and keys pass
- * through or are dropped, never fail.
- */
+// The first event must be the session header; unknown types and keys pass through or are dropped, never fail.
 function parser(): (e: JsonObject) => HarnessEvent[] {
 	let first = true;
 	return (e) => {
@@ -296,13 +270,12 @@ function parser(): (e: JsonObject) => HarnessEvent[] {
 	};
 }
 
-/** Extensions bring pi's subagents and hooks, if any. */
+// Extensions bring pi's subagents and hooks, if any.
 const NO_EXTENSIONS = ["--no-extensions"];
 
-/** pi's default tools today, named so a release's new defaults never reach an agent. */
+// pi's default tools today, named so a release's new defaults never reach an agent.
 const TOOLS = ["read", "bash", "edit", "write"];
 
-/** The tools pi loads, and the parts of its environment maestro does not manage, each switched off. */
 const BASELINE = baselineOf({
 	tools: { declared: TOOLS, argv: ["--tools", TOOLS.join(",")] },
 	subagents: { declared: false, argv: NO_EXTENSIONS },
@@ -312,16 +285,11 @@ const BASELINE = baselineOf({
 	contextFiles: { declared: [], argv: ["--no-context-files"] },
 });
 
-/** The environment pi launches with. */
 export const declared = BASELINE.declared;
 
-/** What else pi would otherwise discover or ask, none of which maestro manages. */
 const UNMANAGED_OFF = ["--no-prompt-templates", "--no-approve"];
 
-/**
- * The pi argv for a request. The prompt travels on stdin, the instructions in a file pi appends to its system prompt.
- * pi loads an explicit `--extension` under `--no-extensions` (pi docs/cli.md), which is how the reporter loads.
- */
+// pi loads an explicit `--extension` under `--no-extensions` (pi docs/cli.md), which is how the reporter loads.
 function piArgv(
 	bin: string,
 	req: HarnessRequest,
@@ -349,7 +317,6 @@ function piArgv(
 	];
 }
 
-/** Writes the reporter extension to a fresh host dir, removed when the process exits, and returns its path. */
 function stageReporter(): string {
 	const dir = mkdtempSync(join(tmpdir(), "maestro-pi-"));
 	process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
@@ -358,7 +325,6 @@ function stageReporter(): string {
 	return path;
 }
 
-/** The credential values in `<agentDir>/auth.json`: none when the file is missing, unreadable or not a JSON object. */
 function credentials(agentDir: string): string[] {
 	let auth: unknown;
 	try {
@@ -383,7 +349,6 @@ const isScript = (path: string): boolean => {
 	}
 };
 
-/** The sandbox paths, in name order, of each script file, or directory with an index script, in `<owned>/extensions`; links followed. */
 function extensionsOf(owned: string): string[] {
 	const dir = join(owned, EXTENSIONS_DIR);
 	let names: string[];
@@ -406,12 +371,8 @@ function extensionsOf(owned: string): string[] {
 		.map((name) => join(SESSION_DIR, SESSION_AGENT, EXTENSIONS_DIR, name));
 }
 
-/**
- * Mints `<owned>` with `extras` through `mintOwnedDir`, then unlinks whatever stands at `auth.json` and `settings.json` and
- * fills them: `settings.json` when `settings` is given, and `auth.json` as an empty mount point for the user's, left
- * absent when `auth` is missing. Returns whether it made the mount point. The sandbox binds the user's file over it, and
- * pi writes it in place, so a refresh reaches the user's file.
- */
+// Both files are unlinked first, so a link the sandboxed agent planted is never written through. `auth.json` is an
+// empty mount point the user's file is bound over, so a refresh reaches it.
 function ownedDir(
 	owned: string,
 	auth: string,
@@ -430,7 +391,6 @@ function ownedDir(
 	return true;
 }
 
-/** `path` with a leading `~` or `~/` taken as the home dir, as pi does, made absolute. */
 function expandHome(path: string): string {
 	const home = homedir();
 	if (path === "~") return home;

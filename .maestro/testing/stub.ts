@@ -7,16 +7,13 @@ import { pack } from "../../scripts/pack";
 export const scratch = mkdtempSync(join(tmpdir(), "maestro-"));
 export const root = join(import.meta.dir, "../..");
 
-/** The classics pack's directory, once it is packed. */
 export const classics = pack(
 	join(root, "packs/classics"),
 	join(scratch, "classics"),
 );
 
-/** What one CLI run printed, and its exit code. */
 export type Ran = { code: number; out: string; err: string };
 
-/** Runs the CLI on `args` with `env`, its data under `data`. */
 export async function call(
 	args: string[],
 	data = mkdtempSync(join(scratch, "data-")),
@@ -44,10 +41,6 @@ export async function call(
 	return { code: await run.exited, out, err };
 }
 
-/**
- * Runs the CLI as `call` does, and returns its stdout.
- * @throws Error holding its stderr when it exits non-zero.
- */
 export async function maestro(
 	args: string[],
 	data?: string,
@@ -58,10 +51,7 @@ export async function maestro(
 	return out;
 }
 
-/**
- * Each instance of concert `id` in the data root `data`, read from its record in the order the instances started, each
- * artifact ref as its path in the concert's artifact area, as `ls <concert> <instance> --json` shows it.
- */
+/** Each artifact ref is its path in the concert's artifact area, as `ls <concert> <instance> --json` shows it. */
 export async function detailed<T>(id: string, data: string): Promise<T[]> {
 	const record = openRecord(join(data, "maestro/record.db"));
 	try {
@@ -75,7 +65,6 @@ export async function detailed<T>(id: string, data: string): Promise<T[]> {
 	}
 }
 
-/** A new git repo on branch `main` holding one commit, as a stub perform's target. */
 export function targetRepo(): string {
 	const target = mkdtempSync(join(scratch, "target-"));
 	const git = (...args: string[]) =>
@@ -95,7 +84,7 @@ export function targetRepo(): string {
 	return target;
 }
 
-/** A `MAESTRO_STUB_OUTPUTS` directory holding each value of `scripted` at its path: a string as it is, else as JSON. */
+// A string is written as it is, else as JSON.
 export function stubOutputs(scripted: Record<string, unknown>): string {
 	const outputs = mkdtempSync(join(scratch, "outputs-"));
 	for (const [path, value] of Object.entries(scripted)) {
@@ -108,6 +97,5 @@ export function stubOutputs(scripted: Record<string, unknown>): string {
 	return outputs;
 }
 
-/** The `-c` flags that run each profile of `profiles` on the stub harness. */
 export const stubbed = (profiles: string[]) =>
 	profiles.flatMap((p) => ["-c", `profiles.${p}.runtime.harness=stub`]);

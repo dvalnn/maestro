@@ -19,17 +19,16 @@ const finding = (id: string) => ({
 	cites: "Shape",
 });
 
-/** The check a script can always fix, which no agent is offered (ADR 0016). */
+// The check a script can always fix, which no agent is offered (ADR 0016).
 const FORMAT_TOOLS = ["fmt"];
 
-/** Every check of the project's own config but fmt: those an agent that works on the lane may run. */
 const projectConfig = Bun.YAML.parse(
 	readFileSync(".maestro/config.yaml", "utf8"),
 ) as {
 	target: { checks: Record<string, { run: string }> };
 	profiles: { "classics/lens": { attachments: Record<string, unknown> } };
 };
-/** The profiles of the agents that write the lane; the lenses only read a tree the gate passed. */
+// The agents that write the lane; the lenses only read a tree the gate passed.
 const WRITERS = ["classics/builder", "classics/tester"];
 const projectChecks = Object.keys(projectConfig.target.checks).filter(
 	(name) => !FORMAT_TOOLS.includes(name),
@@ -47,7 +46,6 @@ const granular = ["lint", "types", "test", "fmt"].flatMap((name) => [
 	`target.checks.${name}={run: "true", hint: ${name}}`,
 ]);
 
-/** The arguments that run `verb` on `.maestro/slice.ts` under the `presets`, with the packed classics. */
 const slice = async (verb: string, ...presets: string[]) => [
 	verb,
 	".maestro/slice.ts",
@@ -74,7 +72,7 @@ type Edge = {
 	tolerate?: string;
 };
 
-/** Each distinct `compute` call once: no test mutates what it returns. */
+// No test mutates what a call returns.
 function once<A extends unknown[], R>(compute: (...args: A) => Promise<R>) {
 	const seen = new Map<string, Promise<R>>();
 	return (...args: A) => {
@@ -85,7 +83,6 @@ function once<A extends unknown[], R>(compute: (...args: A) => Promise<R>) {
 	};
 }
 
-/** The plan and agents of `.maestro/slice.ts` composed under the `presets`, with `flags` after its request. */
 const composed = once(async (presets: string[], ...flags: string[]) => {
 	const out = await maestro([
 		...(await slice("compose", ...presets)),
@@ -185,7 +182,6 @@ test.each([
 		expect(from(edges, "result", "delivered")).toEqual([
 			{ node: "fix_until_clean/fixes", port: "delivered" },
 		]);
-		// The last round's review reaches the result, which leaves it as an output.
 		expect(from(edges, "result", "review")).toEqual([
 			{ node: "fix_until_clean/fixes", port: "review" },
 		]);
@@ -227,7 +223,6 @@ test("prove.ts composes with claims and revs: a prover, then its check on the la
 	);
 });
 
-// Seam: the slice's composed seats and the effective profile attachments exposed by agent show.
 const profileAttachments = once(
 	async (profile: string, ...presets: string[]) => {
 		const shown = JSON.parse(
@@ -245,7 +240,6 @@ const profileAttachments = once(
 	},
 );
 
-/** Asserts every composed judge profile has the lens's attachment keys, with the lens's paths; returns the lens's attachments. */
 async function expectJudgeParity(presets: string[], expectedKeys?: string[]) {
 	const { nodes, agents } = await composed(presets);
 	const judges = nodes.filter(
@@ -367,7 +361,6 @@ test("requirePatch returns a changeset that holds a patch, the spec and the brie
 	expect(run(patched, [], 0)).toMatchObject({
 		delivered: 0,
 	});
-	// A review no consolidator ruled leaves an empty file.
 	const unruled = requirePatch(
 		{ changeset: ref, upheld: [], owner: [], delivered: 1, spec },
 		{ path: () => patched, scratch: ctx } as unknown as CodeContext,

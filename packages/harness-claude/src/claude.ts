@@ -28,37 +28,35 @@ import {
 import type { SandboxBackend } from "@maestro/host-repo/sandbox";
 
 const CLAUDE_BIN = "claude";
-/** The levels claude's `--effort` documents, which a runtime's `thinking` passes as. */
+// The levels claude's `--effort` documents, which a runtime's `thinking` passes as.
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const CONFIG_DIR_VAR = "CLAUDE_CONFIG_DIR";
 const TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN";
 const TOKEN_HINT = `Run \`claude setup-token\`, then set ${TOKEN_VAR} in your shell profile or in .env`;
-/** The `error` a claude assistant message carries when the login was refused. */
+// The `error` a claude assistant message carries when the login was refused.
 const AUTH_FAILED = "authentication_failed";
-/** Per-session config dir under the session dir, so transcripts and settings are the session's own. */
+// Per-session config dir under the session dir, so transcripts and settings are the session's own.
 const SESSION_CONFIG = "claude";
 
-/** The subagent tool's names in a `system/init` tool list, which 2.1.318 gives by its former name `Task`. */
+// The subagent tool's names in a `system/init` tool list, which 2.1.318 gives by its former name `Task`.
 const SUBAGENT_TOOLS = ["Agent", "Task"];
 
-/** The built-in tools an agent gets, named so a release's new default tools never reach it. */
+// The built-in tools an agent gets, named so a release's new default tools never reach it.
 const TOOLS = ["Bash", "Read", "Write", "Edit"];
 const TOOLS_ARGV = ["--tools", TOOLS.join(",")];
 
-/** Hooks off: claude reads no settings file, and runs no hook, a plugin's included. */
+// Hooks off: claude reads no settings file, and runs no hook, a plugin's included.
 const HOOKS_OFF = [
 	"--setting-sources",
 	"",
 	"--settings",
 	JSON.stringify({ disableAllHooks: true }),
 ];
-/** Under harness extras, `user` is `CLAUDE_CONFIG_DIR`, the session config dir (README: Harness extras). */
+// Under harness extras, `user` is `CLAUDE_CONFIG_DIR`, the session config dir (README: Harness extras).
 const EXTRAS_HOOKS = ["--setting-sources", "user"];
 
-/**
- * The tools claude loads, and the parts of its environment maestro does not manage, each switched off, hooks by
- * `hooksArgv`. `--bare` would drop more but also drops OAuth, which the token needs.
- */
+// The tools claude loads, and the parts of its environment maestro does not manage, each switched off, hooks by
+// `hooksArgv`. `--bare` would drop more but also drops OAuth, which the token needs.
 const baseline = (hooksArgv: string[]) =>
 	baselineOf({
 		tools: { declared: TOOLS, argv: TOOLS_ARGV },
@@ -76,25 +74,23 @@ const baseline = (hooksArgv: string[]) =>
 		},
 	});
 const BASELINE = baseline(HOOKS_OFF);
-/** The same, with the extras' hooks on. Its declared hooks stay the baseline's, which extras may extend. */
+// The same, with the extras' hooks on. Its declared hooks stay the baseline's, which extras may extend.
 const EXTRAS_BASELINE = baseline(EXTRAS_HOOKS);
 
-/** The session config dir's `plugins/`, each child of which claude loads as a plugin. */
+// The session config dir's `plugins/`, each child of which claude loads as a plugin.
 const PLUGINS_DIR = "plugins";
 
-/** The environment claude launches with. */
 export const declared = BASELINE.declared;
 
-/** What else claude would otherwise load on its own, none of which maestro manages. */
 const UNMANAGED_OFF = ["--no-chrome"];
 
-/** Tells claude it already runs inside bubblewrap, which it requires to accept `bypassPermissions` as root. */
+// Tells claude it already runs inside bubblewrap, which it requires to accept `bypassPermissions` as root.
 const UNMANAGED_OFF_ENV = {
 	CLAUDE_CODE_BUBBLEWRAP: "1",
 	CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
 };
 
-/** Turns claude's own compaction off, so a handoff resets the session first. */
+// Turns claude's own compaction off, so a handoff resets the session first.
 const COMPACTION_OFF_ENV = { DISABLE_AUTO_COMPACT: "1" };
 
 const CONTEXT_SUPPORT: ContextSupport = {
@@ -102,7 +98,6 @@ const CONTEXT_SUPPORT: ContextSupport = {
 	compact: true,
 };
 
-/** The metric each key of a message's or a result's `usage` is summed into. */
 const USAGE_METRICS = {
 	input_tokens: METRIC.tokensIn,
 	output_tokens: METRIC.tokensOut,
@@ -110,7 +105,6 @@ const USAGE_METRICS = {
 	cache_creation_input_tokens: METRIC.tokensCacheWrite,
 } as const;
 
-/** The same, for each model's entry in a result's `modelUsage`. */
 const MODEL_USAGE_METRICS = {
 	inputTokens: METRIC.tokensIn,
 	outputTokens: METRIC.tokensOut,
@@ -136,11 +130,8 @@ function sumUsage(
 	return metrics;
 }
 
-/**
- * A run's totals from its result: the sum over each model's usage, which also counts subagents and side models, else
- * its `usage`. Each model's usage is `model_usage_since_last_result`, the run's own, else `modelUsage`, which also
- * holds a resumed session's earlier runs.
- */
+// The sum over each model's usage, which also counts subagents and side models, else `usage`. A model's usage is
+// `model_usage_since_last_result`, the run's own, else `modelUsage`, which also holds a resumed session's earlier runs.
 function resultMetrics(e: JsonObject): Metrics {
 	const byModel = e.model_usage_since_last_result ?? e.modelUsage;
 	const models = isObject(byModel)
@@ -151,7 +142,6 @@ function resultMetrics(e: JsonObject): Metrics {
 		: sumUsage(isObject(e.usage) ? [e.usage] : [], USAGE_METRICS);
 }
 
-/** What `now` adds to `before`, never negative. */
 function growth(now: Metrics, before: Metrics): Metrics {
 	const out: Metrics = {};
 	for (const [k, v] of Object.entries(now))
@@ -195,7 +185,6 @@ function blockEvent(block: unknown): HarnessEvent[] {
 	return [];
 }
 
-/** A model call's prompt size from its usage, the input that missed the cache and the cache read and written. */
 const contextEvent = (usage: Metrics): HarnessEvent => ({
 	kind: "context",
 	used:
@@ -204,7 +193,6 @@ const contextEvent = (usage: Metrics): HarnessEvent => ({
 		(usage[METRIC.tokensCacheWrite] ?? 0),
 });
 
-/** The names in a list of names or of objects with a `name`; any other entry is left out. */
 const namesOf = (v: unknown): string[] | undefined =>
 	Array.isArray(v)
 		? v.flatMap((x) => {
@@ -213,7 +201,6 @@ const namesOf = (v: unknown): string[] | undefined =>
 			})
 		: undefined;
 
-/** What a `system/init` line reports: tools, the subagent tools among them, skills and slash commands, MCP servers. */
 function environmentEvent(e: JsonObject): HarnessEvent {
 	const tools = namesOf(e.tools);
 	const skills = namesOf(e.skills);
@@ -242,10 +229,7 @@ function systemEvents(e: JsonObject): HarnessEvent[] {
 	return [{ kind: "raw", data: e }];
 }
 
-/**
- * The window a result's `modelUsage` gives the run's `model`, as `system/init` named it, or the one model it lists when
- * none is named after it. A result is the only place claude reports a window, so a probe runs one short turn.
- */
+// A result is the only place claude reports a window, so a probe runs one short turn.
 function resultWindow(
 	e: JsonObject,
 	model: string | undefined,
@@ -261,19 +245,15 @@ function resultWindow(
 	return windowEvents(isObject(entry) ? entry.contextWindow : undefined);
 }
 
-/** What a run's final line reports, after what the run's messages reported. */
 type Ran = {
 	authFailed: boolean;
 	counted: Metrics;
 	lastText?: string;
-	/** The model `system/init` named. */
 	model?: string;
 };
 
-/**
- * One run's final line. `is_error` also rides on `subtype: "success"`, so both are checked. Its text is dropped when it
- * repeats the last assistant text.
- */
+// One run's final line. `is_error` also rides on `subtype: "success"`, so both are checked. Its text is dropped when it
+// repeats the last assistant text.
 function resultEvents(
 	e: JsonObject,
 	{ authFailed, counted, lastText, model }: Ran,
@@ -296,13 +276,9 @@ function resultEvents(
 	];
 }
 
-/**
- * Maps `claude -p --output-format stream-json` lines to events. An assistant message is repeated once per content
- * block, so its usage is counted once per message id, as growth, and its prompt size reported once. The closing
- * `result` line adds what the messages missed: subagents, side models and streamed output tokens, and the model's
- * window. A run that ends without one reports the messages' usage alone, which undercounts output. Unknown types pass
- * through as raw, never fail.
- */
+// An assistant message repeats once per content block, so its usage is counted once per message id, as growth. The
+// closing `result` adds what messages missed (subagents, side models, streamed output, the window); without one, output
+// tokens are undercounted.
 function parser(): (e: JsonObject) => HarnessEvent[] {
 	const seen = new Map<string, Metrics>();
 	const counted: Metrics = {};
@@ -349,7 +325,6 @@ function parser(): (e: JsonObject) => HarnessEvent[] {
 	return eventsOf;
 }
 
-/** Whether the session's config dir already holds a transcript of `session.id`. */
 function hasTranscript(session: HarnessRequest["session"]): boolean {
 	const transcripts = new Bun.Glob(`projects/*/${session.id}.jsonl`);
 	return (
@@ -358,17 +333,13 @@ function hasTranscript(session: HarnessRequest["session"]): boolean {
 	);
 }
 
-/** `--plugin-dir` for the session config dir's `plugins/`, when it is a real directory. */
 const pluginArgv = (sessionDir: string): string[] =>
 	isRealDir(join(sessionDir, SESSION_CONFIG, PLUGINS_DIR))
 		? ["--plugin-dir", join(SESSION_DIR, SESSION_CONFIG, PLUGINS_DIR)]
 		: [];
 
-/**
- * The claude argv for a request. The prompt travels on stdin, the instructions in a file claude appends to its system
- * prompt. The sandbox is the confinement, so claude's own permission prompts are off. The system prompt is not
- * snapshotted, or a resumed session would keep its first instructions.
- */
+// The sandbox is the confinement, so claude's own permission prompts are off. The system prompt is not snapshotted, or a
+// resumed session would keep its first instructions.
 function claudeArgv(
 	bin: string,
 	req: HarnessRequest,
@@ -401,15 +372,13 @@ function claudeArgv(
 	];
 }
 
-/** The `--autocompact` window claude takes, in tokens. */
+// The `--autocompact` window claude takes, in tokens.
 const AUTOCOMPACT_MIN = 100_000;
 const AUTOCOMPACT_MAX = 1_000_000;
 
-/** Under `compact`, `at` as claude's compaction window, which pre-flight keeps in range. */
 const compactionWindow = (context: ContextPolicy | undefined): string[] =>
 	context?.strategy === "compact" ? ["--autocompact", String(context.at)] : [];
 
-/** A `compact` window claude would not take. */
 function windowProblems(context: ContextPolicy | undefined): RuntimeProblem[] {
 	if (context?.strategy !== "compact") return [];
 	const tokens = context.at;

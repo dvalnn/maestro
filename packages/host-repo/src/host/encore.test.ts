@@ -17,7 +17,6 @@ const KEPT_TURN = {
 	copies: "attachments-1",
 };
 
-/** The instance of node `node` at `keys` in groups of `kinds`. */
 const instanceAt = (
 	node: string,
 	keys: string[],
@@ -32,10 +31,6 @@ const instanceAt = (
 	} as unknown as HostInstance;
 };
 
-/**
- * A row: the earlier concert's instances as node and keys, the encore's instance as node, keys and group kinds, and
- * the session it continues or why it starts fresh.
- */
 type Row = [
 	string,
 	[string, string[]][],
@@ -103,7 +98,6 @@ test.each<Row>([
 	},
 );
 
-/** A row: what is done to the counterpart's session, the harness of the encore's profile, and why it starts fresh. */
 type Broken = [string, (home: string) => void, string, string];
 test.each<Broken>([
 	[

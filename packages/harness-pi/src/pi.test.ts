@@ -38,7 +38,6 @@ const request = (
 	...over,
 });
 
-/** A stand-in `pi`: records its argv and stdin to the outbox, runs `script`, then replays `lines` on stdout. */
 function standIn(lines: string[], script = "") {
 	const home = tmp("bin");
 	const bin = join(home, "pi");
@@ -62,7 +61,6 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 	return seen;
 }
 
-// Seam: the adapter's usage, context events and final metrics from pi's stream.
 describe("stand-in pi", () => {
 	test("the recorded 1.11.0 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
 		const req = request("write hello.txt");

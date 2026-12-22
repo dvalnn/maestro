@@ -1,5 +1,3 @@
-// A bare composition: a changeset in a scope, and one per item of a parMap.
-
 import { apply, changeset, check, fork, fresh } from "@maestro/host-repo-sdk";
 import { composition, iter, loop, not, use } from "@maestro/sdk";
 

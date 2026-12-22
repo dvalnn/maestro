@@ -10,7 +10,6 @@ export type Expansion = { keys: string[] } | Cardinality;
 
 export type PlanBounds = {
 	instances: Cardinality;
-	/** Instances per node id. */
 	nodes: Record<string, Cardinality>;
 	/** Each name a host's `bounds(node)` reports, summed over the node's instances. */
 	counts: Record<string, Cardinality>;

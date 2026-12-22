@@ -375,7 +375,6 @@ describe("a bundle's entry", () => {
 	});
 });
 
-// Seam: the module namespace of a pack bundle built with the SDK's glue.
 test("a pack bundle does not export its entry's private imports", async () => {
 	const dir = `${import.meta.dir}/fixtures`;
 	const entry = `${dir}/pack-entry.js`;

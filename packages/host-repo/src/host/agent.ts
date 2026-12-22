@@ -113,15 +113,12 @@ import { type Attached, type Relayed, taskOf } from "./task";
 import { continuation, digests, keepTurn, type Turn } from "./turn";
 import { contextIn, keepWindow } from "./windows";
 
-/** Between an instance id and a session's index in the id of a session a handoff starts, as in `<instance>#2`. */
+// Between an instance id and a session's index in the id of a session a handoff starts, as in `<instance>#2`.
 const SESSION_INDEX = "#";
 
-/** Turns that ask the agent again, after its final reply is no envelope or a declared output is missing or invalid. */
 const MAX_CORRECTIONS = 2;
 
-/** Retries of an agent's turn after a transient provider error, per node. */
 const MAX_RETRIES = 2;
-/** How long an agent waits before a retry. */
 const RETRY_WAIT_MS = 30_000;
 
 const TEXT = { type: "string" };
@@ -129,13 +126,9 @@ const SESSION = { type: "string", [MAESTRO_TYPE]: SESSION_TYPE };
 
 const ajv = validator();
 
-/** What an agent's limits bound: wall clock in milliseconds from its first turn, and tokens as `tokensOf` sums. */
 type AgentLimits = ProfileFields["limits"];
 
-/**
- * The ports of an agent node; one built before profiles keeps its own, so that `validate` can refuse it by name. It
- * takes a session when its IR gives it the port.
- */
+// An agent built before profiles keeps its own ports, so that `validate` can refuse it by name.
 function agentPorts(node: HostNode): { in: Ports; out: Ports } {
 	if (isLegacyAgent(node.config))
 		return { in: node.in ?? {}, out: node.out ?? {} };
@@ -178,10 +171,7 @@ function agentPorts(node: HostNode): { in: Ports; out: Ports } {
 	};
 }
 
-/**
- * Why the declared output `o` in `outbox` cannot be read, or `undefined` when it can. Only a regular file directly in
- * the outbox is read, so a link cannot reach outside it.
- */
+// Only a regular file directly in the outbox is read, so a link cannot reach outside it.
 function outputProblem(outbox: string, o: Output): string | undefined {
 	const shown = `${OUTBOX}/${o.file}`;
 	const stats = lstatSync(join(outbox, o.file), { throwIfNoEntry: false });
@@ -200,7 +190,6 @@ function outputProblem(outbox: string, o: Output): string | undefined {
 	return found.length ? found.join("; ") : undefined;
 }
 
-/** The declared outputs' paths by port, or why one cannot be read. */
 function readOutbox(
 	outbox: string,
 	out: Record<string, Output>,
@@ -214,10 +203,6 @@ function readOutbox(
 	return { outputs };
 }
 
-/**
- * Session `id`, which node `node` continues on `harness`.
- * @throws Error when it is not in the store, or another harness runs it.
- */
 function continued(
 	root: string,
 	id: string,
@@ -233,27 +218,20 @@ function continued(
 	return session;
 }
 
-/** How the agent's turns end: its envelope, or why there is none. */
 type End = { envelope: Envelope } | { failure: string };
 
-/** How the agent's turns ended, and the session they ended in. */
 type Turns = { metrics: Metrics; session: Session } & End;
 
 function addMetrics(sum: Metrics, add: Metrics) {
 	for (const [k, v] of Object.entries(add)) sum[k] = (sum[k] ?? 0) + v;
 }
 
-/**
- * Enforces an agent instance's limits over all its turns: passing one, or a `trip`, records its reason in `live.limit`
- * and stops the run.
- */
 type Limiter = {
 	usage: (metrics: Metrics) => void;
 	trip: (reason: string) => void;
 	end: () => void;
 };
 
-/** Starts the wall clock of `limits.timeout` now. */
 function limiter(limits: AgentLimits, live: Live): Limiter {
 	const spent: Metrics = {};
 	const trip = (reason: string) => {
@@ -283,10 +261,8 @@ function limiter(limits: AgentLimits, live: Live): Limiter {
 	};
 }
 
-/** The most sessions a handoff policy of `max` handoffs gives an instance. */
 export const sessionsOf = (max: number) => max + 1;
 
-/** A handoff policy, and what it takes to start the instance's next session. */
 type Handoff = {
 	/** In tokens. */
 	at: number;
@@ -299,30 +275,21 @@ type Handoff = {
 	mint: (index: number, from: Session) => Session;
 };
 
-/** What an instance's turns share over every session it runs. */
 type Talk = {
 	harness: Harness;
 	live: Live;
 	emit: HostContext["emit"];
 	staged: string;
 	kind: ReplyKind;
-	/** The directory the declared outputs are read from, and those outputs by port. */
 	outbox: string;
 	out: Record<string, Output>;
 	guard: Limiter;
 	handoff?: Handoff;
-	/** What a compaction the harness reports does under the context policy. */
 	compacted: () => void;
-	/** Keeps the model's context window in tokens, as the harness reported it. */
 	window: (tokens: number) => void;
-	/** Keeps the environment the harness reported loading; the latest one stands. */
 	environment: (observed: ObservedEnvironment) => void;
 };
 
-/**
- * Feeds `e` to the limits, the context policy and the kept windows. Returns whether it shows the context reaching `at`
- * tokens.
- */
 function observe(talk: Talk, e: HarnessEvent, at: number | undefined) {
 	if (e.kind === "usage") talk.guard.usage(e.metrics);
 	if (e.kind === "compaction") talk.compacted();
@@ -334,13 +301,8 @@ function observe(talk: Talk, e: HarnessEvent, at: number | undefined) {
 	return e.kind === "context" && at !== undefined && e.used >= at;
 }
 
-/** A `usage` harness event, held until the event after it shows whether it pairs with a `context`. */
 type Usage = Extract<HarnessEvent, { kind: "usage" }>;
 
-/**
- * One event per model call: a `usage` and the `context` after it become one `context` event carrying both. Returns
- * what `e` releases to the record, and the usage held in its place.
- */
 function paired(
 	held: Usage | undefined,
 	e: HarnessEvent,
@@ -351,10 +313,7 @@ function paired(
 	return e.kind === "usage" ? [out, e] : [[...out, e], undefined];
 }
 
-/**
- * Runs one turn. Once a context event reaches `at`, the turn is cancelled, and reported `full` unless it settled with
- * its result first.
- */
+// Once a context event reaches `at`, the turn is cancelled, and reported `full` unless it settled with its result first.
 async function turn(talk: Talk, req: HarnessRequest, at?: number) {
 	const run = talk.harness.run(req);
 	talk.live.stop = () => run.cancel();
@@ -375,7 +334,6 @@ async function turn(talk: Talk, req: HarnessRequest, at?: number) {
 	return { result, full: full && result.outcome === "failed" };
 }
 
-/** Waits `ms`, or until `live` is stopped. */
 function pause(ms: number, live: Live): Promise<void> {
 	return new Promise((resolve) => {
 		const timer = setTimeout(resolve, ms);
@@ -386,7 +344,6 @@ function pause(ms: number, live: Live): Promise<void> {
 	});
 }
 
-/** What follows an agent's final reply: how the run ends, or the correction to send. */
 type Next = { envelope: Envelope } | { failure: string } | { prompt: string };
 
 function next(reply: string, spent: boolean, kind: ReplyKind): Next {
@@ -399,10 +356,6 @@ function next(reply: string, spent: boolean, kind: ReplyKind): Next {
 		: { prompt: correction(envelope, kind) };
 }
 
-/**
- * Why a failed `result` ends the node, a passed limit first, or `undefined` once the wait for a retry is over and the
- * turn may run again. A transient failure with `retries` spent, or any other, ends it.
- */
 async function recover(
 	result: HarnessResult,
 	retries: number,
@@ -424,7 +377,6 @@ async function recover(
 	return undefined;
 }
 
-/** `body`'s result, run under `limits`, whose clock stops when it settles. */
 async function within<T>(
 	limits: AgentLimits,
 	live: Live,
@@ -438,11 +390,9 @@ async function within<T>(
 	}
 }
 
-/** Why the instance must stop before its next turn: the limit it passed, or its cancel. */
 const halted = (live: Live) =>
 	live.limit ?? (live.cancelled ? "cancelled" : undefined);
 
-/** Where an instance's turns stand: the request of its next turn, its session and that session's 1-based index. */
 type Talking = {
 	req: HarnessRequest;
 	session: Session;
@@ -452,10 +402,6 @@ type Talking = {
 	metrics: Metrics;
 };
 
-/**
- * What follows a turn that ran to its end: how the run ends, or nothing once `state` holds the next turn. A transient
- * failure runs the turn again after a wait, up to `MAX_RETRIES` times; a reply that arrives after a limit passed fails the run with that limit; a reply that is no envelope, or an `ok` one with a bad declared output, gets a correction.
- */
 async function follow(
 	talk: Talk,
 	state: Talking,
@@ -482,10 +428,7 @@ async function follow(
 	return undefined;
 }
 
-/**
- * What follows an `envelope` that is no failure: itself, or once it claims `ok` and is not blocked, the correction for a
- * declared output that is missing or invalid. Once `spent`, it is returned anyway, and `settle` fails it with that problem.
- */
+// Once `spent`, an envelope with a bad declared output is returned anyway, and `settle` fails it with that problem.
 function filed(talk: Talk, envelope: Envelope, spent: boolean): Next {
 	if (envelope.blocked !== undefined || (envelope.outcome ?? "ok") !== "ok")
 		return { envelope };
@@ -496,17 +439,12 @@ function filed(talk: Talk, envelope: Envelope, spent: boolean): Next {
 		: { prompt: fileCorrection(read.problem, talk.kind) };
 }
 
-/** The handoff note at `path`, when the agent wrote one: a regular file with text, so a link cannot reach outside. */
+// A regular file only, so a link cannot reach outside.
 function noteAt(path: string): string | undefined {
 	if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) return undefined;
 	return readFileSync(path, "utf8").trim() || undefined;
 }
 
-/**
- * Ends the session of a turn cut short by a full context: runs its handoff turn, then puts the next session in `state`,
- * its user message the note and the task. A halted instance, a session past `handoff.max` resets, a failed handoff turn
- * or a missing note ends the run.
- */
 async function handOff(
 	talk: Talk,
 	handoff: Handoff,
@@ -551,10 +489,8 @@ async function handOff(
 	return undefined;
 }
 
-/** Why a session ended: a handoff to the next, the agent's result, or the run's failure. */
 type Ended = "handoff" | "settled" | "failed";
 
-/** The record of a session's end: its id, its index in the instance, why it ended, and a failure's reason. */
 const sessionEvent = (state: Talking, ended: Ended, reason?: string) => ({
 	kind: "session",
 	id: state.session.id,
@@ -563,10 +499,6 @@ const sessionEvent = (state: Talking, ended: Ended, reason?: string) => ({
 	...(reason !== undefined && { reason }),
 });
 
-/**
- * Runs the agent from `req` in `session` until it gives an envelope or fails, over every session a handoff starts. Under
- * a handoff policy each session's end is recorded.
- */
 async function converse(
 	talk: Talk,
 	req: HarnessRequest,
@@ -603,7 +535,6 @@ async function converse(
 	return { metrics: state.metrics, session: state.session, ...end };
 }
 
-/** The system prompt of `run`: the profile's `instructions` files in order when it has any, then the host's frame of the run. */
 function systemPrompt(instructions: string[] | undefined, run: Run): string {
 	const own = (instructions ?? []).map(
 		(file) => `${readFileSync(file, "utf8").trimEnd()}\n\n`,
@@ -611,7 +542,6 @@ function systemPrompt(instructions: string[] | undefined, run: Run): string {
 	return `${own.join("")}${frame(run)}`;
 }
 
-/** Stages the user message and the system-prompt file of `run`. Returns the system-prompt file's path. */
 export function stage(
 	dir: string,
 	prompt: string,
@@ -624,10 +554,8 @@ export function stage(
 	return path;
 }
 
-/** The session an instance runs, whether it `continues` it, and why an encore's agent starts it instead, if so. */
 type Seated = { session: Session; continues: boolean; fallback?: string };
 
-/** What one instance stages and where. */
 type Staging = Seated & {
 	profile: Profile;
 	config: AgentConfig;
@@ -635,20 +563,14 @@ type Staging = Seated & {
 	outbox: string;
 };
 
-/** The harness, model and effort an agent runs on, as its start event and its enrichment report them. */
 const runtimeOf = ({ harness, model, thinking }: Runtime) => ({
 	harness,
 	model,
 	thinking,
 });
 
-/** The version a lane sealed, absent for a lane the agent reads, or why it refused to seal. */
 type Sealed = { version?: string } | { refused: string };
 
-/**
- * Seals `lane` when every changed path matches a pattern of `writes`, or with no `writes`; else seals nothing and names
- * the paths outside them, as many as `changeList` lists.
- */
 async function sealWithin(lane: Lane, writes: string[] = []): Promise<Sealed> {
 	const globs = writes.map((pattern) => new Bun.Glob(pattern));
 	const outside = globs.length
@@ -660,7 +582,6 @@ async function sealWithin(lane: Lane, writes: string[] = []): Promise<Sealed> {
 	};
 }
 
-/** What every result of an instance's run holds in its enrichment: its session, runtime and profile. */
 const ranOf = ({ profile, fallback }: Staging, session: Session) => ({
 	session: session.id,
 	sessionDir: session.dir,
@@ -669,10 +590,6 @@ const ranOf = ({ profile, fallback }: Staging, session: Session) => ({
 	...(fallback !== undefined && { encoreFresh: fallback }),
 });
 
-/**
- * The node result of `turns`, its enrichment holding the report once there is one. Once the agent gave an envelope that
- * is not blocked, and readable outputs, `seal` seals its lane; it fails when `seal` refuses.
- */
 async function settle(
 	staging: Staging,
 	turns: Turns,
@@ -724,7 +641,6 @@ async function settle(
 		: { outcome, reason, outputs, metrics, enrichment };
 }
 
-/** `result` with the checks of `observed` against `declared` in its enrichment, when the harness reported an environment. */
 function withEnvironment(
 	result: HostNodeResult,
 	declared: AgentEnvironment | undefined,
@@ -740,10 +656,7 @@ function withEnvironment(
 	};
 }
 
-/**
- * `result`, and when it failed after changing `lane`, those changes kept as a changeset directory in the store and named
- * as `partial` in its enrichment. The partial is no lane version, so nothing takes it as input.
- */
+// The partial is no lane version, so nothing takes it as input.
 async function keepPartial(
 	result: HostNodeResult,
 	lane: Lane,
@@ -755,13 +668,11 @@ async function keepPartial(
 	return { ...result, enrichment: { ...result.enrichment, partial } };
 }
 
-/** What an agent's sandbox adds for its checks and attachments, the host path of each attachment by name, and the task's list of them. */
 type Extras = AgentChecks & {
 	sources: Record<string, string>;
 	attached: Attached[];
 };
 
-/** The text of each relay of `config`, by section title, in declaration order: a Markdown output's file, a string as is, else YAML. */
 const relayedOf = (
 	config: AgentConfig,
 	inputs: Inputs,
@@ -780,23 +691,17 @@ const relayedOf = (
 		return { title, text };
 	});
 
-/** The format an attachment's declared artifact type names, when it names one. */
 const FORMATS: Record<string, string> = {
 	[CORE_TYPES.markdown]: "markdown",
 	[CORE_TYPES.jsonFile]: "json",
 };
 
-/**
- * The checks of the target of `setup` an agent of `config` may run, by name.
- * @throws Error when it names one and `setup` has no target, or as `agentCheck` does.
- */
 const agentChecks = (config: AgentConfig, setup: RepoSetup) =>
 	(config.checks ?? []).map((name): [string, AgentCheck] => [
 		name,
 		agentCheck(requireTarget(setup), name),
 	]);
 
-/** What the graph's and the profile's attachments and the checks `named` add to an agent's sandbox. */
 function extrasOf(
 	{ config, profile }: Staging,
 	named: [string, AgentCheck][],
@@ -838,17 +743,9 @@ function extrasOf(
 	};
 }
 
-/** Whether an encore's `instance` looks for its counterpart: its seat does not opt out, and its node takes no session. */
 const encoreMatches = (instance: HostInstance, config: AgentConfig) =>
 	config.encore !== false && !instance.node.in?.[SESSION_PORT];
 
-/**
- * The session an instance runs:
- * - the one at its `session` input, when its node takes one;
- * - in an encore, its counterpart's (`counterpartSession`), unless its seat opts out with `encore: false`;
- * - else one it starts, recording its profile's harness extras, in an encore with why the counterpart's could not go
- *   on.
- */
 function sessionOf(
 	root: string,
 	inputs: Inputs,
@@ -886,7 +783,6 @@ function sessionOf(
 	};
 }
 
-/** What the frame tells an agent of `config` running `profile` about its run: its checks `named` and its write scope. */
 function toldOf(
 	config: AgentConfig,
 	profile: Unsettled,
@@ -905,10 +801,6 @@ function toldOf(
 	};
 }
 
-/**
- * The system prompt an agent node of `config` running `profile` is given under `setup`, as its run stages it.
- * @throws Error as `agentChecks` does.
- */
 export const agentPrompt = (
 	config: AgentConfig,
 	profile: Unsettled,
@@ -925,10 +817,6 @@ export const agentPrompt = (
 		),
 	);
 
-/**
- * The context policy's part in an instance's turns: a handoff policy's trigger and next sessions, and what a compaction
- * does. Under `handoff` a compaction is recorded as a fault; under a capped `compact`, one past `max` ends the run.
- */
 function policyOf(
 	profile: Profile,
 	context: ContextPolicy | undefined,
@@ -960,7 +848,6 @@ function policyOf(
 	};
 }
 
-/** Keeps `turn` as the last turn of `session`, unless its run was cut short by a cancel or a limit. */
 function keepSettled(
 	live: Live,
 	session: Session,
@@ -1147,8 +1034,8 @@ async function execute(
 }
 
 /**
- * The `repo.agent` kind, running each instance's profile on the harness of that name among `harnesses`. Its cancel returns
- * once the instance has settled, so its kept partial reaches the record before the engine abandons the call.
+ * `cancel` returns only once the instance has settled, so its kept partial reaches the record before the engine
+ * abandons the call.
  */
 export function agentKind(harnesses: readonly Harness[]): NodeKind {
 	const live = liveInstances();

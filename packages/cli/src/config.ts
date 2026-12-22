@@ -27,42 +27,33 @@ import { packIdOf } from "./loader";
 import { CliError } from "./output";
 
 const APP = "maestro";
-/** The directory that makes its parent a workspace. */
 const WORKSPACE_DIR = ".maestro";
 const CONFIG_FILE = "config.yaml";
-/** The directory of presets in `.maestro/` and in the user config directory. */
 const PRESETS_DIR = "presets";
-/** The directory of profiles in `.maestro/`, where a preset file is refused and named for moving. */
+// A preset file found here is refused and named for moving.
 const PROFILES_DIR = "profiles";
 const PRESET_EXTENSION = ".yaml";
-/** The prefix of a name `ls -a` alone shows. */
 const HIDDEN = ".";
-/** The file of variables the CLI loads beside the user config file. */
 const DOTENV_FILE = ".env";
 
-/** The top-level key that lists the installed packs, each by the path of its directory. */
 const PACKS = "packs";
-/** The directory under `$XDG_DATA_HOME/maestro` whose every subdirectory is an installed pack. */
 const PACKS_DIR = "packs";
 
-/** The config schemas the CLI owns beside core's, by top-level key. */
 export const CLI_CONFIG: Readonly<Record<string, JsonSchema>> = {
 	[PACKS]: { type: "array", items: { type: "string", minLength: 1 } },
 };
 
-/** The key paths whose relative values are anchored to their config file, or to the workspace root: each host's and the CLI's. */
+// The key paths whose relative values are anchored to their config file, or to the workspace root.
 const pathKeys = (hosts: readonly Host[]) => [
 	...hosts.flatMap((h) => h.paths ?? []),
 	[PACKS],
 ];
 
-/** The key paths each host gives the base of later. */
 export const deferredKeys = (hosts: readonly Host[]) =>
 	hosts.flatMap((h) => h.deferred ?? []);
 
 export type Environment = Readonly<Record<string, string | undefined>>;
 
-/** A command's `--preset` names and each `-c` as given, in order. */
 export type Overrides = {
 	presets?: readonly string[];
 	config?: readonly string[];
@@ -72,28 +63,21 @@ export type ConfigRequest = {
 	cwd: string;
 	env: Environment;
 	hosts: readonly Host[];
-	/** Layered above the config files: its presets, then each of its `-c`, in order. */
 	overrides?: Overrides;
 };
 
-/**
- * An installed pack's directory, and the config file or `-c` that lists it, as diagnostics name them; without one, it
- * was found in the packs directory.
- */
+/** `listedBy` is the config file or `-c` that lists it; absent when it was found in the packs directory. */
 export type PackDir = { dir: string; listedBy?: string };
 
 export type LoadedConfig = {
-	/** Every layer, lowest first: the default, then each config file found, preset and `-c`. */
+	/** Lowest first. */
 	layers: readonly Layer[];
 	composed: Composed;
 	core: CoreConfig;
-	/** Each installed pack once: those `packs` lists, then each directory under `packsDir`. */
 	packs: readonly PackDir[];
-	/** `$XDG_DATA_HOME/maestro/packs`, the directory of packs installed without config. */
+	/** `$XDG_DATA_HOME/maestro/packs`. */
 	packsDir: string;
-	/** The directory that holds `.maestro/`, when the cwd is inside one. */
 	workspace?: string;
-	/** The directories presets are looked up in. */
 	presets: readonly PresetDir[];
 	/** The host roots: `.maestro` in the workspace, `$XDG_CONFIG_HOME/maestro`, and each pack's directory. */
 	roots: Roots;
@@ -102,7 +86,6 @@ export type LoadedConfig = {
 const isDirectory = async (path: string) =>
 	(await stat(path).catch(() => undefined))?.isDirectory() ?? false;
 
-/** The nearest directory from `cwd` up that holds `.maestro/`. */
 async function workspaceOf(cwd: string): Promise<string | undefined> {
 	for (let dir = resolve(cwd); ; dir = dirname(dir)) {
 		if (await isDirectory(join(dir, WORKSPACE_DIR))) return dir;
@@ -110,14 +93,13 @@ async function workspaceOf(cwd: string): Promise<string | undefined> {
 	}
 }
 
-/** An XDG base directory: the variable when it holds an absolute path, else `fallback` under the home directory. */
+// The XDG spec says to ignore a relative path in these variables.
 function xdg(env: Environment, variable: string, fallback: string): string {
 	const set = env[variable];
 	if (set && isAbsolute(set)) return set;
 	return join(env.HOME || homedir(), fallback);
 }
 
-/** Each directory under `root` whose name does not start with `.`, by name, none when `root` is missing. */
 async function directoriesIn(root: string): Promise<PackDir[]> {
 	const names = await readdir(root).catch((error: { code?: string }) => {
 		if (error.code !== "ENOENT") throw error;
@@ -131,10 +113,6 @@ async function directoriesIn(root: string): Promise<PackDir[]> {
 	return dirs.filter((_, i) => kept[i]).map((dir) => ({ dir }));
 }
 
-/**
- * The packs `composed` lists, with the file or flag listing each, then those in `root`, each real directory once. A pack
- * in `root` whose id a listed pack has is dropped.
- */
 async function packDirs(composed: Composed, root: string): Promise<PackDir[]> {
 	const listed = (composed.values[PACKS] as string[]).map((dir, i) => {
 		const source = sourceOf(composed, [PACKS, String(i)]);
@@ -155,7 +133,6 @@ async function packDirs(composed: Composed, root: string): Promise<PackDir[]> {
 	});
 }
 
-/** The real directory of each of `packs` by pack id, none for a pack whose manifest names no id. */
 async function packRoots(
 	packs: readonly PackDir[],
 ): Promise<Record<string, string>> {
@@ -171,11 +148,7 @@ async function packRoots(
 	);
 }
 
-/**
- * Loads `$XDG_CONFIG_HOME/maestro/.env` into `process.env`, each variable `process.env` already holds kept, when the
- * file exists.
- * @throws CliError naming the file when it exists and cannot be read.
- */
+// Each variable `process.env` already holds is kept.
 export function loadDotenv(env: Environment): void {
 	const file = join(xdg(env, "XDG_CONFIG_HOME", ".config"), APP, DOTENV_FILE);
 	try {
@@ -188,7 +161,6 @@ export function loadDotenv(env: Environment): void {
 	}
 }
 
-/** The layer in `file`, when it exists; its relative paths resolve against `base`, else its own directory. */
 async function fileLayer(
 	file: string,
 	layer: LayerName,
@@ -200,11 +172,9 @@ async function fileLayer(
 	return parseLayer(await found.text(), { file, base, layer, paths });
 }
 
-/** The code of a refused `--preset`. */
 const CFG_PRESET = "CFG.preset";
-/** The code of a refused `-c`. */
 const CFG_FLAG = "CFG.flag";
-/** The key no config sets: the data root is `$XDG_DATA_HOME/maestro` (ADR 0019). */
+// The key no config sets: the data root is `$XDG_DATA_HOME/maestro` (ADR 0019).
 const DATA_ROOT = "dataRoot";
 
 const refused = (
@@ -214,16 +184,11 @@ const refused = (
 	source?: Source,
 ) => new ConfigError([configDiagnostic(code, source, message, hint)]);
 
-/**
- * A directory presets are looked up in, the base its presets' relative paths resolve against, and the directory whose
- * `<name>.yaml` a missing preset's fix says to move into it.
- */
 type PresetDir = { dir: string; base: string; moveFrom?: string };
 
 const lookedIn = (dirs: readonly PresetDir[]) =>
 	dirs.map(({ dir }) => dir).join(" or ");
 
-/** The names of the presets in `dirs`, a directory that cannot be read holding none. */
 async function presetNames(dirs: readonly PresetDir[]): Promise<string[]> {
 	const files = await Promise.all(
 		dirs.map(({ dir }) => readdir(dir).catch(() => [])),
@@ -234,10 +199,6 @@ async function presetNames(dirs: readonly PresetDir[]): Promise<string[]> {
 		.map((file) => file.slice(0, -PRESET_EXTENSION.length));
 }
 
-/**
- * The layer of preset `name`, from the first of `dirs` that holds `<name>.yaml`.
- * @throws ConfigError when `name` is a path, or no directory of `dirs` holds it.
- */
 async function presetLayer(
 	name: string,
 	dirs: readonly PresetDir[],
@@ -263,7 +224,6 @@ async function presetLayer(
 	);
 }
 
-/** The fix that moves `file` into its preset directory, when one of `dirs` names a directory holding it. */
 async function moveFix(
 	file: string,
 	dirs: readonly PresetDir[],
@@ -276,7 +236,6 @@ async function moveFix(
 	return undefined;
 }
 
-/** The fix for preset `name` that no directory of `dirs` holds: the nearest name there, else where to create it. */
 async function unknownFix(
 	name: string,
 	dirs: readonly PresetDir[],
@@ -287,10 +246,6 @@ async function unknownFix(
 		: `Create ${name}${PRESET_EXTENSION} in ${lookedIn(dirs)}`;
 }
 
-/**
- * The presets, by name, that set every entry of `unset`, each a list of key paths of which any one sets it; a value
- * of null counts as unset. A preset that cannot be read is no candidate.
- */
 export async function presetsSetting(
 	config: Pick<LoadedConfig, "presets">,
 	hosts: readonly Host[],
@@ -312,20 +267,18 @@ export async function presetsSetting(
 	return found;
 }
 
-/** `<key>=<value>`, split at the first `=` outside double quotes. */
+// `<key>=<value>`, split at the first `=` outside double quotes.
 const OVERRIDE = /^((?:"[^"]*"|[^"=])*)=(.*)$/s;
-/** One key of a key path: in double quotes, or up to the next `.`. */
+// One key of a key path: in double quotes, or up to the next `.`.
 const KEY = /"([^"]*)"|([^".]+)/y;
 const KEY_SEPARATOR = ".";
 const INDENT = "  ";
-/** A flag value a shell reads as written, which is shown without quotes. */
+// A flag value a shell reads as written, which is shown without quotes.
 const SHELL_SAFE = /^[\w.=/:,@+-]*$/;
 
-/** `arg` as the `-c` that gives it, quoted for a shell when it needs quotes. */
 const typed = (arg: string) =>
 	`-c ${SHELL_SAFE.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`}`;
 
-/** The keys of `key` from the top level down, or undefined when it is not keys joined by `.`. */
 function keyPath(key: string): string[] | undefined {
 	const path: string[] = [];
 	for (let at = 0; ; at += KEY_SEPARATOR.length) {
@@ -339,12 +292,6 @@ function keyPath(key: string): string[] | undefined {
 	}
 }
 
-/**
- * The layer of one `-c <key>=<value>`: the value, read as YAML with its merge tags, at the key, its relative paths
- * resolved against `base`.
- * @throws ConfigError naming the flag as typed when it is not `<key>=<value>`, its key is not keys joined by `.`, or
- * its value is not YAML.
- */
 function overrideLayer(
 	arg: string,
 	base: string,
@@ -381,7 +328,6 @@ function overrideLayer(
 	});
 }
 
-/** The layers of `overrides`: its presets, then each of its `-c`, in order. */
 async function overrideLayers(
 	{ presets = [], config = [] }: Overrides,
 	presetDirs: readonly PresetDir[],
@@ -394,25 +340,12 @@ async function overrideLayers(
 	return [...layers, ...config.map((arg) => overrideLayer(arg, base, paths))];
 }
 
-/** The directory a relative path from `source` resolves against: the base its layer was read with, else `cwd`. */
 export const baseOf = (cwd: string, source: Source | undefined): string =>
 	source?.base ?? resolve(cwd);
 
 /**
- * Finds and layers the config files for `request`, lowest first:
- * - core's defaults, and no packs listed;
- * - the user file, `$XDG_CONFIG_HOME/maestro/config.yaml`, when it exists;
- * - the workspace file, `.maestro/config.yaml` in the nearest directory from the cwd up holding `.maestro/`, when it
- *   exists;
- * - the preset each `--preset` of `overrides` names, in order, `<name>.yaml` in the workspace's `.maestro/presets/`,
- *   else in `$XDG_CONFIG_HOME/maestro/presets/`, then a layer per `-c <key>=<value>` of it, in order.
- *
- * Relative paths in the user file and a user preset resolve against the user config directory, those in the workspace
- * file, a workspace preset and a `-c` against the workspace root, or the cwd outside a workspace. The installed packs
- * are those `packs` lists, then each directory under `$XDG_DATA_HOME/maestro/packs`, each once.
- *
- * @throws ConfigError for a file or `-c` that cannot be parsed or layered, a missing preset, or core or CLI keys off
- * their schemas.
+ * Relative paths in the user file or a user preset resolve against the user config directory; those in the workspace
+ * file, a workspace preset or a `-c`, against the workspace root, else the cwd.
  */
 export async function loadConfig({
 	cwd,
@@ -463,24 +396,20 @@ export async function loadConfig({
 	});
 }
 
-/** Where maestro keeps its files, from the XDG base directories of `env`. */
 export function placesOf(env: Environment) {
 	const dataRoot = join(xdg(env, "XDG_DATA_HOME", ".local/share"), APP);
 	return {
-		/** The data root: the record store, concert areas and host stores. */
 		dataRoot,
 		packsDir: join(dataRoot, PACKS_DIR),
 		userDir: join(xdg(env, "XDG_CONFIG_HOME", ".config"), APP),
 	};
 }
 
-/** The code defaults: core's, with the data root of `env` and the workspace named `name`, and no packs listed. */
 const defaultLayers = (env: Environment, name: string): Layer[] => [
 	coreDefaults(placesOf(env).dataRoot, name),
 	valuesLayer({ [PACKS]: [] }, { layer: "default" }),
 ];
 
-/** A `CFG.unclaimed` error for each of `layers` that sets or deletes `dataRoot`. */
 const dataRootErrors = (layers: readonly Layer[]) =>
 	layers.flatMap((layer) => {
 		const set = layer.entries.get(DATA_ROOT);
@@ -496,7 +425,6 @@ const dataRootErrors = (layers: readonly Layer[]) =>
 			: [];
 	});
 
-/** The installed packs `composed` lists and those of `env`, and the host roots, with those of `workspace`. */
 async function packsAndRoots(
 	composed: Composed,
 	env: Environment,
@@ -512,11 +440,6 @@ async function packsAndRoots(
 	return { packs, packsDir, roots };
 }
 
-/**
- * The config of `layers` over the code defaults, with the workspace named `name`: merged, core's and the CLI's keys
- * checked, and the packs it lists found. The host roots hold `workspace`'s `.maestro/`.
- * @throws ConfigError for a layer that sets `dataRoot`, layers that do not merge, or core or CLI keys off their schemas.
- */
 async function composedOf(
 	layers: readonly Layer[],
 	name: string,
@@ -547,7 +470,6 @@ async function composedOf(
 	};
 }
 
-/** A performed concert's config, as the record keeps it. */
 export type Recorded = {
 	snapshot: ConfigSnapshot;
 	/** The name of the workspace it was performed in, empty outside one. */
@@ -556,11 +478,6 @@ export type Recorded = {
 	label: string;
 };
 
-/**
- * The layers of `recorded`'s snapshot, each parsed again from its text as perform read it, its values credited to the
- * concert with a fix that names it.
- * @throws ConfigError when a text no longer parses.
- */
 const snapshotLayers = ({ snapshot, label }: Recorded) =>
 	snapshot.layers.map(({ text, from }) => ({
 		...parseLayer(text, {
@@ -571,18 +488,13 @@ const snapshotLayers = ({ snapshot, label }: Recorded) =>
 		parsed: { text, from },
 	}));
 
-/** What `recordedConfig` loads: a concert's snapshot, then each `-c` of `config`. */
 type RecordedRequest = Omit<ConfigRequest, "overrides"> & {
 	recorded: Recorded;
 	config?: readonly string[];
 };
 
-/**
- * The config of a recorded concert (ADR 0019): the code defaults, then its snapshot, then a layer per `-c` of `config`,
- * whose relative paths resolve against the recorded workspace root, else `cwd`, as a perform's `-c` does. No config
- * file is read and no preset found. The host roots hold the recorded workspace's `.maestro/`.
- * @throws ConfigError as `loadConfig` does.
- */
+// A `-c` resolves against the recorded workspace root, else `cwd`, as a perform's does.
+// No config file is read and no preset found (ADR 0019).
 export async function recordedConfig({
 	cwd,
 	env,
@@ -604,11 +516,7 @@ export async function recordedConfig({
 	});
 }
 
-/**
- * The config a reader shows a concert of workspace `name` under (ADR 0019): the code defaults, then the snapshot of
- * `recorded` when given, merged under `hosts` and checked against nothing.
- * @throws ConfigError when its layers do not parse or merge.
- */
+// Checked against nothing, so a reader can still open a concert whose snapshot current checks would refuse (ADR 0019).
 export const shownConfig = (
 	{ env, hosts }: Pick<ConfigRequest, "env" | "hosts">,
 	name: string,
@@ -622,7 +530,6 @@ export const shownConfig = (
 		deferredKeys(hosts),
 	);
 
-/** The host roots of `composed`, a config checked against nothing, with `workspace`'s `.maestro/`. */
 export async function shownRoots(
 	composed: Composed,
 	env: Environment,

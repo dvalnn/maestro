@@ -12,7 +12,7 @@ import {
 } from "@maestro/sdk";
 import { AREAS, NARROW, RISKS } from "./risk";
 
-/** What the triager rules: `plan` hands the issue on to the scouts and the planner, any other settles it early. */
+// `plan` hands the issue on to the scouts and the planner; any other settles it early, but for `direct` in `plansOf`.
 const RULED = ["direct", "plan", "duplicate", "needs-info"] as const;
 export type Ruled = (typeof RULED)[number];
 export const PROPOSED = ["ready-for-agent", "split"] as const;
@@ -25,39 +25,31 @@ export const VERDICTS = [
 ] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
-/** The most requirements a direct ruling's brief holds. */
 export const MAX_BRIEF_REQUIREMENTS = 3;
-/** The most questions in one group, one scout's run. */
 export const GROUP_SIZE = 3;
 
 type Rule = Record<string, unknown>;
 
-/** A rule that an object whose verdict is `verdict` keeps `rule`. */
 const forVerdict = (verdict: Verdict | Ruled, rule: Rule): Rule => ({
 	anyOf: [{ properties: { verdict: { not: { const: verdict } } } }, rule],
 });
 
-/** A rule that `field` is present when the verdict is `verdict`. */
 const needs = (verdict: Verdict | Ruled, field: string) =>
 	forVerdict(verdict, { required: [field] });
 
-/** A rule that `field` is absent when the verdict is `verdict`. */
 const omits = (verdict: Verdict | Ruled, field: string) =>
 	forVerdict(verdict, { not: { required: [field] } });
 
-/** The rules that `field` is absent on every verdict of `all` but `only`. */
 const onlyOn = <V extends Verdict | Ruled>(
 	all: readonly V[],
 	only: V,
 	field: string,
 ) => all.filter((v) => v !== only).map((v) => omits(v, field));
 
-/** A rule that a needs-info verdict asks at least one question. */
 const ASKS = forVerdict("needs-info", {
 	properties: { questions: { minItems: 1 } },
 });
 
-/** A rule that a direct ruling names one to `NARROW` files and one to `MAX_BRIEF_REQUIREMENTS` requirements. */
 const NARROWS = forVerdict("direct", {
 	properties: {
 		files: { minItems: 1, maxItems: NARROW },
@@ -69,7 +61,6 @@ type Shaped<R extends Types, O extends Types> = {
 	[K in keyof R]: ValueOf<R[K]>;
 } & { [K in keyof O]?: ValueOf<O[K]> };
 
-/** An object with the `required` fields, any of the `optional` ones and nothing else, that keeps every rule. */
 function shape<R extends Types, O extends Types>(
 	required: R,
 	optional: O,
@@ -90,7 +81,7 @@ function shape<R extends Types, O extends Types>(
 	});
 }
 
-/** A decision or exclusion: `lead` only titles it, each of `points` holds one fact. */
+// `lead` only titles it; each of `points` holds one fact.
 const Point = Struct({ lead: Text(), points: List(Text()) });
 /** The figure kinds of `.maestro/prompts/_figures.md`: Mermaid templates, then `diff` sketches for a change no template fits. */
 export const FIGURES = [
@@ -105,7 +96,7 @@ export const FIGURES = [
 	"pseudocode",
 ] as const;
 const MAX_FIGURES = 2;
-/** A figure: `caption` says what its styling means, `notes` what each superscript in `source` points at, in order. */
+// `caption` says what the styling means; `notes` what each superscript in `source` points at, in order.
 const Figure = Struct({
 	kind: Enum(FIGURES),
 	caption: Text(),
@@ -117,14 +108,13 @@ const Figures = Json<ValueOf<typeof Figure>[]>({
 	items: Figure.schema,
 	maxItems: MAX_FIGURES,
 });
-/** The most claims a spec's proof holds. */
 export const MAX_PROOF = 3;
 const Proof = Json<string[]>({
 	type: "array",
 	items: Text().schema,
 	maxItems: MAX_PROOF,
 });
-/** The most hand runs a spec holds: a command the owner runs for what no lane can reach, and what it shows. */
+// A hand run is a command the owner runs for what no lane can reach, and what it shows.
 const MAX_BY_HAND = 2;
 const HandRun = Struct({ run: Text(), shows: Text() });
 const ByHand = Json<ValueOf<typeof HandRun>[]>({
@@ -138,12 +128,11 @@ const SPEC_FIELDS = {
 	excluded: List(Point),
 	subject: Text(),
 };
-/** The planner's spec: `requirements` in EARS, numbered R1 on by position. */
 const SpecPart = shape(
 	{ ...SPEC_FIELDS, requirements: List(Text()), consequences: Text() },
 	{ figures: Figures, proof: Proof, byHand: ByHand },
 );
-/** A triage spec; a direct ruling's is marked `brief` and has no figures or consequences. */
+// A direct ruling's is marked `brief` and has no figures or consequences.
 const Spec = shape(
 	{ touches: List(Text()), ...SPEC_FIELDS },
 	{
@@ -172,7 +161,6 @@ const Children = Json<Child[]>({
 	minItems: 1,
 });
 
-/** A question for the owner: the ask, a lead line, short options, the option recommended and the evidence by topic. */
 export const Question = shape(
 	{
 		ask: Text({ description: "The question, one line." }),
@@ -233,10 +221,7 @@ export const Question = shape(
 );
 export type Question = ValueOf<typeof Question>;
 
-/**
- * The planner's proposal: `touches` whatever the verdict, and the part each verdict needs. A revision adds the
- * `questions` its spec check left for the owner. `kept` says the spec the owner approved still holds as written.
- */
+/** A revision adds the `questions` its spec check left for the owner. `kept` says the spec the owner approved still holds as written. */
 export const Proposal = shape(
 	{
 		verdict: Enum(PROPOSED),
@@ -272,14 +257,9 @@ export const Group = Struct({
 });
 export type Group = ValueOf<typeof Group>;
 
-/** The spec check's findings: one per failure of the spec against the code, none when it holds. */
 export const Checked = shape({ findings: List(Text()) }, {});
 export type Checked = ValueOf<typeof Checked>;
 
-/**
- * The triager's ruling: an early verdict, a direct brief of `what`, `requirements`, `subject` and any `proof`, or at
- * most `maxGroups` groups of questions for the scouts and the planner.
- */
 export const Ruling = (maxGroups: number) =>
 	shape(
 		{
@@ -317,10 +297,6 @@ export const Ruling = (maxGroups: number) =>
 	);
 export type Ruling = ValueOf<ReturnType<typeof Ruling>>;
 
-/**
- * The triage verdict the tick acts on: the part each verdict needs, `area` only when a path falls in one, `related`
- * and `contract` only when there are any, and `kept` when the planner kept the spec the owner approved.
- */
 export const Triage = shape(
 	{
 		verdict: Enum(VERDICTS),

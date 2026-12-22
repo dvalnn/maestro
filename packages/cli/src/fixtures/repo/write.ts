@@ -1,5 +1,3 @@
-// A bare composition: an agent of profile writer writes a file in a fresh lane, and a check reads it in that version.
-
 import { check, fresh, read, seat } from "@maestro/host-repo-sdk";
 import { composition } from "@maestro/sdk";
 

@@ -18,7 +18,6 @@ const row = (name: string, shown: Shown, depth = 0, pinned = false): Row => ({
 	pinned,
 });
 
-/** Each line as its row's name, or `… ` and the hidden rows' states. */
 const names = (lines: readonly Fitted[]) =>
 	lines.map((l) =>
 		l.type === "row"

@@ -15,20 +15,15 @@ import {
 import type { Bounds } from "../host";
 import type { HostKind } from "../shared";
 
-/** The expansion of a group instance, by its expansion path. */
 export type ExpansionOf = (group: GroupNode, path: string) => Expansion;
 
-/** Every group instance a region of up to its bound, which gives the IR's own bounds. */
 export const unexpanded: ExpansionOf = (group) => ({
 	upTo: boundOf(group.cardinality),
 });
 
-/** A count that is exact, or an upper bound. */
 type Tally = { n: number; exact: boolean };
 
-/** The name of the cap on the node-instance total. */
 const INSTANCES = "instances";
-/** The name of the count of approval instances. */
 const APPROVALS = "approvals";
 
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
@@ -42,10 +37,8 @@ const tally = (c: Cardinality): Tally =>
 
 const isHostNode = (n: IrNode): n is HostNode => n.kind.includes(".");
 
-/**
- * The instances under `groups` below the group instance at `keys`. A region counts up to every bound left, and an
- * iteration count up to every bound below it.
- */
+// The instances under `groups` below the group instance at `keys`. A region counts up to every bound left, and an
+// iteration count up to every bound below it.
 function countFrom(
 	groups: GroupNode[],
 	keys: string[],
@@ -68,7 +61,6 @@ function countFrom(
 	};
 }
 
-/** The named counts of one instance of `node`: one `approvals` for an approval (ADR 0021), else its host's bounds. */
 function countsOf(
 	node: IrNode,
 	lookup: (kind: string) => HostKind | undefined,
@@ -98,10 +90,6 @@ function namedCounts(
 	);
 }
 
-/**
- * The plan's bounds (D-23): node instances per node and in total, and the named counts, approvals and each host's,
- * summed over instances.
- */
 export function boundsOf(
 	ir: Ir,
 	graph: GraphIndex,
@@ -130,7 +118,6 @@ export function boundsOf(
 	};
 }
 
-/** A `BOUND.cap` error for each total of `bounds` over its cap in `caps`, saying the total `reach`es it. */
 export function capErrors(
 	bounds: PlanBounds,
 	caps: Bounds,

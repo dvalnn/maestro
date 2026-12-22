@@ -4,14 +4,12 @@ import { type Ir, parseIr, shareSchemas } from "./index";
 
 const fixturesDir = `${import.meta.dir}/../fixtures`;
 
-// Seams: shareSchemas's shared form, and parseIr's loaded IR and refusals.
 const loaded = (value: unknown): Ir => {
 	const result = parseIr(value);
 	if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
 	return result.ir;
 };
 
-/** The minimal fixture with `out` as its node's outputs. */
 const withOut = (out: Record<string, unknown>) =>
 	loaded({ ...minimal, nodes: [{ ...minimal.nodes[0], out }] });
 

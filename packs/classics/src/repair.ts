@@ -29,7 +29,6 @@ import { builderOf } from "./seats";
 import { buildChange } from "./test-first";
 import { atLeastOne, PACK, Sightings, testsParam } from "./types";
 
-/** Each call's task: its prompt file. */
 const TASKS = { repair: REPAIR };
 
 export const EXAMPLE_REQUEST =
@@ -70,7 +69,6 @@ export const repairUntilGreen = composition(
 		// A failed fix goes on to the check, which runs every target check, the fix included, so the failure is red there.
 		const fixed = (from: Ref<string>, label: string) =>
 			params.fix ? check(extend(from), params.fix, { label }).out.lane : from;
-		/** A check of `from`, as a gate carrying the sightings `before` it and the `report`'s of the repair it checks. */
 		const verify = (
 			from: Ref<string>,
 			labels: { check: string; fix: string; gate: string },

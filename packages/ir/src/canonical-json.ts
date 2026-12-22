@@ -1,4 +1,3 @@
-/** Whether `v` is an object whose prototype is `Object.prototype` or null. */
 export const isPlainObject = (v: unknown): v is Record<string, unknown> =>
 	typeof v === "object" &&
 	v !== null &&

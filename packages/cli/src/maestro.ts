@@ -12,20 +12,15 @@ import { fullScreen } from "./screen";
 import { selfOf } from "./session";
 
 const STDIN_FD = 0;
-/** Synchronous writes: `process.exit` drops what an async write to a slow pipe has not yet flushed. */
+// Synchronous writes: `process.exit` drops what an async write to a slow pipe has not yet flushed.
 const STDOUT_FD = 1;
 const STDERR_FD = 2;
-/** The size taken for a terminal that reports none. */
 const UNSIZED_TERMINAL = { columns: 80, rows: 24 };
 
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
-/** How long a full pipe is waited on before the write is retried. */
 const FULL_PIPE_WAIT_MS = 1;
 
-/**
- * Writes every byte of `data` to `fd`, waiting synchronously while a non-blocking pipe is full. A reader that has gone
- * away ends the process quietly, as it does a Unix filter.
- */
+// Waits synchronously while a non-blocking pipe is full; a reader that has gone away ends the process quietly.
 function emit(fd: number, data: string | Uint8Array): void {
 	let rest = typeof data === "string" ? Buffer.from(data) : data;
 	try {
@@ -43,7 +38,6 @@ function emit(fd: number, data: string | Uint8Array): void {
 	}
 }
 
-/** Asks `question` on the terminal, and whether the answer starts with `y`. */
 async function confirm(question: string): Promise<boolean> {
 	const lines = createInterface({
 		input: process.stdin,

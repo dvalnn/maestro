@@ -31,7 +31,7 @@ import type { JsonArtifact, Type } from "./types";
 const isStringSchema = (schema: JsonSchema) =>
 	typeof schema === "object" && schema.type === "string";
 
-/** `value`, from a stdlib `when` node that is skipped unless `cond` is true. `or` gives it a fallback. */
+/** A stdlib `when` node that is skipped unless `cond` is true. `or` gives it a fallback. */
 export function when<T>(
 	cond: Ref<boolean>,
 	value: Ref<T> | T,
@@ -45,7 +45,6 @@ export function when<T>(
 	}) as Ref<T>;
 }
 
-/** `value` negated: a stdlib `not` node. */
 export function not(value: Ref<boolean>, common: Common = {}): Ref<boolean> {
 	return lift(
 		"not",
@@ -56,7 +55,7 @@ export function not(value: Ref<boolean>, common: Common = {}): Ref<boolean> {
 	) as Ref<boolean>;
 }
 
-/** The entry of the plain `table` under `key`: a stdlib `lookup` node. An array table takes a number key only. */
+/** An array table takes a number key only. */
 export function lookup<V>(
 	table: readonly V[],
 	key: Ref<number>,
@@ -109,7 +108,6 @@ const isNodeOutput = (ref: unknown): ref is RefImpl<unknown> =>
 	ref.source.kind === "port" &&
 	!isResults(visible(ref));
 
-/** The input ports of a reducer, and the schema of one input's value. */
 function reducerPorts(name: StdlibName, given: unknown) {
 	const inputs =
 		given instanceof ResultImpl && collects(info(given.node))
@@ -161,7 +159,7 @@ export function firstOk<T>(
 	return reducer("firstOk", inputs, common, (v) => v) as unknown as Value<T>;
 }
 
-/** The values of the `ok` inputs, in input order. */
+/** The values of the `ok` inputs, in input order; any other input is left out, a failed one included. */
 export function okOnly<T>(
 	inputs: ReducerInputs<T>,
 	common: Common = {},
@@ -184,8 +182,8 @@ export function allSettled<T>(
 }
 
 /**
- * The content of a JSON file, typed and checked by the schema of its `JsonFile` type: a stdlib `readJson` node. It
- * rejects with the reason when the file is not JSON or misses the schema.
+ * The content of a JSON file, checked by the schema of its `JsonFile` type. It rejects with the reason when the file is
+ * not JSON or misses the schema.
  * @throws `TYPE.artifact` for a Ref that is not a JSON file.
  */
 export function readJson<T>(

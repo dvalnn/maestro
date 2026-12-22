@@ -1,4 +1,3 @@
-// A bare composition: reads a Markdown spec, then a gate reads it again, failing while the file `stop` names exists.
 import { existsSync, readFileSync } from "node:fs";
 import {
 	type ArtifactRef,

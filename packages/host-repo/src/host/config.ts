@@ -29,11 +29,8 @@ export const COMMITS_KIND = "repo.commits";
 export const LANE_TYPE = "repo.lane";
 export const SESSION_TYPE = "repo.session";
 
-/** The port a lane version travels on, in and out. */
 export const LANE_PORT = "lane";
-/** The port an agent's session travels on: out of every agent, into one that continues it. */
 export const SESSION_PORT = "session";
-/** The port an apply node takes its changeset on. */
 export const CHANGESET_PORT = "changeset";
 /** The key of an agent node config built before profiles, which `validate` refuses by name. */
 export const LEGACY_ROLE = "role";
@@ -46,7 +43,6 @@ const LINES = {
 	anyOf: [NAME, { type: "array", items: NAME, minItems: 1 }],
 } as const;
 const PORT_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
-/** The shell's rule for a variable name. */
 const ENV_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
 const ENV = {
 	type: "object",
@@ -67,7 +63,6 @@ const INLINE_CHECK = {
 	},
 } as const;
 const CHECK = { anyOf: [LINES, INLINE_CHECK] } as const;
-/** The target's prepare: a check that may also overlay a host cache. */
 const PREPARE = {
 	anyOf: [
 		LINES,
@@ -90,7 +85,6 @@ const PREPARE = {
 	],
 } as const;
 
-/** The host's config key paths that hold file paths. */
 export const HOST_PATHS: readonly KeyPath[] = [
 	["target", "repo"],
 	["sandbox", "readOnly"],
@@ -105,7 +99,6 @@ export const HOST_PATHS: readonly KeyPath[] = [
 /** The host's config key paths whose base a profile file gives at resolution. */
 export const HOST_DEFERRED: readonly KeyPath[] = [[PROFILES, "*"]];
 
-/** The config namespaces the host owns. */
 export const HOST_CONFIG = {
 	target: {
 		type: "object",
@@ -135,7 +128,7 @@ export const HOST_CONFIG = {
 			},
 		},
 	},
-	/** Claimed so that `validate` refuses it by name: profiles replace roles. */
+	// Claimed so that `validate` refuses it by name: profiles replace roles.
 	[ROLES]: {},
 	sandbox: {
 		type: "object",
@@ -146,7 +139,6 @@ export const HOST_CONFIG = {
 	[SEATS]: SEATS_CONFIG,
 } as const satisfies Record<string, JsonSchema>;
 
-/** The lane input schema for a node that may take the modes `others` beside `fresh`. */
 const laneInput = (others: readonly string[]) =>
 	({
 		oneOf: [
@@ -291,9 +283,8 @@ export type LaneInput =
 	{ mode: "fresh"; base?: string } | { mode: "fork" | "extend" | "read" };
 
 /**
- * Shell lines run in order, and the milliseconds they may take together, none when unset. `readOnly` and `writable` are
- * absolute host paths bound at their own paths; `env` is set for the check alone. `hint` tells an agent what the check
- * covers, and an agent may run only a check that has one.
+ * Shell lines run in order. `readOnly` and `writable` are absolute host paths bound at their own paths; `env` is set for
+ * the check alone. An agent may run only a check that has a `hint`.
  */
 export type CheckSpec = {
 	lines: string[];
@@ -304,7 +295,6 @@ export type CheckSpec = {
 	env: Record<string, string>;
 };
 
-/** The artifact types an attachment can have. */
 type AttachmentType = (typeof CORE_TYPES)[keyof typeof CORE_TYPES];
 
 /** A file or directory an agent reads at `/in/<name>` (a file with its source's extension added), and the hint that says when it should. */
@@ -313,7 +303,6 @@ export type Attachment = { hint: string; type?: AttachmentType };
 export type AgentConfig = {
 	/** The profile the agent runs, resolved at pre-flight and again as it runs. */
 	profile: string;
-	/** The seat that emitted the node. */
 	seat: string;
 	lane: LaneInput;
 	/** A verdict agent rules on work, `ok` or `rejected`; any other agent does the work. */
@@ -331,7 +320,6 @@ export type AgentConfig = {
 	out?: Record<string, Output>;
 };
 
-/** Applies the changeset at input port `changeset` to the lane. */
 export type ApplyConfig = {
 	lane: LaneInput;
 	strategy?: ApplyStrategy;
@@ -350,7 +338,6 @@ type RawCheck = string | string[] | RawLongCheck;
 
 type RawPrepare = RawCheck | (RawLongCheck & { cache?: PrepareCache });
 
-/** A check node's config, its inline check parsed. */
 export type CheckConfig = {
 	lane: LaneInput;
 	check?: string | CheckSpec;
@@ -375,7 +362,6 @@ type RawSetup = {
  */
 export type PrepareCache = { path: string; at: string; env: string };
 
-/** The target's prepare: a check, and the host cache it may overlay. */
 export type PrepareSpec = CheckSpec & { cache?: PrepareCache };
 
 export type Target = {
@@ -384,11 +370,9 @@ export type Target = {
 	checks: Record<string, CheckSpec>;
 	/** Run in every lane checked out from a commit, before its node's own work. */
 	prepare?: PrepareSpec;
-	/** Cone-mode directories, relative to the repository root, or `patterns`, that every checked-out lane is narrowed to. */
 	sparse?: Sparse;
 };
 
-/** The host's config namespaces, parsed. */
 export type RepoSetup = {
 	store: string;
 	target?: Target;
@@ -404,10 +388,6 @@ const SYSTEM_PATH = "/usr/bin:/bin";
 
 const ajv = validator();
 
-/**
- * `value`, once it matches `schema`.
- * @throws Error naming `what` and each way it does not.
- */
 function parsed<T>(schema: JsonSchema, value: unknown, what: string): T {
 	const found = violations(ajv, schema, value, (at) => [what, ...at].join("."));
 	if (found.length) throw new Error(found.join("; "));
@@ -417,10 +397,6 @@ function parsed<T>(schema: JsonSchema, value: unknown, what: string): T {
 const longForm = (raw: RawCheck): RawLongCheck =>
 	typeof raw === "string" || Array.isArray(raw) ? { run: raw } : raw;
 
-/**
- * The check `raw` gives, `label` naming it in errors.
- * @throws Error when its timeout is not a duration.
- */
 function checkSpec(raw: RawCheck, label = "check"): CheckSpec {
 	const {
 		run,
@@ -445,7 +421,7 @@ function checkSpec(raw: RawCheck, label = "check"): CheckSpec {
 	};
 }
 
-/** The prepare `raw` gives, a leading `~/` of its cache path expanded to the host user's home. */
+// The prepare `raw` gives, a leading `~/` of its cache path expanded to the host user's home.
 function prepareSpec(raw: RawPrepare): PrepareSpec {
 	const spec = checkSpec(raw, "target.prepare");
 	if (typeof raw !== "object" || Array.isArray(raw) || !("cache" in raw))
@@ -473,10 +449,6 @@ function targetOf(raw: RawSetup["target"]): Target | undefined {
 const isEmptyObject = (value: unknown) =>
 	typeof value === "object" && value !== null && !Object.keys(value).length;
 
-/**
- * The host's own namespaces of `setup`, parsed. An unset namespace is `{}`.
- * @throws Error when a namespace does not match its schema.
- */
 export function repoSetup(setup: HostSetup): RepoSetup {
 	const namespace = <T>(ns: keyof typeof HOST_CONFIG): T | undefined => {
 		const value = setup.config[ns];
@@ -494,7 +466,6 @@ export function repoSetup(setup: HostSetup): RepoSetup {
 	};
 }
 
-/** Whether `config`, an agent node's, was built before profiles. */
 export const isLegacyAgent = (config: unknown) =>
 	typeof config === "object" &&
 	config !== null &&
@@ -509,10 +480,6 @@ export const applyConfig = (config: unknown): ApplyConfig =>
 export const commitsConfig = (config: unknown): CommitsConfig =>
 	parsed(COMMITS_CONFIG, config ?? {}, "config");
 
-/**
- * The target `setup` names.
- * @throws Error when `target.repo` is not set.
- */
 export function requireTarget(setup: RepoSetup): Target {
 	if (!setup.target)
 		throw new Error(
@@ -521,10 +488,6 @@ export function requireTarget(setup: RepoSetup): Target {
 	return setup.target;
 }
 
-/**
- * The check `name` of `target`.
- * @throws Error when `target.checks` has no check of that name, listing those it has.
- */
 export function namedCheck(target: Target, name: string): CheckSpec {
 	const spec = Object.hasOwn(target.checks, name)
 		? target.checks[name]
@@ -536,19 +499,13 @@ export function namedCheck(target: Target, name: string): CheckSpec {
 	return spec;
 }
 
-/** Why check `name` cannot be given to an agent without a hint, and how to give it one. */
 export const noHint = (name: string) => ({
 	message: `check '${name}' has no hint, and an agent cannot use a check without one`,
 	hint: `Add target.checks.${name}.hint, in the inline form { run, hint }`,
 });
 
-/** A check an agent may run: one with the hint the agent reads it by. */
 export type AgentCheck = CheckSpec & { hint: string };
 
-/**
- * The check `name` of `target`, for an agent to run.
- * @throws Error as `namedCheck` does, or when the check has no hint.
- */
 export function agentCheck(target: Target, name: string): AgentCheck {
 	const { hint, ...spec } = namedCheck(target, name);
 	if (hint === undefined) {
@@ -558,10 +515,6 @@ export function agentCheck(target: Target, name: string): AgentCheck {
 	return { ...spec, hint };
 }
 
-/**
- * A check node's `config`, parsed.
- * @throws Error when it does not match its schema, or its timeout is not a duration.
- */
 export function checkConfig(config: unknown): CheckConfig {
 	const { lane, check, stopOnFail } = parsed<{
 		lane: LaneInput;
@@ -573,14 +526,11 @@ export function checkConfig(config: unknown): CheckConfig {
 		: { lane, check, stopOnFail };
 }
 
-/** The hint for a name not among `names`: use one of them, or `add` when there are none. */
 export const useOneOf = (names: string[], add: string) =>
 	names.length ? `Use one of: ${listed(names)}` : add;
 
-/** `items` as prose: `a`, `a and b`, `a, b and c`. */
 export const andList = (items: readonly string[]) =>
 	new Intl.ListFormat("en-GB", { type: "conjunction" }).format(items);
 
-/** The names of `names`, quoted and comma-separated, or `none` when there are none. */
 export const listed = (names: Iterable<string>) =>
 	[...names].map((n) => `'${n}'`).join(", ") || "none";

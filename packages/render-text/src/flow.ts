@@ -13,7 +13,7 @@ import {
 import { type Entry, lastSegment, shapeOf } from "./layout";
 import { escaped, label, START, STOP } from "./mermaid";
 
-/** A drawn edge: `guard` is a control edge on a port, `collect` the barrier before a fan-in, `plain` any other. */
+// A drawn edge: `guard` is a control edge on a port, `collect` the barrier before a fan-in, `plain` any other.
 type Edge = {
 	from: string;
 	to: string;
@@ -21,7 +21,7 @@ type Edge = {
 	label?: string;
 };
 
-/** The authored shape of a plan: each entry by id, with its parent's id, `""` at the top, and its Mermaid id. */
+// A parent's id is `""` at the top.
 type Flow = {
 	plan: Plan;
 	graph: GraphIndex;
@@ -48,7 +48,6 @@ function flowOf(plan: Plan): Flow {
 	return { plan, graph, tree, entries, parent, ids };
 }
 
-/** The ids from the top-level entry down to `id`. */
 const chain = (f: Flow, id: string): string[] =>
 	id ? [...chain(f, f.parent.get(id) ?? ""), id] : [];
 
@@ -61,13 +60,11 @@ const stdlib = (f: Flow, id: string): CodeNode | undefined => {
 
 const isHelper = (f: Flow, id: string) => stdlib(f, id) !== undefined;
 
-/** The keys of `table` whose entry is `true`. */
 const truthy = (table: unknown) =>
 	Object.entries(typeof table === "object" && table !== null ? table : {})
 		.filter(([, v]) => v === true)
 		.map(([k]) => k);
 
-/** What port `port` of `id` holds, read through the stdlib helpers that compute it: `get`, `not` and `lookup`. */
 function condition(f: Flow, id: string, port: string): string {
 	const n = stdlib(f, id);
 	if (!n) return port;
@@ -100,7 +97,6 @@ function drawn(f: Flow, e: IrEdge): Edge {
 	return { ...ends, kind: "plain" };
 }
 
-/** `edges` with each stdlib helper taken out, each edge into one joined to each edge out, as the out-edge is drawn. */
 function contract(f: Flow, edges: readonly Edge[]): Edge[] {
 	let left = [...edges];
 	for (const h of f.plan.ir.nodes.map((n) => n.id)) {
@@ -117,7 +113,6 @@ function contract(f: Flow, edges: readonly Edge[]): Edge[] {
 
 const keyOf = (e: Edge) => `${e.from}\0${e.to}\0${e.kind}\0${e.label ?? ""}`;
 
-/** `e` between the entries at the level where its ends are siblings, or none between a container and its own body. */
 function lifted(f: Flow, e: Edge): Edge | undefined {
 	const [a, b] = [chain(f, e.from), chain(f, e.to)];
 	if (a.includes(e.to) || b.includes(e.from)) return undefined;
@@ -125,7 +120,6 @@ function lifted(f: Flow, e: Edge): Edge | undefined {
 	return { ...e, from: a[k] ?? e.from, to: b[k] ?? e.to };
 }
 
-/** Whether `to` is reached from `from` along `edges` but `skip`. */
 function reaches(
 	edges: readonly Edge[],
 	from: string,
@@ -145,10 +139,7 @@ function reaches(
 	return false;
 }
 
-/**
- * The edges as drawn: helpers contracted, each lifted to siblings, then each plain edge another path reaches past
- * dropped, a guard or collect edge on the same pair included.
- */
+// Each plain edge another path reaches is dropped, a guard or collect edge on the same pair included.
 function edgesOf(f: Flow): Edge[] {
 	const unique = new Map<string, Edge>();
 	for (const e of contract(
@@ -164,7 +155,6 @@ function edgesOf(f: Flow): Edge[] {
 	);
 }
 
-/** The ids two or more non-guard edges leave (`forks`) or enter (`joins`). */
 function bars(edges: readonly Edge[]) {
 	const parallel = edges.filter((e) => e.kind !== "guard");
 	const crowded = (end: "from" | "to") => {
@@ -178,7 +168,6 @@ function bars(edges: readonly Edge[]) {
 
 type Bars = ReturnType<typeof bars>;
 
-/** A group's size: `≤N rounds` for a loop, else `×N`, `×N..M` across its paths, or `≤N` when any is unknown. */
 function size(plan: Plan, g: GroupNode): string {
 	const found = Object.values(plan.expansion[g.id] ?? {});
 	const sizes = (found.length ? found : [g.cardinality]).map((e) =>
@@ -195,7 +184,6 @@ function size(plan: Plan, g: GroupNode): string {
 	return lo === hi ? `×${hi}` : `×${lo}..${hi}`;
 }
 
-/** A subgraph's title: a scope's name, or a group's name, kind and size, the name left out when it is the kind. */
 function title(plan: Plan, e: Entry): string {
 	const name = lastSegment(e.id);
 	if (!isGroup(e.node)) return name;
@@ -211,7 +199,6 @@ function nodeLine(id: string, n: IrNode, name: string): string {
 	return n.kind === "approval" ? `${id}{{${text}}}` : `${id}[${text}]`;
 }
 
-/** The lines of `level` at `depth`: nodes and subgraphs, each followed by its bars. */
 function entryLines(
 	f: Flow,
 	b: Bars,
@@ -249,7 +236,6 @@ const arrow = (e: Edge) =>
 			? "==>"
 			: "-->";
 
-/** The ends `e` is drawn between: a non-guard edge leaves its source's fork bar and enters its target's join bar. */
 function barEnds(f: Flow, b: Bars, e: Edge) {
 	const barred = e.kind !== "guard";
 	const from = `${f.ids.get(e.from)}`;
@@ -262,7 +248,6 @@ function barEnds(f: Flow, b: Bars, e: Edge) {
 	};
 }
 
-/** The edge lines through the bars: each fork fed before its first edge, each join drained after its first. */
 function edgeLines(f: Flow, b: Bars, edges: readonly Edge[]): string[] {
 	return edges.flatMap((e, i) => {
 		const { from, to, source, target } = barEnds(f, b, e);
@@ -276,7 +261,6 @@ function edgeLines(f: Flow, b: Bars, edges: readonly Edge[]): string[] {
 	});
 }
 
-/** A loop's or fold's dashed back edge, from its body's last sink to its first root; a loop's carries its test. */
 function backEdge(f: Flow, edges: readonly Edge[], g: GroupNode): string[] {
 	if (g.kind !== "loop" && g.kind !== "fold") return [];
 	const body = (f.entries.get(g.id)?.children ?? [])
@@ -295,7 +279,6 @@ function backEdge(f: Flow, edges: readonly Edge[], g: GroupNode): string[] {
 	return [`  ${f.ids.get(sink)} -.->|${label(text)}| ${f.ids.get(root)}`];
 }
 
-/** `start` to each top-level entry no edge enters, and the result's top-level entry to `end`. */
 function ends(f: Flow, edges: readonly Edge[]): string[] {
 	const tops = f.tree
 		.map((e) => e.id)
@@ -307,10 +290,7 @@ function ends(f: Flow, edges: readonly Edge[]): string[] {
 	];
 }
 
-/**
- * A Mermaid flowchart of the plan's authored flow, the steps in the order they were written rather than every data
- * path. The README's "Flow drawing rules" section holds the drawing rules.
- */
+/** The README's "Flow drawing rules" section holds the drawing rules. */
 export function flow(plan: Plan): string {
 	const f = flowOf(plan);
 	const edges = edgesOf(f);

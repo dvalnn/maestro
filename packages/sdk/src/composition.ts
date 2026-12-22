@@ -48,7 +48,6 @@ export type PortRefs<Q extends Types> = {
 	[K in OptionalPorts<Q>]: Ref<Exclude<ValueOf<Q[K]>, undefined>> | undefined;
 };
 
-/** What a `use` site feeds a port: a Ref, or a plain value (D-16). */
 export type PortValues<Q extends Types> = {
 	[K in Exclude<keyof Q, OptionalPorts<Q>>]: Ref<ValueOf<Q[K]>> | ValueOf<Q[K]>;
 } & {
@@ -74,7 +73,6 @@ export type Declaration<P extends Types, Q extends Types> = {
 			examples: Partial<ExampleValues<P>>[];
 	  }
 	| {
-			/** Ref-typed inputs fed by the `use` site. */
 			ports: Q;
 			examples?: never;
 	  }
@@ -93,10 +91,7 @@ export type Composition<P extends Types, Q extends Types, R> = {
 
 const NAME = /^[a-z][a-z0-9_-]*$/;
 
-/**
- * Declares a composition (sdk-spec: Writing a composition).
- * @throws `SCOPE.name` or `CFG.examples` for a bad declaration.
- */
+/** @throws `SCOPE.name` or `CFG.examples` for a bad declaration. */
 export function composition<P extends Types, Q extends Types, R>(
 	name: string,
 	declaration: Declaration<P, Q>,
@@ -135,10 +130,9 @@ export function composition<P extends Types, Q extends Types, R>(
 	return declared;
 }
 
-/** Every composition declared so far. */
 const compositions = new WeakSet<object>();
 
-/** `given` over the declared defaults, as a copy, so a build that changes a value changes no later build. */
+// `given` over the declared defaults, as a copy, so a build that changes a value changes no later build.
 const withDefaults = <P extends Types>(
 	params: P,
 	given: Partial<Values<P>> | undefined,
@@ -231,9 +225,9 @@ function checkPorts(
 }
 
 /**
- * Builds `root` with `params` over its defaults and emits its IR, with ambient state frozen (SDK-11). Identical
- * params and context give byte-identical canonical JSON (CORE-06).
- * @throws `BuildError` for any build diagnostic, or with the first diagnostic `parseIr` finds in the emitted IR.
+ * Builds `root` with `params` over its defaults and emits its IR, with ambient state frozen (SDK-11). Identical params
+ * and context give byte-identical canonical JSON (CORE-06).
+ * @throws `BuildError` for a build diagnostic, or the first `parseIr` finds in the IR.
  */
 export function build<P extends Types, R>(
 	root: Composition<P, Types, R>,
@@ -277,10 +271,8 @@ function emit(
 	};
 }
 
-/**
- * The node `returned` is, or whose output port it is: where the result rule starts (architecture 7).
- * @throws `TYPE.result` for anything else.
- */
+// Where the result rule starts (architecture 7).
+// @throws `TYPE.result` for anything but a node or a node's output port.
 function resultOf(name: string, returned: unknown): Ir["result"] {
 	if (returned instanceof ResultImpl) return { node: returned.node };
 	if (returned instanceof RefImpl && returned.source.kind === "port")
@@ -307,14 +299,9 @@ export type Described = {
 	examples: Record<string, unknown>[];
 };
 
-/** The names a bundle's entry exports beside the authored ones. */
 const ENTRY_EXPORTS = ["describe", "build"];
 
-/**
- * The compositions among `exports`, the values of a module namespace, by name.
- * @throws `SCOPE.name` when an export takes a name the bundle's entry exports, `SCOPE.duplicate` when two
- * compositions share a name.
- */
+// @throws `SCOPE.name` when an export takes a name the bundle's entry exports, `SCOPE.duplicate` when two compositions share a name.
 function compositionsOf(
 	exports: Readonly<Record<string, unknown>>,
 ): Map<string, Composition<Types, Types, unknown>> {
@@ -341,12 +328,10 @@ function compositionsOf(
 	return found;
 }
 
-/** Whether a param may be left out: it has a default, or is `Optional`. */
 const omissible = (type: Type<unknown>) =>
 	type.optional === true ||
 	(typeof type.schema === "object" && type.schema.default !== undefined);
 
-/** Each composition among `exports`, a module namespace: its name, doc, params as JSON Schema and examples. */
 export function describe(
 	exports: Readonly<Record<string, unknown>>,
 ): Described[] {
@@ -367,8 +352,7 @@ export function describe(
 }
 
 /**
- * Builds the composition named `name` among `exports`, a module namespace, twice, and emits its IR as canonical JSON
- * (SDK-12).
+ * Builds twice and emits canonical JSON (SDK-12).
  * @throws `SCOPE.name` when none has that name, `BUILD.unstable` when the two builds differ, else as `build` does.
  */
 export function buildNamed(
@@ -397,13 +381,11 @@ export function buildNamed(
 /** The name of a bundle's entry, beside the authored module so its relative import resolves. Never written to disk. */
 export const GLUE_FILE = ".maestro-entry.js";
 
-/** One message of a bundler's log, at a source position when it has one. */
 export type BundlerLog = {
 	message: string;
 	position?: { file: string; line: number; column: number } | null;
 };
 
-/** The bundler's `logs` joined, each led by its file, line and column. */
 export const bundlerMessage = (logs: readonly BundlerLog[]) =>
 	logs
 		.map(({ message, position: at }) =>
@@ -411,18 +393,15 @@ export const bundlerMessage = (logs: readonly BundlerLog[]) =>
 		)
 		.join("; ");
 
-/**
- * The export name of the module at `path`, relative to the entry: the path with `/` separators, each `%` written as
- * `%25` and each `.` as `%2E`, so it never holds a `.` and never clashes with an identifier (ADR 0008).
- */
+// The export name of the module at `path`: `/` separators, `%` written `%25` and `.` written `%2E`, so it never holds a
+// `.` and never clashes with an identifier (ADR 0008).
 const moduleExportName = (path: string): string =>
 	path.replaceAll("%", "%25").replaceAll(".", "%2E");
 
 /**
- * The source of a bundle's entry over `entry`, the authored module's import specifier: it exports what `entry`
- * exports, plus `describe()` and `build(name, params, context)` through the bundle's own SDK copy (ADR 0002). It also
- * exports the namespace of each module in `modules`, given by its `/`-separated path relative to the entry, under
- * its `moduleExportName`; a pack's entry passes none.
+ * The source of a bundle's entry over `entry`: it exports what `entry` exports, plus `describe()` and `build(name,
+ * params, context)` through the bundle's own SDK copy (ADR 0002), and the namespace of each module in `modules` under
+ * its `moduleExportName`.
  */
 export function glue(entry: string, modules: readonly string[] = []): string {
 	const from = JSON.stringify(entry);

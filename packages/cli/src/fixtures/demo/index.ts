@@ -5,7 +5,6 @@ import * as helpers from "./helpers";
 
 export * as helpers from "./helpers";
 
-/** The text `shape` appends. */
 const MARK = "v1";
 
 export function shape(inputs: { text: string }): { text: string } {

@@ -1,4 +1,3 @@
-// A bare composition file: its own entry, bundled in memory by the loader.
 import { code, composition, Text } from "@maestro/sdk";
 import { exclaim } from "./demo/helpers";
 

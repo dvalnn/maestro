@@ -91,7 +91,6 @@ type Listed = {
 	shadowsPack: boolean;
 	harness?: string;
 	model?: string;
-	/** The messages of the diagnostics that kept the profile from resolving, with their `profile <name>: ` lead. */
 	faults: string[];
 };
 
@@ -137,7 +136,6 @@ function promptRequest(rest: readonly string[]): Request {
 	return { action: "prompt", target, node };
 }
 
-/** The request `positionals` makes. @throws CliError, a usage error, for anything else. */
 function requestOf(positionals: readonly string[]): Request {
 	const [action, ...rest] = positionals;
 	if (action === "ls") return lsRequest(rest);
@@ -152,14 +150,12 @@ function requestOf(positionals: readonly string[]): Request {
 
 const MARK_STYLE = { "✓": "green", "✗": "red", "?": "dim" } as const;
 
-/** A row's key column, so its value starts at column 15 under a section header of the same width. */
+// A row's key column, so its value starts at column 15 under a section header of the same width.
 const KEY_WIDTH = 12;
 const HEAD_WIDTH = INDENT.length + KEY_WIDTH;
 const KEY_GAP = "  ";
-/** The width a fault's lines wrap at. */
 const LINE_WIDTH = 80;
 
-/** A row: its mark in place of the indent when it has one, the dim key, the value, the dim `[source]`, each fault under. */
 function rowLines(r: SectionRow, color: boolean): string[] {
 	const key = paint("dim", `${r.key}${KEY_GAP}`.padEnd(KEY_WIDTH), color);
 	const source =
@@ -188,11 +184,9 @@ function sectionLines(s: Section, color: boolean): string[] {
 	];
 }
 
-/** `sections` with bold titles and dim keys, each value at column 15, a blank line between sections. */
 const sectionsText = (sections: readonly Section[], color: boolean) =>
 	sections.map((s) => sectionLines(s, color).join("\n")).join("\n\n");
 
-/** `s` as the sections of `agent show`, rendered in color or not. */
 async function showText(
 	s: Inspection,
 	view: SectionsView,
@@ -209,7 +203,6 @@ async function showText(
 
 const FAULT_SEPARATOR = "; ";
 
-/** The row of profile `name`, which the roots of `setup` hold. */
 async function listedOf(name: string, setup: Setup): Promise<Listed[]> {
 	const found = await findProfile(name, setup.roots);
 	if (!found) return [];
@@ -230,13 +223,11 @@ async function listedOf(name: string, setup: Setup): Promise<Listed[]> {
 	}
 }
 
-/** `fault` without the `profile <name>: ` lead the row already shows. */
 const shownFault = (name: string, fault: string) => {
 	const lead = `profile ${name}: `;
 	return fault.startsWith(lead) ? fault.slice(lead.length) : fault;
 };
 
-/** The roster as a table: name, harness, model, the winning root and a pack shadow, faults under a broken row. */
 function lsText(listed: readonly Listed[], color: boolean): string {
 	const header = ["profile", "harness", "model", "from"];
 	const rows = listed.map((l) => [
@@ -261,7 +252,6 @@ function lsText(listed: readonly Listed[], color: boolean): string {
 	].join("\n");
 }
 
-/** `row` as `--json` gives it: its faults joined as `error`. */
 const listedJson = ({ faults, ...row }: Listed) =>
 	faults.length ? { ...row, error: faults.join(FAULT_SEPARATOR) } : row;
 
@@ -281,17 +271,12 @@ async function ls(setup: Setup, deps: Deps, values: Values): Promise<number> {
 	return EXIT.ok;
 }
 
-/** The repo host's setup, none when the host is not loaded. */
 function repoSetupOf(session: Session) {
 	const host = session.deps.hosts.find((h) => h.name === HOST_NAME);
 	return host && setupOf(session, host);
 }
 
-/**
- * The harness `profile` runs on and the repo host's setup, once the extras checks of pre-flight pass. The rest of
- * pre-flight is not run, as its context check refuses a window none is known for, which the probe is what finds.
- * @throws CliError when the harness or the repo host is not loaded, or an extras check finds a problem.
- */
+// The rest of pre-flight is not run: its context check refuses a window none is known for, which the probe finds.
 function probeTarget(profile: Profile, session: Session) {
 	const { runtime } = profile.fields;
 	const harnesses = builtinHarnesses(session.deps.env);
@@ -310,11 +295,7 @@ function probeTarget(profile: Profile, session: Session) {
 	return { harness, setup };
 }
 
-/**
- * What the harness of `profile` reports when started as a concert would start it, once `probeTarget` lets it. The
- * model's window it reports is kept for pre-flight.
- * @throws CliError as `probeTarget` does, or when its run fails or times out before it reports.
- */
+// The window the model reports is kept for pre-flight.
 async function probed(
 	profile: Profile,
 	session: Session,
@@ -341,11 +322,9 @@ async function probed(
 	}
 }
 
-/** The checks of `report` against `declared`; none without both. */
 const checksOf = (declared: AgentEnvironment | null, report?: ProbeReport) =>
 	declared && report ? environmentChecks(declared, report.observed ?? {}) : [];
 
-/** The `environment` of `--json`: the declaration, and with a report what was observed and each part's `checks`. */
 const environmentJson = (
 	declared: AgentEnvironment | null,
 	checks: readonly EnvironmentCheck[],
@@ -355,10 +334,8 @@ const environmentJson = (
 		? { declared, observed: report.observed ?? null, checks }
 		: { declared };
 
-/** `fields` as words, such as `harness and model`. */
 const fieldWords = (fields: readonly string[]) => fields.join(" and ");
 
-/** The fix for `fields` of profile `name` left unset: the presets that set them, else where to set them. */
 async function unsetFix(
 	session: Session,
 	name: string,
@@ -374,7 +351,6 @@ const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
 const quoted = (text: string) =>
 	SHELL_SAFE.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`;
 
-/** The `maestro agent probe` command for profile `name`, with the `--preset` and `-c` flags `values` gives. */
 function probeCommand(name: string, values: Values): string {
 	const { presets, config } = overridesOf(values);
 	return [
@@ -385,7 +361,6 @@ function probeCommand(name: string, values: Values): string {
 	].join(" ");
 }
 
-/** The agent environment each shipped harness launches with, by harness name. */
 const declaredEnvironments = ({ env }: Deps) =>
 	new Map(
 		builtinHarnesses(env).flatMap(
@@ -394,7 +369,6 @@ const declaredEnvironments = ({ env }: Deps) =>
 		),
 	);
 
-/** Prints `profile` as `agent show` does, `report` checked when it has one; exits 1 for a fault in it. */
 async function show(
 	profile: Unsettled,
 	report: ProbeReport | undefined,
@@ -445,10 +419,6 @@ async function show(
 	return faultCount(checks) ? EXIT.failed : EXIT.ok;
 }
 
-/**
- * Probes profile `name` and prints what its harness reported, as `agent show` does.
- * @throws CliError, a usage error, when the profile leaves its harness or model unset.
- */
 async function probeProfile(
 	name: string,
 	setup: Setup,
@@ -464,10 +434,6 @@ async function probeProfile(
 	return show(profile, await probed(profile, session), session, values);
 }
 
-/**
- * The agent of `agents` at node `node` of `target`.
- * @throws CliError, a usage error, when none is, with the nearest agent node it has.
- */
 function agentAt(agents: SeatedAgent[], node: string, target: string) {
 	const found = agents.find((a) => a.node === node);
 	if (found) return found;
@@ -481,7 +447,6 @@ function agentAt(agents: SeatedAgent[], node: string, target: string) {
 	);
 }
 
-/** Prints the system prompt of agent node `request.node`, and on stderr the seat and profile it is bound to. */
 async function promptOf(
 	request: { target: string; node: string },
 	session: Session,

@@ -47,7 +47,6 @@ import { findingsOf, plansOf, settle } from "./triage/verdict";
 export * from "@maestro/classics/code";
 export { settle };
 
-/** Each call's task: its own prompt file, then the shared fragments it rules by. */
 const TASKS = {
 	triager: (maxGroups: number) =>
 		task(
@@ -78,7 +77,7 @@ const TASKS = {
 const Slot = Struct({ slot: Text(), group: Group });
 type Slot = ValueOf<typeof Slot>;
 
-/** Each of `groups` with its slot, `G1` on by position, which names its scout whatever id the triager gave it. */
+// `G1` on by position, so a scout is named whatever id the triager gave the group.
 export function slotsOf({ groups }: { groups: Group[] }): { slots: Slot[] } {
 	return { slots: groups.map((group, i) => ({ slot: `G${i + 1}`, group })) };
 }
@@ -87,14 +86,12 @@ export function slotKey({ slot }: Slot): string {
 	return slot;
 }
 
-/** `group` as a Markdown section under a heading of `level`: its id and area, then its questions numbered. */
 const groupSection = ({ id, area, questions }: Group, level: "#" | "##") => [
 	`${level} ${id}: ${area}`,
 	"",
 	...questions.map((q, i) => `${i + 1}. ${q}`),
 ];
 
-/** The group of `slot` as a Markdown file, for its scout. */
 export function groupOf(
 	{ slot: { group } }: { slot: Slot },
 	ctx: CodeContext,
@@ -106,7 +103,6 @@ export function groupOf(
 
 type Answered = { answers: ValueOf<typeof Answers> };
 
-/** The body of a group's section: its scout's answers, an unsure one marked, or why it has none. */
 function answerOf(scout: Settled<Answered> | undefined) {
 	if (scout?.outcome === "ok")
 		return scout.value.answers
@@ -123,7 +119,6 @@ function answerOf(scout: Settled<Answered> | undefined) {
 	return `Unanswered: the scout ${scout?.outcome ?? "did not run"}${why ? `: ${why}` : ""}.`;
 }
 
-/** The scouts' answers as one Markdown file, a section per group in order, marking a group whose scout failed. */
 export function answersOf(
 	{ groups, scouts }: { groups: Group[]; scouts: Settled<Answered>[] },
 	ctx: CodeContext,
@@ -140,7 +135,6 @@ export function answersOf(
 	return { answers };
 }
 
-/** The findings the planner revises its plan by, as one Markdown file, and whether there are any. */
 export function revisable(
 	planned: Parameters<typeof findingsOf>[0],
 	ctx: CodeContext,
@@ -156,7 +150,7 @@ export function revisable(
 }
 
 const triager = seat("triager");
-/** The classics planner, fresh in an encore: a re-triage hands it the last proposal, a spec or a split's children, rather than its grown session. */
+// Fresh in an encore: a re-triage hands it the last proposal rather than its grown session.
 const planner = seat("planner", {
 	profile: "classics/planner",
 	encore: false,
@@ -164,7 +158,7 @@ const planner = seat("planner", {
 	reply: { plan: Proposal },
 });
 
-/** The checker, fresh in an encore: a re-triage rewrites the spec it checks. */
+// Fresh in an encore: a re-triage rewrites the spec it checks.
 const checker = seat("checker", {
 	encore: false,
 	reply: { check: Checked },

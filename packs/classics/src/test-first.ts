@@ -16,10 +16,6 @@ import TESTER from "./prompts/tester.md" with { type: "text" };
 import { builder, builderOf, tester } from "./seats";
 import { Brief, Overrules, PACK, Sightings, testsParam } from "./types";
 
-/**
- * A tester pinning `spec` in tests in a fresh lane, then a builder of `request` extending its lane, both under
- * `checks`, as nodes of the calling composition, so `build` names its builder alike with or without a tester.
- */
 function testThenBuild(
 	request: string,
 	checks: string[],

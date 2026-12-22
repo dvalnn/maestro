@@ -17,11 +17,7 @@ const NO_TOUCHES = "Which paths does the change create or edit?";
 const outsideRepo = (paths: string[]) =>
 	`Which repo-relative paths does the change touch in place of ${paths.join(", ")}?`;
 
-/**
- * Whether each ruling hands the issue on to the scouts and the planner:
- * - `plan`, always;
- * - `direct` on a `respec`, so the planner revises the last proposal rather than a brief dropping it.
- */
+/** A `direct` ruling on a `respec` hands on too, so the planner revises the last proposal rather than a brief dropping it. */
 export const plansOf = (respec: boolean): Record<Ruled, boolean> => ({
 	direct: respec,
 	plan: true,
@@ -29,7 +25,6 @@ export const plansOf = (respec: boolean): Record<Ruled, boolean> => ({
 	"needs-info": false,
 });
 
-/** The question for each dependency of the child at `index` that is not an earlier child. */
 const orderGaps = ({ title, dependsOn }: Child, index: number) =>
 	dependsOn
 		.filter((d) => d >= index)
@@ -38,18 +33,12 @@ const orderGaps = ({ title, dependsOn }: Child, index: number) =>
 				`Child ${index + 1} ("${title}") depends on ${d + 1}, which is not an earlier child: which child does it need?`,
 		);
 
-/** The question for a ready proposal's scope that is missing, or holds a path outside the repo. */
 function scopeGaps(touches: string[]): string[] {
 	const { paths, outside } = scopeOf(touches);
 	if (outside.length) return [outsideRepo(outside)];
 	return paths.length ? [] : [NO_TOUCHES];
 }
 
-/**
- * The question for each gap of `proposal`:
- * - a ready one's missing or outside paths;
- * - a split's child that depends on one not before it, or breaks the spec its ticket is built from.
- */
 function gapsOf(proposal: Proposal): string[] {
 	if (proposal.verdict === "split")
 		return (proposal.children ?? []).flatMap((c, i) => [
@@ -60,7 +49,6 @@ function gapsOf(proposal: Proposal): string[] {
 	return scopeGaps(proposal.touches);
 }
 
-/** The verdict of `proposed`: needs-info when it asks any of `questions`, else gated when ready at high risk. */
 function verdictOf(
 	proposed: Verdict,
 	risk: Risk,
@@ -76,10 +64,7 @@ const relatedOf = (related?: number[]) => (related?.length ? { related } : {});
 
 const askAlone = (ask: string): Question => ({ ask, options: [], context: [] });
 
-/**
- * The triage of a planner's `proposal`, asking the owner its gaps, its own questions and `unrun`. A ready proposal's
- * spec stays in the result whatever the verdict, for a re-triage to continue and the owner to approve; a split's children stay for the owner to see.
- */
+// A ready proposal's spec stays in the result whatever the verdict, for a re-triage to continue; a split's children stay for the owner to see.
 function proposed(proposal: Proposal, unrun: string[]): Triage {
 	const { touches, spec, children, related } = proposal;
 	const contract = proposal.contract.trim();
@@ -108,7 +93,6 @@ function proposed(proposal: Proposal, unrun: string[]): Triage {
 	};
 }
 
-/** The spec of a direct ruling: its brief, marked `brief`, and its claims when it has any. */
 const directSpec = ({
 	files,
 	what = "",
@@ -126,7 +110,6 @@ const directSpec = ({
 	brief: true,
 });
 
-/** The triage of a ruling the triager settled early as `verdict`, `direct` building at once on its brief. */
 function ruled(ruling: Ruling, ruledAs: Exclude<Ruled, "plan">): Triage {
 	const { files, questions, duplicateOf, related, ahead } = ruling;
 	const direct = ruledAs === "direct";
@@ -147,18 +130,12 @@ function ruled(ruling: Ruling, ruledAs: Exclude<Ruled, "plan">): Triage {
 	};
 }
 
-/** `question` without a recommendation that names none of its options, a rule its schema cannot express. */
+// The schema cannot express that a recommendation names one of the options.
 function recommendable({ recommend, ...question }: Question): Question {
 	const named = question.options.some((o) => o.label === recommend?.label);
 	return named ? { ...question, recommend } : question;
 }
 
-/**
- * The findings the planner revises its plan by:
- * - the spec check's, when it ran;
- * - one per requirement of the plan that breaks the EARS shape;
- * - one per fault of a split's child, which its ticket is built from.
- */
 export function findingsOf({
 	proposal: [planned],
 	check: [checked],
@@ -179,7 +156,6 @@ export function findingsOf({
 	];
 }
 
-/** The question saying `step` failed to run, none when it ran or was skipped. */
 function unrunOf(step: string, [settled]: Settled<unknown>[]): string[] {
 	if (!settled || settled.outcome === "ok" || settled.outcome === "skipped")
 		return [];
@@ -192,10 +168,6 @@ type Planned = {
 	revision: Settled<Proposal>[];
 };
 
-/**
- * The triage of `ruling`, or of the planner's proposal when the issue was handed on: its `revision` when the planner
- * revised it by the spec `check`, asking the owner when either failed to run.
- */
 function triageOf(
 	ruling: Ruling,
 	respec: boolean,
@@ -217,10 +189,8 @@ function triageOf(
 }
 
 /**
- * The triage verdict: the triager's early ruling or the planner's proposal, which it only ever downgrades or gates,
- * never upgrades. A spec check or revision that failed to run is asked of the owner.
- * @param respec whether the last triage proposed a split or a spec that is not a brief, which a direct ruling hands on to the planner.
- * @throws Error when the issue was handed on and the planner gave no proposal.
+ * Only ever downgrades or gates a ruling or proposal, never upgrades. `respec` is true when the last triage proposed a
+ * split or a spec that is not a brief.
  */
 export function settle({
 	ruling,

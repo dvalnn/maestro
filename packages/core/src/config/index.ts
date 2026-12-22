@@ -28,7 +28,6 @@ import {
 import type { Bounds } from "../host";
 import { isRecord } from "../shared";
 
-/** Where a config value came from: its layer, and the file and line when a file set it, or the flag as typed. */
 export type Source = {
 	layer: LayerName;
 	file?: string;
@@ -46,13 +45,11 @@ export type Source = {
 
 export type { KeyPath, LayerName };
 
-/** Layered config: its plain values, and the source of each value by key path. */
 export type Composed = {
 	values: Readonly<Record<string, unknown>>;
 	sources: readonly { path: KeyPath; source: Source }[];
 	/** The mappings a `--preset` or `-c` layer replaced whole with `!replace`, which no layer above merged back into. */
 	replaced?: readonly KeyPath[];
-	/** The layers merged, lowest first. */
 	layers: readonly Layer[];
 };
 
@@ -69,10 +66,8 @@ type Deletion = { kind: "delete"; source: Source };
 type Tagged = MapOf<Tagged> | List | Scalar | Deletion;
 type Merged = MapOf<Merged> | List | Scalar;
 
-/** One config file or set of values, with its merge tags, ready to layer, and the text it was parsed from, if any. */
 export type Layer = MapOf<Tagged> & { parsed?: ParsedLayer };
 
-/** A config file, or layering, that cannot be used. */
 export class ConfigError extends Error {
 	override readonly name = "ConfigError";
 	readonly diagnostics: readonly Diagnostic[];
@@ -93,10 +88,8 @@ const locationOf = ({ file, line }: Source): SourceLocation | undefined =>
 
 const spell = (path: KeyPath) => path.join(".");
 
-/** The key path segment that matches any one key. */
 const ANY = "*";
 
-/** Whether `path` is at or below one of `patterns`, `*` in a pattern matching any one key. */
 const deferredAt = (patterns: readonly KeyPath[], path: KeyPath) =>
 	patterns.some(
 		(p) =>
@@ -107,9 +100,8 @@ const origin = ({ key, concert }: Source) =>
 	`(from -c ${key}${concert === undefined ? "" : ` of concert ${concert}`})`;
 
 /**
- * An error diagnostic, located at `source` when a file set it, its message ending `(from -c <key>)` when a flag did, or
- * `(from -c <key> of concert <id>)` when a resumed concert was performed with it, and its hint the source's fix when it has
- * one.
+ * An error diagnostic located at `source` when a file set it. A flag's message ends `(from -c <key>)`, a resumed
+ * concert's `(from -c <key> of concert <id>)`; the hint is the source's fix when it has one.
  */
 export function configDiagnostic(
 	code: string,
@@ -135,7 +127,6 @@ const tagError = (source: Source, message: string, hint: string) =>
 
 type Reading = { doc: Document; sourceAt: (offset: number) => Source };
 
-/** A YAML node, its alias resolved. */
 type YamlNode = ReturnType<YAMLMap["get"]>;
 
 const resolved = (node: unknown, { doc }: Reading): unknown =>
@@ -155,7 +146,6 @@ function shapeOf(node: unknown): string {
 	return isSeq(node) ? "list" : "scalar";
 }
 
-/** A plain value: tags are refused inside list items and wherever the merge tags do not apply. */
 function plain(node: unknown, reading: Reading, source: Source): unknown {
 	const n = resolved(node, reading);
 	const tag = tagOf(n);
@@ -178,7 +168,6 @@ function plain(node: unknown, reading: Reading, source: Source): unknown {
 
 const MERGE_KEY = "<<";
 
-/** A mapping key as text. @throws ConfigError on the YAML merge key `<<`, which the merge tags stand in for. */
 function keyOf(key: unknown, source: Source): string {
 	const text = String(isScalar(key) ? key.value : key);
 	if (text !== MERGE_KEY) return text;
@@ -230,7 +219,6 @@ function treeOf(node: unknown, reading: Reading, source: Source): Tagged {
 	return { kind: "scalar", source, value: isScalar(n) ? n.value : null };
 }
 
-/** Why each merge tag does not apply to a node of the wrong shape, and the fix. */
 const MISPLACED: Readonly<Record<string, [string, string]>> = {
 	[REPLACE]: [
 		"tags a %s, and only a mapping merges",
@@ -260,7 +248,6 @@ function taggedOf(
 	);
 }
 
-/** `tree` with each value at `path` below it, `*` matching any one key, passed through `anchor`. */
 function anchoredTree(
 	tree: Tagged,
 	[head, ...rest]: KeyPath,
@@ -283,19 +270,12 @@ function anchoredTree(
 	return { ...tree, entries };
 }
 
-/**
- * `path` with a leading `~` alone or `~/` replaced by the host user's home directory. A `~user` form and any variable
- * stay as written.
- */
+/** A `~user` form and any variable stay as written. */
 export function expandHome(path: string): string {
 	if (path === "~") return homedir();
 	return path.startsWith("~/") ? join(homedir(), path.slice(2)) : path;
 }
 
-/**
- * Makes each path among the values at `paths` absolute: a leading `~` expanded by `expandHome`, then a relative one
- * resolved against `dir`. An empty string stays empty.
- */
 function anchored(layer: Layer, paths: readonly KeyPath[], dir: string): Layer {
 	const anchor = (value: unknown) =>
 		typeof value === "string" && value !== ""
@@ -307,7 +287,6 @@ function anchored(layer: Layer, paths: readonly KeyPath[], dir: string): Layer {
 	);
 }
 
-/** Where a layer's text came from, and how its values are read. */
 export type LayerText = {
 	layer: LayerName;
 	/** The key paths whose values are file paths: a string, or a list of strings. `*` matches any one key. */
@@ -318,7 +297,6 @@ export type LayerText = {
 	fix?: string;
 } & (
 	| {
-			/** The file's path, as diagnostics name it. */
 			file: string;
 			/** The directory the file's relative paths resolve against. The file's own directory when absent. */
 			base?: string;
@@ -326,17 +304,13 @@ export type LayerText = {
 	| {
 			/** The flag the text was given in, as diagnostics name it. Its values have no line. */
 			flag: string;
-			/** The key the flag sets, as typed. */
 			key: string;
-			/** The directory the flag's relative paths resolve against. */
 			base: string;
 	  }
 );
 
-/** A layer's text, and how it was read, which `parseLayer` reads again to the same layer (ADR 0019). */
 export type ParsedLayer = { text: string; from: LayerText };
 
-/** The source `text` credits its values to, but for their line, with the directory its relative paths resolve in. */
 const originOf = ({
 	layer,
 	concert,
@@ -353,10 +327,7 @@ const originOf = ({
 			}
 		: { layer, flag: text.flag, key: text.key, base: text.base, concert, fix };
 
-/**
- * The layer of a file's `root` mapping.
- * @throws ConfigError as `mapOf` does, and for an alias that holds itself, which recurses until the stack overflows.
- */
+// @throws ConfigError as `mapOf` does, and for an alias that holds itself, which recurses until the stack overflows.
 function rootMap(
 	root: YAMLMap,
 	reading: Reading,
@@ -378,12 +349,9 @@ function rootMap(
 }
 
 /**
- * Parses one YAML config file, or the YAML a flag gives, into a layer. Its merge tags:
- * - `!replace` on a mapping: it replaces what is beneath instead of merging into it;
- * - `!append` on a list: it follows the list beneath, or the scalar beneath as a one-item list;
- * - `!delete` with no value: it removes the key a lower layer set.
- * @throws ConfigError on invalid YAML, an alias that holds itself, a file that is not a mapping, any other tag, or a tag on
- * the wrong shape.
+ * Parses a config file's YAML, or a flag's, into a layer. `!replace` replaces what is beneath a mapping, `!append`
+ * follows a list, `!delete` removes a lower layer's key.
+ * @throws ConfigError on bad YAML or a bad tag.
  */
 export function parseLayer(text: string, from: LayerText): Layer {
 	const origin = originOf(from);
@@ -444,7 +412,6 @@ function treeOfValue(value: unknown, source: Source): Tagged {
 	};
 }
 
-/** Plain values as one layer, every value credited to `source`. */
 export const valuesLayer = (
 	values: Readonly<Record<string, unknown>>,
 	source: Source,
@@ -496,7 +463,7 @@ function merged(
 	return { ...top, items: [...beneath.items, ...top.items], append: false };
 }
 
-/** `beneath` with `top` merged in; a `!delete` at or below a `deferred` path that finds nothing beneath is dropped. */
+// `beneath` with `top` merged in; a `!delete` at or below a `deferred` path that finds nothing beneath is dropped.
 function mergedEntries(
 	beneath: ReadonlyMap<string, Merged>,
 	top: ReadonlyMap<string, Tagged>,
@@ -553,9 +520,7 @@ function replacedOf(tree: Merged, path: KeyPath): KeyPath[] {
 }
 
 /**
- * Merges `layers`, lowest first: mappings by key, any other value replaced whole, as the merge tags say. At or below a
- * `deferred` key path, whose base `layeredOver` gives later, a `!delete` that finds nothing beneath is left pending.
- * `*` in a deferred path matches any one key.
+ * At or below a `deferred` key path, whose base `layeredOver` gives later, a `!delete` that finds nothing beneath is left pending.
  * @throws ConfigError on a `!delete` of a key nothing beneath sets, or an `!append` over a mapping.
  */
 export function layered(
@@ -579,7 +544,6 @@ export function layered(
 	};
 }
 
-/** `layer` cut down to the chain of mappings that leads to `path`, and what lies there. */
 function chainTo(layer: Layer, [head, ...rest]: KeyPath): Layer {
 	if (head === undefined) return layer;
 	const child = layer.entries.get(head);
@@ -587,7 +551,6 @@ function chainTo(layer: Layer, [head, ...rest]: KeyPath): Layer {
 	return { ...layer, entries: new Map(kept ? [[head, kept]] : []) };
 }
 
-/** `base` set at `path` in a layer of its own. */
 const nestedAt = (base: Layer, path: KeyPath): Layer =>
 	path.reduceRight<Layer>(
 		(inner, key) => ({
@@ -600,8 +563,7 @@ const nestedAt = (base: Layer, path: KeyPath): Layer =>
 	);
 
 /**
- * The subtree at `path` of the config `layers` merge to, layered again with `base` as its lowest layer, every merge tag applying to it
- * as to any layer beneath. Its values, sources and replaced mappings are relative to `path`.
+ * Its values, sources and replaced mappings are relative to `path`.
  * @throws ConfigError as `layered` does, with nothing deferred.
  */
 export function layeredOver(
@@ -623,7 +585,6 @@ export function layeredOver(
 	};
 }
 
-/** The value of `root` at `path`; undefined where any key along it is missing. */
 export const valueAt = (root: unknown, path: KeyPath) =>
 	path.reduce<unknown>((at, key) => (isRecord(at) ? at[key] : undefined), root);
 
@@ -636,15 +597,12 @@ function setAt(root: Record<string, unknown>, path: KeyPath, value: unknown) {
 	at[path[path.length - 1] as string] = value;
 }
 
-/** The part of a config the `--preset` and `-c` layers set. */
 export type CommandLine = {
 	/** Their values at their key paths; a list comes whole, never by item. */
 	values: Record<string, unknown>;
-	/** The mappings they replaced whole with `!replace`. */
 	replaced: readonly KeyPath[];
 };
 
-/** The part of `config` that the `--preset` and `-c` layers set, and nothing a file or default set. */
 export function commandLineOf(config: Composed): CommandLine {
 	const values: Record<string, unknown> = {};
 	for (const { path, source } of config.sources) {
@@ -669,7 +627,6 @@ export function sourceOf(
 	return (above[0] ?? sources.find((s) => within(path, s.path)))?.source;
 }
 
-/** Where a value under check sits in the config, and how its diagnostics name it and the fix. */
 export type Placed = {
 	config: Pick<Composed, "sources">;
 	path: KeyPath;
@@ -678,7 +635,6 @@ export type Placed = {
 	subject?: (path: KeyPath) => string;
 };
 
-/** A `CFG.schema` error for each way `value` is off `schema`, located where the config set the offending key. */
 export function offSchema(
 	ajv: Validator,
 	schema: JsonSchema,
@@ -700,7 +656,6 @@ export function offSchema(
 	);
 }
 
-/** A `CFG.schema` error for each way a namespace of `config` is off its schema in `schemas`, an absent one read as `{}`. */
 export function schemaErrors(
 	ajv: Validator,
 	schemas: Readonly<Record<string, JsonSchema>>,
@@ -720,10 +675,8 @@ export function schemaErrors(
 	);
 }
 
-/** The `concurrency` of the default layer: one node instance per CPU. */
 const DEFAULT_CONCURRENCY = availableParallelism();
 
-/** Core's own config keys and their schemas (CFG-01). */
 export const CORE_CONFIG: Readonly<Record<string, JsonSchema>> = {
 	concurrency: { type: "integer", minimum: 1 },
 	caps: {
@@ -751,21 +704,15 @@ export type CoreConfig = {
 	dataRoot: string;
 	/** The workspace name a concert records: the name of the directory holding `.maestro/`, empty outside any workspace. */
 	workspace: string;
-	/** A concert's ceiling, none by default. */
 	limits: ConcertLimits;
 };
 
 /**
- * What a concert's ceiling bounds, each unset by default: `timeout` in milliseconds of wall clock, and tokens.
- * - Past a value the concert is cancelled as `kill` cancels it and settles `failed` naming the limit.
- * - The token sum is checked as each node instance settles.
- * - `timeout` restarts at each attempt, while the token sum counts earlier attempts, so a resume already past `tokens`
- *   fails at its next settled instance unless `-c` raises it.
- * - A resume reads the limits as the config stands, its recorded `-c` beneath its own.
+ * `timeout` is ms of wall clock and restarts at each attempt; `tokens` sums earlier attempts too, so a resume past it
+ * fails at its next settled instance. Past a limit the concert settles `failed` naming it.
  */
 export type ConcertLimits = { timeout?: number; tokens?: number };
 
-/** The default layer of core config. */
 export const coreDefaults = (dataRoot: string, workspace: string): Layer =>
 	valuesLayer(
 		{
@@ -778,10 +725,7 @@ export const coreDefaults = (dataRoot: string, workspace: string): Layer =>
 		{ layer: "default" },
 	);
 
-/**
- * The core config `config` holds.
- * @throws ConfigError when a core key is off its schema, or a `!delete` left one unset.
- */
+/** @throws ConfigError when a core key is off its schema, or a `!delete` left one unset. */
 export function coreConfig(config: Composed): CoreConfig {
 	const unset = Object.keys(CORE_CONFIG)
 		.filter((key) => !Object.hasOwn(config.values, key))
@@ -810,10 +754,7 @@ export function coreConfig(config: Composed): CoreConfig {
 	} as CoreConfig;
 }
 
-/**
- * The `limits` of `config`, which passed its schema, with `timeout` in milliseconds.
- * @throws ConfigError when `limits.timeout` is not a duration, or is longer than any timer holds.
- */
+// @throws ConfigError when `limits.timeout` is not a duration, or is longer than any timer holds.
 function limitsOf(config: Composed): ConcertLimits {
 	const { timeout, tokens } = config.values.limits as {
 		timeout?: string;

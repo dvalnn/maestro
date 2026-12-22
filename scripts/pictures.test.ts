@@ -11,7 +11,6 @@ import { join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
 
-// Seam: the suites run and the pictures left by `just pictures`.
 test("just pictures draws a transcript without running a suite that only imports until", async () => {
 	const repo = mkdtempSync(join(tmpdir(), "pictures-"));
 	try {

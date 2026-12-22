@@ -24,7 +24,7 @@ export type Settled<T> =
 	| { outcome: "rejected" | "failed"; value?: T; reason: string }
 	| { outcome: "skipped"; value?: T; reason?: string; cause?: SkipCause };
 
-/** The worst of `outcomes`: `failed` > `rejected` > `skipped` > `ok`. An empty input is `ok` (ADR 0006). */
+/** An empty input is `ok` (ADR 0006). */
 export function worstOutcome(outcomes: Iterable<Outcome>): Outcome {
 	let worst: Outcome = "ok";
 	for (const outcome of outcomes)
@@ -32,10 +32,7 @@ export function worstOutcome(outcomes: Iterable<Outcome>): Outcome {
 	return worst;
 }
 
-/**
- * The JSON Schema of `Settled<T>`, where `valueSchema` is T's. `valueSchema` sits at `properties.value`, the
- * subschema a `data` edge into a fan-in input is checked against (ADR 0006).
- */
+/** `valueSchema` sits at `properties.value`, the subschema a `data` edge into a fan-in input is checked against (ADR 0006). */
 export function settledSchema(
 	valueSchema: JsonSchema,
 ): Exclude<JsonSchema, boolean> {

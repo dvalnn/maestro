@@ -20,7 +20,6 @@ case "$*" in
 esac
 `;
 
-/** Runs install.sh against a stub curl, with only `vars` added to a bare env. */
 function install(vars: Record<string, string> = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "install-"));
 	const bin = join(dir, "bin");

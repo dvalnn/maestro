@@ -21,7 +21,6 @@ export function itemKey(item: unknown, index: number): string {
 	return raw.replace(NOT_KEY, "_");
 }
 
-/** The first key of `keys` that an earlier one equals, with both indexes, or `undefined` when all are distinct. */
 export function firstDuplicate(
 	keys: readonly string[],
 ): { key: string; first: number; second: number } | undefined {
@@ -46,15 +45,14 @@ export function formatExpansion(keys: readonly string[]): string {
 	return keys.map((k) => `[${k}]`).join("");
 }
 
-/** The keys of `expansion`, outermost first, or `undefined` when it is not an expansion path. */
 export function parseExpansion(expansion: string): string[] | undefined {
 	if (!EXPANSION.test(expansion)) return undefined;
 	return [...expansion.matchAll(BRACKETED)].map((m) => m[1] ?? "");
 }
 
 /**
- * A node instance merged into one name, each key right after its group's id within the node id
- * (`lens[risk]/skeptic`), where `groups` are the node's enclosing groups, outermost first.
+ * A node instance merged into one name, each key right after its group's id (`lens[risk]/skeptic`); `groups` are the
+ * node's enclosing groups, outermost first.
  * @throws when the expansion is not a path with one key per group.
  */
 export function formatInstance(
@@ -69,7 +67,6 @@ export function formatInstance(
 	return keyed(node, keys, groups);
 }
 
-/** `node` with each of `keys` right after the id of its group in `groups`; later groups carry no key. */
 function keyed(
 	node: string,
 	keys: readonly string[],
@@ -87,13 +84,11 @@ function keyed(
 
 const KEYED = /\[[^\]]*\]/g;
 
-/** `text` with every `[key]` taken out, such as `lens/skeptic` for `lens[risk]/skeptic`. */
 export const withoutKeys = (text: string) => text.replace(KEYED, "");
 
 /**
- * The inverse of `formatInstance`, for an id naming an instance or, with keys left off the later groups, every
- * instance under it: its node id and the keys it gives, outermost group first. `undefined` when a key is malformed or
- * does not sit right after its own group's id.
+ * The inverse of `formatInstance`, for an id naming an instance or, with keys left off the later groups, every instance
+ * under it. `undefined` when a key is malformed or misplaced.
  */
 export function parseInstance(
 	text: string,

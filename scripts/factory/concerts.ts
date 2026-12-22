@@ -1,5 +1,4 @@
-// Starting the tick's concerts and recognising them: each kind is named once here, with the argv its start builds
-// (factory.md, Rules, Landing and PRs: Tick base).
+// The tick's concerts run in a tree of its `main` (factory.md, Rules, Landing and PRs: Tick base).
 import { realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import type { Issue } from "../../.maestro/forge";
@@ -10,7 +9,6 @@ import { riskOf } from "./pick";
 import { message } from "./text";
 import type { Tick } from "./tick";
 
-/** A concert kind: its composition file in `.maestro/`, and the pack and composition its concerts record. */
 type Kind = { file: string; pack: string; composition: string };
 // A bare composition file's pack is its stem.
 const TRIAGE: Kind = {
@@ -43,24 +41,18 @@ const MASTERCLASS: Kind = {
 	pack: "masterclass",
 	composition: "masterclass",
 };
-/** The check of a landing: no factory kind, so it fills no slot and no slice, spend or masterclass counts it. */
+// No factory kind: it fills no slot, and no slice, spend or masterclass counts it.
 const LANDING_CHECK: Kind = {
 	file: "landing-check.ts",
 	pack: "landing-check",
 	composition: "landing-check",
 };
-/** The preset a triage and a masterclass perform with, ahead of the tick's own. */
 const TRIAGE_PRESET = "triage";
-/** The preset a stack review rules at. */
 const STACK_REVIEW_PRESET = "high";
-/** The preset the stack review of a restack's fixes rules at. */
 const FIXES_REVIEW_PRESET = "medium";
-/** The preset a restack resolves its conflicts at. */
 const RESTACK_PRESET = "medium";
-/** The longest issue title a concert's title carries whole. */
 const TITLE_CHARS = 60;
 
-/** The kinds the factory starts. */
 const FACTORY_KINDS = [
 	SLICE,
 	PUBLISH,
@@ -77,14 +69,12 @@ export const isSlice = is(SLICE);
 export const isPublish = is(PUBLISH);
 export const isStackReview = is(STACK_REVIEW);
 
-/** Whether `c` runs in the code slot: a slice, an encore of one, a stack review or a restack; a publish does not. */
 const fillsCode = (c: Concert) =>
 	isSlice(c) || isStackReview(c) || is(RESTACK)(c);
 
-/** Which slots hold a running concert: `code` for a slice, an encore, a stack review or a restack; `second` for a publish, a triage, an encore of one or a masterclass. */
+/** `code` for a slice, an encore, a stack review or a restack; `second` for any other concert. */
 export type Slots = { code: boolean; second: boolean };
 
-/** The slots the running concerts of `concerts` fill: one for code, one for a publish, a triage or a masterclass. */
 export function busySlots(concerts: readonly Concert[]): Slots {
 	const running = concerts.filter((c) => c.status === "running");
 	return {
@@ -113,22 +103,17 @@ export async function listConcerts(
 		);
 }
 
-/** The tour of `issue`'s concerts in `milestone`. */
 export const tourOf = (milestone: string, issue: number) =>
 	`${milestone}.i${issue}`;
 
-/** The title of `issue`'s concerts: `factory: ` and the issue's title, cut with an ellipsis past `TITLE_CHARS`. */
 export const titleOf = ({ title }: Issue) =>
 	`factory: ${title.length > TITLE_CHARS ? `${title.slice(0, TITLE_CHARS - 1)}…` : title}`;
 
-/** The tour of `milestone`'s masterclasses. */
 export const masterclassTour = (milestone: string) =>
 	`${milestone}.masterclass`;
-/** Whether `c` is a masterclass of `milestone`. */
 export const isMasterclass = (c: Concert, milestone: string) =>
 	is(MASTERCLASS)(c) && c.tour === masterclassTour(milestone);
 
-/** The tour and title of `issue`'s concerts. */
 const named = (tick: Tick, issue: Issue) => ({
 	tour: tourOf(tick.milestone, issue.number),
 	title: titleOf(issue),
@@ -142,20 +127,16 @@ type Run = {
 	cut: string;
 	/** The concert to continue, else a fresh one performs `kind`'s composition in a tree of the tick's `main`. */
 	encore?: string;
-	/** The kind's own flags. */
 	params: string[];
 	/** The kind's presets, ahead of the tick's. */
 	presets: string[];
 	tour: string;
 	title: string;
-	/** Where what maestro printed goes. */
 	log?: string;
 };
 
-/** A full commit id. */
 const COMMIT = /^[0-9a-f]{40}$/;
 
-/** What halts the tick when `run` does not start, as `halt` takes it. */
 const refused = (run: Run, error: unknown) =>
 	[
 		`${run.what} did not start`,
@@ -163,11 +144,9 @@ const refused = (run: Run, error: unknown) =>
 		message(error),
 	] as const;
 
-/**
- * The commit encore `id` ran at: the tree it recorded sits under it in `root`, as `<commit>/maestro-tm` or, made before
- * that layout, as `<commit>`.
- * @throws Error when the record names no tree, its tree is at no commit, or the repository does not have the commit.
- */
+// The commit encore `id` ran at: its recorded tree sits under `root` as `<commit>/maestro-tm`, or, made before that
+// layout, as `<commit>`.
+// @throws Error when the tree is at no commit or the repository lacks it.
 async function encoreCommit(tick: Tick, id: string, root: string) {
 	const tree = await tick.maestro.tree(id);
 	const commit = treeNameUnder(root, tree) ?? "";
@@ -184,7 +163,6 @@ async function encoreCommit(tick: Tick, id: string, root: string) {
 	}
 }
 
-/** The real path of `path`, or of its nearest existing ancestor with the rest of its spelling after. */
 function located(path: string): string {
 	try {
 		return realpathSync(path);
@@ -196,18 +174,13 @@ function located(path: string): string {
 	}
 }
 
-/** The name of the tree under `root` that holds `dir`, whatever its depth or spelling; undefined outside `root`. */
 function treeNameUnder(root: string, dir: string) {
 	const [name, ...rest] = relative(located(root), located(dir)).split(sep);
 	return name && name !== ".." && rest.length > 0 ? name : undefined;
 }
 
-/**
- * The commits whose trees a running factory concert of any milestone performs in, which no tree being made may remove;
- * "all" when a concert's tree cannot be read, each such concert logged, so no tree is removed on a guess. A tree
- * outside `root` saves none under it.
- * @throws Error when the running concerts cannot be listed.
- */
+// The commits whose trees a running factory concert of any milestone performs in, which no tree being made may remove;
+// "all" when a tree cannot be read, so none is removed on a guess.
 async function busyTrees(tick: Tick, root: string) {
 	const running = (await tick.maestro.running()).filter((c) =>
 		[...FACTORY_KINDS, LANDING_CHECK].some((k) => is(k)(c)),
@@ -232,21 +205,14 @@ async function busyTrees(tick: Tick, root: string) {
 	return unreadable ? "all" : keep;
 }
 
-/**
- * The tree of the tick's `main`, so only approved code runs.
- * @throws Error when the tree cannot be made.
- */
+// The tree of the tick's `main`, so only approved code runs.
 async function mainTree(tick: Tick) {
 	const root = join(tick.cache, "trees");
 	return tick.landing.tree(tick.main, root, await busyTrees(tick, root));
 }
 
-/**
- * The tree `run`'s concert performs in, at the tick's `main` whatever its cut, so only approved code runs, or, for an
- * encore, at the commit its first concert's tree holds; undefined once an encore halted on a commit that is not one the
- * repository has.
- * @throws Error when the tree cannot be made, so the tick ends without a halt and the next retries.
- */
+// At the tick's `main` whatever its cut, so only approved code runs; an encore at the commit its first concert's tree
+// holds. A tree that cannot be made throws, so the tick ends without a halt and the next retries.
 async function treeOf(tick: Tick, run: Run) {
 	if (!run.encore) return mainTree(tick);
 	const root = join(tick.cache, "trees");
@@ -261,10 +227,6 @@ async function treeOf(tick: Tick, run: Run) {
 	return tick.landing.tree(commit, root, keep);
 }
 
-/**
- * Starts `run`'s concert in the tree at `dir` and returns its id.
- * @throws Error with maestro's refusal when it does not start.
- */
 function launch(tick: Tick, run: Run, dir: string) {
 	const head = run.encore
 		? ["encore", run.encore]
@@ -285,7 +247,6 @@ function launch(tick: Tick, run: Run, dir: string) {
 	return tick.maestro.start(args, run.log, dir);
 }
 
-/** Starts `run`'s concert in its tree: its id, maestro's refusal as an `Error`, or undefined once an encore halted. */
 async function tryConcert(tick: Tick, run: Run) {
 	const dir = await treeOf(tick, run);
 	if (!dir) return undefined;
@@ -296,7 +257,6 @@ async function tryConcert(tick: Tick, run: Run) {
 	}
 }
 
-/** Starts `run`'s concert in its tree and returns its id; undefined once it halted on a refusal. */
 async function startConcert(tick: Tick, run: Run) {
 	const started = await tryConcert(tick, run);
 	if (!(started instanceof Error)) return started;
@@ -304,10 +264,7 @@ async function startConcert(tick: Tick, run: Run) {
 	return undefined;
 }
 
-/**
- * Starts the triage of `issue` on `main` over its `text` and `backlog` file: a fresh one with the `sightings` file, or
- * an encore of `encore`, which rereads the sightings file its recorded params name, if any.
- */
+/** An encore rereads the sightings file its recorded params name. */
 export const startTriage = (
 	tick: Tick,
 	issue: Issue,
@@ -333,11 +290,7 @@ export const startTriage = (
 		...named(tick, issue),
 	});
 
-/**
- * Starts the build of `issue` for `request`, continuing `encore` when given, under its risk's preset (`risk` is the
- * triaged one) and its area's when the repo has one. A revision cuts at, and revises, `revisionBase`, else the slice
- * cuts at `base`. Returns its id.
- */
+/** `risk` is the triaged one; the issue's `risk/` label overrides it. */
 export function startSlice(
 	tick: Tick,
 	issue: Issue,
@@ -346,7 +299,6 @@ export function startSlice(
 		risk: Risk;
 		encore?: string;
 		revisionBase?: string;
-		/** The commit a fresh slice is cut at, `main` when absent. */
 		base?: string;
 	},
 ) {
@@ -377,22 +329,17 @@ export function startSlice(
 	});
 }
 
-/**
- * Starts the publish of `issue`'s landed `commit`, written from the files a build concert left, under its risk's preset
- * (`risk` is the triaged one). Returns its id, or maestro's refusal as an `Error`, which files no halt: the PR opens
- * from the build's report.
- */
+/** Returns maestro's refusal as an `Error` and files no halt: the PR opens from the build's report. */
 export function startPublish(
 	tick: Tick,
 	issue: Issue,
 	input: {
 		commit: string;
 		risk: Risk;
-		/** The build's `spec` and `upheld` files, its last `review` file when one ruled and its builder `brief` as JSON. */
 		files: { spec: string; upheld: string; review?: string; brief?: string };
 		/** What the spec's proof claims, as `claims` takes them; empty for none. */
 		claims?: string;
-		/** The one-way door the planner named; empty for none. */
+		/** The one-way door the planner named. */
 		contract?: string;
 	},
 ) {
@@ -418,7 +365,6 @@ export function startPublish(
 	});
 }
 
-/** What a concert over a range of an epic's batch PR is: its kind, what the tick calls it, and its preset. */
 const RANGES = {
 	review: {
 		kind: STACK_REVIEW,
@@ -433,10 +379,6 @@ const RANGES = {
 	restack: { kind: RESTACK, what: "restack", preset: RESTACK_PRESET },
 };
 
-/**
- * Starts the stack review or the restack of epic `issue` for `request`, over the commits from `base` to `head`, with the
- * lane cut at `cut`. Returns its id.
- */
 export const startRange = (
 	tick: Tick,
 	issue: Issue,
@@ -457,7 +399,6 @@ export const startRange = (
 		...named(tick, issue),
 	});
 
-/** Starts the masterclass on the `lessons`, `reports` and `backlog` files, on `main`. Returns its id. */
 export const startMasterclass = (
 	tick: Tick,
 	files: { lessons: string; reports: string; backlog: string },
@@ -481,8 +422,6 @@ export const startMasterclass = (
 	});
 
 /**
- * Starts the check of the landing merge `merge` of `issue`, in the sandbox of a lane cut at it, performing the
- * composition of the tick's `main` on the ticket's tour. It is no factory kind, so it fills no slot. Returns its id.
  * @throws Error when its tree cannot be made or maestro refuses it, for the landing to halt on.
  */
 export async function startLandingCheck(

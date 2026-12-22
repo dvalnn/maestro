@@ -3,7 +3,6 @@ import { frame, type Run, replyKind, VERDICT } from "./frame";
 
 const SHELL = "Your shell is bash";
 
-/** The paragraphs of a section, not counting its heading. */
 const paragraphs = (section: string | undefined) =>
 	(section ?? "").trim().split("\n\n").length - 1;
 

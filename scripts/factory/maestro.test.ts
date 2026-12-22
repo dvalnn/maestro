@@ -13,7 +13,6 @@ import { join } from "node:path";
 import * as maestroModule from "./maestro";
 import { checkMaestroVersion, maestro } from "./maestro";
 
-// Seam: the exported floor and the minimum version stated to a maintainer in the README.
 test("the README states the exported maestro floor", () => {
 	const floor: unknown = Reflect.get(maestroModule, "MAESTRO_FLOOR");
 	expect(floor).toBe("0.4.0-rc.2");
@@ -363,18 +362,14 @@ test.each([
 	await expect(fake.start(["perform", arg])).rejects.toThrow(thrown);
 });
 
-/** The checkout's real CLI entry, which the test performs one concert with. */
 const CLI = join(import.meta.dir, "../../packages/cli/src/maestro.ts");
-/** The code-only fixture the real CLI performs: its default name is "you", and `exclaim` adds a "!". */
+// The code-only fixture the real CLI performs: its default name is "you", and `exclaim` adds a "!".
 const HELLO = join(import.meta.dir, "../../packages/cli/src/fixtures/hello.ts");
-/** The directory the CLI reports as the fixture's `moduleDir`. */
 const FIXTURES = join(import.meta.dir, "../../packages/cli/src/fixtures");
-/** An id no record holds: the readers' "not in the record" case. */
 const ABSENT = "00000000-0000-0000-0000-000000000000";
 const BASE = "abc123";
 const TOUR = "v.i1";
 
-/** Single-quotes a path for a POSIX shell. */
 const quote = (path: string) => `'${path.replaceAll("'", "'\\''")}'`;
 
 test("reads each field the factory's maestro readers need from a concert the real CLI performs offline", async () => {
@@ -382,9 +377,8 @@ test("reads each field the factory's maestro readers need from a concert the rea
 	try {
 		const repo = join(root, "repo");
 		mkdirSync(repo);
-		// The CLI runs in `root`, which is also its home and XDG directory, so it writes nothing beyond `root`. The
-		// wrapper sits in `bin/`, since the CLI keeps its own `maestro/` directory under `root`.
-		// `TMPDIR` too: a detached perform writes its output under the system temp directory.
+		// The CLI's home and XDG directory are `root`, so it writes nothing beyond it; the wrapper sits in `bin/`. `TMPDIR` too,
+		// as a detached perform writes its output under the system temp directory.
 		mkdirSync(join(root, "bin"));
 		mkdirSync(join(root, "tmp"));
 		const cli = join(root, "bin", "maestro");

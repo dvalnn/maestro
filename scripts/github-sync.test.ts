@@ -27,20 +27,17 @@ const sync = (cwd: string, ...args: string[]) =>
 const id = (cwd: string, revision: string) =>
 	jj(cwd, "log", "--no-graph", "-r", revision, "-T", "commit_id");
 
-/** A commit on `@` adding a file named `subject`, by `author` when given. */
 function commit(cwd: string, subject: string, author?: string) {
 	writeFileSync(join(cwd, subject), `${subject}\n`);
 	jj(cwd, "commit", "-m", subject);
 	if (author) jj(cwd, "metaedit", "-r", "@-", "--author", author);
 }
 
-/** Moves `main` to `@-` and pushes it to origin. */
 function land(cwd: string) {
 	jj(cwd, "bookmark", "set", "main", "-r", "@-");
 	jj(cwd, "git", "push", "--remote", "origin", "-b", "main");
 }
 
-/** A contributor's commit merged onto GitHub's `next`, with `@` back on `main`. */
 function merge(cwd: string, subject: string) {
 	jj(cwd, "new", "next@github");
 	commit(cwd, subject, CONTRIBUTOR);
@@ -51,14 +48,13 @@ function merge(cwd: string, subject: string) {
 	jj(cwd, "new", "main");
 }
 
-/** The commit next@github points at, empty unless it is untracked and no local `next` is left. */
+// The commit next@github points at, empty unless it is untracked and no local `next` is left.
 const untrackedNext = (cwd: string) =>
 	id(
 		cwd,
 		'untracked_remote_bookmarks(exact:"next", exact:"github") ~ present(bookmarks(exact:"next"))',
 	);
 
-/** A jj repository with bare `origin` and `github` remotes, `main` holding `base` pushed to origin, `next` synced. */
 function repository() {
 	const root = mkdtempSync(join(tmpdir(), "github-sync-"));
 	const work = join(root, "work");

@@ -26,15 +26,11 @@ import { type Live, liveInstances } from "./live";
 import { runLines, type Sandboxed, type Verdict } from "./run-lines";
 import { openTarget } from "./store";
 
-/** The name an inline check goes by in reasons and logs. */
 const INLINE = "inline";
-/**
- * The empty directory made under a check node's scratch, outside the lane, bound writable into every line's sandbox
- * and named in `MAESTRO_CHECK_OUTPUT`. As the check left it, passed or failed, it is the `output` artifact.
- */
+// The empty directory made under a check node's scratch, outside the lane, bound writable into every line's sandbox
+// and named in `MAESTRO_CHECK_OUTPUT`. As the check left it, passed or failed, it is the `output` artifact.
 const OUTPUT_DIR = "output";
 
-/** The checks `config` runs, by name. */
 function checksOf(config: CheckConfig, target: Target): [string, CheckSpec][] {
 	const { check } = config;
 	if (typeof check === "object") return [[INLINE, check]];
@@ -46,7 +42,6 @@ function checksOf(config: CheckConfig, target: Target): [string, CheckSpec][] {
 	return Object.entries(target.checks);
 }
 
-/** The worst of `verdicts`, its reason naming every check that was not ok. */
 function overall(verdicts: Verdict[]): Verdict {
 	const reasons = verdicts.flatMap((v) => (v.reason ? [v.reason] : []));
 	const outcomes = verdicts.map((v) => v.outcome);
@@ -126,7 +121,6 @@ async function execute(
 	);
 }
 
-/** The `repo.check` kind, running each line in the sandbox. */
 export function checkKind(): NodeKind {
 	const live = liveInstances();
 	return {

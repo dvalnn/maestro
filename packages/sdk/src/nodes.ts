@@ -66,18 +66,13 @@ export type Written<T> = T extends ArtifactRef
 			? { [K in keyof T]: Written<T[K]> }
 			: T;
 
-/** What a code function returns for the outputs `O`. */
 export type CodeOutputs<O extends Types> = {
 	[K in keyof O]: Written<ValueOf<O[K]>>;
 };
 
-/** Each input a code function takes, fed by a Ref to its value or by the value itself as a literal (D-16). */
 export type CodeInputs<I> = { [K in keyof I]: Ref<I[K]> | I[K] };
 
-/**
- * A code function: inputs and outputs keyed by port name, returned as such or as a promise (ADR 0008). A rejection's
- * outputs, when given, are the same full outputs.
- */
+/** A rejection's outputs, when given, are the same full outputs (ADR 0008). */
 export type CodeFunction<I, O extends Types> = (
 	inputs: I,
 	ctx: CodeContext,
@@ -86,7 +81,7 @@ export type CodeFunction<I, O extends Types> = (
 	| Rejection<CodeOutputs<O>>
 	| Promise<CodeOutputs<O> | Rejection<CodeOutputs<O>>>;
 
-/** Outputs `O` with each `Optional` port refused, since an output is always given (sdk-spec: Code nodes). */
+/** Each `Optional` port is refused, since an output is always given (sdk-spec: Code nodes). */
 export type RequiredOutputs<O extends Types> = O & {
 	[K in keyof O]: O[K] extends { readonly optional: true } ? never : O[K];
 };
@@ -99,7 +94,7 @@ export type CodeOptions<I, O extends Types> = Common &
 	};
 
 /**
- * A code node whose worker is `fn`, an exported function, checked against `in` and `out` at compile time (ADR 0008).
+ * `fn` must be an exported function (ADR 0008).
  * @throws `SCOPE.export` for any other function.
  */
 export function code<I, O extends Types = NoOutputs>(
@@ -207,17 +202,15 @@ type ItemOf<I> = I extends readonly (infer T)[]
 		? T
 		: never;
 
-/** Over a written list a group takes no `max`; over a Ref it needs one, a literal or a param (CORE-05). */
+// Over a written list a group takes no `max`; over a Ref it needs one, a literal or a param (CORE-05).
 type Bound<I> = I extends readonly unknown[]
 	? { max?: never }
 	: { max: number };
 
-/** The options argument of a group whose options are all optional over a written list. */
 type BoundArgs<I, O> = I extends readonly unknown[]
 	? [opts?: O & Bound<I>]
 	: [opts: O & Bound<I>];
 
-/** Build-time items as an array, or undefined for items a node delivers. */
 function plainItems(items: unknown, kind: string): unknown[] | undefined {
 	let value = items;
 	if (items instanceof RefImpl) {
@@ -240,7 +233,6 @@ const itemSchema = (
 ): JsonSchema =>
 	plain ? schemaOf(plain) : itemsOf((items as RefImpl<unknown>).type.schema);
 
-/** @throws `BOUND.max` unless `max` is a whole number of at least 1. */
 function checkMax(max: unknown, what: string): number {
 	if (typeof max === "number" && Number.isInteger(max) && max >= 1) return max;
 	const got = max instanceof RefImpl ? "a Ref" : String(JSON.stringify(max));
@@ -329,7 +321,7 @@ function member(returned: unknown, group: string): string {
 	return id;
 }
 
-/** One member named `result`, or one per entry of an object of two or more results (ADR 0004). */
+// One member named `result`, or one per entry of an object of two or more results (ADR 0004).
 function collectedMembers(
 	returned: unknown,
 	group: string,
@@ -357,10 +349,7 @@ function collectedMembers(
 const MEMBER_HINT =
 	"Return r.ok or a Bool output of a node in the body; a comparison such as !== on a Ref gives a plain boolean";
 
-/**
- * The Bool port `read` returns inside the body of `group`, which must belong to a node of that body, or to the state
- * of `group` when `state` (sdk-spec: Node constructors).
- */
+// `read` must return a Bool port of a node of the body of `group`, or of its state when `state`.
 function bodyBool(
 	group: string,
 	what: string,
@@ -382,7 +371,6 @@ function bodyBool(
 	return { node: source.node, port: source.port };
 }
 
-/** A group exposes the outputs of the member it mirrors as its own (ADR 0004). */
 function mirror(group: GroupNode, memberId: string): void {
 	const { out } = info(memberId);
 	info(group.id).out = out;
@@ -405,18 +393,12 @@ type OutputsOf<R> = R extends { readonly out: infer P }
 	? { [K in keyof P]: P[K] extends Ref<infer V> ? V : never }
 	: never;
 
-/** The value of one member of a body returning `B`: a result's outputs, or a record of them by result name. */
 type MemberOf<B> = B extends Result
 	? OutputsOf<B>
 	: { [K in keyof B]: OutputsOf<B[K]> };
 
-/** The handle of a `parMap` or `map` whose members are each a `V`. */
 export type MapResults<V = unknown> = { results: Type<SettledValue<V>[]> };
 
-/**
- * The value of one member of `parMap` or `map` `id`: its one result's outputs, or a record by result name of each
- * result's outputs (ADR 0004).
- */
 export function memberSchema(id: string): JsonSchema {
 	const node = current().nodes.find((n) => n.id === id);
 	const members = node && collects(node) ? node.members : {};
@@ -456,7 +438,7 @@ function collected<B extends Body>(
 	return typed(new ResultImpl(group.id));
 }
 
-/** @throws `TYPE.options` when `what` is called without its options argument, for a caller the types do not reach. */
+// @throws `TYPE.options` when `what` is called without its options argument, for a caller the types do not reach.
 function requireOptions(
 	what: string,
 	needs: string,
@@ -472,7 +454,7 @@ function requireOptions(
 
 /**
  * One body instance per item, all at once. Build-time items are keyed by `itemKey`, and a duplicate key throws
- * `SCOPE.key`. A key function is called only at perform, where a duplicate key fails the group.
+ * `SCOPE.key`; a key function is called only at perform, where a duplicate key fails the group.
  */
 function parMap<I extends Items<unknown>, B extends Body>(
 	items: I,
@@ -499,7 +481,6 @@ function map<I extends Items<unknown>, B extends Body>(
 const keyOf = (key: ((item: never) => string) | undefined) =>
 	key === undefined ? undefined : worker(key);
 
-/** @throws `SCOPE.key` when two of `items` share an item key. */
 function checkKeys(items: unknown[], kind: string): void {
 	const dup = firstDuplicate(items.map(itemKey));
 	if (dup)
@@ -534,7 +515,9 @@ function found<I extends Items<unknown>, O extends Types>(
 	return typed(new ResultImpl(group.id));
 }
 
-/** One body instance per item, in order, up to the first whose result meets `cond`; else the last member. */
+/**
+ * One body instance per item, in order, up to the first whose result meets `cond` or that fails; else the last member.
+ */
 function find<I extends Items<unknown>, O extends Types>(
 	items: I,
 	body: (item: Ref<ItemOf<I>>) => Result<O>,
@@ -545,8 +528,8 @@ function find<I extends Items<unknown>, O extends Types>(
 }
 
 /**
- * One body instance per item, all at once. The first member to settle meeting `cond` is the result, and the others
- * are cancelled; else the last member to settle. Items are keyed as `parMap` keys them.
+ * One body instance per item, all at once, keyed as `parMap` keys them. The first member to settle that meets `cond` or
+ * fails is the result and cancels the others; else the last to settle.
  */
 function parFind<I extends Items<unknown>, O extends Types>(
 	items: I,
@@ -567,8 +550,8 @@ export type FoldOptions<T, O extends Types> = Omit<Common, "tolerate"> & {
 };
 
 /**
- * The first item seeds the accumulator through `first`, and `step` adds each next item, in order. The fold ends on its
- * last accumulator, or on one it cannot carry on from; no items is `skipped`.
+ * `first` seeds the accumulator from the first item, and `step` adds each next one, in order. It ends on its last
+ * accumulator, or on one it cannot carry on from; no items is `skipped`.
  */
 function fold<I extends Items<unknown>, O extends Types>(
 	items: I,
@@ -605,14 +588,11 @@ function fold<I extends Items<unknown>, O extends Types>(
 	return typed(new ResultImpl(group.id));
 }
 
-/** Iteration over a list known up front (sdk-spec: Node constructors). */
 export const iter = { parMap, map, find, parFind, fold };
 
-/**
- * The state `group` carries, with the outputs `out` and the ports `reserved` holds beside them, as a Result handle its
- * body reads. Sets the group's inner ports.
- * @throws `TYPE.state` when `out` has a port `reserved` names.
- */
+// The state `group` carries, with the outputs `out` and the ports `reserved` holds beside them, as a Result handle its
+// body reads. Sets the group's inner ports.
+// @throws `TYPE.state` when `out` has a port `reserved` names.
 function carried<O extends Types>(
 	group: GroupNode,
 	out: Ports,
@@ -647,7 +627,6 @@ function carried<O extends Types>(
 }
 
 export type LoopOptions<O extends Types> = Omit<Common, "tolerate"> & {
-	/** The node whose outputs are the first state. */
 	init: Result<O>;
 	/** Builds one iteration from the previous state, whose outputs it must repeat. */
 	step: (state: Result<O>, index: Ref<number>) => Result<O>;
@@ -664,8 +643,8 @@ const DO_WHILE_HINT =
 	"Return r.ok or a Bool output of a node in the body, such as not(r.ok)";
 
 /**
- * A loop over typed state that reads `cond` on the state before each step and steps while it holds: 0 to `max` steps.
- * `cond` must return a Bool port of the state, or a Bool output of a node built from the state, not from the step.
+ * Reads `cond` on the state before each step and steps while it holds: 0 to `max` steps. `cond` returns a Bool port of
+ * the state, or a Bool output of a node built from the state, not from the step.
  */
 function whileLoop<O extends Types>(
 	cond: (state: Result<O>) => Ref<boolean>,
@@ -684,10 +663,7 @@ function whileLoop<O extends Types>(
 	return typed(new ResultImpl(group.id));
 }
 
-/**
- * A loop over typed state that steps, then reads `cond` on the step's result and goes on while it holds: 1 to `max`
- * steps.
- */
+/** Steps, then reads `cond` on the step's result and goes on while it holds: 1 to `max` steps. */
 function doWhile<O extends Types>(
 	cond: (result: Result<O>) => Ref<boolean>,
 	opts: LoopOptions<O>,
@@ -707,10 +683,8 @@ function doWhile<O extends Types>(
 	return typed(new ResultImpl(group.id));
 }
 
-/** Bounded loops over typed state, told apart by when they read their condition (sdk-spec: Node constructors). */
 export const loop = { while: whileLoop, doWhile };
 
-/** The loop group fed by `opts.init`, and the state its body reads. */
 function openLoop<O extends Types>(
 	opts: LoopOptions<O>,
 	at: LoopNode["test"]["at"],
@@ -742,7 +716,6 @@ function openLoop<O extends Types>(
 	return { group, state };
 }
 
-/** Builds the step in the body of loop `group`. Returns its member's id. */
 function loopStep<O extends Types>(
 	group: string,
 	opts: LoopOptions<O>,

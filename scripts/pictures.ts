@@ -9,10 +9,9 @@ import {
 } from "../packages/transcript/src/picture";
 import { run, withBaseTree } from "./base-tree";
 
-/** A call of `transcript` on a committed file, which marks a test holding one; a test may import `until` alone. */
+// A call of `transcript` on a committed file marks a test holding one; a test may import `until` alone.
 const TRANSCRIPT_CALL = /\btranscript\(\s*new URL\(/;
 
-/** The test files of the tree at `cwd` that hold a transcript. */
 async function transcriptTests(cwd: string) {
 	const tests: string[] = [];
 	for (const path of new Bun.Glob(
@@ -25,7 +24,6 @@ async function transcriptTests(cwd: string) {
 	return tests;
 }
 
-/** Leaves in `dir` the colored sections of every transcript the tree at `cwd` holds, over what `dir` held. */
 async function colored(cwd: string, dir: string, mayFail = false) {
 	const tests = await transcriptTests(cwd);
 	if (tests.length > 0)
@@ -40,13 +38,11 @@ const read = async (path: string) =>
 const names = (dir: string) =>
 	[...new Bun.Glob("*.ansi").scanSync(dir)].map((f) => basename(f, ".ansi"));
 
-/** The path of this package, which a base's source is run under so that this tree's tests load on it. */
+// A base's source is run under this package, so that this tree's tests load on it.
 const TRANSCRIPT_PACKAGE = "packages/transcript";
 
-/**
- * Leaves in `dir` the colored sections of revision `base`: those its own tests draw, then those this tree's
- * transcript tests draw from its source, so a section new in this tree has a before too.
- */
+// The base's own tests draw first, then this tree's transcript tests over its source, so a section new in this tree has
+// a before too.
 async function coloredAt(base: string, dir: string) {
 	const cwd = process.cwd();
 	await withBaseTree(base, async (tree) => {
@@ -62,7 +58,6 @@ async function coloredAt(base: string, dir: string) {
 	});
 }
 
-/** Leaves `<out>/<name>.diff`: the sections of `name` as text, the base's against this tree's. */
 async function diff(out: string, name: string) {
 	for (const side of ["before", "after"]) {
 		const drawn = Bun.file(join(out, side, `${name}.ansi`));

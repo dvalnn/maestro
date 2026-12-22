@@ -1,4 +1,3 @@
-// The test fakes of the tick's ports: the forge, maestro and the landing, in memory.
 import { basename, join } from "node:path";
 import type {
 	Comment,
@@ -19,14 +18,13 @@ export const BOT = "forge-bot";
 
 export type Stored = Issue & { open: boolean; comments: Comment[] };
 
-/** A forge call the factory never makes. */
 const unused = async (): Promise<never> => {
 	throw new Error("forge: the factory makes no release call");
 };
 
 /**
- * A forge in memory that logs every write. Like Forgejo given a name it does not know, it ignores every query and
- * lists all open issues. `cut` names a write that fails once, as a tick cut short would.
+ * Like Forgejo given a name it does not know, it ignores every query and lists all open issues. `cut` names a write
+ * that fails once, as a tick cut short would.
  */
 export function fakeForge(
 	issues: Stored[],
@@ -43,7 +41,7 @@ export function fakeForge(
 	const pins: number[] = [];
 	const closedPulls = new Set<number>();
 	const reviews: Record<number, Review[]> = {};
-	/** `#<n>: <body>` of each comment on a PR, which is no stored issue. */
+	// `#<n>: <body>` of each comment on a PR, which is no stored issue.
 	const pullComments: string[] = [];
 	const closed: Issue[] = [
 		{ number: 1, title: "An old one", body: "", labels: [] },
@@ -203,12 +201,10 @@ export function fakeForge(
 }
 
 export const NO_REPORT: Report = { obstacles: [], lessons: [], sightings: [] };
-/** The files a slice's report names for its publish, unless a report holds its own. */
 const BUILT: Report["built"] = {
 	spec: "/artifacts/spec.md",
 	upheld: "/artifacts/upheld.md",
 };
-/** The slice concerts that continue another. */
 const ENCORES = ["s2"];
 const spendOf = (short: string): Spend => ({
 	short,
@@ -221,7 +217,7 @@ const spendOf = (short: string): Spend => ({
 	fixes: 0,
 });
 
-/** The commit the tree of every concert in `fakeMaestro` holds, until its `recorded` says otherwise. */
+/** Held by the tree of every concert in `fakeMaestro`, until its `recorded` says otherwise. */
 export const TREE_COMMIT = "e".repeat(40);
 
 /** The change of each commit `fakeLanding` diffs, which it records in `diffed`. */
@@ -236,17 +232,14 @@ export function fakeMaestro(
 	const starts: string[][] = [];
 	const logs: (string | undefined)[] = [];
 	const cwds: (string | undefined)[] = [];
-	/** The `.maestro/` directory each concert id was recorded with, by id. */
+	// The `.maestro/` directory each concert id was recorded with, by id.
 	const recorded: Record<string, string> = {};
 	const applied: string[] = [];
-	/** The concert ids the record no longer holds. */
 	const pruned = new Set<string>();
 	let refusal: string | undefined;
-	/** What each `apply` answers, in order, before it answers `applied`. */
+	// What each `apply` answers, in order, before it answers `applied`.
 	const replies: ("applied" | "conflicted")[] = [];
-	/** How a landing check settles: ok, writing nothing, until a test says otherwise. */
 	let checked: Check = { status: "ok", patch: false };
-	/** The ids of the landing check concerts waited on. */
 	const checks: string[] = [];
 	const maestro: Maestro = {
 		// Real maestro stamps every concert; a list with no times takes its place in `concerts`, newest first.
@@ -316,17 +309,9 @@ export function fakeMaestro(
 	};
 }
 
-/** The fix of a restack that changed nothing: small. */
 const SMALL_FIX: Fix = { small: true, diff: "", files: [] };
 
-/**
- * A landing that logs each step, and fails at the step named `failAt` with `output` until it is healed. `changed` holds
- * the paths main changed since any spec's base, and `compared` each `from..to` asked. `conflicting` maps a PR head to
- * its conflicts with `main`, whose merge is `merged-<head>`. `behind` holds the PR heads that `main` is no ancestor of,
- * which `rebase` re-creates as `rebased-<head>`, but for those in `rebasing`, whose commits conflict there. `restack`
- * re-creates a head as `restacked-<head>`, but for those in `refused`, whose changeset maps to no commit of the PR, with
- * the fix `fixes` holds for it.
- */
+/** Logs each step, and fails at the step named `failAt` with `output` until it is healed. */
 export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
 	const compared: string[] = [];
@@ -342,9 +327,8 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const rebasing = new Set<string>();
 	const refused = new Set<string>();
 	const fixes = new Map<string, Fix>();
-	/** The revisions the repository does not have. */
 	const unknown = new Set<string>();
-	/** The shared trace of each forge head read, the fetch and each start, in order. */
+	// The shared trace of each forge head read, the fetch and each start, in order.
 	const events: string[] = [];
 	let failing = failAt;
 	const step = (name: keyof Landing, line: string) => {

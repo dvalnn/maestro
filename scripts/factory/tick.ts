@@ -1,4 +1,3 @@
-// What every step of a tick shares: its view of the forge and maestro, and the writes a step routes an issue with.
 import { resolve } from "node:path";
 import type { Comment, Forge, Issue, Pull } from "../../.maestro/forge";
 import type { Landing } from "./land";
@@ -25,7 +24,7 @@ export const CLOSED = 20;
 
 export type Options = {
 	milestone: string;
-	/** The presets layered last, in order, on each triage, build and masterclass. */
+	/** Layered last, in order, on each triage, build and masterclass. */
 	presets: string[];
 	/** Only route settled concerts and sync; start no build, triage or masterclass. */
 	routeOnly?: boolean;
@@ -38,10 +37,10 @@ export type Deps = {
 	forge: Forge;
 	maestro: Maestro;
 	landing: Landing;
-	/** Takes the tick's lock, false when another tick holds it. */
+	/** Returns false when another tick holds the lock. */
 	lock: () => boolean;
 	say: (line: string) => void;
-	/** Whether the repo has a file at `path`, relative to its root. */
+	/** `path` is relative to the repo root. */
 	has: (path: string) => boolean;
 };
 
@@ -52,18 +51,16 @@ export type Tick = Deps &
 		milestoneId: number;
 		concerts: Concert[];
 		login: string;
-		/** The commit the forge holds as `main`, read once per tick after its guards. */
+		/** Read once per tick, after its guards. */
 		main: string;
-		/** The newest closed issues, read once per tick. */
+		/** Read once per tick. */
 		closed: () => Promise<Issue[]>;
 	};
 
 export const branchOf = (issue: number) => `maestro-tm/i${issue}`;
 export const firstLine = (body: string) => body.split("\n")[0]?.trimEnd();
-/** The first line of a child of epic `epic`. */
 export const partOf = (epic: number) => `Part of #${epic}`;
 
-/** The epic issue `issue` is a child of, by its `Part of #N` first line. */
 export function epicOf(issue: Issue) {
 	const found = /^#(\d+)$/.exec(
 		firstLine(issue.body)?.replace(partOf(0).slice(0, -2), "") ?? "",
@@ -71,13 +68,10 @@ export function epicOf(issue: Issue) {
 	return found ? Number(found[1]) : undefined;
 }
 
-/** An approved split: its `epic` and its `filed` children in order. */
+/** An approved split: `filed` lists its children in order. */
 export type Split = { epic: number; filed: number[] };
 
-/**
- * The approved split `issue` is a child of; its children build into one PR on the epic's branch (factory.md, Rules,
- * Landing and PRs: PRs).
- */
+/** Its children build into one PR on the epic's branch (factory.md, Rules, Landing and PRs: PRs). */
 export async function splitOf(
 	{ forge }: Deps,
 	issue: Issue,
@@ -90,7 +84,6 @@ export async function splitOf(
 	return filed?.includes(issue.number) ? { epic, filed } : undefined;
 }
 
-/** The PR of a change among `pulls`: its `split`'s, else issue `number`'s own. */
 export const pullOf = (
 	pulls: readonly Pull[],
 	number: number,
@@ -100,22 +93,18 @@ export const pullOf = (
 	return pulls.find((p) => p.head === head);
 };
 
-/** The last child of `split` that holds a section among `sections`: the tip, whose commit is its PR's head. */
+/** The tip: its commit is its PR's head. */
 export const tipOf = (
 	split: Split,
 	sections: ReadonlyMap<number, ChildSection>,
 ) => split.filed.findLast((n) => sections.has(n));
 
-/** Says that batch PR `pull` conflicts with `main` where no restack resolves it, so it waits for a rebase by hand. */
 export const waitsForHand = ({ say }: Pick<Deps, "say">, pull: Pull) =>
 	say(
 		`PR #${pull.number} of the split conflicts with main, so it waits for a rebase by hand`,
 	);
 
-/**
- * Where a build of issue `number` starts: the head of its `split`'s open PR, else the tick's `main`. It `revises` that
- * head when the PR holds the child's section, so the build is folded into it.
- */
+/** `revises` when the PR already holds the child's section, so the build folds into it. */
 export async function startOf(
 	tick: Tick,
 	number: number,
@@ -128,11 +117,7 @@ export async function startOf(
 	};
 }
 
-/**
- * Writes `data` to the spec comment of issue `number` for `state`, creating it on the first write, then rewrites the
- * closing line of its body when the comment is new or its version changed. `waiting` lists the open dependencies a
- * queued ticket waits on.
- */
+/** `waiting` lists the open dependencies a queued ticket waits on. */
 export async function writeSpec(
 	{ forge, login }: Tick,
 	number: number,
@@ -151,17 +136,13 @@ export async function writeSpec(
 
 const WHICH_WAY = "Which way should this ticket go?";
 
-/** The tick's question comment: `lead` says what happened, and each of `options` names a label to choose by. */
 export const whichWay = (lead: string, options: Option[]) =>
 	questionOf(
 		[{ ask: WHICH_WAY, lead, options, context: [] }],
 		"Label the ticket with your choice.",
 	);
 
-/**
- * Posts comment `body` on issue `number` unless one above comment id `after` holds it already, so a repeated tick
- * posts it once and a repeat of an answered question is posted again.
- */
+/** Dedupes on comments newer than `after`, so a repeat of an answered question is posted again. */
 export async function ask(
 	{ forge }: Deps,
 	number: number,
@@ -174,7 +155,6 @@ export async function ask(
 	await forge.comment(number, body);
 }
 
-/** Moves issue `number` to `state`, keeping its other labels. */
 export async function move({ forge }: Deps, number: number, state: State) {
 	const { labels } = await forge.issue(number);
 	if (labels.includes(`state/${state}`)) return;
@@ -189,7 +169,6 @@ export const RETRIAGE: Option = {
 	text: "triage it again",
 };
 
-/** The data of a ticket with no concert to continue. */
 export const UNCONTINUED: Data = {
 	encore: undefined,
 	revisionBase: undefined,
@@ -199,6 +178,6 @@ export const UNCONTINUED: Data = {
 	publish: undefined,
 };
 
-/** Whether `issue` is low risk, so its PR to `main` merges on its own (factory.md, Rules, Policy: Risk). */
+/** Low risk: its PR to `main` merges on its own (factory.md, Rules, Policy: Risk). */
 export const isLow = (issue: Issue, { result }: Data) =>
 	result !== undefined && riskOf(issue, result.risk) === "low";

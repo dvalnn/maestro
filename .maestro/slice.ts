@@ -32,15 +32,12 @@ export * from "@maestro/classics/code";
 const PATCH_EXT = ".patch";
 const NOTHING_CHANGED = "the slice changed nothing";
 
-/** A finding a round upheld. */
 type Held = ValueOf<typeof Upheld>;
 
-/** A finding held for the owner. */
 type Owner = ValueOf<typeof Owed>;
 
 const NO_FINDINGS = "None.";
 
-/** `upheld` as Markdown, a `### <cites>` section per cite, each finding followed by an `Upheld:` line when it carries a why. */
 function upheldMarkdown(upheld: Held[]): string {
 	const cited = Map.groupBy(upheld, (f) => f.cites);
 	const sections = [...cited].flatMap(([cites, findings]) => [
@@ -59,7 +56,6 @@ function upheldMarkdown(upheld: Held[]): string {
 	].join("\n");
 }
 
-/** The paths the owner holds: a change to one opens its PR as a draft. */
 const HELD_PATHS = ["docs/rulings.md", "docs/adr/"];
 
 const patchesOf = (dir: string) =>
@@ -70,10 +66,7 @@ const isHeld = (path: string) =>
 
 const NO_REVIEW_NOTICE = "Draft: no lens delivered a review of this change.";
 
-/**
- * The draft notice's line for each reason `upheld`, `held` or an `unreviewed` change gives, then `owner`'s findings as
- * a list, last so no line after it joins its last item; none when no reason holds.
- */
+// `owner`'s findings come last as a list, so no line after it joins its last item.
 const noticeLines = (
 	upheld: number,
 	owner: Owner[],
@@ -101,15 +94,8 @@ const noticeLines = (
 ];
 
 /**
- * The changeset, the last round's upheld findings as `upheld.md`, whether the PR is a draft with its notice, the
- * `delivered` count, the last review's `tier`, the last `review`, as `review` is when none was given, and the `spec`
- * and `brief` the publish reads, when the changeset holds a patch; at tiny the review holds the held findings, with no
- * criteria. `touched`
- * holds each path the patches touch, those of the PR `revised` included, sorted.
- * A rejection when the changeset holds no patch, so the slice settles `rejected`.
- * - `draft` is true when the last review's `delivered` is 0, findings remain upheld or need the `owner`, or the patches, or those
- *   of the PR `revised`, touch `docs/rulings.md` or `docs/adr/`.
- * - `notice` holds a line per reason, the owner's findings last as a list, empty when `draft` is false.
+ * A rejection when the changeset holds no patch, so the slice settles `rejected`. `draft` is true when the last review
+ * delivered nothing, a finding is upheld or the owner's, or a patch touches a held path.
  */
 export function requirePatch(
 	{
@@ -168,7 +154,6 @@ export function requirePatch(
 	};
 }
 
-/** The patches of the PR held by the target revisions `revises`. */
 const prPatches = (revises: string) =>
 	changeset(commits(revises, { label: "revised" }).out.lane, { label: "pr" })
 		.out.changeset;

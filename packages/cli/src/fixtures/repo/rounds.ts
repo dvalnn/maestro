@@ -1,5 +1,3 @@
-// A loop of verdict agents: the loop goes on while the latest one rejects, up to three steps.
-
 import { fresh, MarkdownOut, seat } from "@maestro/host-repo-sdk";
 import { composition, loop, not } from "@maestro/sdk";
 

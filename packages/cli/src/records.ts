@@ -103,11 +103,10 @@ import {
 } from "./session";
 
 const LIST_LIMIT = 20;
-/** How long `kill` waits for a concert to settle after it signals its process. */
 const KILL_GRACE_S = 10;
 const KILL_GRACE_MS = KILL_GRACE_S * MS_PER_UNIT.s;
 
-/** `ls` reads the record alone, so it takes no `--preset` or `-c` (ADR 0019). */
+// `ls` reads the record alone, so it takes no `--preset` or `-c` (ADR 0019).
 const LS_OPTIONS = {
 	...RECORDED,
 	...FILTER_OPTIONS,
@@ -127,10 +126,6 @@ const LS_OPTIONS = {
 	},
 } as const satisfies Options;
 
-/**
- * What a listing row holds of a concert's record: what places it, including the `facts` its hosts gave, and tells how
- * it fared, and `elapsedMs`, its run time, up to now while it runs. A listing composes no snapshot.
- */
 const rowColumns = (concert: ConcertRecord) => {
 	const {
 		id,
@@ -163,7 +158,6 @@ const rowColumns = (concert: ConcertRecord) => {
 	};
 };
 
-/** A concert's `ls --json` row: its `rowColumns`, `short` id, token total, the count of its notes by heading and its verdict, `reason` and `resultNode`, null where it has none. */
 const listRow = (
 	store: Stored["store"],
 	concert: ConcertRecord,
@@ -183,16 +177,12 @@ const listRow = (
 const tokenCell = (tokens: number, color: boolean) =>
 	tokens > 0 ? compact(tokens) : absent(color);
 
-/** What follows a concert's status in `ls` when its instances have notes. */
 const NOTED_MARK = "•";
 
-/** What `ls --help` says of the mark. */
 const NOTED_HELP = `${NOTED_MARK} after a status: its instances left notes ('maestro ls <concert>' shows them)`;
 
-/** An instance's name and its notes, by heading. */
 type Noted = { name: string; notes: Record<string, string[]> };
 
-/** The notes of `noted` under each heading, in the order first met, as `[instance, entry]` rows. */
 function noteSections(noted: readonly Noted[]): Map<string, string[][]> {
 	const sections = new Map<string, string[][]>();
 	for (const { name, notes } of noted)
@@ -204,10 +194,6 @@ function noteSections(noted: readonly Noted[]): Map<string, string[][]> {
 	return sections;
 }
 
-/**
- * The lines of `noted`'s sections, each a blank line, its heading, then one `<instance>  <entry>` line each. A line
- * wider than `columns` cells is cut with `…`, followed by a dim hint line giving `command`, which reads the full notes.
- */
 function notesLines(
 	noted: readonly Noted[],
 	command: string,
@@ -226,7 +212,6 @@ function notesLines(
 	return [...lines, hintLine(`Full notes: ${command}`, color)];
 }
 
-/** How many entries the notes of each of `concerts`' current instances hold, by concert id, then by heading. */
 function noteCounts(
 	{ store, session }: Stored,
 	concerts: readonly ConcertRecord[],
@@ -249,15 +234,10 @@ function noteCounts(
 	return counts;
 }
 
-/** The report fields the loaded hosts declare, each once. */
 const reportFieldsOf = (hosts: Deps["hosts"]) => [
 	...new Set(hosts.flatMap((h) => Object.keys(h.text?.reportFields ?? {}))),
 ];
 
-/**
- * The report field `--report` names, if given.
- * @throws CliError, a usage error, beside a concert, or for a field no loaded host declares.
- */
 function reportFieldOf(
 	values: Values,
 	id: string | undefined,
@@ -281,10 +261,6 @@ function reportFieldOf(
 	return field;
 }
 
-/**
- * The concert `ls` is to show, if any, the report field to list, and the filter and limit of the list.
- * @throws ArgumentError for more than one concert, and CliError, a usage error, for a bad filter, limit or report field.
- */
 function lsChecked(
 	values: Values,
 	positionals: readonly string[],
@@ -303,10 +279,6 @@ function lsChecked(
 	return { id, instance, report, query };
 }
 
-/**
- * The most concerts `ls` lists, or undefined for every one under `--all`.
- * @throws CliError, a usage error, for a bad `--limit` or one beside `--all`.
- */
 function limitOf(values: Values): number | undefined {
 	const limit = textOf(values, "limit");
 	if (isSet(values, "all") && limit !== undefined)
@@ -318,7 +290,6 @@ function limitOf(values: Values): number | undefined {
 	return limit === undefined ? LIST_LIMIT : parseCount("--limit", limit);
 }
 
-/** What `ls --help` adds: the mark, and the fields of the report `ls <concert> <instance> --json` gives, as the hosts word them. */
 async function reportHelp(args: readonly string[], deps: Deps) {
 	const fields = deps.hosts.flatMap((h) =>
 		Object.entries(h.text?.reportFields ?? {}),
@@ -372,7 +343,6 @@ export const ls: Command = {
 		),
 };
 
-/** `text`, the table of `rows` led by their short ids, each id's unique letters bold and the rest dim. */
 function highlighted(
 	short: ShortIds,
 	rows: readonly { id: string }[],
@@ -389,7 +359,6 @@ function highlighted(
 		.join("\n");
 }
 
-/** The empty list: `[]` under `--json`, else what matched nothing and what to do about it on stderr. */
 function none({ session: { deps }, json }: Stored, filtered: boolean) {
 	if (json) deps.stdout(jsonOf([], deps));
 	else if (filtered) {
@@ -402,11 +371,9 @@ function none({ session: { deps }, json }: Stored, filtered: boolean) {
 	return EXIT.ok;
 }
 
-/** Whether `query` sets a filter beside its limit. */
 const isFiltered = ({ limit: _, ...filter }: ConcertFilter) =>
 	Object.values(filter).some((v) => v !== undefined);
 
-/** The concerts `ls` lists for `query`, newest first, and whether the limit left older ones out. */
 function concertsListed(store: Records, query: ConcertFilter) {
 	// `query.limit` is undefined under `--all`, which fetches every match and cuts none.
 	const { limit } = query;
@@ -477,10 +444,6 @@ function listed(stored: Stored, query: ConcertFilter) {
 	return EXIT.ok;
 }
 
-/**
- * `ls` with the filters of `values` and `limit`, or `--all`, as JSON, led by `lead`'s words: the listing whose values a
- * cut table cut.
- */
 function fullListing(
 	values: Values,
 	limit: number | undefined,
@@ -490,7 +453,6 @@ function fullListing(
 	return `maestro ls${lead}${filterWords(values)} ${bound} --json`;
 }
 
-/** One entry of a report field of a concert's instance, as `ls --report` lists it. */
 type ReportItem = {
 	concert: string;
 	node: string;
@@ -498,7 +460,6 @@ type ReportItem = {
 	entry: unknown;
 };
 
-/** The entries of each current instance's report `field` in `concerts`, in concert, graph and report order. */
 function reportItems(
 	{ store, session }: Stored,
 	concerts: readonly ConcertRecord[],
@@ -523,7 +484,6 @@ function reportItems(
 	});
 }
 
-/** `ls --report <field>`: each entry of `field` in the reports of the concerts `ls` lists for `query`. */
 function reportListed(stored: Stored, query: ConcertFilter, field: string) {
 	const { session, store, json } = stored;
 	const { deps } = session;
@@ -537,7 +497,6 @@ function reportListed(stored: Stored, query: ConcertFilter, field: string) {
 	return EXIT.ok;
 }
 
-/** What to do when the listed concerts hold no entry: drop a filter, when one is set, or read the `older` concerts the limit left out. */
 function widerRead(filtered: boolean, older: boolean): string {
 	const ways = [
 		...(filtered ? ["drop a filter"] : []),
@@ -549,7 +508,6 @@ function widerRead(filtered: boolean, older: boolean): string {
 		: `${first[0]?.toUpperCase()}${first.slice(1)}${rest.map((w) => `, or ${w}`).join("")}`;
 }
 
-/** The `ls --report` table: a row per item, its entry on one line, as compact JSON when it is no string. */
 function reportTable(
 	{ session, store, values }: Stored,
 	items: readonly ReportItem[],
@@ -575,7 +533,6 @@ function reportTable(
 	return color ? highlighted(short, rows, text) : text;
 }
 
-/** The ` --<filter> <value>` words of the filters `values` sets. */
 const filterWords = (values: Values) =>
 	Object.keys(FILTER_OPTIONS)
 		.flatMap((name) => {
@@ -584,7 +541,6 @@ const filterWords = (values: Values) =>
 		})
 		.join("");
 
-/** The hint after a list the limit cut: `ls` with the filters given and twice the limit. */
 function olderHint(values: Values, limit: number, color: boolean) {
 	return hintLine(
 		`Older concerts: maestro ls${filterWords(values)} --limit ${limit * 2}`,
@@ -592,13 +548,10 @@ function olderHint(values: Values, limit: number, color: boolean) {
 	);
 }
 
-/** One of a concert's instances, named as `ls <concert>` lists it. */
 type Step = ReturnType<typeof instancesInOrder>[number];
 
-/** The text hooks of the host of each node of a concert, by node id. */
 type TextLookup = ReturnType<typeof hostTextOf>;
 
-/** The keys of a step's row and of its detail document, and `toJSON`, which a host's fields never replace. */
 const RESERVED_KEYS: ReadonlySet<string> = new Set([
 	"name",
 	"node",
@@ -621,7 +574,6 @@ const RESERVED_KEYS: ReadonlySet<string> = new Set([
 	"toJSON",
 ]);
 
-/** `fields` without the reserved keys and the keys of `held`. */
 function unreserved<T>(
 	fields: Readonly<Record<string, T>> | undefined,
 	held: object = {},
@@ -633,10 +585,6 @@ function unreserved<T>(
 	);
 }
 
-/**
- * A step's row in `ls <concert> --json`, which leads its `ls <concert> <instance> --json` document: `elapsedMs` is its
- * run time, up to now while it runs, and who ran it and its notes are left out when its host gives none.
- */
 function stepRow(i: Step, ir: Ir, hostText: TextLookup) {
 	const notes = i.stale ? {} : notesOf(i.enrichment, i.node, hostText);
 	const elapsedMs =
@@ -661,11 +609,7 @@ function stepRow(i: Step, ir: Ir, hostText: TextLookup) {
 	};
 }
 
-/**
- * Instance `i` of concert `row` in full, each piece once: its row, metrics, report, typed values, inputs and artifacts,
- * each artifact as its path in the concert's artifact area, then what its host adds, each left out when it has none. A
- * stale instance leaves out its report, outputs and host details, which are an earlier attempt's.
- */
+// A stale instance leaves out its report, outputs and host details, which are an earlier attempt's.
 function stepDetail(row: ConcertRecord, i: Step, hostText: TextLookup) {
 	const ports = row.ir.nodes.find((n) => n.id === i.node)?.in ?? {};
 	const artifacts = portedArtifacts(row.ir, i).map(({ port, ref }) => ({
@@ -689,10 +633,8 @@ function stepDetail(row: ConcertRecord, i: Step, hostText: TextLookup) {
 	};
 }
 
-/**
- * The nodes of `ir` no step names, once each in the watch view's layout order. `after` is the name of the instance row
- * or the id of the pending node the layout puts just before it, `null` when none comes first.
- */
+// `after` is the name of the instance row or the id of the pending node the layout puts just before it, `null` when
+// none comes first.
 function pendingOf(ir: Ir, steps: readonly Step[]) {
 	const ran = new Set(steps.map((i) => i.node));
 	const pending: { id: string; kind: string; after: string | null }[] = [];
@@ -710,7 +652,6 @@ function pendingOf(ir: Ir, steps: readonly Step[]) {
 	return pending;
 }
 
-/** Concert `row`'s `ls <concert> --json` document: its `ls --json` row, its metrics and a row per step and the `pending` nodes with none. */
 function concertListing(
 	stored: Stored,
 	row: ConcertRecord,
@@ -801,10 +742,6 @@ const WAIT_OPTIONS = {
 	},
 } as const satisfies Options;
 
-/**
- * The concert to wait for, and the limit to wait for it, if any.
- * @throws CliError, a usage error, for other than one concert, or a bad `--timeout`.
- */
 function waitChecked(values: Values, positionals: readonly string[]) {
 	const timeout = textOf(values, "timeout");
 	return {
@@ -814,7 +751,6 @@ function waitChecked(values: Values, positionals: readonly string[]) {
 	};
 }
 
-/** Says on stderr which `held` approvals concert `row` holds at, and how to rule on them. */
 function printHold(
 	deps: Deps,
 	store: Records,
@@ -887,10 +823,8 @@ export const wait: Command = {
 		),
 };
 
-/**
- * Settles concert `id` failed, as a reader does for a concert whose process exited, taking only maestro's processes as
- * live.
- */
+// The read is what settles a concert failed once its process is gone. `isMaestro` keeps a reused pid from counting
+// as alive.
 function reap(session: Located, id: string) {
 	const reader = openRecord(session.files.record, { alive: isMaestro });
 	try {
@@ -900,7 +834,7 @@ function reap(session: Located, id: string) {
 	}
 }
 
-/** Signals the process performing a concert, which cancels it on SIGTERM. */
+// The process performing a concert cancels it on SIGTERM.
 function signal(pid: number) {
 	try {
 		process.kill(pid, "SIGTERM");
@@ -961,7 +895,6 @@ const TOUR_HELP = "Give set a slug and a concert, or clear a concert";
 const TOUR_FIX =
 	"Write maestro tour set <slug> <concert>..., or maestro tour clear <concert>...";
 
-/** The tour to set, or `undefined` to clear, and the concerts to set it on. */
 function tourAndConcerts(_values: Values, positionals: readonly string[]) {
 	const [action, ...rest] = positionals;
 	if (action !== "set" && action !== "clear")
@@ -1031,13 +964,8 @@ const APPROVAL_OPTIONS = {
 const APPROVAL_FIX =
 	"Write maestro approval <concert> ok, or maestro approval <concert> reject <reason>";
 
-/** A ruling `approval` is asked to give: `ruling` on the open request of concert `prefix`, at `instance` when named. */
 type Ruled = { prefix: string; ruling: Ruling; instance: string | undefined };
 
-/**
- * The ruling `approval` is asked to give, or `undefined` to list the open approvals.
- * @throws ArgumentError for `--instance` without a concert, or a ruling not written as the usage says.
- */
 function approvalChecked(
 	values: Values,
 	positionals: readonly string[],
@@ -1054,10 +982,6 @@ function approvalChecked(
 	return undefined;
 }
 
-/**
- * The ruling `word` and the words after it give: `ok` alone, or `reject` and one non-empty reason.
- * @throws ArgumentError for anything else.
- */
 function rulingOf(word: string | undefined, rest: readonly string[]): Ruling {
 	if (word === "ok" && rest.length === 0) return { outcome: "ok" };
 	if (word === "ok")
@@ -1076,7 +1000,6 @@ function rulingOf(word: string | undefined, rest: readonly string[]): Ruling {
 	return { outcome: "rejected", reason };
 }
 
-/** How the open approvals are drawn: the short ids, color, terminal width, the time now and an artifact's path. */
 type Drawing = {
 	short: ShortIds;
 	color: boolean;
@@ -1085,11 +1008,9 @@ type Drawing = {
 	pathOf: (concert: string) => (ref: ArtifactRef) => string;
 };
 
-/** What a request's prompt is indented by, and its inputs by. */
 const PROMPT_INDENT = "  ";
 const INPUT_INDENT = "    ";
 
-/** `request`'s inputs on the ports of its node in `row`, each artifact as `pathOf` its ref. */
 const inputsOf = (
 	row: ConcertRecord,
 	request: ApprovalRequest,
@@ -1101,10 +1022,7 @@ const inputsOf = (
 		pathOf,
 	);
 
-/**
- * The `[name, value]` input rows of `request` of concert `row`, a value cut to fit `columns` cells when above 0, and
- * whether one was. A value that holds an artifact is never cut: its path is what the operator copies.
- */
+// A value that holds an artifact is never cut: its path is what the operator copies.
 function inputRows(
 	row: ConcertRecord,
 	request: ApprovalRequest,
@@ -1126,10 +1044,6 @@ function inputRows(
 	return { rows, cut };
 }
 
-/**
- * The block of `request` of concert `row`: its concert, instance and age, its prompt, then a line per input, and whether
- * an input's value was cut to the terminal.
- */
 function requestBlock(
 	row: ConcertRecord,
 	request: ApprovalRequest,
@@ -1152,7 +1066,6 @@ function requestBlock(
 	return { text: lines.join("\n"), cut };
 }
 
-/** `requests` as `maestro approval --json` lists them. */
 const approvalDocs = (store: Records, requests: readonly ApprovalRequest[]) =>
 	requests.map((r) => {
 		const row = concertOf(store, r.concert);
@@ -1163,7 +1076,6 @@ const approvalDocs = (store: Records, requests: readonly ApprovalRequest[]) =>
 		};
 	});
 
-/** The open approvals of every concert, oldest first, as blocks or as one JSON list. */
 function openListed({ session, store, values, json }: Stored) {
 	const { deps } = session;
 	const requests = store.openApprovals();
@@ -1195,12 +1107,6 @@ function openListed({ session, store, values, json }: Stored) {
 	return EXIT.ok;
 }
 
-/**
- * The open approval request of concert `row` to rule on, with its instance's name: the one at `instance` when named,
- * else its only one.
- * @throws CliError: a usage error for an `instance` the concert has no instance of, or for several requests and none
- * named, and a failure for none.
- */
 function heldAt(store: Records, row: ConcertRecord, instance?: string) {
 	const short = shortIds(store.ids()).label(row.id, false);
 	const graph = indexGraph(row.ir);
@@ -1230,10 +1136,8 @@ function heldAt(store: Records, row: ConcertRecord, instance?: string) {
 	return { request, short };
 }
 
-/**
- * Gives `ruling` on the open request of concert `prefix` (ADR 0021). A settled concert, or a request core refuses, is
- * refused in core's words; a concert that holds at no open request, in this command's.
- */
+// A settled concert, or a request core refuses, is refused in core's words; a concert that holds at no open request,
+// in this command's (ADR 0021).
 async function ruled(
 	{ session: { deps }, store, values, json }: Stored,
 	{ prefix, ruling, instance }: Ruled,

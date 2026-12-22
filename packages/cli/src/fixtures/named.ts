@@ -1,4 +1,3 @@
-// A bare composition file with a required param, given in its example set.
 import { code, composition, Text } from "@maestro/sdk";
 import { shout } from "./loud";
 

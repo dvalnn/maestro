@@ -10,7 +10,7 @@ import {
 } from "./route";
 import { INTAKE, STATES, type State } from "./transitions";
 
-/** The states whose issues have a PR, or are building one. */
+// The states whose issues have a PR, or are building one.
 const WORK: readonly State[] = ["in-progress", "in-review"];
 
 export const stateOf = (issue: Issue): State | undefined =>
@@ -21,7 +21,6 @@ export const isIntake = (issue: Issue) => {
 	return state !== undefined && INTAKE.includes(state);
 };
 
-/** Orders issue numbers `pinned` first, in pinned order, then the rest oldest first. */
 const pinnedFirst = (pinned: readonly number[]) => {
 	const rank = (n: number) => {
 		const at = pinned.indexOf(n);
@@ -30,10 +29,6 @@ const pinnedFirst = (pinned: readonly number[]) => {
 	return (a: number, b: number) => rank(a) - rank(b) || a - b;
 };
 
-/**
- * The intake issue to triage next: a pinned one first, in pinned order, else the oldest, skipping those `isFree` says
- * hold an open dependency, asked in that order until one is free.
- */
 export async function pick(
 	issues: readonly Issue[],
 	pinned: readonly number[],
@@ -46,14 +41,10 @@ export async function pick(
 	return undefined;
 }
 
-/** The risk of `issue`: its `risk/` label's, else the one triage gave it. */
 export const riskOf = (issue: Issue, triaged: Risk) =>
 	RISKS.find((r) => issue.labels.includes(`risk/${r}`)) ?? triaged;
 
-/**
- * The `ready-for-agent` issues a build may take, pinned ones first in pinned order, then oldest first: each with a
- * spec, no split's epic among them. Their forge dependencies are left to the caller.
- */
+/** Leaves the forge dependencies to the caller. */
 export const buildable = <T extends { issue: Issue; data: Data }>(
 	entries: readonly T[],
 	pinned: readonly number[] = [],
@@ -69,19 +60,11 @@ export const buildable = <T extends { issue: Issue; data: Data }>(
 		)
 		.sort((a, b) => pinnedFirst(pinned)(a.issue.number, b.issue.number));
 
-/**
- * `comment` as a triage reads it: a question comment `login` posted headed as the tour manager's, any other by its
- * author.
- */
 const fed = (comment: Comment, login: string) =>
 	isAsked(comment, login)
 		? ["## Question by the tour manager", comment.body.replace(QUESTION, "")]
 		: [`## Reply by ${comment.author}`, comment.body];
 
-/**
- * What `--issue` takes: the number, title and ask, the `last` result a re-triage starts from, then each of `replies`
- * under its heading, `login` being the tick's.
- */
 export const issueText = (
 	issue: Issue,
 	replies: readonly Comment[],
@@ -127,18 +110,13 @@ function openEntry(issue: Issue, pulls: readonly Pull[]): string[] {
 	];
 }
 
-/** An issue reference `#N`, not an HTML entity such as `&#39;`. */
+// An issue reference `#N`, not an HTML entity such as `&#39;`.
 const CITE = /(?<![&\w])#(\d+)\b/g;
 
-/** The issue numbers `text` cites, each once, in the order first cited. */
 export const citedIn = (text: string) => [
 	...new Set(Array.from(text.matchAll(CITE), (m) => Number(m[1]))),
 ];
 
-/**
- * The backlog snapshot `--backlog` takes: the milestone's open issues but `issue`, when given, with their state and,
- * while built or reviewed, their PR's diffstat, then the newest closed issues, then the `cited` issues with their ask.
- */
 export function snapshot(
 	milestone: string,
 	issue: number | undefined,

@@ -13,11 +13,10 @@ import { schemas, type Types } from "./types";
 export type HostNodeOptions<O extends Types> = Common & {
 	in?: Record<string, unknown>;
 	out?: O;
-	/** Kind-specific configuration, a plain value. */
+	/** Plain values only: a Ref in it throws `REF.value`. */
 	config?: Record<string, unknown>;
 };
 
-/** A node of a host kind, `<host>.<kind>`, with ports and a plain config. */
 export function hostNode<O extends Types = NoOutputs>(
 	kind: `${string}.${string}`,
 	opts: HostNodeOptions<O> = {},

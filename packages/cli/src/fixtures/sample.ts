@@ -1,5 +1,3 @@
-// A composition whose required file param its example set gives as a sample file beside this source.
-
 import { readFileSync } from "node:fs";
 import {
 	type ArtifactRef,

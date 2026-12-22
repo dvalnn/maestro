@@ -35,8 +35,6 @@ const REPAIR: Kept = {
 	artifacts: [{ path: "out/report.md", contentHash: "sha256:9f2c" }],
 };
 
-// The inspector on the row keyed `key`, plain unless `color` is on, of the panel concert's events `only` keeps: settled, or `at`
-// seconds in, its second repair round by default.
 function inspected(
 	key: string,
 	{
@@ -252,7 +250,6 @@ describe("navigated", () => {
 		expect(inspected(key, given).head).toEqual(head);
 	});
 
-	// Transcript: the states row of a group whose instances weigh a fraction each, as `maestro watch` shows it.
 	test("shows a group's token total weighed once from its summed metrics, a stale instance left out", async () => {
 		const cacheRead = { ...REPAIR, metrics: { tokens_cache_read: 4 } };
 		const { screen, count } = inspected("test-loop@", {

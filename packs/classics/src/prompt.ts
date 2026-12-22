@@ -25,7 +25,6 @@ export function fill(
 	return filled;
 }
 
-/** The prompt parts joined, one blank line between: every part but the last loses its trailing whitespace. */
 export const task = (...parts: string[]) =>
 	parts
 		.map((part, i) => (i < parts.length - 1 ? part.trimEnd() : part))

@@ -1,4 +1,3 @@
-// A bare composition: drafts a paragraph per topic in parallel, then polishes the joined text in a bounded loop.
 import { existsSync } from "node:fs";
 import {
 	Bool,

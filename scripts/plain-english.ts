@@ -7,10 +7,8 @@ const MAX_WORDS = 25;
 const MAX_SENTENCES = 6;
 const BASELINE = "scripts/plain-english-baseline.json";
 
-/** A long sentence or paragraph, by the line where it starts. */
 export type Finding = {
 	line: number;
-	/** The sentence or paragraph with its whitespace collapsed. */
 	text: string;
 } & (
 	| { kind: "sentence"; words: number }
@@ -24,7 +22,6 @@ const FOOTNOTE = /^\s*\[\^[^\]]+\]:\s*/;
 const FENCE = /^\s*(```|~~~)/;
 const QUOTE = /^\s{0,3}>\s?/;
 
-/** Drops inline code and link targets, keeping link text. */
 function cleanInline(text: string) {
 	return text
 		.replace(/`+[^`]*`+/g, " ")
@@ -37,7 +34,7 @@ function cleanInline(text: string) {
 type Kind = "blank" | "skip" | "row" | "quote" | "item" | "text" | "code";
 type Tagged = Part & { kind: Kind };
 
-/** What a line is, outside code fences and HTML blocks; `skip` lines are headings and rules, `row` lines are table rows. */
+// `skip` lines are headings and rules, `row` lines are table rows.
 function classify(raw: string): Kind {
 	if (raw.trim() === "") return "blank";
 	if (/^\s{0,3}<(?!https?:|mailto:)/.test(raw)) return "skip";
@@ -49,7 +46,6 @@ function classify(raw: string): Kind {
 
 type State = { fence?: string; html: boolean };
 
-/** The kind of a line, moving the fence and HTML-block state; `code` lines are dropped. */
 function tagLine(text: string, state: State): Kind {
 	const mark = FENCE.exec(text)?.[1];
 	if (state.fence) {
@@ -67,7 +63,6 @@ function tagLine(text: string, state: State): Kind {
 	return kind;
 }
 
-/** The lines after front matter, each tagged with its kind. */
 function tagged(source: string): Tagged[] {
 	const lines = source.split(/\r?\n/);
 	const end =
@@ -80,18 +75,15 @@ function tagged(source: string): Tagged[] {
 		.filter((t, i) => i > end && t.kind !== "code");
 }
 
-/** A line's prose, without its quote, list or footnote marker, inline code or link targets. */
 const proseOf = (text: string) =>
 	cleanInline(
 		text.replace(QUOTE, "").replace(LIST_ITEM, "").replace(FOOTNOTE, ""),
 	);
 
-/** Whether a line of `kind` after one of `previous` begins a new paragraph. */
 const startsParagraph = (kind: Kind, previous: Kind) =>
 	["blank", "skip", "row", "item"].includes(kind) ||
 	(kind === "quote" && previous !== "quote");
 
-/** The prose paragraphs of a Markdown text, each as its cleaned lines with their line numbers. */
 function paragraphs(source: string): Part[][] {
 	const out: Part[][] = [];
 	let current: Part[] = [];
@@ -108,7 +100,6 @@ function paragraphs(source: string): Part[][] {
 	return out;
 }
 
-/** Splits a paragraph into sentences, each with the line it starts on. */
 function sentences(
 	paragraph: Part[],
 ): { line: number; words: number; text: string }[] {
@@ -145,18 +136,17 @@ function sentences(
 	return found;
 }
 
-/** The whitespace-separated tokens of `text` that hold a letter or a digit; a lone `,` or `—` is no word. */
+// A lone `,` or `—` is no word.
 const wordsOf = (text: string) =>
 	text.split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token));
 
-/** The non-empty cells of a table row, after inline code is dropped; an escaped `\|` stays in its cell. */
+// An escaped `\|` stays in its cell.
 const cellsOf = (row: string) =>
 	cleanInline(row)
 		.split(/(?<!\\)\|/)
 		.map((cell) => wordsOf(cell))
 		.filter((cell) => cell.length && !/^:?-+:?$/.test(cell.join("")));
 
-/** Each table cell over the word limit, as a sentence at its row's line. */
 function cellFindings(source: string): Finding[] {
 	return tagged(source)
 		.filter((t) => t.kind === "row")
@@ -170,7 +160,6 @@ function cellFindings(source: string): Finding[] {
 		}));
 }
 
-/** The long sentences, long paragraphs and long table cells of one Markdown text. */
 export function findings(source: string): Finding[] {
 	const found: Finding[] = cellFindings(source);
 	for (const paragraph of paragraphs(source)) {
@@ -194,7 +183,6 @@ export function findings(source: string): Finding[] {
 	return found.sort((a, b) => a.line - b.line);
 }
 
-/** The findings of each tracked Markdown file under `root` that has any, by repo-relative path. */
 export async function scan(root: string): Promise<Record<string, Finding[]>> {
 	const out: Record<string, Finding[]> = {};
 	for (const file of trackedFiles(root, "*.md").sort()) {
@@ -206,14 +194,12 @@ export async function scan(root: string): Promise<Record<string, Finding[]>> {
 
 export type Baseline = Record<string, number>;
 
-/** The baseline at `path`, empty when there is none. */
 export async function readBaseline(path: string): Promise<Baseline> {
 	const file = Bun.file(path);
 	if (!(await file.exists())) return {};
 	return parseBaseline(await file.json(), path);
 }
 
-/** The baseline in `value`, read from `path`; throws an error naming the file and key when it is not an object of non-negative integer counts. */
 function parseBaseline(value: unknown, path: string): Baseline {
 	if (typeof value !== "object" || value === null || Array.isArray(value))
 		throw new Error(`${path}: the baseline must be a JSON object of counts`);
@@ -228,14 +214,13 @@ function parseBaseline(value: unknown, path: string): Baseline {
 	return Object.fromEntries(entries);
 }
 
-/** The baseline as JSON, one line per file, sorted by path, as Biome formats it. */
+/** One line per file, sorted by path, as Biome formats it. */
 export function formatBaseline(baseline: Baseline): string {
 	const keys = Object.keys(baseline).sort();
 	if (!keys.length) return "{}\n";
 	return `{\n${keys.map((k) => `\t${JSON.stringify(k)}: ${baseline[k]}`).join(",\n")}\n}\n`;
 }
 
-/** The counts of every file with findings, for the first baseline. */
 export async function counts(root: string): Promise<Baseline> {
 	const found = await scan(root);
 	return Object.fromEntries(
@@ -243,7 +228,6 @@ export async function counts(root: string): Promise<Baseline> {
 	);
 }
 
-/** The files above their baseline, with their findings, and the files below it, with their counts. */
 export async function check(root: string, baseline: Baseline) {
 	const found = await scan(root);
 	const over: Record<string, Finding[]> = {};
@@ -257,7 +241,7 @@ export async function check(root: string, baseline: Baseline) {
 	return { over, under };
 }
 
-/** The baseline with each count lowered to the current count; zero or missing files dropped; no count raised. */
+/** No count is raised. */
 export async function lowered(root: string, baseline: Baseline) {
 	const found = await scan(root);
 	const next: Baseline = {};
@@ -268,13 +252,11 @@ export async function lowered(root: string, baseline: Baseline) {
 	return next;
 }
 
-/** The findings of `file` at HEAD in `root`, or none when git cannot show it. */
 function headFindings(root: string, file: string): Finding[] {
 	const result = Bun.spawnSync(["git", "show", `HEAD:${file}`], { cwd: root });
 	return result.exitCode === 0 ? findings(result.stdout.toString()) : [];
 }
 
-/** The findings HEAD lacks, with the count HEAD already has; every finding when HEAD lacks none. */
 export function newSince(root: string, file: string, list: Finding[]) {
 	const left = new Map<string, number>();
 	const keyOf = (f: Finding) => `${f.kind}:${f.text}`;
@@ -294,7 +276,6 @@ const describe = (f: Finding) =>
 		? `a sentence of ${f.words} words, over ${MAX_WORDS}`
 		: `a paragraph of ${f.sentences} sentences, over ${MAX_SENTENCES}`;
 
-/** The report lines of one file above its baseline. */
 function report(root: string, file: string, list: Finding[]) {
 	const { shown, known } = newSince(root, file, list);
 	const lines = shown.map((x) => `  ${file}:${x.line}: ${describe(x)}`);

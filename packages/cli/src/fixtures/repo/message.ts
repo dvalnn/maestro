@@ -1,5 +1,3 @@
-// A bare composition: edit.ts, its changeset carrying a commit message.
-
 import { changeset, check, fresh } from "@maestro/host-repo-sdk";
 import { composition } from "@maestro/sdk";
 

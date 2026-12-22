@@ -32,7 +32,6 @@ export const Session: Type<string> = {
 
 type LaneMode = "fresh" | "fork" | "extend" | "read";
 
-/** Where a node's lane comes from, as `fresh`, `fork`, `extend` and `read` make it. */
 export type LaneInput<M extends LaneMode = LaneMode> = {
 	readonly mode: M;
 	readonly base?: string;
@@ -44,7 +43,6 @@ export type LaneOut<M extends LaneMode> = "read" extends M
 	? Record<never, never>
 	: { lane: Type<string> };
 
-/** A lane version: a node's `lane` output, or a lane ref, typed as one. */
 const versionOf = (v: Ref<string> | string) =>
 	typeof v === "string" ? literal(v, Lane) : v;
 
@@ -60,8 +58,7 @@ export const fork = (v: Ref<string> | string): LaneInput<"fork"> => ({
 
 /**
  * The lane continued from version `v`, which at most one node extends. A lane ref is never extended.
- * @throws `TYPE.options` when given options, for a caller the types do not reach: an agent continues a session by its
- * seat call's `session`.
+ * @throws `TYPE.options` when given options, for a caller the types do not reach.
  */
 export function extend(
 	v: Ref<string>,
@@ -82,7 +79,6 @@ export const read = (v: Ref<string> | string): LaneInput<"read"> => ({
 	version: versionOf(v),
 });
 
-/** A node's lane config, its lane input port and its lane output port. */
 function lanePorts({ mode, base, version }: LaneInput): {
 	config: Record<string, string>;
 	in: Record<string, Ref<string>>;
@@ -95,13 +91,11 @@ function lanePorts({ mode, base, version }: LaneInput): {
 	};
 }
 
-/** A file an agent writes in its outbox, and the artifact type of the output it arrives on. */
 export type Output<T extends ArtifactRef = ArtifactRef> = {
 	readonly type: Type<T>;
 	readonly config: Readonly<Record<string, unknown>>;
 };
 
-/** A JSON file `file` whose content `type` describes. */
 export const JsonOut = <T>(
 	file: string,
 	type: Type<T>,
@@ -110,7 +104,6 @@ export const JsonOut = <T>(
 	config: { file, format: "json", schema: type.schema },
 });
 
-/** A Markdown file `file`. */
 export const MarkdownOut = (file: string): Output => ({
 	type: Markdown(),
 	config: { file, format: "markdown" },
@@ -161,13 +154,8 @@ export const REPORT = {
 	},
 } as const;
 
-/** The typed fields of an agent's reply, by name, each a type of JSON values. */
 export type Replies = Readonly<Record<string, Type<unknown>>>;
 
-/**
- * The outputs of an agent: its report, its staged prompt, its session, its lane unless it reads one, those `O` declares
- * and the typed reply fields `R` declares.
- */
 export type AgentOut<
 	O extends Outputs,
 	M extends LaneMode = LaneMode,
@@ -184,7 +172,7 @@ const mapValues = <V, W>(
 ): Record<string, W> =>
 	Object.fromEntries(Object.entries(record).map(([k, v]) => [k, fn(v, k)]));
 
-/** `record` without its undefined entries, since a config holds only JSON. */
+// A config holds only JSON, so undefined entries go.
 const defined = <T extends object>(record: T) =>
 	Object.fromEntries(
 		Object.entries(record).filter(([, v]) => v !== undefined),
@@ -196,10 +184,7 @@ const nonEmpty = <V>(record: Readonly<Record<string, V>>) =>
 const PLAIN_HINT =
 	"Read a file param in a code node with `ctx.path`; wrap any other value in `literal(value, type)`";
 
-/**
- * Refuses a plain value where a seat input needs a Ref, since compose bundles without a type check.
- * @throws `TYPE.relay` or `TYPE.attachments` naming the input.
- */
+// Compose bundles without a type check, so a plain value where a seat input needs a Ref is refused here.
 function checkRef(
 	value: unknown,
 	field: "relay" | "attachments",
@@ -213,7 +198,6 @@ function checkRef(
 	});
 }
 
-/** An attachment's config: its `hint` and its artifact type. */
 function attachmentConfig({ artifact, hint }: Attachment, name: string) {
 	checkRef(artifact, "attachments", name);
 	const schema: JsonSchema = artifact.type.schema;
@@ -221,10 +205,6 @@ function attachmentConfig({ artifact, hint }: Attachment, name: string) {
 	return defined({ hint, type });
 }
 
-/**
- * What a seat holds: the profile its agents run, whether an encore continues them, and the outputs, verdict and checks
- * the graph expects of them.
- */
 export type SeatOptions<
 	S extends Outputs,
 	P extends Replies = Record<never, never>,
@@ -244,10 +224,6 @@ export type SeatOptions<
 	writes?: string[];
 };
 
-/**
- * What a call of a seat adds: the task and the lane, the session it continues, attachments, relays, outputs and typed
- * reply fields, checks and write patterns.
- */
 export type SeatCall<
 	C extends Outputs,
 	M extends LaneMode,
@@ -272,16 +248,14 @@ export type SeatCall<
 	writes?: string[];
 };
 
-/** The names of `a` then those of `b` not in `a`, or nothing when there are none. */
 function union(a: string[] = [], b: string[] = []): string[] | undefined {
 	const all = [...new Set([...a, ...b])];
 	return all.length ? all : undefined;
 }
 
 /**
- * Seat `name` (ADR 0013), as a function that emits a `repo.agent` node (see the host-repo README) per call: a coding
- * agent running the seat's profile on `task` in its lane. A call's outputs and reply fields add to the seat's, the call's winning on a
- * name, and its checks and write patterns add to the seat's.
+ * Seat `name` (ADR 0013), as a function emitting a `repo.agent` node per call. A call's outputs, reply fields, checks and
+ * write patterns add to the seat's, the call's winning on a name.
  */
 export function seat<
 	S extends Outputs = Record<never, never>,
@@ -378,12 +352,8 @@ export type CheckOut<M extends LaneMode = LaneMode> = {
 } & LaneOut<M>;
 
 /**
- * A `repo.check` node in `lane`. `which` picks what it runs:
- * - absent, every check of `target.checks`;
- * - a name, that check of `target.checks`;
- * - an inline check.
- *
- * With `stopOnFail`, the first check that fails or rejects stops the node, so a later check does not run.
+ * A `repo.check` node in `lane`. `which` is absent for every check of `target.checks`, a name for that one, or an inline
+ * check. With `stopOnFail`, the first check that fails or rejects stops the node.
  */
 export function check<M extends LaneMode>(
 	lane: LaneInput<M>,
@@ -430,9 +400,8 @@ export function changeset(
 }
 
 /**
- * A `repo.commits` node: the target commits git revisions `revs` name (`A..B`, `C^!`, or a bare `B` from `target.base`),
- * resolved once, as a lane version whose base is their one merge base. It opens no lane, and its version is never
- * extended.
+ * A `repo.commits` node: the target commits `revs` names, resolved once, as a lane version whose base is their one merge
+ * base. It opens no lane, and its version is never extended.
  */
 export function commits(
 	revs: string,
@@ -469,12 +438,10 @@ export function apply(
 }
 
 /**
- * What the repo host gives a code node as `env.repo` when it has a target. The worker freezes `ctx.env`, this with it,
- * before it calls the code: copy a list to sort it. Tell `sparse`'s forms apart with `sparseDirs`, since `Array.isArray`
- * narrows the frozen list to a mutable array.
+ * What the host gives a code node as `env.repo` when it has a target. The worker freezes `ctx.env`: copy a list to sort
+ * it, and tell `sparse`'s forms apart with `sparseDirs`.
  */
 export type RepoEnv = Readonly<{
-	/** The target repository's path. */
 	target: string;
 	base: string | null;
 	/** Directories to check out, or sparse-checkout patterns; `null` when unset. */
@@ -497,7 +464,6 @@ const isSparse = (v: unknown): v is NonNullable<RepoEnv["sparse"]> =>
 const isTextOrNull = (v: unknown): v is string | null =>
 	v === null || typeof v === "string";
 
-/** The names of the fields of `repo` whose values are not of their documented type. */
 function malformed(repo: Readonly<Record<string, unknown>>): string[] {
 	const ok = {
 		target: typeof repo.target === "string",
@@ -511,10 +477,7 @@ function malformed(repo: Readonly<Record<string, unknown>>): string[] {
 		.map(([name]) => name);
 }
 
-/**
- * The repo host's environment for a code node.
- * @throws Error when the host gave no target, or a field is not of its documented type.
- */
+/** @throws Error when the host gave no target, or a field is not of its documented type. */
 export function repoEnv(ctx: CodeContext): RepoEnv {
 	const repo = ctx.env.repo;
 	if (typeof repo?.target !== "string")
@@ -527,7 +490,6 @@ export function repoEnv(ctx: CodeContext): RepoEnv {
 	return repo as RepoEnv;
 }
 
-/** Whether `sparse` is a list of directories, rather than sparse-checkout patterns or `null`. */
 export function sparseDirs(
 	sparse: RepoEnv["sparse"],
 ): sparse is readonly string[] {

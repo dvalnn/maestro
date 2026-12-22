@@ -38,9 +38,8 @@ type CompositionEntry = {
 	name: string;
 	doc?: string;
 	params: ParamEntry[];
-	/** The dotted config keys its host nodes read by name when built from its example set; absent when it does not build. */
+	/** The dotted config keys its host nodes read when built from its example set; absent when that build fails. */
 	config?: string[];
-	/** A `maestro perform` line with each required flag. */
 	perform: string;
 };
 
@@ -57,14 +56,12 @@ type Loaded = { bundle: Bundle; entry: PackEntry };
 
 const FIX = "Name an installed pack, or <pack>.<composition>";
 
-/** The config entries `ir`'s host nodes read by name, as the loaded hosts name them: dotted, each once, sorted. */
 function needsOf(ir: Ir, hosts: readonly Host[]): string[] {
 	const graph = indexGraph(ir);
 	const keys = hosts.flatMap((host) => host.needs?.(graph) ?? []);
 	return [...new Set(keys.map((key) => key.join(".")))].toSorted();
 }
 
-/** The config entries `composition` reads when built from its example set and defaults, without the config. */
 function builtNeeds(
 	bundle: Bundle,
 	composition: Described,
@@ -126,16 +123,11 @@ async function loaded(pack: PackDir, deps: Deps): Promise<Loaded> {
 	};
 }
 
-/** Why the pack in `dir` did not load, and the fix, naming `dir`. */
 function failure(dir: string, error: unknown): string {
 	const message = messageOf(error);
 	return message.includes(dir) ? message : `${dir}: ${message}`;
 }
 
-/**
- * Loads each pack of `dirs`, printing on stderr why each one that does not load failed, and two that share an id.
- * @returns the packs that loaded, the directory names of those that did not, and whether all loaded with distinct ids.
- */
 async function loadAll(
 	dirs: readonly PackDir[],
 	deps: Deps,
@@ -162,16 +154,11 @@ async function loadAll(
 
 const firstLine = (text = "") => text.split("\n", 1)[0] ?? "";
 
-/** The cells a description gives up before the row outgrows `columns`. */
 const DESCRIPTION_FLOOR = 12;
 
-/** What a pack listing prints, and whether it cut anything. */
 type Shown = { text: string; cut: boolean };
 
-/**
- * A pack's header: its id and version, which stay whole, then its path, then where it is listed. Past `columns` the
- * place it is listed gives way first, then the path, each down to a lone `…`.
- */
+// Past `columns` the place it is listed gives way first, then the path.
 function headerText(p: PackEntry, { color, home, columns }: Look): Shown {
 	const cells = [
 		`${paint("bold", p.id, color)} ${paint("dim", p.version, color)}`,
@@ -227,10 +214,7 @@ function compositionText(
 
 type Selection = { entries: PackEntry[]; composition?: Described };
 
-/**
- * What `target` selects among `packs`: every pack, one pack, or one composition with its declaration. A pack whose
- * directory is among `failed`, already reported, selects nothing.
- */
+// A pack whose directory is among `failed`, already reported, selects nothing.
 function selected(
 	{ packs, failed }: { packs: readonly Loaded[]; failed: readonly string[] },
 	target: string | undefined,
@@ -253,7 +237,6 @@ function selected(
 	return { entries: only, composition };
 }
 
-/** How a pack listing shows: colored, and with the directory `home` as `~` and descriptions cut to `columns` on a terminal. */
 type Look = {
 	color: boolean;
 	home: string | undefined;

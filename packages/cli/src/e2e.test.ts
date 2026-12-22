@@ -8,7 +8,6 @@ afterEach(cleanup);
 
 const ESSAY = join(import.meta.dir, "fixtures/essay.ts");
 const TOUR = "release";
-/** How long the journey, a dozen CLI runs, may take on a slow or loaded machine. */
 const JOURNEY_MS = 120_000;
 
 test(

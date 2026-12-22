@@ -35,7 +35,6 @@ const RUN_OF_KIND: Readonly<Record<string, Run>> = {
 const SSSF_CHECK_STAGE = "quality";
 const DIFF_GIT = /^diff --git a\/(.+) b\/(.+)$/gm;
 
-/** Throws an error that says what went wrong, then the likely fix on its own line. */
 function fail(what: string, fix: string): never {
 	throw new Error(`${what}\n${fix}`);
 }
@@ -43,7 +42,6 @@ function fail(what: string, fix: string): never {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
-/** The files the patches in `dir` touch, each once, sorted. */
 function filesIn(dir: string): string[] {
 	const files = readdirSync(dir)
 		.filter((f) => f.endsWith(".patch"))
@@ -56,10 +54,6 @@ function filesIn(dir: string): string[] {
 	return [...new Set(files)].sort();
 }
 
-/**
- * Whether the target in setup dir `dir` has no uncommitted change and the refs `setup.ts` recorded.
- * @throws Error when `dir` is not a setup dir.
- */
 function isClean(dir: string): boolean {
 	const target = join(dir, "target");
 	const refs = join(dir, "refs.txt");
@@ -74,10 +68,7 @@ function isClean(dir: string): boolean {
 	);
 }
 
-/**
- * The trace of concert `concert` in the record at `record`, whose data root is the record's directory.
- * @throws Error when there is no such record or concert, or the concert is still running.
- */
+/** The trace of concert `concert` in the record at `record`, whose data root is the record's directory. */
 export async function maestroTrace(
 	record: string,
 	concert: string,
@@ -115,10 +106,6 @@ export async function maestroTrace(
 	}
 }
 
-/**
- * The files lane version `lane` changes, by performing `touched` on it in a throwaway record, under `dataRoot`.
- * @throws Error when the changeset does not settle `ok`.
- */
 async function touchedFiles(
 	dataRoot: string,
 	lane: string,
@@ -165,7 +152,6 @@ const NOT_A_RUN = [
 	"Pipe in the output of 'sssf ls <run id> --json'",
 ] as const;
 
-/** `value` as a leg of an sssf run. @throws Error when it is not one. */
 function legOf(value: unknown): Leg {
 	if (
 		!isRecord(value) ||
@@ -177,10 +163,6 @@ function legOf(value: unknown): Leg {
 	return { ref, state, ...(typeof stage === "string" && { stage }) };
 }
 
-/**
- * The trace of the sssf run `view`, the JSON of `sssf ls <run id> --json`: its outcome is its last leg's.
- * @throws Error when `view` is not a run, has no leg, or its last leg has not settled.
- */
 export function sssfTrace(view: unknown, dir: string): Trace {
 	if (
 		!isRecord(view) ||
@@ -207,7 +189,6 @@ export function sssfTrace(view: unknown, dir: string): Trace {
 	};
 }
 
-/** One line per field whose value differs between `a` and `b`. */
 export function diff(
 	a: Readonly<Record<string, unknown>>,
 	b: Readonly<Record<string, unknown>>,
@@ -224,7 +205,6 @@ function usage(): never {
 	process.exit(EXIT.trouble);
 }
 
-/** The trace in `file`. @throws Error naming the file when it holds no JSON object. */
 function readTrace(file: string): Record<string, unknown> {
 	const fix = "Pass a trace that compare.ts printed";
 	let value: unknown;
@@ -240,7 +220,6 @@ function readTrace(file: string): Record<string, unknown> {
 const messageOf = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
 
-/** Prints each line where the traces in files `a` and `b` differ, and returns the exit code. */
 function diffFiles(positionals: string[]): number {
 	const [a, b] = positionals;
 	if (positionals.length !== 2 || !a || !b) usage();
@@ -251,7 +230,6 @@ function diffFiles(positionals: string[]): number {
 
 type Flags = { record?: string; concert?: string; target?: string };
 
-/** What stdin holds, as JSON. @throws Error when it is not JSON. */
 async function stdinJson(): Promise<unknown> {
 	try {
 		return await Bun.stdin.json();
@@ -260,7 +238,6 @@ async function stdinJson(): Promise<unknown> {
 	}
 }
 
-/** The trace `command` extracts, as its flags name it. */
 async function extract(command: string | undefined, flags: Flags) {
 	const { record, concert, target } = flags;
 	if (!target) usage();
@@ -270,7 +247,6 @@ async function extract(command: string | undefined, flags: Flags) {
 	usage();
 }
 
-/** `args` parsed. Exits with the usage when they hold an unknown flag. */
 function parsed(args: string[]) {
 	try {
 		return parseArgs({

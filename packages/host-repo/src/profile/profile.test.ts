@@ -173,10 +173,6 @@ symlinkSync("../b", join(W, "kitlinks/extras/a/x"));
 symlinkSync("../a", join(W, "kitlinks/extras/b/y"));
 symlinkSync(join(root, "outside.md"), join(U, "classics/builder/kb/link.md"));
 
-/**
- * The repo host's setup under `ROOTS` and a config of `files`, each a layer's YAML by layer, under the host's path keys
- * and deferred paths.
- */
 function setupOf(files: Partial<Record<LayerName, string>>): HostSetup {
 	const layers = Object.entries(files).map(([layer, text]) =>
 		parseLayer(text, {
@@ -193,14 +189,12 @@ function setupOf(files: Partial<Record<LayerName, string>>): HostSetup {
 	return hostSetup(repoHost({ harnesses: [] }), config, ROOTS);
 }
 
-/** The code, message and hint of each diagnostic a `ConfigError` from `make` carries. */
 async function refusal(make: () => Promise<unknown>) {
 	const error = await make().catch((e: unknown) => e);
 	if (!(error instanceof ConfigError)) throw error;
 	return error.diagnostics.map((d) => [d.message, d.hint, d.source?.line]);
 }
 
-/** Asserts each refusal's line, and that its message and hint together carry every one of its words. */
 function expectCarried(
 	refused: (string | number | undefined)[][],
 	want: [string[], number | undefined][],
@@ -468,7 +462,6 @@ describe("harness extras", () => {
 		},
 	);
 
-	/** The config layers of a workspace config that sets profile auditor's extras directory to `path`. */
 	const extrasAt = (path: string) =>
 		setupOf({
 			workspace: `profiles:\n  auditor:\n    harnessExtras: ${path}\n`,

@@ -1,5 +1,4 @@
-// Landing a slice's change and showing it as its PR to `main`, once its publish settles (factory.md, Rules, Landing and
-// PRs).
+// Landing a slice's change and showing it as its PR to `main` (factory.md, Rules, Landing and PRs).
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -49,14 +48,13 @@ import {
 	writeSpec,
 } from "./tick";
 
-/** The PR `open` of `pull.head` with `pull`'s title and body, else a new one; `opened` when it is new. */
 async function openPull(forge: Forge, pull: NewPull, open?: Pull) {
 	if (!open) return { number: await forge.openPull(pull), opened: true };
 	await forge.editPull(open.number, pull.title, pull.body);
 	return { number: open.number, opened: false };
 }
 
-/** Forgets and removes a landed workspace; a failure is a warning, since the next landing replaces a leftover. */
+// A failure is a warning, since the next landing replaces a leftover.
 async function closeWorkspace(tick: Tick, dir: string, name: string) {
 	try {
 		await tick.landing.close(dir, name);
@@ -66,12 +64,8 @@ async function closeWorkspace(tick: Tick, dir: string, name: string) {
 	}
 }
 
-/**
- * Runs `work` in a fresh jj workspace `factory-i<number>` of issue `number`, at
- * `$XDG_CACHE_HOME/maestro-factory/i<number>`, on revision `base`, then forgets and removes it; undefined when it
- * halted, keeping the workspace for the next tick to replace once the halt closes. A halt of `settling` the publish of an
- * already landed slice says so, not that the landing failed.
- */
+// Undefined when it halted, keeping the workspace for the next tick to replace once the halt closes. A halt of
+// `settling` the publish of an already landed slice says so, not that the landing failed.
 async function inWorkspace<T>(
 	tick: Tick,
 	number: number,
@@ -107,19 +101,14 @@ async function inWorkspace<T>(
 /** Forgejo's draft marker: a title with it opens a draft, which the forge refuses to merge. */
 export const DRAFT_PREFIX = "WIP: ";
 
-/**
- * A PR's title and body, and whether it is a draft, which holds it unarmed. `seen` is the directory of transcripts the
- * slice drew, and the body with those it moved shown.
- */
+// A draft holds it unarmed. `seen` is the directory of transcripts the slice drew, and the body with those it moved
+// shown.
 type PullText = Pick<NewPull, "title" | "body"> & {
 	draft: boolean;
 	seen?: { dir: string; bodyWith(moved: readonly Moved[]): string };
 };
 
-/**
- * How a PR shows a landing: its `title`, whether it is a `draft`, its `body` around the writer's, and the `landed`
- * issues it holds.
- */
+// `body` wraps the writer's; `landed` are the issues the PR holds.
 type Shown = {
 	title: string;
 	draft: boolean;
@@ -127,7 +116,6 @@ type Shown = {
 	landed: number[];
 };
 
-/** Whether a child of `split` other than `own`, the one landing now, is open and holds no section in `sections`. */
 export async function awaitsLanding(
 	tick: Tick,
 	{ filed }: Split,
@@ -141,14 +129,10 @@ export async function awaitsLanding(
 	return open.includes(true);
 }
 
-/** A batch PR's `head`, and whether the PR is `freed` of its draft title. */
 type Standing = { head: string; freed: boolean };
 
-/**
- * Whether the stack review of `split` holds its batch PR a draft: it is due or running, it covers another head than
- * `at.head`, it rejected and its stack fix has yet to land (factory.md, Rules, Build: Stack review), or a stack fix
- * landed as a draft, which the owner frees and the review no longer holds.
- */
+// (factory.md, Rules, Build: Stack review). A stack fix that landed as a draft is freed by the owner, and the review no
+// longer holds it.
 async function awaitsReview(tick: Tick, split: Split, at: Standing) {
 	const epic = dataOf(
 		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
@@ -162,10 +146,6 @@ async function awaitsReview(tick: Tick, split: Split, at: Standing) {
 	);
 }
 
-/**
- * Whether the batch PR of `split`, holding `sections`, is a draft apart from the landing of child `own`: a child other
- * than `own` that is open has yet to land, another landing was a draft, or its stack review holds it.
- */
 async function holdsDraft(
 	tick: Tick,
 	split: Split,
@@ -183,11 +163,10 @@ async function holdsDraft(
 	);
 }
 
-/** `title` as a PR carries it, with the draft prefix when `draft`. */
 const titled = (title: string, draft: boolean) =>
 	draft ? `${DRAFT_PREFIX}${title}` : title;
 
-/** Arms PR `number`, which holds the issues `landed`, when every one is low risk (factory.md, Rules, Policy: Risk). */
+/** Arms only when every landed issue is low risk (factory.md, Rules, Policy: Risk). */
 export async function armIfLow(
 	tick: Tick,
 	number: number,
@@ -204,11 +183,7 @@ export async function armIfLow(
 	if (low.every(Boolean)) await tick.forge.arm(number);
 }
 
-/**
- * How the PR of split `split`, `open` or not yet, shows the landing of child `number` titled `subject`, `draft` or
- * not: the epic's title, one section per landed child that keeps the others', and a draft while its children and stack
- * review hold it (factory.md, Rules, Landing and PRs: PRs).
- */
+// (factory.md, Rules, Landing and PRs: PRs).
 async function batched(
 	tick: Tick,
 	split: Split,
@@ -239,11 +214,7 @@ async function batched(
 	};
 }
 
-/**
- * Re-titles the open batch PR of `split` when its draft prefix no longer matches what holds it, and arms it when that
- * frees it and every child on it is low risk: its stack review cleared, or a child that closed unlanded no longer
- * holds it.
- */
+/** Drafts the PR again when its review no longer holds, as after a restack clears it; frees and arms it once nothing holds it. */
 export async function retitleBatch(tick: Tick, split: Split) {
 	const head = branchOf(split.epic);
 	const pull = (await tick.forge.pulls()).find((p) => p.head === head);
@@ -263,7 +234,6 @@ export async function retitleBatch(tick: Tick, split: Split) {
 	if (!draft) await redraftIfMoved(tick, split, pull, epicTitle);
 }
 
-/** Arms PR `pull` for the `shown` landing unless that holds it a draft, then drafts it again when the head its review covers moved meanwhile. */
 async function armFreed(
 	tick: Tick,
 	split: Split | undefined,
@@ -275,10 +245,7 @@ async function armFreed(
 	if (split) await redraftIfMoved(tick, split, pull, shown.title);
 }
 
-/**
- * Titles the batch PR of `split` a draft again and drops its review when its head moved off `freed`, which its settled
- * review covered. The forge's arm takes no expected head, so this read narrows the race.
- */
+// The forge's arm takes no expected head, so this read narrows the race.
 async function redraftIfMoved(
 	tick: Tick,
 	split: Split,
@@ -304,10 +271,6 @@ async function redraftIfMoved(
 	tick.say(`#${split.epic}'s batch PR moved as it was freed, drafted again`);
 }
 
-/**
- * `data` of an epic whose stack review is to run again: it holds neither the review nor its findings, nor the mark that
- * they were filed.
- */
 export const unreviewed = (data: Data): Data => ({
 	...data,
 	stackFix: data.stackFix && { ...data.stackFix, filed: undefined },
@@ -316,12 +279,10 @@ export const unreviewed = (data: Data): Data => ({
 	findings: undefined,
 });
 
-/** The data of epic `epic`'s spec comment. */
 export async function epicData(tick: Tick, epic: number) {
 	return dataOf(specCommentOf(await tick.forge.comments(epic))?.body ?? "");
 }
 
-/** `data` with the stack fix commit `from` replaced by its rewrite `to`; other data is kept. */
 export const carryFix = (data: Data, from: string, to: string): Data => ({
 	...data,
 	stackFix: data.stackFix && {
@@ -330,11 +291,7 @@ export const carryFix = (data: Data, from: string, to: string): Data => ({
 	},
 });
 
-/**
- * Records `to` as the head that the settled stack review of `split`'s epic covers, and as the stack fix commit, when a
- * deliberate push moved the batch PR from `from`, the head each held. A lone PR has no split and records nothing. A
- * push from any other head records nothing, so the gate holds it.
- */
+// A push from any other head records nothing, so the gate holds it.
 async function carryHead(
 	tick: Tick,
 	split: Split | undefined,
@@ -355,10 +312,7 @@ async function carryHead(
 	});
 }
 
-/**
- * Records that the head of `split`'s batch PR is no stack fix commit, a child's landing having pushed past it, so its
- * next encore folds into the head again.
- */
+// A child's landing pushed past a stack fix commit, so the next encore folds into the head again.
 async function leaveFix(tick: Tick, split: Split | undefined) {
 	if (!split) return;
 	const data = await epicData(tick, split.epic);
@@ -370,10 +324,7 @@ async function leaveFix(tick: Tick, split: Split | undefined) {
 	});
 }
 
-/**
- * What each slice concert of `tour` spent, oldest first, the one still running left out. A publish that settled adds
- * its spend to the slice it follows, so a row covers the writer and the prover too.
- */
+// A publish that settled adds its spend to the slice it follows, so a row covers the writer and the prover too.
 async function spendOf(tick: Tick, tour: readonly Concert[]) {
 	const done = tour
 		.filter((c) => (isSlice(c) || isPublish(c)) && c.status !== "running")
@@ -389,7 +340,6 @@ async function spendOf(tick: Tick, tour: readonly Concert[]) {
 	return rows;
 }
 
-/** `row` with the time and tokens of `extra` added. */
 const withSpend = (row: Spend, extra: Spend): Spend => ({
 	...row,
 	elapsedMs: row.elapsedMs + extra.elapsedMs,
@@ -401,11 +351,8 @@ const withSpend = (row: Spend, extra: Spend): Spend => ({
 
 const GUARDS_FILE = "guards.json";
 
-/**
- * The tests sorted in the `guards` directory `dir`, none when it holds no such file or one that does not parse. A sandbox
- * wrote `dir`, so only a regular file in it is read: a link there could name any file of the host. A malformed
- * file costs the landing nothing.
- */
+// A sandbox wrote `dir`, so only a regular file in it is read: a link there could name any file of the host. A
+// malformed file costs the landing nothing.
 function guardsOf(dir: string): Guards | undefined {
 	const held = readdirSync(dir, { withFileTypes: true }).some(
 		(f) => f.isFile() && f.name === GUARDS_FILE,
@@ -446,7 +393,6 @@ const parsed = (text: string): unknown => {
 	}
 };
 
-/** `doc` as a claim's measurement, none when it has the wrong shape or says nothing. */
 function measurementOf(doc: unknown): ProofResult | undefined {
 	if (!isJson(doc)) return undefined;
 	const { result, rows, ignored = [], notCovered = [] } = doc;
@@ -466,11 +412,8 @@ function measurementOf(doc: unknown): ProofResult | undefined {
 	return { result, rows, ignored, notCovered };
 }
 
-/**
- * The prover's files in the `proof` directory `dir`: each `<n>.json` as claim `n`'s measurement, parsed here, and
- * the files of its `scripts` directory, `prove.sh` first. A sandbox wrote `dir`, so only regular files directly in it
- * and in `scripts` are read: a link there could name any file of the host. A file that does not parse is no measurement.
- */
+// A sandbox wrote `dir`, so only regular files directly in it and in `scripts` are read: a link there could name any
+// file of the host.
 function proofOf(dir: string): Proof {
 	const regular = (at: string) =>
 		readdirSync(at, { withFileTypes: true }).filter((f) => f.isFile());
@@ -501,14 +444,10 @@ function proofOf(dir: string): Proof {
 	return { results, scripts };
 }
 
-/** Whether the PR of `data` opens from a fresh tiny build with no publish, which a failed publish's does not. */
 const isTiny = ({ publish, revisionBase }: Data, { tier }: Report) =>
 	tier === "tiny" && !revisionBase && !publish?.concert;
 
-/**
- * The PR text of `issue`'s slice, with its `report`, the build's merged with its publish's, and the `spend` of its
- * concerts (factory.md, Rules, Landing and PRs: PRs).
- */
+// (factory.md, Rules, Landing and PRs: PRs). `report` is the build's merged with its publish's.
 function pullText(
 	issue: Issue,
 	data: Data,
@@ -547,13 +486,11 @@ function pullText(
 	};
 }
 
-/** Every review's id, so reading reviews fetches no inline comments. */
+// Every review's id, so reading reviews fetches no inline comments.
 const NO_COMMENTS = Number.MAX_SAFE_INTEGER;
 
-/**
- * Says on PR `pull` that revision `id` of `entry` landed on it, with the conflicts it resolved, and asks each official
- * reviewer who requested changes on it, but a deleted one, to review again (factory.md, Rules, Landing and PRs: PRs).
- */
+// Asks each official reviewer who requested changes, but a deleted one, to review again (factory.md, Rules, Landing and
+// PRs: PRs).
 async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 	const requested = (await tick.forge.reviews(pull, NO_COMMENTS)).filter(
 		(r) => r.official && r.state === REQUEST_CHANGES,
@@ -579,11 +516,7 @@ async function answer(tick: Tick, { data }: Entry, id: string, pull: number) {
 	if (reviewers.length) await tick.forge.requestReview(pull, reviewers);
 }
 
-/**
- * Whether the PR `number`, which the tick just opened, carries the `commit` it pushed. When it does not, a hand push
- * reached the PR in the `opened` event the tour manager sent, which the check workflow passes unchecked: the PR becomes
- * a draft, which the forge refuses to merge, and the tick halts. The retry pushes `commit` again and rewrites the title.
- */
+// A hand push can ride the `opened` event the tour manager sent, which the check workflow passes unchecked by its sender. So the PR becomes a draft, which the forge refuses to merge, and the tick halts.
 async function holdsPushed(
 	tick: Tick,
 	{ issue }: Entry,
@@ -605,13 +538,7 @@ async function holdsPushed(
 	return false;
 }
 
-/**
- * Pushes `commit` of slice `id` from `dir` as `entry`'s branch and opens or rewrites its PR, a draft when `draft`,
- * shows the transcripts it moved in its body, answers its reviewers when it revised the PR, then arms a low one unless
- * it is a draft. A child of `split` lands as its section of the split's PR, which is armed when every child on it is low
- * and nothing holds it a draft. Returns its number, or undefined when it halted on a PR it opened whose head is not
- * `commit`.
- */
+// Undefined when it halted on a PR it opened whose head is not `commit`.
 async function publish(
 	tick: Tick,
 	entry: Entry,
@@ -658,9 +585,8 @@ async function publish(
 	const moved = seen ? await attachMoved(tick.forge, seen.dir, number) : [];
 	if (seen && moved.length)
 		await tick.forge.editPull(number, title, shown.body(seen.bodyWith(moved)));
-	// Answering before arming keeps a PR merged at once open for it, and before recording lets a tick cut while
-	// answering land and answer again. A PR this landing opened had no one to answer, nor has the retry of an encore
-	// of a landing conflict or of a failed landing check, which never had one.
+	// Answering before arming keeps a PR merged at once open for it; before recording lets a tick cut mid-answer answer
+	// again. A fresh PR or a retried encore has no one to answer.
 	const answers =
 		!opened && !entry.data.conflict && entry.data.checked === undefined;
 	if (entry.data.revisionBase && answers) await answer(tick, entry, id, number);
@@ -668,11 +594,7 @@ async function publish(
 	return number;
 }
 
-/**
- * The transcripts in the `seen` directory `dir`, each picture attached to PR `pull`. A sandbox wrote `dir`, so only its
- * regular files are read: a link there could name any file of the host. The pictures go up one at a time, and one the
- * forge refuses is left out with its reason: a picture never costs the landing.
- */
+// One upload at a time: the forge answers 500 to two at once. A sandbox wrote `dir`, so only its regular files are read: a link there could name any file of the host.
 async function attachMoved(forge: Forge, dir: string, pull: number) {
 	const files = readdirSync(dir, { withFileTypes: true })
 		.filter((f) => f.isFile())
@@ -699,11 +621,8 @@ async function attachMoved(forge: Forge, dir: string, pull: number) {
 	return moved;
 }
 
-/**
- * Writes `entry`'s landed slice `concert` back: `in-review` with its PR `pull`. A slice whose review left `upheld`
- * findings spends an attempt as a rejected one does, and while one is left the ticket is marked `unresolved`, for an
- * encore to take them.
- */
+// A slice whose review left `upheld` findings spends an attempt as a rejected one does, and while one is left the
+// ticket is marked `unresolved`, for an encore to take them.
 async function record(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -726,29 +645,15 @@ async function record(
 	);
 }
 
-/**
- * A landing that applied cleanly: the `commit` it made, or the merge that failed `just check`; else that the slice
- * conflicts with the base it landed on.
- */
 type Landed = { commit: string } | { failed: CheckFailure } | "conflicted";
 
-/** A slice whose merge onto `main` failed `just check`: the `commit` of the merge and the `output` tail. */
 type CheckFailure = { commit: string; output: string };
 
-/**
- * Whether the slice `id` was cut at a commit other than the landing `base`, which moved since; true when its cut commit
- * cannot be read.
- */
+// True too when the slice's cut commit cannot be read.
 function moved(tour: readonly Concert[], id: string, base: string) {
 	return tour.find((c) => c.id === id)?.base !== base;
 }
 
-/**
- * Checks the landing merge commit `merge` of `issue`, in the workspace at `dir`, in a concert whose lane is cut at it,
- * and waits for its settle: the failure when it settled rejected, else the commit to publish, which is `merge`, or
- * `merge` with what the check wrote folded in, described as `message`.
- * @throws Error when the check does not start, settles failed, or its writes do not apply.
- */
 async function checkMerge(
 	tick: Tick,
 	issue: Issue,
@@ -768,12 +673,6 @@ async function checkMerge(
 	return { commit: await tick.landing.squash(dir, message) };
 }
 
-/**
- * Applies ok slice `id` of `entry` in the workspace at `dir`, squashed into `revisionBase` when it revises, unless that
- * is a stack fix commit (`onFix`), which it lands on top of as a commit of its own, on `base`.
- * When `base` moved since the slice was cut, it checks the merge in a sandboxed concert first and returns the failure.
- * @throws Error when a revision does not apply, or the spec holds no subject.
- */
 async function landIn(
 	tick: Tick,
 	entry: Entry,
@@ -809,11 +708,6 @@ async function landIn(
 	return { commit };
 }
 
-/**
- * Commits slice `id` of `entry` in the workspace at `dir`, on the base it was cut from, and merges it onto the landing
- * base `onto`; what the merge holds for an encore to resolve.
- * @throws Error when the slice does not apply there, or conflicts with `main` where no build can be told how, or not at all.
- */
 async function mergeOnto(
 	tick: Tick,
 	{ issue }: Entry,
@@ -840,11 +734,7 @@ async function mergeOnto(
 	return { head, merged };
 }
 
-/**
- * Routes the landing conflict of fresh slice `id` of `entry`: merges the slice, cut at its own base, onto the landing
- * base `onto`, the tick's `main` or its split's PR head, and records the merge as the ticket's `revisionBase`, then
- * moves it to `ready-for-agent` for an encore to resolve. It spends no attempt. False when it halted.
- */
+// Spends no attempt. False when it halted.
 async function routeConflict(
 	tick: Tick,
 	entry: Entry,
@@ -895,10 +785,7 @@ async function routeConflict(
 	return true;
 }
 
-/**
- * Sends `entry`'s slice `id`, whose merge onto `main` failed `just check`, back to `ready-for-agent` for an encore cut
- * at the merge, with its attempts kept (factory.md, Rules, Landing and PRs).
- */
+/** The encore is cut at the merge, with its attempts kept (factory.md, Rules, Landing and PRs). */
 export async function reencore(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -920,16 +807,11 @@ export async function reencore(
 	);
 }
 
-/** Whether `base` is the stack fix commit `landed` records; a `true` flag holds no commit, so any base is. */
+// A `true` flag holds no commit, so any base is.
 const isFixCommit = (landed: StackFix["landed"], base: string) =>
 	landed === true || (landed !== undefined && landed === base);
 
-/**
- * Lands ok slice `id` of `entry` in a fresh workspace on its base (`main`, or its split's PR head) and records its
- * commit as the `publish` the ticket waits on, in `in-progress`; a fresh slice that conflicts with it goes back to
- * `ready-for-agent` for an encore, as does one whose merge onto `main` failed `just check`. False when it halted,
- * keeping the workspace.
- */
+/** False when it halted, keeping the workspace. */
 export async function land(tick: Tick, entry: Entry, id: string) {
 	const { issue, data } = entry;
 	const split = await splitOf(tick, issue);
@@ -959,7 +841,6 @@ export async function land(tick: Tick, entry: Entry, id: string) {
 	return true;
 }
 
-/** Writes `entry`'s landed `commit` of slice `id` back as the `publish` it waits on, still `in-progress`. */
 async function recordLanding(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -978,11 +859,7 @@ async function recordLanding(
 	);
 }
 
-/**
- * Pushes stack fix `commit` from `dir` to batch PR `pull` while it is still at `pull.sha`. Gives the commit, or
- * `"moved"` when the PR's head moved.
- * @throws Error when the push fails with the head unchanged.
- */
+// @throws Error when the push fails with the head unchanged.
 async function pushFix(tick: Tick, dir: string, commit: string, pull: Pull) {
 	try {
 		await tick.forge.push(dir, commit, pull.head, { lease: pull.sha });
@@ -997,10 +874,8 @@ async function pushFix(tick: Tick, dir: string, commit: string, pull: Pull) {
 }
 
 /**
- * Lands ok stack fix `id` of epic `entry` as one new commit on the head of batch PR `pull`, which the fix was cut at,
- * after one landing check, and pushes it only while the PR is still at that head, once `recorded` has the commit. Gives
- * the commit, `"failed"` when the check settled rejected, `"moved"` when the push found the PR's head moved, and false
- * when it halted, keeping the workspace.
+ * Pushes only while the PR is still at the head the fix was cut at, once `recorded` has the commit. False when it
+ * halted, keeping the workspace.
  */
 export async function landFix(
 	tick: Tick,
@@ -1032,12 +907,8 @@ export async function landFix(
 }
 
 /**
- * Routes the settled publish `published.concert` of `entry`'s landed slice, or with none the build's report alone:
- * pushes the landed commit from a reopened workspace, opens or rewrites its PR from the build's report and the
- * publish's, answers a revision's reviewers, arms a low PR, then records the ticket `in-review`. A publish that did not
- * settle ok, or that maestro no longer holds, takes the body, pictures, guards and proof from the build's own report; it spends no attempt and halts
- * nothing. Does nothing while the publish runs; false when the push or the PR halted, keeping the workspace
- * (factory.md, Rules, Landing and PRs).
+ * A publish that did not settle ok, or that maestro no longer holds, falls back to the build's own report, spending no
+ * attempt. False when the push or the PR halted, keeping the workspace (factory.md, Rules, Landing and PRs).
  */
 export async function settlePublish(
 	tick: Tick,
@@ -1055,7 +926,6 @@ export async function settlePublish(
 			? await tick.maestro.report(concert)
 			: undefined;
 	const built = await tick.maestro.report(build);
-	// With no publish, the build's own report holds the body, pictures, guards and proof.
 	return pullOfBuild(
 		tick,
 		entry,
@@ -1072,17 +942,12 @@ export async function settlePublish(
 	);
 }
 
-/** Whether `concert` runs, listed in the tick's window or, past it, among every running concert. */
 async function running(tick: Tick, concert: string) {
 	const listed = tick.concerts.find((c) => c.id === concert);
 	if (listed) return listed.status === "running";
 	return (await tick.maestro.running()).some((c) => c.id === concert);
 }
 
-/**
- * Pushes `entry`'s landed commit and opens or rewrites its PR from `report`, the build's with a publish's `pr`, `seen`,
- * `guards` and `proof`, and records it.
- */
 async function pullOfBuild(
 	tick: Tick,
 	entry: Entry,
@@ -1122,18 +987,15 @@ async function pullOfBuild(
 	return true;
 }
 
-/** How `republish` re-creates a PR's commits: on `base`, by `recreate` in the workspace, and what runs just before the push. */
 export type Republish = {
 	base: string;
 	recreate(dir: string): Promise<{ commit: string } | "conflicted" | "refused">;
+	/** Runs just before the push. */
 	before?(): Promise<void>;
 };
 
 /**
- * Re-creates the commits of PR `pull` in a landing workspace as `how` says, on behalf of the tip `entry`, checks the
- * new tip as a landing does, keeping its description and force-pushes it to the PR's branch. The commits that
- * `recreate` refuses, or that conflict, push nothing. Gives the check's failure, or the new tip; false when it halted,
- * keeping the workspace.
+ * The commits that `recreate` refuses, or that conflict, push nothing. False when it halted, keeping the workspace.
  */
 export async function republish(
 	tick: Tick,
@@ -1168,11 +1030,8 @@ export async function republish(
 }
 
 /**
- * Re-creates the commits of `entry`'s PR `pull`, one for a lone PR and each child's for its `split`'s batch, which fell
- * behind `main` without a conflict, on the tick's `main` for slice concert `id`, then checks and pushes
- * them (`republish`). A low PR that is no draft is armed again. A check that settles rejected sends the ticket to
- * `ready-for-agent`, as a failed landing check does. A batch whose commits conflict in the rebase gives `"conflicted"`,
- * for a restack. False when it halted.
+ * A check that settles rejected sends the ticket to `ready-for-agent`, as a failed landing check does. A batch whose
+ * commits conflict gives `"conflicted"`, for a restack.
  */
 export async function rebase(
 	tick: Tick,

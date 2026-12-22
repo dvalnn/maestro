@@ -3,7 +3,6 @@ import { type JsonSchema, validator, violations } from "@maestro/ir";
 import { OUTBOX, type Output, SESSION_DIR } from "../harness/index";
 import { attachmentPath } from "../profile/index";
 
-/** Where the sandbox of a continuing session sees the copy of attachment `name` its last turn had. */
 export const previousPath = (name: string) =>
 	attachmentPath(`${PREVIOUS}/${name}`);
 
@@ -30,15 +29,13 @@ export const REPORT = {
 	},
 } as const;
 
-/** Something an agent saw outside its task's scope: where it is, what is wrong and what it breaches. */
 type Sighting = { path: string; text: string; cites: string };
 
 const { sightings: _, ...BASE_PROPERTIES } = REPORT.properties;
 
-/** `REPORT` as it was before sightings, which a node whose own report schema lacks `sightings` still holds. */
+// `REPORT` as it was before sightings, which a node whose own report schema lacks `sightings` still holds.
 const REPORT_WITHOUT_SIGHTINGS = { ...REPORT, properties: BASE_PROPERTIES };
 
-/** Whether the report schema in a node's `out` declares `sightings`. */
 export const offersSightings = (out: Record<string, unknown> | undefined) =>
 	Boolean(
 		(out?.report as { properties?: Record<string, unknown> } | undefined)
@@ -65,12 +62,9 @@ export type Envelope = {
 	fields: Record<string, unknown>;
 };
 
-/** What a reply kind takes: its envelope's schema, its typed fields, the line that asks for the declared files, and how to reply. */
 export type ReplyKind = {
 	schema: JsonSchema;
-	/** Whether the reply gives a verdict, unless blocked. */
 	verdict: boolean;
-	/** The names of the typed fields, each required unless the agent is blocked. */
 	fields: string[];
 	files: string;
 	reply: string[];
@@ -85,7 +79,6 @@ const LISTS = [
 	"- Most reports are the summary alone: give a list only for an item that clears its bar.",
 ];
 
-/** What each field of an agent's report means, as its reply template and `ls --help` word it. */
 export const REPORT_FIELDS = {
 	summary: "what the agent did, in one line",
 	gaps: "something the task asked that you could not finish or verify after trying, which the reader would otherwise assume done",
@@ -107,7 +100,6 @@ const listed = (sightings: boolean) =>
 		...(sightings ? [SIGHTING_LINE] : []),
 	].join(",\n");
 
-/** What differs between the reply kinds: the summary, the verdict members and the lines around the example. */
 type Parts = {
 	files: string;
 	summary: string;
@@ -143,17 +135,12 @@ const VERDICT_PARTS: Parts = {
 	schema: { outcome: { enum: ["ok", "rejected"] } },
 };
 
-/** `schema` pretty-printed, each line indented by `indent`. */
 const pretty = (schema: JsonSchema, indent: string) =>
 	JSON.stringify(schema, null, 2).replaceAll("\n", `\n${indent}`);
 
 const fieldLine = (name: string, schema: JsonSchema) =>
 	`- \`${name}\`: JSON matching this JSON Schema, left out only with \`blocked\`:\n  \`\`\`json\n  ${pretty(schema, "  ")}\n  \`\`\``;
 
-/**
- * The reply kind of a work agent, or of a verdict agent when `verdict`, asking for the typed `fields` beside `report`.
- * Its report takes `sightings` only when `sightings` is set.
- */
 export function replyKind(
 	verdict: boolean | undefined,
 	fields: Record<string, JsonSchema> = {},
@@ -202,15 +189,12 @@ export const WORK = replyKind(false);
 
 export const VERDICT = replyKind(true);
 
-/** What the frame says of an agent's run. */
 export type Run = {
 	/** `write` for a lane the agent changes, `read` for one it reads; absent with no lane. */
 	lane?: "write" | "read";
-	/** The checks it may run, by name, each with its hint. */
 	checks: [name: string, hint: string][];
 	/** The glob patterns of the paths it may change; any path when absent or empty. */
 	writes?: string[];
-	/** The files it writes in the outbox. */
 	out: Output[];
 	kind: ReplyKind;
 	/** The most sessions a handoff policy allows it; absent without one. */
@@ -231,7 +215,6 @@ const CHECKS =
 const VERIFY =
 	"While you work, run only the tests your change touches; run each check once, on your finished change.";
 
-/** A `## heading` section of `paragraphs`, or nothing when it has none. */
 const section = (heading: string, paragraphs: string[]) =>
 	paragraphs.length ? [`## ${heading}`, ...paragraphs] : [];
 
@@ -269,7 +252,6 @@ const fileLine = (o: Output) =>
 		? `- \`${OUTBOX}/${o.file}\`: JSON matching this JSON Schema:\n  \`\`\`json\n  ${pretty(o.schema, "  ")}\n  \`\`\``
 		: `- \`${OUTBOX}/${o.file}\`: Markdown`;
 
-/** The frame's `## Reply` section: the files to write and the reply contract. */
 export function reply({ out, kind }: Run): string[] {
 	const files = out.length
 		? [[kind.files, ...out.map(fileLine)].join("\n")]
@@ -277,10 +259,6 @@ export function reply({ out, kind }: Run): string[] {
 	return section("Reply", [...files, kind.reply.join("\n")]);
 }
 
-/**
- * The host's frame of an agent's run, appended to its profile's instructions: `# Your run`, then its working copy,
- * write scope, checks, context and reply, each section left out when it has nothing to say.
- */
 export const frame = (run: Run): string =>
 	[
 		"# Your run",
@@ -307,10 +285,8 @@ export const fileCorrection = (problem: string, kind: ReplyKind) =>
 export const CUT_OFF =
 	"Your last turn was cut off by a provider error. Carry on from where you were.";
 
-/** The file in a session's directory that its handoff turn writes the note to. */
 export const HANDOFF_NOTE = "handoff.md";
 
-/** The message of a session's last turn, once its context passed its policy's `at`. */
 export const HANDOFF_TURN = `Your context budget is spent, so this session ends after this turn. Write a handoff note to ${SESSION_DIR}/${HANDOFF_NOTE} for the session that continues your task in this working copy. It reads your note as claims and checks them against the working copy, so state:
 - what is done, and how you verified it;
 - what remains, in the order you would do it;
@@ -318,7 +294,6 @@ export const HANDOFF_TURN = `Your context budget is spent, so this session ends 
 - what you learnt that the code does not show.
 Change no other file. Your reply is not read.`;
 
-/** The user message that opens session `index` of up to `sessions` after a handoff: the outgoing `note`, then `task`. */
 export const handoffMessage = (
 	index: number,
 	sessions: number,
@@ -337,13 +312,11 @@ const FENCED = /^```(?:json)?\n([\s\S]*)\n```$/;
 
 const ajv = validator();
 
-/** `report` without its empty lists. */
 const compacted = (report: Report): Report =>
 	Object.fromEntries(
 		Object.entries(report).filter(([, v]) => !Array.isArray(v) || v.length),
 	) as Report;
 
-/** What is wrong with `envelope` beyond its schema: a clash of verdict and blocked, or a field it owes. */
 function inconsistency(
 	envelope: Record<string, unknown> & Omit<Envelope, "fields">,
 	kind: ReplyKind,

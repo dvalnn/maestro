@@ -42,24 +42,18 @@ import {
 import { type Live, liveInstances } from "./live";
 import { openTarget } from "./store";
 
-/** The file in a changeset directory that names the target commit its patches were cut from. */
 export const BASE_FILE = "base";
 const PATCH_EXT = ".patch";
 const PATCH_DIGITS = 4;
 const DIGITS = /^\d+$/;
 
-/** The file in a changeset directory that holds its commit message, when it has one. */
 export const MESSAGE_FILE = "message";
 const MESSAGE_PORT = "message";
 const SINCE_PORT = "since";
 
 const CHANGESET_DIR = "changeset";
 
-/**
- * Writes `changeset` into the directory `dir`, replacing what is there: its `base` file, and its patches as `0001.patch`,
- * `0002.patch` and on, which `git am` applies in name order, and a `message` file when it has a commit message.
- * Returns `dir`.
- */
+/** The patches are `0001.patch`, `0002.patch` and on, which `git am` applies in name order. */
 export function writeChangeset(
 	dir: string,
 	changeset: Changeset,
@@ -77,13 +71,11 @@ export function writeChangeset(
 	return dir;
 }
 
-/** The number in the patch file name `f`, or `undefined` when `f` is not a patch file. */
 function patchIndex(f: string): number | undefined {
 	const digits = f.endsWith(PATCH_EXT) ? f.slice(0, -PATCH_EXT.length) : "";
 	return DIGITS.test(digits) ? Number(digits) : undefined;
 }
 
-/** The names of the patch files in the changeset directory `dir`, in the order they apply. */
 export const patchFiles = (dir: string): string[] =>
 	readdirSync(dir)
 		.flatMap((f) => {
@@ -93,10 +85,6 @@ export const patchFiles = (dir: string): string[] =>
 		.sort((a, b) => a.index - b.index)
 		.map(({ f }) => f);
 
-/**
- * The changeset in `dir`, the artifact on the apply node's `changeset` port.
- * @throws Error when `dir` has no `base` file.
- */
 function readChangeset(dir: string): Changeset {
 	let base: string;
 	try {
@@ -140,7 +128,6 @@ async function executeChangeset(
 	};
 }
 
-/** The `repo.changeset` kind: the patch series of a lane version, as an artifact. */
 export function changesetKind(): NodeKind {
 	return {
 		name: CHANGESET_KIND,
@@ -177,7 +164,6 @@ async function executeCommits(
 	return { outcome: "ok", outputs: { [LANE_PORT]: at } };
 }
 
-/** The `repo.commits` kind: the target commits git revisions name, as a lane version. It opens no lane. */
 export function commitsKind(): NodeKind {
 	return {
 		name: COMMITS_KIND,

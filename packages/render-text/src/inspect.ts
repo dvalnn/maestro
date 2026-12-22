@@ -42,27 +42,20 @@ import {
 	WIDE_GAP,
 } from "./tree";
 
-/** An instance as the record holds it: its artifacts beside what `Recorded` holds. */
 export type Kept = Recorded & {
 	artifacts: readonly { path: string; contentHash: string }[];
 };
 
-/**
- * What the inspector reads of the record: the concert's events so far in seq order, annotated, and its instances.
- * `events` only grows, so the lines drawn of it are kept between calls.
- */
+/** `events` only grows, so the lines drawn of it are kept between calls. */
 export type Held = {
 	events: readonly Annotated[];
 	instances: readonly Kept[];
 };
 
 const INDENT = "  ";
-/** The summary's label column: wide enough for `context`, and a gap. */
 const LABEL_WIDTH = "context".length + GAP.length;
 const RULE = "─";
-/** Lines the inspector holds below its events: the rule and the key line. */
 const INSPECTOR_BELOW = 2;
-/** The fewest summary lines kept however short the terminal: the title and one more. */
 const MIN_SUMMARY = 2;
 const INSPECTOR_HINTS = [
 	"j/k scroll",
@@ -72,17 +65,12 @@ const INSPECTOR_HINTS = [
 	"^C quit",
 ];
 
-/**
- * The events of the instances the row keyed `key` stands for, in their order: an item row's one instance, any other
- * row's instances at or under its node in its context.
- */
 export const selected = <T extends NodeInstance>(
 	graph: GraphIndex,
 	key: string,
 	events: readonly T[],
 ): T[] => events.filter(rowOf(graph, key).holds);
 
-/** The events of the instances at or under `node` in the iterations `keys` name, as `holdsUnder` reads them. */
 export const selectedUnder = <T extends NodeInstance>(
 	graph: GraphIndex,
 	node: string,
@@ -108,7 +96,6 @@ const tokenText = (tokens: number) =>
 const tokensNote = (tokens: number) =>
 	tokens > 0 ? `${WIDE_GAP}${tokenText(tokens)}` : "";
 
-/** `started +31m33s   ran 1m26s`, from the concert's start; running until `to`, else until now. */
 function timesText(view: View, from?: number, to?: number): string {
 	if (from === undefined) return "not started";
 	const since = duration(from - view.concert.startedAt, MS_PER_UNIT.m);
@@ -118,7 +105,6 @@ function timesText(view: View, from?: number, to?: number): string {
 const endOf = (s: InstanceState) =>
 	s.state === "running" ? undefined : s.settledAt;
 
-/** An instance's reason, or its latest progress while running; none without either. */
 function noteSegs(s: InstanceState): Seg[][] {
 	if (s.reason !== undefined)
 		return [labelled("reason", [[flat(s.reason), lookOf(s.state)?.style]])];
@@ -127,11 +113,9 @@ function noteSegs(s: InstanceState): Seg[][] {
 	return [];
 }
 
-/** What the instance's host says it did, left out when it says none. */
 const summarySegs = (k: Kept | undefined): Seg[][] =>
 	k?.summary ? [labelled("summary", [[flat(k.summary)]])] : [];
 
-/** An instance's recorded metrics by name, left out when absent. */
 function keptSegs(k: Kept | undefined): Seg[][] {
 	if (k === undefined) return [];
 	const metrics = Object.entries(k.metrics).map(
@@ -142,7 +126,6 @@ function keptSegs(k: Kept | undefined): Seg[][] {
 		: [];
 }
 
-/** The hint to `maestro art show` for an instance that has artifacts, none without. */
 const filesSegs = (view: View, name: string, k: Kept | undefined): Seg[][] =>
 	k && k.artifacts.length > 0
 		? [
@@ -155,7 +138,6 @@ const filesSegs = (view: View, name: string, k: Kept | undefined): Seg[][] =>
 			]
 		: [];
 
-/** One instance's title and `state` line: its state, a stale mark, times, tokens and actor. */
 function stateSegs(
 	graph: GraphIndex,
 	view: View,
@@ -183,7 +165,6 @@ function stateSegs(
 	};
 }
 
-/** One instance: its title, context, state, reason or latest, summary, metrics and `files` hint. */
 function instanceSegs(
 	graph: GraphIndex,
 	view: View,
@@ -203,7 +184,6 @@ function instanceSegs(
 	];
 }
 
-/** Several instances, or none: the row's node and kind, then the instances counted by state, their tokens and span. */
 function groupSegs(
 	graph: GraphIndex,
 	view: View,
@@ -232,12 +212,10 @@ function groupSegs(
 	];
 }
 
-/** Event lines drawn so far: of the first `read` events of a `Held`, the `count` the row selects. */
+// `read` events of a `Held` were drawn, `count` of them the row's.
 type Drawn = { read: number; lines: string[]; count: number };
-/** The event lines drawn of each `Held.events`, by row key and how they are drawn. */
 const DRAWN = new WeakMap<readonly Annotated[], Map<string, Drawn>>();
 
-/** Whether row `key` holds more than one instance: it names no single expansion and has nodes under it. */
 function holdsMany(ir: Ir, graph: GraphIndex, key: string): boolean {
 	const { node } = rowOf(graph, key);
 	return (
@@ -245,10 +223,6 @@ function holdsMany(ir: Ir, graph: GraphIndex, key: string): boolean {
 	);
 }
 
-/**
- * The lines of the events of row `key`, cut at `view.columns - 1` cells, each naming its instance only where the row
- * holds more than one; only events new since the last call are drawn.
- */
 function drawnOf(
 	ir: Ir,
 	graph: GraphIndex,
@@ -277,13 +251,6 @@ function drawnOf(
 	return drawn;
 }
 
-/**
- * The inspector on the row keyed `key`: its title and summary, the lines of its events as `eventLine` draws them, and
- * their count. One instance of the row's own node is summarised in full: its context, state, times, tokens, actor, a
- * `stale` mark, its reason or latest progress, its summary, its metrics by name when recorded, and a `files` line naming the
- * `maestro art` that serves its artifacts. Any other row counts the instances under it by state, with tokens and span.
- * `held.events` only grows, so only the events new since the last call are drawn.
- */
 function inspectorLines(
 	ir: Ir,
 	seen: Seen,
@@ -304,7 +271,6 @@ function inspectorLines(
 	return { head, events: lines, count };
 }
 
-/** `head` within `most` lines, the last of them counting what is left out. */
 function capped(head: readonly Seg[][], most: number): Seg[][] {
 	if (head.length <= most) return [...head];
 	const kept = head.slice(0, most - 1);
@@ -314,7 +280,6 @@ function capped(head: readonly Seg[][], most: number): Seg[][] {
 	];
 }
 
-/** The rule under the events: how many, and which lines are in view when they do not all fit. */
 function ruleSegs(
 	view: View,
 	count: number,
@@ -335,7 +300,6 @@ function ruleSegs(
 	];
 }
 
-/** The inspector's screen: the header, `now` and `last`, the summary, a viewport of event lines, the rule and the keys. */
 function inspector(
 	ir: Ir,
 	seen: Seen,
@@ -376,7 +340,6 @@ function inspector(
 	};
 }
 
-/** The view `nav` is on: the tree as `browse` draws it, or with `nav.inspect` the inspector on that row from `held`. */
 export const navigated = (
 	ir: Ir,
 	seen: Seen,

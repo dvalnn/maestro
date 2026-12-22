@@ -1,7 +1,5 @@
-// A bare composition file that holds at two approvals side by side: one at the top, one in a fan-out with inputs.
 import { approval, Bool, code, composition, File, iter } from "@maestro/sdk";
 
-/** Writes the release notes the `publish` approval rules on. */
 export async function notes(_: object, ctx: { scratch: string }) {
 	const path = `${ctx.scratch}/notes.md`;
 	await Bun.write(path, "# Notes\n");

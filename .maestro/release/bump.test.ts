@@ -15,13 +15,13 @@ const current: string = JSON.parse(
 	readFileSync(join(root, "packages/cli/package.json"), "utf8"),
 ).version;
 
-/** `version` as a whole word, so `0.4.0` is not found inside `0.4.0-rc.2` or `10.4.0`. */
+// `version` as a whole word, so `0.4.0` is not found inside `0.4.0-rc.2` or `10.4.0`.
 const mentionOf = (version: string) =>
 	new RegExp(
 		`(?<![\\w.-])v?${version.replaceAll(".", "\\.")}(?![\\w+-]|\\.\\d)`,
 	);
 
-/** Files that name a version as history or as an example, never as the version maestro is at. */
+// Files that name a version as history or as an example, never as the version maestro is at.
 const HISTORICAL = new Set([
 	".maestro/release.ts",
 	".maestro/release/prompts/notes.md",
@@ -34,7 +34,6 @@ const HISTORICAL = new Set([
 	"skills/maestro/packs.md",
 ]);
 
-/** The tracked and new files of this repository, read under `dir`, that mention `version`, outside `HISTORICAL`. */
 function mentioning(dir: string, version: string): string[] {
 	const listed = Bun.spawnSync(
 		["git", "ls-files", "-co", "--exclude-standard"],
@@ -56,7 +55,6 @@ function mentioning(dir: string, version: string): string[] {
 		});
 }
 
-/** A scratch tree holding `files`, each path with its text. */
 function treeOf(files: Record<string, string>): string {
 	const dir = mkdtempSync(join(scratch, "bump-"));
 	for (const [file, text] of Object.entries(files)) {
@@ -74,7 +72,6 @@ test("bumpVersions leaves no file of this repository at the old version, beyond 
 	expect(mentioning(dir, current)).toEqual([]);
 });
 
-/** The version files at 0.4.0, a bun.lock entry at `0.4.0-rc.2` among them, with `install` as INSTALL.md. */
 const SMALL = (install = "MAESTRO_VERSION=v0.4.0 sh\n") => ({
 	"packages/cli/package.json": '{ "version": "0.4.0" }',
 	"packs/classics/package.json": '{ "version": "0.4.0" }',

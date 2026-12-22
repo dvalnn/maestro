@@ -1,5 +1,3 @@
-// A bare composition: three changesets, the result's settling first, a later one, and an empty one.
-
 import { changeset, check, fresh } from "@maestro/host-repo-sdk";
 import { composition } from "@maestro/sdk";
 

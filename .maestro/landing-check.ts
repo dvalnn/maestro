@@ -2,7 +2,6 @@ import { changeset, check, fresh } from "@maestro/host-repo-sdk";
 import { type ArtifactRef, code, composition, Dir, File } from "@maestro/sdk";
 
 // ADR 0008: a code node's function must be exported by its composition file.
-/** The composition's outputs, the check's `logs` and the `changeset` of its writes, as they are. */
 export function landed({
 	logs,
 	changeset,

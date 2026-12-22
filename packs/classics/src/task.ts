@@ -25,12 +25,11 @@ import { SUBJECT } from "./review";
 import { agent } from "./seats";
 import { PACK } from "./types";
 
-/** The prefix of each attached file's name; no shipped profile names an attachment with it. */
+// No shipped profile names an attachment with this prefix.
 const ATTACHED = "attached_";
 
 const OUT = { reply: MarkdownOut("reply.md") };
 
-/** Each of `files`, which the root param staged, as an attachment named by its position from 1, in order. */
 const attachmentsOf = (files: ArtifactRef[]) =>
 	Object.fromEntries(
 		files.map((file, i) => [
@@ -42,7 +41,6 @@ const attachmentsOf = (files: ArtifactRef[]) =>
 		]),
 	);
 
-/** @throws BuildError `CFG.param` when `revs` comes with `base` or with `write`. */
 function refuseClashes(write: boolean, base?: string, revs?: string) {
 	if (base !== undefined && revs !== undefined)
 		throw new BuildError({

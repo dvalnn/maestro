@@ -94,7 +94,7 @@ const CHANGESET_OPTIONS = {
 
 type Action = "show" | "apply" | "drop";
 
-/** The flags the action `args` name takes: show and apply read the concert's recorded config, so no `--preset` or `-c`. */
+// `show` and `apply` read the concert's recorded config, so take no `--preset` or `-c`.
 function formOptions(args: readonly string[]): Options {
 	const action = splitFirst(CHANGESET_OPTIONS, args).first;
 	return action === "show" || action === "apply"
@@ -102,7 +102,6 @@ function formOptions(args: readonly string[]): Options {
 		: CHANGESET_OPTIONS;
 }
 
-/** The flags of this command each action takes; it refuses the others named here. */
 const ACTION_FLAGS: Readonly<Record<Action, readonly string[]>> = {
 	show: ["node", "partial", "stat", "summary"],
 	apply: ["node", "partial", "commit"],
@@ -113,11 +112,6 @@ const OWN_FLAGS = [...new Set(Object.values(ACTION_FLAGS).flat())];
 const isAction = (word: string | undefined): word is Action =>
 	word !== undefined && Object.hasOwn(ACTION_FLAGS, word);
 
-/**
- * The action `word` names, after checking `values` takes only flags it takes.
- * @throws CliError, a usage error naming an unknown action, a flag the action does not take, or
- * `--stat` with `--summary`.
- */
 function actionOf(word: string | undefined, values: Values): Action {
 	if (!isAction(word))
 		throw usageError(
@@ -145,7 +139,7 @@ function actionOf(word: string | undefined, values: Values): Action {
 	return word;
 }
 
-/** A checkout and the environment git runs in there: the user's own, so their git config applies. */
+// The environment is the user's own, so their git config applies.
 type Checkout = { repo: string; env: Environment };
 
 type Ran = { code: number; out: Uint8Array; err: string };
@@ -159,7 +153,6 @@ function run({ repo, env }: Checkout, args: readonly string[]): Ran {
 	};
 }
 
-/** The stdout of git `args` in `checkout`, as git wrote it. @throws CliError naming the git command and its error when it fails. */
 function output(checkout: Checkout, args: readonly string[]): Uint8Array {
 	const ran = run(checkout, args);
 	if (ran.code !== 0)
@@ -169,41 +162,30 @@ function output(checkout: Checkout, args: readonly string[]): Uint8Array {
 	return ran.out;
 }
 
-/** The stdout of git `args` in `checkout`, trimmed. @throws CliError naming the git command and its error when it fails. */
 function git(checkout: Checkout, args: readonly string[]): string {
 	return new TextDecoder().decode(output(checkout, args)).trimEnd();
 }
 
-/** The changeset an instance made, and where it stands. */
 type Picked = {
 	checkout: Checkout;
 	row: ConcertRecord;
 	short: string;
 	instance: string;
 	base: string;
-	/** The changeset's commit message, when it has one. */
 	message?: string;
-	/** Each patch file's path, in order. */
 	patches: string[];
 };
 
-/** The changeset artifact `instance` of `ir` holds on its changeset port, if any. */
 const changesetOf = (ir: Ir, instance: InstanceRecord) =>
 	artifactRefs(ir, instance.node, instance.outputs ?? {}).find(
 		(r) => r.port === CHANGESET_PORT && r.pointer === "",
 	)?.ref;
 
-/** The directory of the partial work `instance` kept when it failed, if it did. */
 const partialOf = (instance: InstanceRecord) => {
 	const partial = instance.enrichment?.partial;
 	return typeof partial === "string" ? partial : undefined;
 };
 
-/**
- * The instance of `row` that `node` names, with the directory of what to take from it: its kept partial work when
- * `partial`, else its changeset artifact under `artifacts`.
- * @throws CliError, a usage error for a `node` the concert has no instance of, else when the instance has none.
- */
 function named(
 	store: Records,
 	row: ConcertRecord,
@@ -230,10 +212,7 @@ function named(
 	return { instance, dir: join(artifacts, ref.path) };
 }
 
-/**
- * The instance `cs show` takes by default, with its name and changeset artifact: the result's when it made one, else
- * the last `ok` one that did. Only instances `maestro ls` lists are considered; ties settle in record order.
- */
+// Only instances `maestro ls` lists are considered; ties settle in record order.
 function defaultChoice(store: Records, row: ConcertRecord) {
 	const result = store.result(row.id);
 	const listed = new Map(
@@ -255,20 +234,11 @@ function defaultChoice(store: Records, row: ConcertRecord) {
 	return instance && ref ? { instance, ref } : undefined;
 }
 
-/**
- * The changeset `cs show` would pick for `row`, as its instance name and artifact path relative to the concert's
- * artifacts directory; `undefined` when it has none. Read from the record alone.
- */
 export function changesetPointer(store: Records, row: ConcertRecord) {
 	const found = defaultChoice(store, row);
 	return found && { name: found.instance.name, path: found.ref.path };
 }
 
-/**
- * The instance whose changeset to take: `node` when given, else the result's instance when it made one, else the last
- * `ok` one that did. With `partial`, `node`'s kept partial work is taken in place of its changeset artifact.
- * @throws CliError, a usage error for a `node` the concert has no instance of, else when the instance made none.
- */
 function chosen(
 	store: Records,
 	row: ConcertRecord,
@@ -285,7 +255,6 @@ function chosen(
 	return { instance: found.instance, dir: join(artifacts, found.ref.path) };
 }
 
-/** The checkout `target.repo` names in `values`, when it names one. */
 const repoOf = (values: Readonly<Record<string, unknown>>) => {
 	const { target } = values;
 	const repo = isPlainObject(target) ? target.repo : undefined;
@@ -294,17 +263,11 @@ const repoOf = (values: Readonly<Record<string, unknown>>) => {
 
 const NAMES_REPO = "target.repo=";
 
-/** The checkout `-C` of `values` names, resolved from the current directory, when it names one. */
 const flagRepo = (deps: Deps, values: Values) => {
 	const repo = textOf(values, "repo");
 	return repo === undefined ? undefined : resolve(deps.cwd, repo);
 };
 
-/**
- * The checkout `target.repo` names in the config files layered with this command's own `--preset` and `-c`, `-C` last.
- * @throws CliError, a usage error, when `target.repo` is not set.
- * @throws ConfigError as `openSession` does.
- */
 async function checkoutOf(deps: Deps, values: Values): Promise<Checkout> {
 	const own = overridesOf(values);
 	const repo = flagRepo(deps, values);
@@ -318,15 +281,9 @@ async function checkoutOf(deps: Deps, values: Values): Promise<Checkout> {
 	return { repo: found, env: deps.env };
 }
 
-/** What reading a concert's changeset takes of a command's `Stored`. */
 type StoredRead = Pick<Stored, "session" | "store" | "values">;
 
-/**
- * The checkout concert `row`, labelled `label`, works in (ADR 0019): the one `-C` of `values` names, else its
- * snapshot's `target.repo`.
- * @throws CliError when, without `-C`, its snapshot cannot be read or no longer composes, names no checkout, or the
- * checkout it names is gone.
- */
+// Reads the checkout from the concert's snapshot (ADR 0019) unless `-C` names one.
 async function recordedCheckout(
 	{ session, store, values }: StoredRead,
 	row: ConcertRecord,
@@ -356,10 +313,6 @@ async function recordedCheckout(
 	return { repo, env: deps.env };
 }
 
-/**
- * The base, commit message when there is one, and patch files of the changeset in `dir`, concert `short`'s.
- * @throws CliError when `dir` or its `base` file is gone, or it holds no patch.
- */
 async function readChangeset(dir: string, short: string) {
 	let base: string;
 	let patches: string[];
@@ -402,10 +355,6 @@ async function picked(stored: StoredRead, prefix: string): Promise<Picked> {
 	};
 }
 
-/**
- * Warns on stderr when the concert is not `ok`.
- * @throws CliError when the checkout lacks the changeset's base.
- */
 function checked(
 	{ checkout, row, short, instance, base }: Picked,
 	{ session, values }: Stored,
@@ -429,7 +378,7 @@ const print = (deps: Deps, bytes: Uint8Array) => {
 	if (bytes.length > 0) deps.stdoutBytes(bytes);
 };
 
-/** The tree of the changeset's patches applied to its base, built in a private index so the checkout stays as it is. */
+// Built in a private index so the checkout stays as it is.
 async function treeOf({ checkout, base, patches }: Picked): Promise<string> {
 	const scratch = await mkdtemp(join(tmpdir(), "maestro-changeset-"));
 	const indexed = {
@@ -448,10 +397,7 @@ async function treeOf({ checkout, base, patches }: Picked): Promise<string> {
 const diffOf = (p: Picked, tree: string, flags: readonly string[]) =>
 	output(p.checkout, ["diff", ...flags, p.base, tree]);
 
-/**
- * What the changeset `cs show` would show for concert `id` touches, as its diff counts it; `undefined` off a terminal
- * stdout, or when the concert has no changeset or its diff cannot be read.
- */
+/** `undefined` off a terminal stdout, or when the concert has no changeset or its diff cannot be read. */
 export async function changesOf(
 	{ session, store }: Pick<Stored, "session" | "store">,
 	id: string,
@@ -477,7 +423,6 @@ export async function changesOf(
 	}
 }
 
-/** The head line of `cs show`: the short id, concert status and base, colored when `color`; `subject` is the base's `%h %s`. */
 function headOf(p: Picked, subject: string, store: Records, color: boolean) {
 	const id = shortIds(store.ids()).label(p.row.id, color);
 	const status = stateWord(p.row.status, color);
@@ -515,7 +460,6 @@ async function shown(stored: Stored, prefix: string) {
 const dirty = (checkout: Checkout) =>
 	git(checkout, ["status", "--porcelain", "--untracked-files=no"]) !== "";
 
-/** @throws CliError, exit 3 when `patch` leaves conflicts in the checkout, else exit 1 with git's error. */
 function refused(p: Picked, patch: string, ran: Ran, deps: Deps): never {
 	const name = basename(patch);
 	const conflicts = git(p.checkout, ["diff", "--name-only", "--diff-filter=U"]);

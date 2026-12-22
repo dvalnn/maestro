@@ -4,7 +4,6 @@ import { classics, maestro } from "./testing/stub";
 
 type Node = { id: string; literals?: { floor?: string } };
 
-/** The plan of `.maestro/review.ts` composed under `--preset high` with the packed classics. */
 const planOf = async () =>
 	JSON.parse(
 		await maestro([

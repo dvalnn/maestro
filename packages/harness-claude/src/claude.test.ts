@@ -44,7 +44,6 @@ const request = (
 	...over,
 });
 
-/** A stand-in `claude`: records what it was given to the outbox, then replays `lines` on stdout. */
 function standIn(lines: string[]) {
 	const home = tmp("bin");
 	const bin = join(home, "claude");
@@ -71,7 +70,6 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 const read = (req: HarnessRequest, file: string) =>
 	readFileSync(join(req.outbox, file), "utf8");
 
-// Seam: the adapter's usage, context events and final metrics from Claude's stream.
 describe("stand-in claude", () => {
 	test("the recorded 2.1.355 run is read into tools, usage, prompt sizes, its model's window and a reply", async () => {
 		const req = request("write hello.txt");

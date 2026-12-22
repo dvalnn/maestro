@@ -1110,7 +1110,6 @@ test("a proposal issue lists merged obstacles and sightings under their own head
 	expect(lessons).not.toContain("- No rg on PATH");
 });
 
-// Seam: the issue body a proposal files on the forge.
 test("a proposal with no lessons or reports has no Lessons heading", () => {
 	const { body } = proposalIssue({ ...PROPOSAL, lessons: [], reports: [] });
 	expect(body.split("\n")).not.toContain("## Lessons");
@@ -1205,7 +1204,6 @@ test("the what-the-user-sees section holds a picture and a diff per transcript b
 	expect(pullBody({ ...landed, moved: [] })).not.toContain(
 		"What the user sees",
 	);
-	// The limit itself still shows.
 	const atLimit = Array.from({ length: 200 }, (_, i) => `+ ${i}`).join("\n");
 	expect(
 		pullBody({ ...landed, moved: [{ name: "a", diff: atLimit }] }),

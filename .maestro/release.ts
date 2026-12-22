@@ -36,19 +36,12 @@ import { JUDGED, markdownOf } from "./shared";
 export * from "@maestro/classics/code";
 export { checkNotes };
 
-/** `main@origin`, as git names it in the target's colocated repository. */
+// `main@origin`, as git names it in the target's colocated repository.
 const MAIN = "origin/main";
-/** A version maestro releases: `x.y.z`, or `x.y.z-rc.<n>` for a pre-release. */
 const VERSION = /^\d+\.\d+\.\d+(-rc\.\d+)?$/;
-/**
- * The build, each `dist/` asset copied to the root of the check's output under its own name. `just release` ends in the
- * smoke test, so exit 0 is `smoke: passed`.
- */
+// `just release` ends in the smoke test, so exit 0 is `smoke: passed`.
 const RELEASE = 'just release && cp -r dist/. "$MAESTRO_CHECK_OUTPUT/"';
-/**
- * Git's whole environment for the bump, as the lanes' own: no system or user config and a fixed identity, so the
- * operator's settings cannot change the commit, and no forge token reaches git.
- */
+// Git's whole environment, so the operator's settings cannot change the commit and no forge token reaches git.
 const GIT_ENV = {
 	PATH: process.env.PATH ?? "/usr/bin:/bin",
 	GIT_CONFIG_NOSYSTEM: "1",
@@ -60,10 +53,6 @@ const GIT_ENV = {
 	GIT_COMMITTER_EMAIL: "maestro@localhost",
 };
 
-/**
- * The target repository's path, as the repo host gives code nodes.
- * @throws Error when the host gives none.
- */
 export function targetOf(ctx: CodeContext): string {
 	const target = ctx.env.repo?.target;
 	if (typeof target !== "string")
@@ -71,14 +60,9 @@ export function targetOf(ctx: CodeContext): string {
 	return target;
 }
 
-/** The stdout of `git args` in `cwd`. */
 const git = (cwd: string, signal: AbortSignal, ...args: string[]) =>
 	gitWith({}, cwd, signal, ...args);
 
-/**
- * The stdout of `git args` in `cwd`, with `env` over git's own environment.
- * @throws Error with git's stderr when it fails.
- */
 async function gitWith(
 	env: Record<string, string>,
 	cwd: string,
@@ -102,14 +86,12 @@ async function gitWith(
 	return out;
 }
 
-/** The target's forge, called as `MAESTRO_TM_TOKEN` and cancelled with the node. */
 function forgeOf(ctx: CodeContext): Forge {
 	const send = (url: string, init: RequestInit) =>
 		fetch(url, { ...init, signal: ctx.signal });
 	return forge(process.env, send, targetOf(ctx));
 }
 
-/** Nothing when the milestone titled `title` exists and has no open issue, else a rejection naming each open one. */
 export async function milestoneReady(
 	issues: Pick<Forge, "milestone" | "open">,
 	title: string,
@@ -134,7 +116,6 @@ export async function milestoneReady(
 	return {};
 }
 
-/** The code node that gates the stable release `version` on its milestone, `v<version>`, on the target's forge. */
 export function requireMilestone(
 	{ version }: { version: string },
 	ctx: CodeContext,
@@ -142,10 +123,7 @@ export function requireMilestone(
 	return milestoneReady(forgeOf(ctx), `v${version}`);
 }
 
-/**
- * The commit the changeset `dir` of target commits ends at: the one its last patch was made from, as its `From <sha>`
- * line names it, or its `base` when it holds no patch.
- */
+/** The commit its last patch was made from, as its `From <sha>` line names it, or `base` when it holds no patch. */
 export function tipOf(dir: string): string {
 	const last = readdirSync(dir)
 		.filter((f) => /^\d{4}\.patch$/.test(f))
@@ -158,7 +136,7 @@ export function tipOf(dir: string): string {
 	return tip;
 }
 
-/** A clone of the target at commit `base`, checked out under the scratch directory, that writes nothing to the target. */
+// Writes nothing to the target.
 async function cloneAt(ctx: CodeContext, base: string) {
 	const { scratch, signal } = ctx;
 	const tree = join(scratch, "tree");
@@ -176,11 +154,7 @@ async function cloneAt(ctx: CodeContext, base: string) {
 	return tree;
 }
 
-/**
- * The code node that bumps every version file to `version` on top of the commit the changeset `changes` ends at, the
- * commits the panel reviewed: a changeset of the one commit `chore(release): bump to <version>`, cut in a clone that
- * shares the target's objects and writes nothing to it.
- */
+/** A changeset of the one commit `chore(release): bump to <version>`, on top of the commit `changes` ends at. */
 export async function bump(
 	{ version, changes }: { version: string; changes: ArtifactRef },
 	ctx: CodeContext,
@@ -218,10 +192,7 @@ export async function bump(
 	return { changeset: dir };
 }
 
-/**
- * The review node: the panel's `review`, whatever it upholds, for the operator to rule on at the approval. It rejects
- * when no lens `delivered`, since that review shows no finding without having looked.
- */
+/** It rejects when no lens `delivered`, since that review shows no finding without having looked. */
 export function reviewedOf({
 	review,
 	delivered,
@@ -236,17 +207,12 @@ export function reviewedOf({
 	return { review };
 }
 
-/** What a publish node does in a dry run instead of its effect: logs it, and leaves main and the forge as they are. */
 function logDry(ctx: CodeContext, effect: string) {
 	ctx.log(`dry run: would ${effect}`);
 	return {};
 }
 
-/**
- * The code node that applies the bump `changeset` in a clone under its scratch directory and pushes it to `main` as a
- * fast-forward, unless the forge's `main` already holds it (ADR 0022). The token's account commits it, signed with the
- * SSH key `MAESTRO_TM_SIGNING_KEY` names. Its output is the bump's commit.
- */
+/** Pushes as a fast-forward unless the forge's `main` already holds the bump (ADR 0022). */
 export async function pushBump(
 	{ changeset, dry }: { changeset: ArtifactRef; dry: boolean },
 	ctx: CodeContext,
@@ -290,10 +256,6 @@ export async function pushBump(
 	return { commit };
 }
 
-/**
- * The environment and leading git options that commit as `account`, signed with the SSH key at `key` when there is
- * one, as the tour manager signs its commits.
- */
 function committerOf(account: Account, key: string | undefined) {
 	const env = {
 		GIT_COMMITTER_NAME: account.name,
@@ -312,17 +274,12 @@ function committerOf(account: Account, key: string | undefined) {
 	return { env, options };
 }
 
-/** The names of the files in the directory `dir`, sorted. */
 const filesIn = (dir: string) =>
 	readdirSync(dir, { withFileTypes: true })
 		.filter((f) => f.isFile())
 		.map((f) => f.name)
 		.sort();
 
-/**
- * The code node that creates the forge release `v<version>`, its tag at `commit` and its body the `notes`, unless it
- * exists, and attaches each file of `dist` the release lacks.
- */
 export async function publishRelease(
 	inputs: {
 		version: string;
@@ -354,13 +311,8 @@ export async function publishRelease(
 	return {};
 }
 
-/** The first line of a `SHA256SUMS` file: a hash, and the file name it is the hash of. */
 const SUM = /^(?<hash>[0-9a-f]{64}) [ *](?<name>.+)$/m;
 
-/**
- * The code node that checks the first asset `SHA256SUMS` in `dist` lists, as the forge release `v<version>` serves it,
- * against its hash. A dry run checks the file in `dist` instead.
- */
 export async function verifyRelease(
 	{ version, dist, dry }: { version: string; dist: ArtifactRef; dry: boolean },
 	ctx: CodeContext,
@@ -381,13 +333,12 @@ export async function verifyRelease(
 	return {};
 }
 
-/** The bytes of asset `name` of the release tagged `tag`, or none when it lacks one. */
 async function served(forge: Forge, tag: string, name: string) {
 	const asset = (await forge.release(tag))?.assets.find((a) => a.name === name);
 	return asset && forge.download(asset.url);
 }
 
-/** The code node that closes the milestone `v<version>`, unless it is closed. The gate left it no open issue. */
+/** The gate left the milestone no open issue. */
 export async function closeMilestone(
 	{ version, dry }: { version: string; dry: boolean },
 	ctx: CodeContext,
@@ -404,10 +355,6 @@ export async function closeMilestone(
 	return {};
 }
 
-/**
- * @throws BuildError `CFG.param` when `version` is not one maestro releases, or `prerelease` disagrees with its
- * `-rc.<n>`.
- */
 export function checkVersion(version: string, prerelease: boolean) {
 	const parsed = VERSION.exec(version);
 	if (!parsed)
@@ -572,7 +519,6 @@ export const release = composition(
 			label: "verify",
 			when: released.ok,
 		});
-		// A pre-release has no milestone.
 		return prerelease
 			? verified
 			: code(closeMilestone, {

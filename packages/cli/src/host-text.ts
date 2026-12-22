@@ -3,7 +3,6 @@ import type { ConcertEvent, Enrichment, Ir } from "@maestro/ir";
 import type { Annotated } from "@maestro/render-text/live";
 import { withArtifactPaths } from "./output";
 
-/** The text hooks of the host that registers each node of `ir`, by node id, found by the namespace of its kind. */
 export function hostTextOf(
 	hosts: readonly Host[],
 	ir: Ir,
@@ -16,7 +15,6 @@ export function hostTextOf(
 	};
 }
 
-/** `events`, each progress event with the wording and actor its host gives it. */
 export function annotated(
 	events: readonly ConcertEvent[],
 	hostText: ReturnType<typeof hostTextOf>,
@@ -34,7 +32,6 @@ export function annotated(
 	});
 }
 
-/** The notes its host gives the instance of `node` that settled with `enrichment`, by heading; empty when none. */
 export const notesOf = (
 	enrichment: Enrichment | undefined,
 	node: string,
@@ -42,7 +39,6 @@ export const notesOf = (
 ): Record<string, string[]> =>
 	(enrichment && hostText(node)?.notes?.(enrichment)) ?? {};
 
-/** The full report its host gives the instance of `node` that settled with `enrichment`, if any. */
 export const reportOf = (
 	enrichment: Enrichment | undefined,
 	node: string,
@@ -50,21 +46,18 @@ export const reportOf = (
 ): Record<string, unknown> | undefined =>
 	enrichment && hostText(node)?.report?.(enrichment);
 
-/** Who its host says ran the instance of `node` that settled with `enrichment`. */
 export const actorOf = (
 	enrichment: Enrichment | undefined,
 	node: string,
 	hostText: ReturnType<typeof hostTextOf>,
 ): string | undefined => enrichment && hostText(node)?.actor?.(enrichment);
 
-/** The one-line summary its host gives the instance of `node` that settled with `enrichment`, if any. */
 export const summaryOf = (
 	enrichment: Enrichment | undefined,
 	node: string,
 	hostText: ReturnType<typeof hostTextOf>,
 ): string | undefined => enrichment && hostText(node)?.summary?.(enrichment);
 
-/** Who its host says ran the instance of `node` that settled with `enrichment`, as named fields, if anyone. */
 export const actorFieldsOf = (
 	enrichment: Enrichment | undefined,
 	node: string,
@@ -72,7 +65,6 @@ export const actorFieldsOf = (
 ): Record<string, string> | undefined =>
 	enrichment && hostText(node)?.actorFields?.(enrichment);
 
-/** What its host adds of the instance of `node` that settled with `enrichment` to the instance's detail; empty when none. */
 export const detailsOf = (
 	enrichment: Enrichment | undefined,
 	node: string,
@@ -80,10 +72,7 @@ export const detailsOf = (
 ): Record<string, unknown> =>
 	(enrichment && hostText(node)?.details?.(enrichment)) ?? {};
 
-/**
- * The values of `outputs`, the outputs of the instance of `node`, without the ports its host keeps its bookkeeping in,
- * each artifact as its path relative to the concert's artifact area; undefined when none is left.
- */
+/** Each artifact as its path relative to the concert's artifact area; undefined when no output is left. */
 export function valuesOf(
 	ir: Ir,
 	node: string,

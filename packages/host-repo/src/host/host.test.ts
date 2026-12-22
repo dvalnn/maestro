@@ -55,7 +55,6 @@ afterEach(cleanup);
 
 const TRIED = { summary: "tried" };
 
-/** Seat `builder` at the top level of composition `toy`, then in scope `gate` of composition `repair`, extending it. */
 const scoped = (host: Host) =>
 	irOf(
 		host,
@@ -442,7 +441,6 @@ describe("compose", () => {
 		config: agentOn(fresh),
 		literals: task,
 	};
-	/** An agent of profile `name` that continues the session out of `from`, in a fresh lane. */
 	const continuer = (id: string, from: string, name = "builder"): NodeSpec => ({
 		id,
 		kind: "agent",
@@ -450,7 +448,6 @@ describe("compose", () => {
 		literals: task,
 		session: from,
 	});
-	/** A row: the nodes after `root`, the result node, where the loop `lp` starts if any, and the names each message carries. */
 	type Row = [string, NodeSpec[], string, string | undefined, string[][]];
 	test.each([
 		[
@@ -513,7 +510,6 @@ describe("compose", () => {
 		},
 	);
 
-	/** An agent that extends the version out of `from`. */
 	const extender = (id: string, from: string): NodeSpec => ({
 		id,
 		kind: "agent",
@@ -1670,7 +1666,6 @@ describe("perform", () => {
 		expect(await logOf(true)).toBe(await logOf(false));
 	});
 
-	/** An IR of one agent `x` that may be a verdict agent and may declare the Markdown output `notes`. */
 	const lone = (
 		host: Parameters<typeof irOf>[0],
 		{ verdict = false, notes = false } = {},
@@ -2510,7 +2505,6 @@ describe("perform", () => {
 		expect(reason).toMatch(/SIGKILL$/);
 	});
 
-	// Seam: a performed concert's lane files, retained versions and session, and host resource usage.
 	test("settle drops the lane directories but leaves versions and sessions for later use", async () => {
 		const { host } = stubHost(() => [
 			{ write: "hello.txt", content: "hi\n" },
@@ -2553,7 +2547,6 @@ describe("perform", () => {
 		expect(() => openSession(root, `${id}.x`)).toThrow(`${id}.x`);
 	});
 
-	// Seam: the lane files of an encore and its earlier concert after the encore settles.
 	test("settling an encore leaves the encored concert's lane directories alone", async () => {
 		const { host } = stubHost(() => [OK]);
 		const ir = irOf(
@@ -2615,7 +2608,6 @@ describe("perform", () => {
 		const [session = ""] = readdirSync(sessions);
 		writeFileSync(join(sessions, session, "session.json"), "{not json");
 		const before = (await host.resources?.usage(id, setup)) ?? 0;
-		/** An older store's session `uuid` with an unreadable record, and its file naming version `v`. */
 		const legacy = (v: string, uuid: string) => {
 			mkdirSync(join(sessions, uuid), { recursive: true });
 			writeFileSync(join(sessions, uuid, "session.json"), "x".repeat(1024));

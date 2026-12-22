@@ -55,7 +55,7 @@ function expectPlainClosing(
 	expect(plainAlways ? text.includes(ESC) : SGR.test(text)).toBe(false);
 }
 
-/** The words bash reads from a shell-quoted hint, with bash's exit code. failglob refuses an unquoted word that globs to nothing, as zsh does. */
+// failglob refuses an unquoted word that globs to nothing, as zsh does.
 function shellWords(text: string) {
 	const shell = Bun.spawnSync([
 		"bash",
@@ -70,7 +70,6 @@ function shellWords(text: string) {
 	};
 }
 
-/** The keys of an `ls --json` listing row, the whole of it. */
 const LIST_ROW = [
 	"id",
 	"short",
@@ -92,7 +91,6 @@ const LIST_ROW = [
 	"resultNode",
 ];
 
-/** Forgets the disk use the record keeps for `ids`, as a store from before it kept any: `ls` then shows none and `prune` measures it. */
 function unmeasured(w: Awaited<ReturnType<typeof world>>, ...ids: string[]) {
 	const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 	for (const id of ids)
@@ -100,7 +98,6 @@ function unmeasured(w: Awaited<ReturnType<typeof world>>, ...ids: string[]) {
 	db.close();
 }
 
-/** A code node writing two files and returning them beside plain values, and a stdlib node keyed on SDK 0.0.0. */
 const WRITE = `export async function write(_: object, ctx: { scratch: string }) {
 	for (const name of ["a.txt", "b.txt"]) await Bun.write(\`\${ctx.scratch}/\${name}\`, name);
 	const [a, b] = ["a.txt", "b.txt"].map((name) => \`\${ctx.scratch}/\${name}\`);
@@ -155,7 +152,6 @@ const writeIr = (codeHash: string) => ({
 
 afterEach(cleanup);
 
-// Seam: the CLI's exit code for a tour supplied by an operator.
 test("--tour accepts a 64-character tour", async () => {
 	const w = await world();
 	const result = await w.call(["ls", "--tour", "a".repeat(64), "--json"]);
@@ -163,7 +159,6 @@ test("--tour accepts a 64-character tour", async () => {
 });
 
 describe("compose and config", () => {
-	// Seam: config's terminal, piped and JSON output for compositions and recorded concerts.
 	test("config fits values while keeping their source and location and hints at full values", async () => {
 		const w = await world();
 		const value = "long-value-".repeat(12);
@@ -286,7 +281,6 @@ describe("compose and config", () => {
 		).toEqual([]);
 	});
 
-	// Seam: config's table on a terminal and in a pipe, for a composition and a recorded concert.
 	test("config distinguishes table headings, sources and home file locations on a terminal", async () => {
 		const w = await world();
 		await Bun.write(
@@ -342,7 +336,6 @@ describe("compose and config", () => {
 		const on = await w.call(["config", "demo.greet", "--color"], { terminal });
 		expect(on.out.split("\n").filter((l) => l !== l.trimEnd())).toEqual([]);
 	});
-	// Seam: recorded readers' exit codes and JSON, with config files and code unavailable, after a host stops declaring a deferred key.
 	test("recorded readers show the performed plan and composed snapshot without config files or composition code, and every concert when one no longer composes", async () => {
 		const w = await world();
 		const former: Host = {
@@ -824,7 +817,6 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 		const recorded = await planOf(["--concert", id]);
 		expect(recorded).toEqual(await planOf(GREET));
 		expect(recorded).not.toEqual(await planOf(["demo.greet", "--name", "y"]));
-		// Each row: the arguments, the word that marks the branch taken, and the value it names.
 		const refusals: [string[], string, string][] = [
 			[["--concert", id, "--name", "y"], "unknown flag", "--name"],
 			[[...GREET, "--concert", id], "takes no composition", "demo.greet"],
@@ -918,7 +910,6 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 		expect(await timesOf()).toBe(5);
 	});
 
-	// Seam: compose's JSON IR and exit code when passing repeated vs comma-joined list param flags.
 	test("compose parses a list param as a repeatable flag taking each occurrence as one item", async () => {
 		const w = await world();
 		const file = join(await scratch(), "list-flags.ts");
@@ -1351,7 +1342,6 @@ export const listFlags = composition(
 			});
 	});
 
-	// Seam: compose --out and perform's exit codes, and the saved IR's run output.
 	test("runs a relative module's function from a saved IR without an entry re-export", async () => {
 		const w = await world();
 		const source = join(FIXTURES, "imported.ts");
@@ -1369,7 +1359,7 @@ export const listFlags = composition(
 const CURSOR_CODE = new RegExp(`(${ESC}\\[\\d*[FJ])`);
 const CURSOR_UP = new RegExp(`^${ESC}\\[(\\d*)F$`);
 
-/** What a terminal shows after `writes`, each ending in a newline: `ESC[nF` moves up n lines, `ESC[J` clears below. */
+// `ESC[nF` moves up n lines, `ESC[J` clears below.
 function screenOf(writes: readonly string[]): string {
 	const screen: string[] = [""];
 	let row = 0;
@@ -1399,18 +1389,13 @@ type Held = {
 	host: ReturnType<typeof hostOf>;
 	writes: string[];
 	running: Promise<{ code: number; out: string; err: string }>;
-	/** Lets the held first step finish and the concert settle. */
 	finish(): void;
 };
 
-/** Whether `writes` hold `text`, color codes aside. */
 const wrote = (writes: readonly string[], text: string) =>
 	stripVTControlCharacters(writes.join("\n")).includes(text);
 
-/**
- * Whether the latest `now` line in `writes` names `first` and shows no `+<n> running` tag, or is cut with `…` before it
- * could hold one. Matched by its start, not a time, since the clock differs per run.
- */
+// Matched by its start, not a time, since the clock differs per run.
 function nowShowsFirstAlone(writes: readonly string[]): boolean {
 	const lines = [
 		...stripVTControlCharacters(writes.join("\n")).matchAll(
@@ -1422,10 +1407,6 @@ function nowShowsFirstAlone(writes: readonly string[]): boolean {
 	return !/\+\d+ running/.test(line) || line.trimEnd().endsWith("…");
 }
 
-/**
- * Runs `args` on a stderr terminal with a concert whose first step waits for `finish`, once it has started and, unless
- * `block` is false, the live block shows it running.
- */
 async function held(
 	w: Awaited<ReturnType<typeof world>>,
 	args: readonly string[],
@@ -1476,7 +1457,6 @@ async function held(
 	return { host, writes, running, finish: () => step.resolve(ECHO) };
 }
 
-/** The shape of JSON `value`: a line per leaf with its path and type, an array's items under `[]`, in order. */
 function shapeOf(value: unknown, path = ""): string[] {
 	const under = (key: string) => (path ? `${path}.${key}` : key);
 	const lines = Array.isArray(value)
@@ -1488,7 +1468,6 @@ function shapeOf(value: unknown, path = ""): string[] {
 	return lines.length ? [...new Set(lines)].sort() : [`${path}: ${empty}`];
 }
 
-/** `ls --report findings --json` after a concert whose step found a gap, as a string, and a sighting, as an object. */
 async function reportsOf(w: Awaited<ReturnType<typeof world>>) {
 	const host: Host = {
 		...hostOf({
@@ -1506,11 +1485,9 @@ async function reportsOf(w: Awaited<ReturnType<typeof world>>) {
 
 const START = Date.UTC(2026, 0, 5, 9);
 
-/** The commands a plain root help lists. */
 const verbsOf = (rootHelp: string) =>
 	[...rootHelp.matchAll(/^ {2}([a-z]+) /gm)].map(([, verb = ""]) => verb);
 
-/** Runs `body` with the clock and the concert ids fixed. */
 async function fixed<T>(
 	body: (run: ReturnType<typeof fixedRun>) => Promise<T>,
 ): Promise<T> {
@@ -1522,7 +1499,6 @@ async function fixed<T>(
 	}
 }
 
-/** A concert whose code node prints through `console.log`, or through `process.stdout`, while the first step runs. */
 async function printed(via: "console" | "stdout") {
 	const w = await world();
 	const writes: string[] = [];
@@ -1557,7 +1533,6 @@ async function printed(via: "console" | "stdout") {
 	}
 }
 
-/** A concert on a 100-column terminal that shrinks to 20 after other output, drawn up to the redraw at 20. */
 async function shrunk(run: ReturnType<typeof fixedRun>) {
 	const w = await world();
 	const writes: string[] = [];
@@ -1593,7 +1568,6 @@ async function shrunk(run: ReturnType<typeof fixedRun>) {
 	}
 }
 
-/** A concert on a 100-column terminal that gets a Ctrl-C while its first step runs. */
 async function interrupted() {
 	const w = await world();
 	const before = process.listenerCount("SIGINT");
@@ -1608,12 +1582,11 @@ async function interrupted() {
 	return { code: result.code, during, left, screen: screenOf(live.writes) };
 }
 
-/** The stderr text before the `concert <id>` line, which holds an id that differs between runs. */
+// Stops before the `concert <id>` line, whose id differs between runs.
 const beforeAnnouncement = (err: string) =>
 	err.split(/^concert /m)[0]?.trimEnd() ?? "";
 
 describe("perform", () => {
-	// Seam: pre-flight warnings on stderr for each foreground command, with and without --json.
 	test("perform resume and encore suppress pre-flight warnings under --json", async () => {
 		const w = await world();
 		const host = fakeHost({
@@ -1671,8 +1644,6 @@ describe("perform", () => {
 		).toEqual([[], [], []]);
 	});
 
-	// Seam: stderr and stdout while a foreground command waits for a concert, and after it settles.
-	// Transcript: what a stderr terminal shows while `perform` waits, and after the concert settles.
 	test("draws the live block over itself as time passes, and the closing block in its place", async () => {
 		const sections = [];
 		for (const columns of [100, 40, 20]) {
@@ -2188,7 +2159,6 @@ describe("perform", () => {
 		);
 	});
 
-	// Seam: the commands in ls's terminal hints, rebuilt from the filters given and shell-quoted only where a value needs it.
 	test.each([
 		["a shell-safe workspace", "ws%+=,", ["--status", "ok"], false],
 		[
@@ -2354,7 +2324,6 @@ describe("perform", () => {
 		});
 	});
 
-	// Seam: perform exit code and JSON outputs when a pack is rebuilt mid-concert and for the next concert.
 	test("a concert whose pack is rebuilt while it runs finishes from the start bytes, and a later concert uses the rebuild", async () => {
 		const w = await world();
 		let rebuilt = false;
@@ -2398,7 +2367,6 @@ describe("perform", () => {
 		});
 	});
 
-	// Seam: perform exit code, host starts and JSON diagnostics when a module's bytes differ from its IR codeHash.
 	test("perform refuses an IR file whose module bytes differ from codeHash before any node starts", async () => {
 		const w = await world();
 		const out = join(w.root, "greet.json");
@@ -2434,7 +2402,6 @@ describe("perform", () => {
 });
 
 describe("compose --json", () => {
-	// Seam: compose's stdout under --json, piped and on a terminal.
 	test.each([
 		["the full plan", ["compose", ...GREET, "--json"]],
 		["the lean plan", ["compose", ...GREET, "--plan", "--json"]],
@@ -2458,7 +2425,6 @@ describe("compose --json", () => {
 });
 
 describe("usage errors", () => {
-	// Seam: error documents and exit codes returned by the CLI under --json.
 	test.each([
 		["refusals", ["compose", "missing.ts", "--json"]],
 		["diagnostics", ["compose", ...GREET, "-c", "concurrency=wrong", "--json"]],
@@ -2481,8 +2447,6 @@ describe("usage errors", () => {
 		},
 	);
 
-	// Seam: usage exits and the exact flag tokens named in operator-facing diagnostics.
-	// Seam: `ls --report` usage exit codes and the values and commands named on stderr.
 	test("ls --report refuses an undeclared field and names the accepted fields", async () => {
 		const w = await world();
 		const host: Host = {
@@ -2577,7 +2541,6 @@ describe("usage errors", () => {
 		expect(json(await w.call(["ls", "--json"]))).toMatchObject([{ id }]);
 	});
 
-	// Seam: usage exits for forbidden flags, including common flags placed before the verb.
 	test("recorded commands refuse presets and readers refuse config overrides as usage errors", async () => {
 		const w = await world();
 		await Bun.write(join(w.cwd, ".maestro/presets/fast.yaml"), "{}\n");
@@ -2607,7 +2570,7 @@ describe("usage errors", () => {
 		}
 	});
 
-	/** Each row: the arguments, then the words the message must carry: the verb, the offending word, the id. */
+	// The words the message must carry: the verb, the offending word, the id.
 	const USAGE: [string, string[], string[]][] = [
 		["no command", [], ["Usage: maestro"]],
 		["an unknown command", ["frobnicate"], ["frobnicate"]],
@@ -2867,14 +2830,13 @@ describe("usage errors", () => {
 		],
 	];
 
-	/** The rows whose error needs the record store, so they open it. */
 	const NEEDS_STORE = [
 		"an unknown concert",
 		"watch of an unknown concert",
 		"resume of an unknown concert",
 	];
 
-	/** The rows that are diagnostics of a build or the config, which exit 1; the rest are bad arguments, which exit 2. */
+	// Diagnostics of a build or the config exit 1; the rest are bad arguments, which exit 2.
 	const DIAGNOSED = [
 		"a composition file that declares no example input set",
 		"a composition file whose name is not a pack id",
@@ -2984,7 +2946,6 @@ describe("usage errors", () => {
 		}
 	});
 
-	// Transcript: every help page, which is the CLI's surface: its commands, flags, exit codes and environment.
 	test("prints the help of maestro and of each command, at 100 columns and the wrapped help at 40", async () => {
 		const w = await world();
 		const help = async (columns: number, ...args: string[]) => ({
@@ -3022,7 +2983,6 @@ describe("usage errors", () => {
 		);
 	});
 
-	// Transcript: the shape of the --json documents a script reads, and the config keys.
 	test("prints --json documents of these shapes, and these config keys", async () => {
 		const w = await world();
 		const hosts = [hostOf()];
@@ -3088,7 +3048,6 @@ describe("usage errors", () => {
 		]);
 	});
 
-	// Seam: root help's terminal and piped stdout.
 	test("root help colors command names on a terminal and leaves piped help plain", async () => {
 		const w = await world();
 		const terminal = () => ({ columns: 200, rows: 24 });
@@ -3145,7 +3104,6 @@ describe("usage errors", () => {
 });
 
 describe("help and color", () => {
-	// Seam: the selection alternatives in the command's rendered usage.
 	test("prune help shows --all as a selection beside concert ids and filters", async () => {
 		const w = await world();
 		const help = await w.call(["prune", "--help"]);
@@ -3154,7 +3112,6 @@ describe("help and color", () => {
 		expect(usage.match(/--[a-z][a-z-]*/g) ?? []).toContain("--all");
 	});
 
-	// Seam: root and prune help on a 40-column terminal.
 	test("--help on a 40-column terminal keeps every line within the width", async () => {
 		const w = await world();
 		const terminal = () => ({ columns: 40, rows: 24 });
@@ -3198,7 +3155,6 @@ describe("help and color", () => {
 		expect(lines[heading + 1]?.trim()).toBeTruthy();
 	});
 
-	// The description read back from the wrapped lines of a row at `lines[at]`, each under `column`.
 	const readBack = (lines: readonly string[], at: number, column: number) => {
 		const rows = [lines[at]?.slice(column) ?? ""];
 		for (const line of lines.slice(at + 1)) {
@@ -3209,7 +3165,6 @@ describe("help and color", () => {
 	};
 	const linesOf = (out: string) => stripVTControlCharacters(out).split("\n");
 
-	// Seam: a composition's `--help` on a 40-column terminal, where its Params descriptions wrap; piped, whole.
 	test("compose --help wraps a param's description under its column on a 40-column terminal, and piped keeps it whole", async () => {
 		const w = await world();
 		const DESC = "Who to greet, by the name the greeting uses in its one line";
@@ -3226,7 +3181,6 @@ describe("help and color", () => {
 		expect(piped).toContain(DESC);
 	});
 
-	// Seam: compose and perform `--help` stdout for list param defaults, and compose param validation on the printed flags.
 	test("--help prints a list param's default as repeated flags in list order, text as typed and non-text as JSON", async () => {
 		const w = await world();
 		const file = join(await scratch(), "lists.ts");
@@ -3297,7 +3251,6 @@ export const lists = composition(
 		});
 	});
 
-	// Seam: `ls --help` on a 40-column terminal, where a host's report field descriptions wrap under their column.
 	test("ls --help wraps a report field's description under its column on a 40-column terminal", async () => {
 		const w = await world();
 		const DESC =
@@ -3456,7 +3409,6 @@ export const lists = composition(
 	});
 });
 
-// Seam: root-flag stdout and exit status, including the real CLI's .env loading.
 test("--data-root prints the resolved data root and appears in root help", async () => {
 	const w = await world();
 	const result = await w.call(["--data-root"]);
@@ -3509,7 +3461,6 @@ describe("--version", () => {
 });
 
 describe("the record", () => {
-	// Seam: ls tables, JSON arrays and exit codes over the operator's record store.
 	test("ls --all lists every match newest first without an older-concerts hint", async () => {
 		const w = await world();
 		const host: Host = {
@@ -3579,7 +3530,6 @@ describe("the record", () => {
 		}
 	});
 
-	// Seam: ls exit codes, table rows and JSON when the stored snapshot cannot be read, and what a listing row leaves to `ls <concert> --json`.
 	test("ls lists every concert without the record's weight, and omits an unreadable snapshot", async () => {
 		const w = await world();
 		const perform = async () => {
@@ -3719,7 +3669,6 @@ describe("the record", () => {
 		});
 	});
 
-	// Seam: concert and instance listings on a terminal, in a pipe and as JSON.
 	test("ls fits a long title before the tour and keeps the remaining concert columns", async () => {
 		const w = await world();
 		const title = "a long concert title ".repeat(8).trim();
@@ -3781,7 +3730,6 @@ describe("the record", () => {
 		expect(row.split("…").length).toBe(3);
 	});
 
-	// Seam: concert listings on a terminal, in a pipe and as JSON.
 	test("ls cuts the tour only after the title is at its floor, keeps headings, tokens and disk, and hints at full values", async () => {
 		const w = await world();
 		const title = "a long concert title ".repeat(8).trim();
@@ -3874,7 +3822,6 @@ describe("the record", () => {
 		expect(on.out).toContain(`maestro ls ${shortOf(id)} --json`);
 	});
 
-	// Seam: ls's table on a terminal and in a pipe.
 	test("ls dims absent table values on a terminal and leaves piped dashes plain", async () => {
 		const w = await world();
 		const performed = await w.call(["perform", ...GREET], {
@@ -4025,7 +3972,6 @@ describe("the record", () => {
 		expect(await drafts()).toEqual(first);
 	});
 
-	// Seam: the concert document and step rows printed by ls --json, not the record's columns.
 	test("ls <concert> --json contains only the concert row, metrics, step rows and pending nodes", async () => {
 		const w = await world();
 		const notes = { Lessons: ["keep the listing small"] };
@@ -4262,7 +4208,6 @@ export const differingReasons = composition(
 		]);
 	});
 
-	// Seam: the JSON documents and exit codes of ls on a performed concert and one of its instances.
 	async function loopFanConcert() {
 		const w = await world();
 		const done = {
@@ -5035,7 +4980,6 @@ export const differingReasons = composition(
 		});
 	});
 
-	// Seam: spend totals and raw metrics in CLI JSON and the human-readable ls columns.
 	test("spend: ls and ls <concert> show the agent and its tokens, ls the concert's total, and the --json documents the metrics and their total", async () => {
 		const w = await world();
 		const agent = {
@@ -5092,7 +5036,6 @@ export const differingReasons = composition(
 		);
 	});
 
-	// Seam: notes in a concert listing on a narrow terminal.
 	test("ls cuts notes entries without cutting instance names", async () => {
 		const w = await world();
 		const notes = { Lessons: ["an entry that needs cutting"] };
@@ -5214,7 +5157,6 @@ export const differingReasons = composition(
 		expect(stale).not.toHaveProperty("outputs");
 	});
 
-	// Seam: `ls --report` output and exit codes over recorded concerts and their host reports.
 	test("ls --report lists entries from the selected concerts in concert, graph and report order", async () => {
 		const w = await world();
 		const first = {
@@ -5362,7 +5304,6 @@ export const differingReasons = composition(
 		]);
 	});
 
-	// Transcript: the `ls --report` table, whole and cut to a terminal.
 	test("ls --report prints its table as transcripts/ls-report.txt shows", async () => {
 		const w = await world();
 		const host: Host = {
@@ -5522,7 +5463,6 @@ test("wait, watch, kill, tour, artifact and prune run on a recorded concert when
 });
 
 describe("prune", () => {
-	// Seam: prune output and exit codes, confirmation, and the concerts still visible through ls.
 	test("prune --all deletes every settled concert and skips running concerts", async () => {
 		const w = await world();
 		const settled: string[] = [];
@@ -5678,7 +5618,6 @@ describe("prune", () => {
 		});
 	});
 
-	// Seam: the setup prune hands a host, and prune's refusal of a concert whose config snapshot cannot be read.
 	test("releases what the hosts hold under the recorded config, and keeps a concert whose snapshot cannot be read", async () => {
 		const w = await world();
 		const seen: unknown[] = [];
@@ -5858,7 +5797,6 @@ describe("prune", () => {
 		expect(await ids(w)).toEqual([id]);
 	});
 
-	// Transcript: what prune prints on stderr for a concert it keeps.
 	test("tells the user to fix a host's release failure, and a refused snapshot is left without that line", async () => {
 		await fixed(async () => {
 			const w = await world();
@@ -5975,7 +5913,6 @@ describe("prune --dry-run", () => {
 		expect(piped.out).not.toContain(ESC);
 	});
 
-	// Seam: the dry-run listing and the unchanged store as read through ls.
 	test("prune --all --dry-run lists every selected concert and deletes none", async () => {
 		const w = await world();
 		const a = idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
@@ -5992,7 +5929,6 @@ describe("prune --dry-run", () => {
 		expect(after.map((row) => row.id)).toEqual([b, a]);
 	});
 
-	// Seam: prune's measured wouldFree and freed under a recorded config.
 	test("prune measures the disk use under the recorded config outside the recorded workspace", async () => {
 		const w = await world();
 		const host: Host = {
@@ -6113,7 +6049,6 @@ describe("prune --dry-run edges", () => {
 });
 
 describe("diagnostics by who set the value", () => {
-	// Seam: config refusals in CLI JSON; only diagnostic kinds and identifiers are pinned.
 	test.each([
 		{
 			flags: ["-c", "dataRoot=x"],
@@ -6365,7 +6300,6 @@ describe("exit codes and error states", () => {
 	describe("paging", () => {
 		const terminal = () => ({ columns: 1000, rows: 24 });
 		const env = { TERM: "xterm" };
-		/** A pager that keeps what it is given, and the command and `LESS` it was started with, and exits with `code`. */
 		const fakePager = (code = 0) => {
 			const seen = {
 				started: [] as string[],
@@ -6548,7 +6482,6 @@ describe("approval", () => {
 	const APPROVE = join(FIXTURES, "approve.ts");
 	const GO = "Apply the migration\u001b[31m to staging?\r";
 
-	/** Performs `approve.ts` in `w` in the foreground with `flags`, and gives its id once both its approvals are open. */
 	async function holding(
 		w: Awaited<ReturnType<typeof world>>,
 		flags: string[] = [],
@@ -6563,7 +6496,6 @@ describe("approval", () => {
 		return { id: open[0]?.concert ?? "", performing };
 	}
 
-	/** Rules both approvals of concert `id` ok, so its perform settles. */
 	async function release(w: Awaited<ReturnType<typeof world>>, id: string) {
 		await w.call(["approval", id, "ok", "--instance", "go"]);
 		await w.call(["approval", id, "ok"]);
@@ -6682,7 +6614,6 @@ describe("approval", () => {
 		const w = await world();
 		const env = { HOME: w.root, PAGER: "", NO_COLOR: "1" };
 		const sections: Section[] = [];
-		/** Runs `args`, expects its exit `code`, and holds what it printed as section `name`. */
 		const shown = async (
 			name: string,
 			args: string[],

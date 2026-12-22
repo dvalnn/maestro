@@ -42,7 +42,7 @@ afterEach(cleanup);
 
 const realSetTimeout = globalThis.setTimeout;
 const waits: number[] = [];
-/** The retry waits kept to run by hand, while holding; else each runs at once. */
+// The retry waits kept to run by hand, while holding; else each runs at once.
 let held: (() => void)[] | undefined;
 beforeEach(() => {
 	waits.length = 0;
@@ -69,7 +69,6 @@ const fault = (transient: boolean): StubStep => ({
 
 type Limits = { timeout?: string; tokens?: number };
 
-/** The profile of `limits` on the stub harness, written once, or `builder` when there are none. */
 function limitedProfile(limits: Limits | undefined): string {
 	if (!limits) return "builder";
 	const name = `limited-${limits.timeout ?? "none"}-${limits.tokens ?? "none"}`;
@@ -104,7 +103,7 @@ async function run(steps: (n: number) => StubStep[]) {
 	return { result, metrics: instances[0]?.metrics, requests };
 }
 
-/** The continuation text without its `/tmp` line, whose wording a test does not pin. */
+// The continuation text without its `/tmp` line, whose wording a test does not pin.
 const withoutTmp = (text: string) =>
 	text
 		.split("\n")
@@ -190,7 +189,6 @@ describe("agent session", () => {
 		(req.readOnly ?? [])
 			.filter((b) => b.dst?.startsWith("/in/previous/"))
 			.map((b) => readFileSync(b.src, "utf8"));
-	/** A row: the first agent's profile and whether it writes a file, the second agent, and its delta. */
 	type Row = [string, string, boolean, Partial<NodeSpec>, string | RegExp];
 	test.each<Row>([
 		[
@@ -225,7 +223,6 @@ describe("agent session", () => {
 		"when %s, a continuation runs in the session it is given and is told so",
 		async (_, first, writes, second, delta) => {
 			let turn = 0;
-			/** The task of the session's last turn as each turn starts, and the earlier copies each turn is given. */
 			const kept: (string | undefined)[] = [];
 			const previous: string[] = [];
 			const { host, requests } = stubHost((req) => {
@@ -452,7 +449,6 @@ describe("agent session", () => {
 		expect(keptTask(requests[1]?.session.dir ?? "")).toBe("go");
 	});
 
-	/** A row: what is done to the first concert's session, the profile continuing it, and the reason it fails with. */
 	type Broken = [
 		string,
 		(home: string) => void,
@@ -535,7 +531,6 @@ describe("agent encore", () => {
 			values: { ...config.values, concurrency: n },
 		});
 		type Run = Awaited<ReturnType<typeof performed>>;
-		/** Each node's session, and why it started fresh in an encore, if it did. */
 		const seated = (run: Run) =>
 			Object.fromEntries(
 				run.instances.map((i) => [
@@ -917,7 +912,6 @@ describe("agent partial work", () => {
 		content,
 	});
 
-	/** Runs the lone agent on `steps`, resuming concert `resume` when given. */
 	async function attempt(
 		steps: (n: number) => StubStep[],
 		config: ReturnType<typeof configOf>,
@@ -1065,7 +1059,6 @@ describe("agent limits", () => {
 	const partialOf = (instances: { enrichment?: Record<string, unknown> }[]) =>
 		String(instances[0]?.enrichment?.partial);
 
-	// Seam: the repo host's settled outcome and reason under a profile cap.
 	test("a reply after a passed token limit fails and resume reruns the agent with its partial kept", async () => {
 		const config = configOf(toyTarget());
 		const { host, requests } = stubHost(() =>
@@ -1239,7 +1232,6 @@ describe("agent context", () => {
 - what you learnt that the code does not show.
 Change no other file. Your reply is not read.`;
 
-	/** Steps by turn: a fresh session's first turn, the handoff turn, and a session opened by a handoff. */
 	type Script = { first: StubStep[]; handoff?: StubStep[]; next?: StubStep[] };
 	const scripted =
 		({ first, handoff = [note], next = [OK] }: Script) =>
@@ -1250,7 +1242,6 @@ Change no other file. Your reply is not read.`;
 					? next
 					: first;
 
-	/** Runs profile `name` on `script`, with `window` kept for the stub's model when given. */
 	async function handed(name: string, script: Script, window?: number) {
 		const { host, requests } = stubHost(scripted(script));
 		const ir = irOf(

@@ -53,27 +53,21 @@ import {
 import { paramValues } from "./params";
 import { openSession, overridesOf, type Session } from "./session";
 
-/** A composition's IR, with what loads its code, composes it, and keeps it with a concert. */
 export type Prepared = {
 	ir: Ir;
 	loader: Loader;
-	/** The directory the IR's worker references' `module` are relative to. */
 	moduleDir: string;
 	config: Composed;
 	claims: ComposeInput["packs"];
-	/** The path of the bare composition file the IR was built from, whose code is in memory. */
 	file?: string;
-	/** The text the file bundled to, which `persist` writes; set with `file`. */
 	text?: string;
-	/** The flags the command was given. */
 	values: Values;
-	/** The root's params the flags gave, those recorded beneath them for an encore. */
+	/** The flags' params over those an encore recorded. */
 	params?: Readonly<Record<string, unknown>>;
-	/** The files the params name, to stage into a new concert; absent for a built IR, whose files are not known. */
+	/** Absent for a built IR, whose files are not known. */
 	staged?: readonly Staged[];
 };
 
-/** The flags `compose` takes beyond the common ones. */
 export const COMPOSE_FLAGS = {
 	concert: {
 		type: "string",
@@ -93,7 +87,6 @@ export const COMPOSE_FLAGS = {
 	},
 } as const satisfies Options;
 
-/** The flags `perform` takes beyond the common ones. */
 export const PERFORM_FLAGS = {
 	tour: {
 		type: "string",
@@ -107,13 +100,9 @@ export const PERFORM_FLAGS = {
 	},
 } as const satisfies Options;
 
-/** Flags a param may not take, whichever command reads the composition, so it is valid for all of them or none. */
+// No param may take one of these flags, whichever command reads the composition, so it is valid for all or none.
 const RESERVED: Options = { ...COMMON, ...COMPOSE_FLAGS, ...PERFORM_FLAGS };
 
-/**
- * How a command reads its target: its name, its flags, whether a composition's example set stands in for flags, and,
- * for an encore, the root's params its concert recorded, which the flags override.
- */
 export type Reading = {
 	verb: string;
 	options: Options;
@@ -132,7 +121,6 @@ const installed = (session: Session): Promise<Bundle[]> =>
 const namesOf = (compositions: readonly Described[]) =>
 	compositions.map((c) => c.name).join(", ");
 
-/** A usage error for `name`, which is none of `names`: `what`, then a did-you-mean when one is near, else `fix`. */
 const unknownName = (
 	what: string,
 	name: string,
@@ -143,10 +131,6 @@ const unknownName = (
 	return usageError(what, near === undefined ? fix : `Did you mean '${near}'?`);
 };
 
-/**
- * The composition `name` of `bundle`, or its only one when `name` is undefined.
- * @throws CliError, a usage error naming `what`, when it has no such composition, or not exactly one.
- */
 export function chosen(
 	bundle: Bundle,
 	what: string,
@@ -175,7 +159,6 @@ export function chosen(
 	);
 }
 
-/** Splits `<pack>.<composition>` at its dot. */
 function split(target: string): [string, string] {
 	const dot = target.indexOf(".");
 	if (dot < 1 || dot === target.length - 1)
@@ -186,10 +169,6 @@ function split(target: string): [string, string] {
 	return [target.slice(0, dot), target.slice(dot + 1)];
 }
 
-/**
- * The installed pack `id` among `packs`, whose directories live in `packsDir` or are listed in the config.
- * @throws CliError, a usage error, when none is.
- */
 export function installedPack(
 	packs: readonly Bundle[],
 	id: string,
@@ -206,7 +185,6 @@ export function installedPack(
 	);
 }
 
-/** @throws CliError, a usage error naming `target` as typed, when no file is there. */
 async function requireFile(session: Session, target: string) {
 	if (!(await Bun.file(resolve(session.deps.cwd, target)).exists()))
 		throw usageError(`no such file: ${target}`, "Check the path");
@@ -244,13 +222,6 @@ async function loadIr(
 	};
 }
 
-/**
- * The params `composition` of `bundle` takes from the config `layers`, the example set when `reading` says so, and the
- * flags in `args` over the params `reading` recorded. The example set fills only the params no config file or flag
- * gives, an optional one only when none of the root's optional params is given. With `lax` a required param nothing
- * gives is left unset.
- * @throws CliError, a usage error, for a composition in `args` when `reading` is an encore's.
- */
 function paramsOf(
 	session: Session,
 	reading: Reading,
@@ -297,10 +268,9 @@ function paramsOf(
 	return { values, given, params };
 }
 
-/** The codes of a build's own refusal of the params it was given. */
 const BUILD_ARGUMENT_CODES = new Set(["CFG.param", "CFG.schema"]);
 
-/** `d` on the flag layer when it is a build's own refusal of its params, which carries no layer of its own. */
+// A build's own refusal of its params carries no layer of its own.
 const asArgument = (d: Diagnostic): Diagnostic =>
 	d.layer === undefined &&
 	d.source === undefined &&
@@ -308,10 +278,6 @@ const asArgument = (d: Diagnostic): Diagnostic =>
 		? { ...d, layer: "flag" }
 		: d;
 
-/**
- * Builds `composition` of `bundle` from its params, as `paramsOf` reads them.
- * @throws CliError, a usage error, for a composition in `args` when `reading` is an encore's.
- */
 async function build(
 	session: Session,
 	reading: Reading,
@@ -343,10 +309,6 @@ async function build(
 	};
 }
 
-/**
- * The bundle of the bare composition file `target`.
- * @throws CliError, a usage error, when its stem is not a pack id or is an installed pack's.
- */
 function fileBundle(
 	session: Session,
 	packs: readonly Bundle[],
@@ -368,21 +330,14 @@ function fileBundle(
 	return openFile(file);
 }
 
-/** A composition a target names, its bundle, and the installed packs. */
 type Located = {
 	packs: Bundle[];
 	bundle: Bundle;
 	composition: Described;
-	/** The path of the bare composition file, when the target is one. */
 	file?: string;
-	/** The text the bare file bundled to. */
 	text?: string;
 };
 
-/**
- * The composition `target` names: a `.ts` or `.js` composition file, or `<pack>.<composition>` of an installed pack.
- * @throws CliError, a usage error, for a target that names none.
- */
 export async function located(
 	session: Session,
 	target: string,
@@ -406,11 +361,6 @@ export async function located(
 	return { packs, bundle, composition: chosen(bundle, `pack '${id}'`, name) };
 }
 
-/**
- * The `Params` block of the composition `args` names first, a composition file or `<pack>.<composition>`; undefined
- * when they name none, or an IR file.
- * @throws as `located` does.
- */
 export async function compositionHelp(
 	args: readonly string[],
 	deps: Deps,
@@ -427,13 +377,6 @@ export async function compositionHelp(
 	);
 }
 
-/**
- * The first of `args` is the target: a `.json` IR file, a `.ts` or `.js` composition file, or `<pack>.<composition>`
- * of an installed pack. The IR is read or built from it, with the rest of `args` as flags.
- * @throws CliError, a usage error, for a target or flag that cannot be used.
- * @throws Diagnosed for IR that does not parse, or a build that fails.
- * @throws ConfigError for config or params that are off their schemas.
- */
 export async function prepare(
 	session: Session,
 	reading: Reading,
@@ -469,14 +412,8 @@ export async function prepare(
 		: { ...built, config: session.config.composed, claims, file, text };
 }
 
-/** The config a command reads without building its composition, and the required params of its root that nothing gives. */
 export type Configured = { config: Composed; unset: string[] };
 
-/**
- * The config `args` name, as `prepare` composes it but with the composition left unbuilt: a required param nothing
- * gives is listed in `unset`, not refused.
- * @throws as `prepare` does, but for a missing param.
- */
 export async function configured(
 	session: Session,
 	reading: Reading,
@@ -509,7 +446,6 @@ export async function configured(
 	};
 }
 
-/** The path of each artifact reference without a producer in `value`, at any depth. */
 function outsidePaths(value: unknown): string[] {
 	if (Array.isArray(value)) return value.flatMap(outsidePaths);
 	if (!isPlainObject(value)) return [];
@@ -519,10 +455,7 @@ function outsidePaths(value: unknown): string[] {
 	return Object.values(value).flatMap(outsidePaths);
 }
 
-/**
- * @throws CliError, a usage error, when `ir`, read from the IR file `target`, feeds a node a file a param staged when
- * it was composed, which only performing its composition stages again.
- */
+/** Refuses an IR that feeds a node a file a param staged when composed; only performing its composition stages it. */
 export function requireNoParamFiles(ir: Ir, target: string): void {
 	for (const node of ir.nodes)
 		for (const [port, value] of Object.entries(node.literals ?? {})) {
@@ -535,10 +468,6 @@ export function requireNoParamFiles(ir: Ir, target: string): void {
 		}
 }
 
-/**
- * Pre-flight of `prepared` under the session's config and hosts: its plan, or the errors with the plan so far, each gap
- * naming the presets that fill it.
- */
 export async function compared(
 	session: Session,
 	{ ir, loader, config, claims }: Prepared,
@@ -561,10 +490,6 @@ export async function compared(
 			};
 }
 
-/**
- * Pre-flight of `prepared` under the session's config and hosts.
- * @throws Diagnosed when composing fails.
- */
 export async function preflight(
 	session: Session,
 	prepared: Prepared,
@@ -580,7 +505,6 @@ const flagsOf = (presets: readonly string[]) =>
 const fillersOf = (session: Session, unset: Diagnostic["unset"]) =>
 	presetsSetting(session.config, session.deps.hosts, unset ?? []);
 
-/** `Pass --preset <name>` for each preset that sets all of `unset`, or undefined when none does. */
 export async function presetHint(
 	session: Session,
 	unset: Diagnostic["unset"],
@@ -589,10 +513,8 @@ export async function presetHint(
 	return presets.length ? `Pass ${flagsOf(presets)}` : undefined;
 }
 
-/**
- * `diagnostics` with the fix of passing a preset where presets set what config left out. When several diagnostics left
- * settings out and some preset sets them all, those go last, each with the hint that names the presets; otherwise each is given the presets that set its own.
- */
+// When several diagnostics left settings out and some preset sets them all, those go last with the hint naming the
+// presets; otherwise each is given the presets that set its own.
 async function withPresetFixes(
 	session: Session,
 	diagnostics: readonly Diagnostic[],
@@ -618,13 +540,8 @@ async function withPresetFixes(
 	);
 }
 
-/** What `--out` saves: an IR, the directory of its modules, and a bare file's bundle text. */
 export type Saving = Pick<Prepared, "ir" | "moduleDir" | "file" | "text">;
 
-/**
- * The IR of `saving` with its code under `dir`, so it loads as an IR file from there: a bare file's bundle is written as
- * `name`, and a pack's or an IR file's modules are made relative to `dir`.
- */
 export async function persist(
 	{ file, text, ir, moduleDir }: Saving,
 	dir: string,
@@ -641,11 +558,9 @@ export async function persist(
 	);
 }
 
-/** The name of the bundle written for a bare file beside the IR at `out`: `<out stem>.bundle.js`. */
 export const bundleName = (out: string) =>
 	`${basename(out, extname(out))}${BUNDLE_SUFFIX}`;
 
-/** The code hashes of `ir`'s worker references, stdlib's left out, in graph order. */
 function codeHashes(ir: Ir): string {
 	const hashes: string[] = [];
 	mapWorkers(ir, (ref) => {
@@ -655,12 +570,6 @@ function codeHashes(ir: Ir): string {
 	return hashes.join();
 }
 
-/**
- * The preparation of `concert` in `session`, the session of its snapshot: its stored IR with the code hashes as the
- * code stands now, loaded from the directory its row holds, or re-bundled from the composition file there when it was
- * built from one. Warns on stderr, unless `--json` in `values`, when any of those hashes differs from the recorded one.
- * @throws CliError when that directory or file is gone.
- */
 export async function resumable(
 	session: Session,
 	concert: ConcertRecord,

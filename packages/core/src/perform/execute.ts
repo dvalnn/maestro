@@ -26,26 +26,19 @@ import { type ConcertDirs, collectArtifacts } from "./artifacts";
 import type { RecordWriter, Settling } from "./record";
 import type { Invocation, Worker } from "./ts-worker";
 
-/** What executing a concert's leaf instances needs. */
 export type Kit = {
 	concert: string;
-	/** The concert this one is an encore of. */
 	encore?: string;
 	record: RecordWriter;
 	dirs: ConcertDirs;
-	/** Each host's facts, by host name. */
 	env: Readonly<Record<string, Facts>>;
 	kinds: (name: string) => HostKind | undefined;
 	setup: (host: Host) => HostSetup;
-	/** By runtime name. */
 	workers: ReadonlyMap<string, Worker>;
 	check: PortCheck;
 };
 
-/**
- * One leaf instance's executor, and the hook that cancels it. Neither throws: `invoke` settles `failed` on a throw or
- * a malformed return, and a failed cancel goes to the instance's log.
- */
+// Neither throws: `invoke` settles `failed` on a throw or a malformed return, and a failed cancel goes to the instance's log.
 type Call = {
 	invoke(): Promise<HostNodeResult>;
 	cancel(): Promise<void>;
@@ -54,19 +47,16 @@ type Call = {
 /** How an executed instance settled: it never skips, as only the executor skips one. */
 export type Executed = Exclude<Settling, { outcome: "skipped" }>;
 
-/** An `assert` settles `ok` on a true `cond`, else with its `onFail` outcome and its message. */
 export const asserted = (node: AssertNode, inputs: Inputs): Executed =>
 	inputs.cond === true
 		? { outcome: "ok", outputs: {} }
 		: { outcome: node.onFail, reason: node.message };
 
-/** Where an instance executes, and how a host sees it. */
 type Placed = Pick<HostInstance, "id" | "groups" | "composition" | "pack"> & {
 	scratch: string;
 	clock: number;
 };
 
-/** The call of a code instance through its runtime's worker, or of a host instance through its kind. */
 export function callOf(
 	kit: Kit,
 	node: CodeNode | HostNode,
@@ -175,7 +165,6 @@ const refused = (reason: string): Call => ({
 	cancel: async () => {},
 });
 
-/** What `call` returned, parsed, or `failed` with why it could not be: a throw, or a value that is no `HostNodeResult`. */
 async function guarded(
 	call: () => Promise<unknown>,
 	who: string,
@@ -194,7 +183,6 @@ async function guarded(
 	};
 }
 
-/** `value` as a `HostNodeResult`, or what is wrong with it. */
 function hostResultOf(value: unknown): HostNodeResult | string {
 	if (!isRecord(value)) return "a value that is not an object";
 	const node = nodeResultIn(value);
@@ -232,11 +220,6 @@ const isMetrics = (value: unknown): value is Metrics =>
 		(n) => typeof n === "number" && Number.isFinite(n),
 	);
 
-/**
- * `result` with its written artifacts moved into the area (ADR 0007), and its outputs checked against the node's
- * `out` ports when it settled `ok` or `rejected` (sdk-spec: Code nodes, ADR 0008). A failed move or check settles
- * `failed`.
- */
 export async function finish(
 	kit: Kit,
 	node: CodeNode | HostNode,
@@ -272,11 +255,7 @@ export async function finish(
 	}
 }
 
-/**
- * `work`, or what `late` gives once `limit.timeout` milliseconds pass first, with the reason naming `limit.name` and
- * the timeout. Work past its timeout is abandoned, as an in-process function cannot be stopped. No `timeout` is no
- * limit.
- */
+/** Work past its timeout is abandoned, as an in-process function cannot be stopped. */
 export async function timed<T>(
 	work: Promise<T>,
 	limit: { name: string; timeout: number | undefined },
@@ -296,7 +275,6 @@ export async function timed<T>(
 	}
 }
 
-/** Checks values by port name against `ports`. Returns the first mismatch as a sentence, or `undefined`. */
 export type PortCheck = (
 	ports: Ports | undefined,
 	values: Readonly<Record<string, unknown>>,

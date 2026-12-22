@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { INTAKE, type Node, TRANSITIONS, type Transition } from "./transitions";
 
 const DOC = resolve(import.meta.dir, "../../docs/agents/factory.md");
-/** The state diagrams; the tick's own flowcharts are top-down. */
+// The state diagrams; the tick's own flowcharts are top-down.
 const STATE_DIAGRAM = /```mermaid\nflowchart LR\n([\s\S]*?)```/g;
 const ENDPOINT = String.raw`(\w+)(\(\(\s*\)\)|\(\[[^\]]*\]\)|\[[^\]]*\])?`;
 const SHAPE = /[()[\]"]/g;
@@ -13,10 +13,10 @@ const EDGE = new RegExp(
 );
 const ACTORS = /\[([^\]]+)\]/g;
 const FOOTNOTE = /[¹²³⁴⁵]|`/g;
-/** A thick edge is the owner's move. */
+// A thick edge is the owner's move.
 const OWNER_EDGE = "==>";
 
-/** The label's states: `intake` is the intake state, a blank label an issue not yet filed. */
+// The label's states: `intake` is the intake state, a blank label an issue not yet filed.
 function statesOf(label: string): Node[] {
 	const name = label.replace(FOOTNOTE, "").trim();
 	if (name === "") return ["new"];
@@ -24,7 +24,6 @@ function statesOf(label: string): Node[] {
 	return name.split(/,\s*/) as Node[];
 }
 
-/** An edge of a diagram: its possible ends and the actors it names. */
 type Edge = { line: string; from: Node[]; to: Node[]; actors: string[] };
 
 function edgesOf(diagram: string): Edge[] {
@@ -65,7 +64,6 @@ const shown = (t: Transition, e: Edge) =>
 	e.to.includes(t.to) &&
 	(!e.actors.length || e.actors.includes(t.actor));
 
-/** The diagram edges of `doc` that `table` lacks, then the rows of `table` `doc` lacks. */
 function drift(doc: string, table: readonly Transition[]): string[] {
 	const edges = [
 		...[...doc.matchAll(STATE_DIAGRAM)].flatMap(([, d = ""]) => edgesOf(d)),

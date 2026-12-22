@@ -43,35 +43,28 @@ import {
 	STUB,
 } from "../harness/index";
 
-/** The config namespace that tunes profiles by name. */
 export const PROFILES = "profiles";
-/** The config namespace that rebinds seats to profiles. */
 export const SEATS = "seats";
-/** The directory under each root of `Roots` that holds its profiles. */
 const PROFILES_DIR = "profiles";
-/** The file that makes a directory a profile. */
 const PROFILE_FILE = "profile.yaml";
 const CODE = "HOST.profile";
 
 const SEGMENT = irSchema.$defs.name.pattern.slice(1, -1);
-/** A bare name, or `<pack id>/<name>`, each segment a pack id. */
 export const PROFILE_NAME = new RegExp(`^${SEGMENT}(?:/${SEGMENT})?$`);
-/** The `profiles` key whose entry applies to every profile its layer does not name, beneath the named entries. */
+// Its entry applies to every profile its layer does not name, beneath the named entries.
 const ANY_PROFILE = "*";
-/** `<pack>/<composition id>/<seat>`, the key `seats` rebinds a seat by (ADR 0013). */
+// The key `seats` rebinds a seat by (ADR 0013).
 const SEAT_KEY = new RegExp(`^${SEGMENT}/${SEGMENT}/${SEGMENT}$`);
 const OWNER_SEPARATOR = "/";
-/** The directory where an agent's sandbox mounts its attachments. */
 const ATTACHMENT_DIR = "/in";
 
-/** The keys of a profile that hold file paths, relative to its directory in its file. `*` matches any one key. */
+/** Relative to the profile's directory in its file. `*` matches any one key. */
 export const PROFILE_PATHS: readonly KeyPath[] = [
 	["instructions"],
 	["attachments", "*", "path"],
 	["harnessExtras"],
 ];
 const EXTRAS = "harnessExtras";
-/** Keys a profile may not set, each with why and the fix for one set at `where`. */
 const REFUSED: Record<string, { why: string; fix: (where: string) => string }> =
 	{
 		mcp: {
@@ -85,18 +78,13 @@ const REFUSED: Record<string, { why: string; fix: (where: string) => string }> =
 		},
 	};
 const READ_ONLY = "readOnly";
-/** The runtime fields that must be set once config is layered over the file. */
 const REQUIRED_RUNTIME = ["harness", "model"] as const;
 
 const TEXT = { type: "string", minLength: 1 } as const;
 const COUNT = { type: "integer", minimum: 1 } as const;
-/** A context policy's `at` as a share of the window: a whole percentage from 1 to 99. */
 const PERCENT = /^([1-9][0-9]?)%$/;
 
-/**
- * A profile's fields, and `extra`. Once `resolved`, an attachment requires its path and hint, and a context block its
- * strategy and trigger.
- */
+// `resolved` makes an attachment require its path and hint, and a context block its strategy and trigger.
 const fieldsSchema = (
 	resolved: boolean,
 	extra: Record<string, JsonSchema> = {},
@@ -150,7 +138,6 @@ const fieldsSchema = (
 	},
 });
 
-/** The schema of the `profiles` config namespace: each profile's fields by name, none required. */
 export const PROFILES_CONFIG: JsonSchema = {
 	type: "object",
 	propertyNames: {
@@ -164,7 +151,6 @@ export const PROFILES_CONFIG: JsonSchema = {
 
 const RESOLVED_SCHEMA = fieldsSchema(true);
 
-/** The schema of the `seats` config namespace: a profile name by seat key. */
 export const SEATS_CONFIG: JsonSchema = {
 	type: "object",
 	propertyNames: { pattern: SEAT_KEY.source },
@@ -174,10 +160,9 @@ export const SEATS_CONFIG: JsonSchema = {
 /** A file or directory an agent reads, and the hint that says when it should. `path` is absolute. */
 export type ProfileAttachment = { path: string; hint: string };
 
-/** A profile's fields once config is layered over its file. Every path is absolute. */
+/** Every path is absolute. */
 export type ProfileFields = {
 	runtime: Runtime;
-	/** The system prompt's files, joined in order. */
 	instructions?: string[];
 	/** The directory the harness adapter copies into the config dir it owns for the session (GLOSSARY: Harness extras). */
 	harnessExtras?: string;
@@ -189,10 +174,8 @@ export type ProfileFields = {
 	context?: ContextPolicy<ContextAt>;
 };
 
-/** A profile as it resolved. */
 export type Profile = {
 	name: string;
-	/** The directory that won the name. */
 	dir: string;
 	/** The directories under the name that `dir` shadows, highest root first. */
 	shadows: string[];
@@ -203,40 +186,32 @@ export type Profile = {
 	files: Record<string, string>;
 };
 
-/**
- * The name attachment `name`, which has no dot, mounts under: `name` with its source's extension appended when `source`
- * is a file that has one, else `name`.
- */
+/** `name` with its source's extension appended when `source` is a file that has one. */
 export function mountedName(name: string, source: string): string {
 	const ext = extname(source);
 	const dir = statSync(source, { throwIfNoEntry: false })?.isDirectory();
 	return ext && !dir ? `${name}${ext}` : name;
 }
 
-/** Where the sandbox sees attachment `name`. */
 export const attachmentPath = (name: string) => `${ATTACHMENT_DIR}/${name}`;
 
-/** Whether `name` is a bare name or `<pack id>/<name>`. */
 export const isProfileName = (name: string) => PROFILE_NAME.test(name);
 
-/** Whether `dir` is a profile: a directory holding a `profile.yaml` file. */
 const isProfile = async (dir: string) =>
 	(await stat(join(dir, PROFILE_FILE)).catch(() => undefined))?.isFile() ??
 	false;
 
-/** The profile directories of the workspace and user roots, highest first. */
 const unowned = (roots: Roots) =>
 	[roots.workspace, roots.user]
 		.filter((r): r is string => r !== undefined)
 		.map((r) => join(r, PROFILES_DIR));
 
-/** The profile directory of pack `id`, undefined when no pack of that id is installed. */
 function packDir(roots: Roots, id: string) {
 	const bundle = Object.hasOwn(roots.packs, id) ? roots.packs[id] : undefined;
 	return bundle === undefined ? undefined : join(bundle, PROFILES_DIR);
 }
 
-/** Where `name` may live, highest root first: a bare name in the workspace and user roots, a pack's in its pack's too. */
+// Highest root first.
 function candidates(name: string, roots: Roots): string[] {
 	const [owner = "", own] = name.split(OWNER_SEPARATOR);
 	if (own === undefined) return unowned(roots).map((r) => join(r, owner));
@@ -247,10 +222,7 @@ function candidates(name: string, roots: Roots): string[] {
 	];
 }
 
-/**
- * The directory that holds profile `name` in `roots`, the first found winning whole, and the lower ones it shadows.
- * Undefined when no root holds it, or `name` is no profile name.
- */
+/** The first root holding `name` wins whole; the lower ones it shadows are listed. */
 export async function findProfile(
 	name: string,
 	roots: Roots,
@@ -264,7 +236,6 @@ export async function findProfile(
 
 export type ProfileRoot = "workspace" | "user" | "pack";
 
-/** The root kind of `roots` that holds `dir`, a directory `findProfile` gave. */
 export function profileRoot(dir: string, roots: Roots): ProfileRoot {
 	const holds = (root: string) =>
 		dir.startsWith(join(root, PROFILES_DIR) + sep);
@@ -273,16 +244,13 @@ export function profileRoot(dir: string, roots: Roots): ProfileRoot {
 	return holds(roots.user) ? "user" : "pack";
 }
 
-/** The entries of `dir`, none when it is missing or no directory. */
 const entries = (dir: string) => readdir(dir).catch((): string[] => []);
 
-/** Those of `names`, each a path under `root`, that are profiles. */
 async function profilesAmong(root: string, names: string[]): Promise<string[]> {
 	const held = await Promise.all(names.map((n) => isProfile(join(root, n))));
 	return names.filter((_, i) => held[i]);
 }
 
-/** The profile names `roots` hold, each once and sorted: bare and two-level in the unowned roots, and each pack's. */
 export async function heldNames(roots: Roots): Promise<string[]> {
 	const inUnowned = async (root: string) => {
 		const tops = await entries(root);
@@ -303,12 +271,10 @@ export async function heldNames(roots: Roots): Promise<string[]> {
 	return [...new Set(all.flat())].filter(isProfileName).toSorted();
 }
 
-/**
- * The fix for profile `name`, which no root holds, then `otherwise`. The first that applies:
- * - a name of `held` near it;
- * - for a pack's name, the pack to install or update;
- * - where to create it.
- */
+// The fix for profile `name`, which no root holds, then `otherwise`. The first that applies:
+// - a name of `held` near it;
+// - for a pack's name, the pack to install or update;
+// - where to create it.
 function missingFix(
 	name: string,
 	roots: Roots,
@@ -331,20 +297,13 @@ function missingFix(
 const refusal = (source: Source | undefined, message: string, fix: string) =>
 	configDiagnostic(CODE, source, message, fix);
 
-/** The profile a seat runs, and where config rebound it, when it did. */
 export type Binding = { profile: string; source?: ValueSource };
 
-/** Where a seat sits: the pack of the concert's root composition, and the id of the composition holding the seat. */
 export type SeatOwner = { pack: string; composition: string };
 
-/** `<pack>/<composition>/<seat>`, the key `seats` rebinds seat `seat` of `owner` by. */
 export const seatKey = (owner: SeatOwner, seat: string) =>
 	`${owner.pack}/${owner.composition}/${seat}`;
 
-/**
- * The profile seat `seat.seat` of `owner` runs: the one `seats` in `setup` rebinds it to, keyed
- * `<pack>/<composition>/<seat>`, else `seat.profile`, the one it declares.
- */
 export function seatBinding(
 	setup: Pick<HostSetup, "config" | "sources">,
 	owner: SeatOwner,
@@ -359,10 +318,6 @@ export function seatBinding(
 	return { profile: bound, ...(source && { source: valueSource(source) }) };
 }
 
-/**
- * An error for each profile `setup` tunes under `profiles` that no root of `setup` holds, located where config sets
- * it, with a did-you-mean among the names the roots hold.
- */
 export async function untunable(setup: HostSetup): Promise<Diagnostic[]> {
 	const tuned = setup.config[PROFILES];
 	const names = isPlainObject(tuned)
@@ -383,7 +338,6 @@ export async function untunable(setup: HostSetup): Promise<Diagnostic[]> {
 	);
 }
 
-/** The message and fix for `key` set in `file`, profile `name`'s file, when a profile file may not set it. */
 function refusedKey(name: string, file: string, key: string) {
 	const refused = REFUSED[key];
 	if (refused)
@@ -399,10 +353,6 @@ function refusedKey(name: string, file: string, key: string) {
 	return undefined;
 }
 
-/**
- * The profile file in `dir` as a `directory` layer, its paths anchored to `dir`.
- * @throws ConfigError when it cannot be read, is not YAML config, or sets a key a profile file may not.
- */
 async function fileLayer(name: string, dir: string): Promise<Layer> {
 	const file = join(dir, PROFILE_FILE);
 	const text = await readFile(file, "utf8").catch((error: unknown) => {
@@ -428,7 +378,6 @@ async function fileLayer(name: string, dir: string): Promise<Layer> {
 	return layer;
 }
 
-/** The path values of `values`, a profile file's, by key path. */
 function pathsIn(
 	values: Readonly<Record<string, unknown>>,
 ): [KeyPath, string][] {
@@ -446,14 +395,9 @@ function pathsIn(
 	return found.filter((f): f is [KeyPath, string] => typeof f[1] === "string");
 }
 
-/** The namespace directory of profile directory `dir`: the directory holding it, which bounds the paths its file names. */
+// The directory holding the profile bounds the paths its file may name.
 const namespaceOf = (dir: string) => dirname(dir);
 
-/**
- * What is wrong with the path at `key` in profile `name`'s file, given its real path, and the fix; undefined when it
- * is a file or directory inside the profile's namespace directory, a file for `instructions` and a directory for
- * `harnessExtras`.
- */
 async function pathProblem(
 	name: string,
 	dir: string,
@@ -490,7 +434,6 @@ async function pathProblem(
 	return undefined;
 }
 
-/** An error for each path in `layer`, profile `name`'s file, that `pathProblem` finds wrong. */
 async function pathErrors(
 	name: string,
 	dir: string,
@@ -507,7 +450,6 @@ async function pathErrors(
 	return (await Promise.all(checked)).flat();
 }
 
-/** The real paths profile `name`'s file names outside its directory; none when the file or any of its paths is wrong. */
 async function sharedPaths(name: string, dir: string): Promise<string[]> {
 	try {
 		const layer = await fileLayer(name, dir);
@@ -525,10 +467,6 @@ async function sharedPaths(name: string, dir: string): Promise<string[]> {
 	}
 }
 
-/**
- * The real path of the extras directory profile `name` in `dir` gets once `layers` are layered over its file, when it
- * is a directory inside the profile's namespace directory; none otherwise, or when the file cannot be read.
- */
 async function winningExtras(
 	name: string,
 	dir: string,
@@ -551,7 +489,6 @@ async function winningExtras(
 	}
 }
 
-/** `sha256:<hex>` of each regular file at or under the real `paths`, by path. */
 async function sharedHashes(paths: string[]): Promise<Record<string, string>> {
 	const hashed = await Promise.all(
 		paths.map(async (path) =>
@@ -570,10 +507,8 @@ async function sharedHashes(paths: string[]): Promise<Record<string, string>> {
 	return Object.fromEntries(hashed.flat());
 }
 
-/** Profile `name` with config layered over its file. */
 type Merged = Omit<Composed, "layers">;
 
-/** The errors of a `limits.timeout` of `merged` that is no duration, or is longer than any timer holds. */
 function timeoutErrors(name: string, merged: Merged): Diagnostic[] {
 	const timeout = (merged.values.limits as { timeout?: unknown } | undefined)
 		?.timeout;
@@ -589,7 +524,6 @@ function timeoutErrors(name: string, merged: Merged): Diagnostic[] {
 	];
 }
 
-/** An error for each refused key config sets for profile `name`, naming where. */
 function refusedErrors(name: string, merged: Merged): Diagnostic[] {
 	return Object.entries(REFUSED)
 		.filter(([k]) => Object.hasOwn(merged.values, k))
@@ -604,14 +538,13 @@ function refusedErrors(name: string, merged: Merged): Diagnostic[] {
 		});
 }
 
-/** The required fields of `runtime` it leaves unset: the model is none on the stub, which runs no model. */
+// The model is not required on the stub, which runs no model.
 const unsetFields = (runtime: Partial<Runtime>) =>
 	REQUIRED_RUNTIME.filter(
 		(f) =>
 			runtime[f] === undefined && !(f === "model" && runtime.harness === STUB),
 	);
 
-/** The config keys that set each of `fields` of profile `name`'s runtime, the profile's own or any profile's. */
 export const unsetKeys = (
 	name: string,
 	fields: readonly string[],
@@ -621,7 +554,6 @@ export const unsetKeys = (
 		[PROFILES, ANY_PROFILE, "runtime", f],
 	]);
 
-/** The errors of `merged`, profile `name` with config layered over its file, as fields. */
 function fieldErrors(
 	name: string,
 	merged: Merged,
@@ -657,13 +589,11 @@ function fieldErrors(
 	];
 }
 
-/** A context block as config writes it. */
 type WrittenContext = Omit<ContextPolicy, "at" | "max"> & {
 	at: number | string;
 	max?: number;
 };
 
-/** A profile's values as config writes them, once they passed the schema. */
 type Written = Omit<
 	ProfileFields,
 	"runtime" | "limits" | "context" | "instructions"
@@ -677,7 +607,6 @@ type Written = Omit<
 const writtenOf = (values: Readonly<Record<string, unknown>>) =>
 	values as Written;
 
-/** The error of a `handoff` context block of `merged` with no `max`. */
 function contextErrors(name: string, merged: Merged): Diagnostic[] {
 	const { context } = writtenOf(merged.values);
 	if (context?.strategy !== "handoff" || context.max !== undefined) return [];
@@ -690,13 +619,11 @@ function contextErrors(name: string, merged: Merged): Diagnostic[] {
 	];
 }
 
-/** `at` as config writes it: tokens as a whole number, or a percentage such as `"25%"`. */
 const contextAt = (at: number | string): ContextAt =>
 	typeof at === "number"
 		? { tokens: at }
 		: { percent: Number(PERCENT.exec(at)?.[1]) };
 
-/** `context`, which passed `contextErrors`. */
 function contextOf({
 	strategy,
 	at,
@@ -709,7 +636,6 @@ function contextOf({
 	return { strategy, at: contextAt(at), max };
 }
 
-/** The fields of `values` but its runtime, which passed `fieldErrors`. */
 function restOf(
 	values: Readonly<Record<string, unknown>>,
 ): Omit<ProfileFields, "runtime"> {
@@ -735,14 +661,12 @@ function restOf(
 	};
 }
 
-/** The paths relative to `dir` of each entry under it that `kind` accepts, in path order. */
 const pathsOf = async (dir: string, kind: (e: Dirent) => boolean) =>
 	(await walk(dir))
 		.filter(kind)
 		.map((e) => relative(dir, join(e.parentPath, e.name)))
 		.toSorted();
 
-/** `sha256:<hex>` of each regular file under `dir`, by its path relative to `dir`, in path order. */
 async function fileHashes(dir: string): Promise<Record<string, string>> {
 	const files = await pathsOf(dir, (e) => e.isFile());
 	const hashed = await Promise.all(
@@ -754,7 +678,6 @@ async function fileHashes(dir: string): Promise<Record<string, string>> {
 	return Object.fromEntries(hashed);
 }
 
-/** The links under `dir`, by path relative to `dir`, each with its text, in path order. */
 async function linksOf(dir: string): Promise<[string, string][]> {
 	const links = await pathsOf(dir, (e) => e.isSymbolicLink());
 	return Promise.all(
@@ -764,28 +687,22 @@ async function linksOf(dir: string): Promise<[string, string][]> {
 	);
 }
 
-/** Whether real path `path` is the real directory `root` or inside it. */
 const within = (root: string, path: string) =>
 	path === root || path.startsWith(root + sep);
 
-/** The real directory inside `root` that link `entry` leads to; none for a link that leads nowhere or out of `root`. */
 async function linkedDir(root: string, entry: string) {
 	const real = await realpath(entry).catch(() => undefined);
 	if (real === undefined || !within(root, real)) return undefined;
 	return (await stat(real)).isDirectory() ? real : undefined;
 }
 
-/** The directory the walk enters at `e`, an entry of `dir` under `root`: a directory, or one a link leads to. */
 async function nextDir(root: string, dir: string, e: Dirent) {
 	const entry = join(dir, e.name);
 	if (e.isSymbolicLink()) return linkedDir(root, entry);
 	return e.isDirectory() ? entry : undefined;
 }
 
-/**
- * The links under the real directory `root`, by path relative to it, whose real target is a directory already on the
- * walk that reaches them, the walk following each link to a directory inside `root`.
- */
+// The links whose real target is a directory already on the walk that reaches them.
 async function cyclicLinks(root: string): Promise<Set<string>> {
 	const cyclic = new Set<string>();
 	const walk = async (dir: string, path: readonly string[]) => {
@@ -800,7 +717,6 @@ async function cyclicLinks(root: string): Promise<Set<string>> {
 	return cyclic;
 }
 
-/** Why `link`, under the real directory `root` whose `cyclic` links are known, breaks the extras rule, when it does. */
 async function linkProblem(
 	root: string,
 	link: string,
@@ -822,10 +738,6 @@ async function linkProblem(
 	return undefined;
 }
 
-/**
- * The errors of profile `name`'s extras directory, as `merged` sets it: one that is missing or no directory, and each
- * link in it that is not relative to an entry inside it.
- */
 async function extrasErrors(
 	name: string,
 	merged: Merged,
@@ -864,10 +776,7 @@ async function extrasErrors(
 	});
 }
 
-/**
- * The errors of profile `name`'s instruction files, as `merged` sets them: each that is missing or no file. The
- * profile's own file had its paths checked already; this covers what config sets or appends.
- */
+// The profile's own file had its paths checked already; this covers what config sets or appends.
 async function instructionsErrors(
 	name: string,
 	merged: Merged,
@@ -892,9 +801,8 @@ async function instructionsErrors(
 }
 
 /**
- * `sha256:<hex>` over the files of every profile `roots` hold, each name's that wins: any edit to one changes it. With
- * the config `layers` over each, it covers the extras directory that wins too, its files and the text of its links,
- * when it sits inside the profile's namespace directory.
+ * Covers every winning profile's files; with `layers`, also the winning extras directory's files and link texts, when
+ * it sits inside the namespace directory.
  */
 export async function profilesDigest(
 	roots: Roots,
@@ -925,10 +833,8 @@ export async function profilesDigest(
 	return `sha256:${sha256Hex(canonicalJson(Object.fromEntries(held)))}`;
 }
 
-/**
- * `layer` as profile `name` sees it: its `profiles."*"` entry set as `name`'s in a layer of its own just beneath it, so
- * the entry `layer` names `name` by merges over it. A `!replace` on `profiles` moves to that layer beneath.
- */
+// `layer`'s `profiles."*"` entry set as `name`'s in a layer just beneath it, so the entry naming `name` merges over it.
+// A `!replace` on `profiles` moves to that lower layer.
 function anyProfileFor(name: string, layer: Layer): Layer[] {
 	const profiles = layer.entries.get(PROFILES);
 	if (profiles?.kind !== "map") return [layer];
@@ -947,26 +853,20 @@ function anyProfileFor(name: string, layer: Layer): Layer[] {
 	];
 }
 
-/** A profile whose harness or model may be unset, as `resolveUnsettled` reads it. */
 export type Unsettled = Omit<Profile, "fields"> & {
 	fields: Omit<ProfileFields, "runtime"> & { runtime: Partial<Runtime> };
 };
 
-/** The required runtime fields `profile` leaves unset. */
 export const unsetOf = (profile: Unsettled) =>
 	unsetFields(profile.fields.runtime);
 
-/** Whether `profile` sets its harness, and its model unless the stub. */
 export const isSettled = (profile: Unsettled): profile is Profile =>
 	unsetOf(profile).length === 0;
 
 /**
- * Resolves profile `name`: finds its directory in the roots of `setup`, reads its `profile.yaml` as the `directory`
- * layer, and layers the config layers of `setup` over it at `profiles.<name>` with every merge tag applying (ADR 0013), each
- * layer's `profiles."*"` beneath its `profiles.<name>`.
- * @throws ConfigError when the name is no profile name, no root holds it, its file cannot be read or sets a refused
- * key, a path in its file is wrong by `pathProblem`, or the fields set a refused key, are off their schema or leave the
- * harness unset, or the model unset on any harness but the stub.
+ * Layers the config layers of `setup` over the profile file at `profiles.<name>`, each layer's `profiles."*"` beneath
+ * its named entry (ADR 0013).
+ * @throws ConfigError for every fault in the profile or its config.
  */
 export async function resolveProfile(
 	name: string,
@@ -978,7 +878,6 @@ export async function resolveProfile(
 	return profile;
 }
 
-/** `resolveProfile`, but a harness or model left unset is no error: `unsetOf` names what is. */
 export const resolveUnsettled = (
 	name: string,
 	setup: Pick<HostSetup, "layers" | "roots">,
@@ -1051,7 +950,6 @@ export type Inspection = {
 	attachments: Record<string, ProfileAttachment & { agent: string }>;
 	readOnly: string[];
 	limits: { timeout?: string; tokens?: number };
-	/** As config writes it, `at` in tokens or as a percentage such as `"25%"`. */
 	context?: {
 		strategy: ContextPolicy["strategy"];
 		at: number | string;
@@ -1061,14 +959,12 @@ export type Inspection = {
 	environment: { declared: AgentEnvironment | null };
 };
 
-/** How each layer above the profile's own file reads in a source's words; a preset names itself. */
 const LAYER_WORDS: Partial<Record<Source["layer"], string>> = {
 	user: "user config",
 	workspace: "workspace config",
 	flag: "-c",
 };
 
-/** `source` in words, such as `preset risky`; undefined for the profile's own file. */
 export function sourceWords(source: ValueSource): string | undefined {
 	const { layer, file } = source;
 	if (layer === "preset" && file !== undefined)
@@ -1097,10 +993,6 @@ export function readablePath(
 	return root === undefined ? path : relative(root, path);
 }
 
-/**
- * `profile`, found in `roots`, with each value's source by dotted key, its attachments' sandbox paths and the
- * baseline `declared` gives its harness, null when none is declared. Paths are absolute.
- */
 export function inspectProfile(
 	profile: Unsettled,
 	roots: Roots,

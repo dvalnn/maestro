@@ -147,10 +147,8 @@ describe("fresh", () => {
 });
 
 describe("commits", () => {
-	/**
-	 * `toyTarget` with `feature` two commits past `main~1`, and `main` one past it; `merged` merges `main` into
-	 * `feature`, and `x` and `y` are a criss-cross of `x0` and `y0`, which both branch from `main`.
-	 */
+	// `toyTarget` with `feature` two commits past `main~1`, and `main` one past it; `merged` merges `main` into
+	// `feature`, and `x` and `y` are a criss-cross of `x0` and `y0`, which both branch from `main`.
 	function seriesTarget(): string {
 		const t = toyTarget();
 		git(t, "checkout", "-qb", "feature");
@@ -278,7 +276,6 @@ describe("fork and extend", () => {
 		const applied = applyToBase(target, cs.base, cs.patches);
 		expect(readFileSync(join(applied, "a.txt"), "utf8")).toBe("v2\n");
 		expect(existsSync(join(applied, "ignored.log"))).toBe(false);
-		// The extended version itself is unchanged.
 		expect((await lanes.changeset("c1.build")).patches).toHaveLength(1);
 	});
 
@@ -563,7 +560,7 @@ describe("fork and extend", () => {
 	});
 });
 
-/** Every entry under `dir`: path, type, mode, size, inode, mtime, ctime and content hash. Atime is left out. */
+// Atime is left out: taking the snapshot reads each file, which can change it.
 function snapshot(dir: string): string[] {
 	const out: string[] = [];
 	const walk = (p: string) => {
@@ -587,7 +584,6 @@ describe("apply", () => {
 	const read = (lane: Lane, f: string) =>
 		readFileSync(join(lane.dir, f), "utf8");
 
-	/** File contents by path; `null` deletes the file. */
 	type Edits = Record<string, string | null>;
 	const write = (lane: Lane, edits: Edits) => {
 		for (const [f, text] of Object.entries(edits))

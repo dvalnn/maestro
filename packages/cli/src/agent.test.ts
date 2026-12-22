@@ -13,10 +13,6 @@ afterEach(cleanup);
 
 const COLUMNS = 80;
 
-/**
- * A world whose workspace forks the demo pack's `builder`, tuned by the workspace and user config files and by preset
- * `risky`, and holds a profile with no model; the user holds a pi profile.
- */
 async function roster() {
 	const w = await world();
 	const write = (path: string, text: string) => Bun.write(path, text);
@@ -76,7 +72,6 @@ const TUNED = [
 ];
 
 describe("agent ls", () => {
-	// Seam: agent ls's terminal stdout.
 	test("the terminal roster has a bold header and dim absent values", async () => {
 		const w = await roster();
 		const terminal = () => ({ columns: 200, rows: 24 });
@@ -455,7 +450,6 @@ Environment   no harness to declare one`);
 });
 
 describe("agent probe", () => {
-	/** The stub's report, laid over its own: MCP servers it does not declare, one named long, and no word on hooks. */
 	const LONG = "internal-knowledge-base-search-for-the-whole-house";
 	const STRAY = JSON.stringify({ mcp: ["github", LONG], hooks: null });
 
@@ -582,7 +576,6 @@ describe("agent probe", () => {
 		},
 	);
 
-	/** A world whose profile `demo/kit` sets harness extras, on harness `harness` with `fields` besides. */
 	async function kitted(harness: string, fields = "") {
 		const w = await roster();
 		const dir = join(w.cwd, ".maestro/profiles/demo/kit");
@@ -597,7 +590,6 @@ describe("agent probe", () => {
 		return w;
 	}
 
-	/** The shipped harnesses, and the stub again as `kit`, which takes harness extras. */
 	const withKit = () => {
 		const shipped = hosts.builtinHarnesses;
 		return spyOn(hosts, "builtinHarnesses").mockImplementation((env) => {

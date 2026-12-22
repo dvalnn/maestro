@@ -15,7 +15,6 @@ import { builtinHosts } from "./hosts";
 
 afterEach(cleanup);
 
-/** A home, an XDG config home, and a workspace `ws` with a nested cwd, holding `files` by path under the root. */
 async function tree(files: Record<string, string>) {
 	const root = await scratch();
 	for (const [path, text] of Object.entries(files))
@@ -615,7 +614,6 @@ describe("the .env beside the user config", () => {
 });
 
 describe("a recorded concert's config", () => {
-	// Seam: the config a resume or encore composes, and where its relative paths resolve.
 	test("resolves a resume's -c path against the recorded workspace root, and a recorded layer's text again against its recorded base", async () => {
 		const { root, request } = await tree({});
 		const snapshot = {

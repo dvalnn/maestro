@@ -5,14 +5,9 @@ import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { run, withBaseTree } from "./base-tree";
 
-/** A test by its file, relative to the repository, and its full name, the describes joined with ` > `. */
 export type Test = { file: string; name: string };
 
-/**
- * For the tests that pass on this tree: `red` failed on the base's source, `unloaded` had no result there and are new by
- * name, and `green` passed there and are new by name, so they guard nothing. A test that passed on both and existed on
- * the base is left out, and so is one that existed there in a file that no longer loads on the base.
- */
+/** `red` failed on the base's source; `unloaded` had no result there and are new by name; `green` passed there and are new by name, so they guard nothing. */
 export type Guards = { red: Test[]; unloaded: Test[]; green: Test[] };
 
 type Result = Test & { status: "pass" | "fail" | "skip" };
@@ -38,7 +33,7 @@ function decoded(text: string) {
 const attribute = (tag: string, name: string) =>
 	decoded(new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1] ?? "");
 
-/** The results in a junit report; a test's `classname` holds its describes, innermost first. */
+// A test's `classname` holds its describes, innermost first.
 export function resultsOf(xml: string, cwd: string): Result[] {
 	const cases = xml.matchAll(
 		/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g,
@@ -61,7 +56,6 @@ export function resultsOf(xml: string, cwd: string): Result[] {
 	});
 }
 
-/** The results of running `files` in the tree at `cwd`; a file that does not load leaves none. */
 async function runTests(cwd: string, files: string[], scratch: string) {
 	if (files.length === 0) return [];
 	const report = join(scratch, `${Bun.randomUUIDv7()}.xml`);
@@ -86,7 +80,6 @@ async function runTests(cwd: string, files: string[], scratch: string) {
 		: [];
 }
 
-/** The test files of `cwd`, tracked or not and not ignored, that `base` lacks or holds differently. */
 async function changedTests(cwd: string, base: string) {
 	// -z: git quotes a path with non-ASCII bytes otherwise.
 	const listed = run(cwd, [
@@ -111,7 +104,6 @@ async function changedTests(cwd: string, base: string) {
 
 const key = ({ file, name }: Test) => `${file}\0${name}`;
 
-/** What each test of `results` did, a name used twice taking the worst: fail, then skip, then pass. */
 function statuses(results: Result[]) {
 	const rank = { fail: 0, skip: 1, pass: 2 };
 	const worst = new Map<string, Result["status"]>();
@@ -123,11 +115,7 @@ function statuses(results: Result[]) {
 	return worst;
 }
 
-/**
- * Sorts the tests that pass `here` by what the base's source `onBase` and its own tests `own` made of them. A test is
- * green or unloaded only when it is new: its file is in `added`, or `own` ran the file and holds no test of that name.
- * A test that fails in `own` too is no evidence and is left out.
- */
+/** A test is green or unloaded only when it is new: its file is in `added`, or `own` ran the file and holds no test of that name. One that fails in `own` too is left out. */
 export function sorted(
 	here: Result[],
 	onBase: Result[],

@@ -32,10 +32,8 @@ const viewOf = (settled: boolean, rows: number, columns = 120): View => ({
 	columns,
 	rows,
 });
-/** A terminal tall enough for every row of the panel concert. */
 const TALL = 40;
 
-/** The panel concert in its second repair round, with its first round's test `failed` instead of `rejected`. */
 const FAILED_ROUND = panelEvents(MID_S).map(
 	(e): ConcertEvent =>
 		e.node === "test-loop/test" && e.type === "settled"
@@ -43,7 +41,6 @@ const FAILED_ROUND = panelEvents(MID_S).map(
 			: e,
 );
 
-/** The panel concert browsed from `nav`, settled or in its second repair round, or as `events` say. */
 const browsed = (
 	nav: Nav,
 	{
@@ -61,7 +58,6 @@ const browsed = (
 		nav,
 	);
 
-/** Not following, the cursor on the row keyed `cursor`. */
 const on = (cursor: string, over: Partial<Nav> = {}): Nav => ({
 	...NAV,
 	follow: false,
@@ -71,7 +67,6 @@ const on = (cursor: string, over: Partial<Nav> = {}): Nav => ({
 
 const cursorOf = (f: Browsed) => f.rows[f.nav.index]?.key;
 
-/** `keys` pressed in turn on the view drawn from `nav`, each drawn again. */
 function pressed(
 	nav: Nav,
 	keys: readonly Input[],
@@ -83,7 +78,6 @@ function pressed(
 	);
 }
 
-/** What a case expects: the cursor's row, `nav` fields, the open and pinned entries in order, and a row's drawn fold. */
 type Expected = Partial<Omit<Nav, "open" | "pins">> & {
 	at?: string;
 	open?: [string, boolean][];
@@ -284,7 +278,6 @@ describe("press", () => {
 
 describe("press in the inspector", () => {
 	const events = panelEvents(MID_S);
-	/** The panel concert in its second repair round, the tree or the inspector as `nav` says, on `rows` lines. */
 	const shown = (nav: Nav, rows = TALL) =>
 		navigated(
 			PANEL_IR,
@@ -296,7 +289,6 @@ describe("press in the inspector", () => {
 		);
 	const keyed = (nav: Nav, keys: readonly Input[], rows = TALL) =>
 		keys.reduce((f, key) => shown(press(key, f), rows), shown(nav, rows));
-	/** A terminal on which the loop's events overflow the inspector. */
 	const SHORT = 14;
 
 	test("Enter opens the inspector on the cursor row, tailing, and leaves follow as it was", () => {
@@ -407,11 +399,9 @@ describe("keysOf", () => {
 });
 
 describe("browse", () => {
-	/** A terminal whose viewport holds 5 rows. */
 	const SHORT = 12;
 	const ABOVE = 3;
 	const BELOW = 4;
-	/** The fewest rows a viewport shows. */
 	const MIN_BODY = 3;
 
 	test("keeps the cursor SCROLL_MARGIN rows inside the viewport while rows remain beyond it, down and back up, and counts the rows in view", () => {

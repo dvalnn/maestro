@@ -23,10 +23,8 @@ const forkRoot = { ...builder, lane: { mode: "fork" } };
 const writes = (files: Record<string, string>): StubStep[] =>
 	Object.entries(files).map(([write, content]) => ({ write, content }));
 
-/**
- * An empty root lane, two agents forking it to write `left` and `right`, and a changeset node over each. `first`
- * applies the left changeset to a fork of the root, and `merge` the right one to the lane `first` yields.
- */
+// An empty root lane, two agents forking it to write `left` and `right`, and a changeset node over each. `first`
+// applies the left changeset to a fork of the root, and `merge` the right one to the lane `first` yields.
 function forksOf(strategy?: string, tail: NodeSpec[] = []): NodeSpec[] {
 	const task = { prompt: "go" };
 	return [

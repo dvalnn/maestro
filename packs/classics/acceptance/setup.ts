@@ -7,9 +7,7 @@ import { isTaskName, TASKS, type TaskName } from "./tasks";
 
 /** The exit codes of the acceptance scripts, as diff(1) has them. */
 export const EXIT = { ok: 0, mismatch: 1, trouble: 2 } as const;
-/** The branch each target is cut on. */
 export const BASE = "main";
-/** The profile of each of the pack's seats. */
 export const PROFILES = [
 	"scout",
 	"planner",
@@ -27,14 +25,13 @@ export const PROFILES = [
 
 type Runtime = { harness: string; model: string };
 
-/** Each profile of the pack run on `runtime`, as the config's `profiles`. */
 export const profilesOn = (runtime: Runtime) =>
 	Object.fromEntries(PROFILES.map((name) => [name, { runtime }]));
 
 const GREETER = join(import.meta.dir, "greeter");
 const PACK = resolve(import.meta.dir, "../dist");
 
-/** A fixed identity and clock, so every target's commit has the same id. */
+// A fixed identity and clock, so every target's commit has the same id.
 const GIT_ENV = {
 	PATH: process.env.PATH ?? "/usr/bin:/bin",
 	GIT_CONFIG_NOSYSTEM: "1",
@@ -47,7 +44,6 @@ const GIT_ENV = {
 	GIT_COMMITTER_DATE: "2026-01-01T00:00:00Z",
 };
 
-/** The stdout of `git <args>` in `cwd`. @throws Error naming the command when it fails. */
 export function git(cwd: string, ...args: string[]): string {
 	const run = Bun.spawnSync(["git", ...args], { cwd, env: GIT_ENV });
 	if (run.exitCode !== 0)
@@ -55,21 +51,14 @@ export function git(cwd: string, ...args: string[]): string {
 	return run.stdout.toString();
 }
 
-/** The target's refs and `HEAD`, as `refs.txt` records them. */
 export const refsOf = (target: string) =>
 	`${git(target, "for-each-ref")}HEAD ${git(target, "rev-parse", "HEAD")}`;
 
 type Made = {
-	/** The target repository. */
 	target: string;
-	/** The `perform` line that runs the task in the workspace. */
 	line: string;
 };
 
-/**
- * Makes the task's target in `<dir>/target` with one commit on `BASE`, records its refs in `<dir>/refs.txt`, and
- * writes the workspace config `<dir>/.maestro/config.yaml` with the pack, the target and the builder's runtime.
- */
 export async function setup(
 	name: TaskName,
 	dir: string,

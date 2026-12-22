@@ -43,7 +43,6 @@ import {
 } from "./triage/fixtures";
 import { Checked, Proposal, Question, Ruling, Triage } from "./triage/schemas";
 
-// Seam: the compiler's diagnostics for the triage port fixtures.
 function rejectsExtraField(file: string) {
 	const dir = mkdtempSync(join(scratch, "fixture-types-"));
 	cpSync(join(root, ".maestro"), join(dir, ".maestro"), {
@@ -169,7 +168,6 @@ const children = [
 const backlog = join(scratch, "backlog.md");
 writeFileSync(backlog, "# Backlog\n\n- #7 Greet\n");
 
-/** The arguments that run `verb` on `.maestro/triage.ts` under `--preset triage` with the packed classics. */
 const triage = async (verb: string, ...flags: string[]) => [
 	verb,
 	".maestro/triage.ts",
@@ -183,11 +181,10 @@ const triage = async (verb: string, ...flags: string[]) => [
 	`packs=[${await classics}]`,
 ];
 
-/** `args` with the value of `--issue` replaced by `issue`. */
 const withIssue = (args: string[], issue: string) =>
 	args.map((a, i) => (args[i - 1] === "--issue" ? issue : a));
 
-/** An instance as `ls <concert> <instance> --json` details it: an artifact is its path in the concert's artifact area. */
+// An artifact is its path in the concert's artifact area.
 type Instance = {
 	node: string;
 	expansion: string;
@@ -195,7 +192,6 @@ type Instance = {
 	outputs?: Record<string, unknown>;
 };
 
-/** A stub perform of the triage, the triager ruling `ruling` and the planner proposing `proposal`. */
 async function performed(
 	ruling: Ruling,
 	proposal?: Proposal,
@@ -254,7 +250,6 @@ const direct: Ruling = {
 	subject: spec.subject,
 };
 
-/** Each verdict a stub perform settles: the triager's ruling, the planner's proposal if it plans, and the output. */
 const verdicts: [string, Ruling, Proposal | undefined, Triage][] = [
 	[
 		"ready-for-agent",
@@ -498,7 +493,6 @@ test("a stub perform settles needs-info when the revision keeps the diagnose que
 	});
 });
 
-// Seam: triage's CLI and the attachments exposed by its composed plan.
 test("triage accepts --sightings and attaches the file to the planner only", async () => {
 	const sightings = join(
 		mkdtempSync(join(scratch, "sightings-")),
@@ -688,7 +682,6 @@ test("triage without --sightings keeps the planner's issue, answers and backlog 
 	);
 });
 
-/** The composed plan of the triage, with `--backlog`. */
 const composed = async () =>
 	JSON.parse(await maestro(await triage("compose", "--backlog", backlog)));
 
@@ -707,7 +700,6 @@ type TriageEdge = {
 	to: { node: string; port: string };
 };
 
-/** The seats and their data hand-offs as the composed plan exposes them. */
 async function handoffs() {
 	const { plan } = await composed();
 	const nodes = plan.ir.nodes as TriageNode[];
@@ -858,7 +850,6 @@ const triages = [
 	},
 ];
 
-/** A JSON output per conditional rule of the schemas, and whether the engine's readJson takes it. */
 const outputs: [string, Type<unknown>, object, boolean][] = [
 	["a ready proposal", Proposal, ready, true],
 	[
