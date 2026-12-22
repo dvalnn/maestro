@@ -48,8 +48,8 @@ class's count, as `maestro ls <concert>` shows for each round.
 For a target with no test suite, set `tests: false` on the entry, as `classics.build_then_review.tests`. Its builders
 then seat `classics/builder-untested`, with no test loop, and no tester sits even under `testFirst`. The entry forwards
 `tests` to every pattern it uses, so a key under a pattern, such as `classics.build.tests`, does not reach it. Config
-that tunes `classics/builder` does not reach the new profile: move its runtime, appended instructions and attachments to
-`classics/builder-untested`.
+for `classics/builder` does not reach `classics/builder-untested`, which needs its own runtime, instructions and
+attachments.
 
 The reviews take `tests` too: `tiered_review` leaves the tests section out of every checklist, and `panel_review` seats
 no tests lens, even where `lenses` names it. `review_change` reaches it as `classics.tiered_review.tests`.
