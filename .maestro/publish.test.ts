@@ -126,7 +126,7 @@ test.each([
 );
 
 test.each(["low", "medium", "high"])(
-	"under --preset %s, the writer runs on claude-sonnet-5-5 at high thinking",
+	"under --preset %s, the writer runs on claude-sonnet-5-6 at high thinking",
 	async (risk) => {
 		const out = await maestro([
 			...(await publishing("compose")),
@@ -143,7 +143,7 @@ test.each(["low", "medium", "high"])(
 		};
 		expect(
 			agents.map((a) => [a.profile, a.harness, a.model, a.thinking]),
-		).toEqual([["writer", "claude", "claude-sonnet-5-5", "high"]]);
+		).toEqual([["writer", "claude", "claude-sonnet-5-6", "high"]]);
 	},
 );
 

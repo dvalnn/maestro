@@ -2,8 +2,8 @@ classics:
   build: { testFirst: true }
   tiered_review: { floor: large }
 profiles:
-  classics/builder: { runtime: { harness: claude, model: claude-opus-5-5, thinking: medium } }
-  classics/consolidator: { runtime: { harness: claude, model: claude-sonnet-5-5, thinking: high } }
+  classics/builder: { runtime: { harness: claude, model: claude-opus-5-6, thinking: medium } }
+  classics/consolidator: { runtime: { harness: claude, model: claude-sonnet-5-6, thinking: high } }
   classics/tester: { runtime: { model: github-copilot/gpt-6.2-sol, thinking: medium } }
-  classics/top-lens: { runtime: { harness: claude, model: claude-opus-5-5, thinking: high } }
+  classics/top-lens: { runtime: { harness: claude, model: claude-opus-5-6, thinking: high } }
   classics/cross-lens: { runtime: { harness: pi, model: github-copilot/gpt-6.2-sol, thinking: high } }
