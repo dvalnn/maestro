@@ -5,8 +5,8 @@ import {
 } from "@maestro/core/compose";
 import { CORE_CONFIG } from "@maestro/core/config";
 import type { CodeEntry } from "@maestro/core/node";
-import { type Ir, TS_RUNTIME } from "@maestro/ir";
-import type { Composition, Types } from "@maestro/sdk";
+import { type Diagnostic, type Ir, parseIr, TS_RUNTIME } from "@maestro/ir";
+import { BuildError, type Composition, type Types } from "@maestro/sdk";
 import { buildNamed, type CodeFn } from "@maestro/sdk/loader";
 import { fakeHost } from "./fake-host";
 
@@ -31,22 +31,23 @@ export function buildIr<P extends Types, R>(
 	const exports = new Map<CodeFn, string>(
 		Object.entries(code).map(([name, fn]) => [fn, name]),
 	);
-	return JSON.parse(
-		buildNamed({ root }, root.name, params, {
-			pack: { id: "test", version: "0.1.0" },
-			resolveCode: (fn) => {
-				const name = exports.get(fn);
-				return name === undefined
-					? undefined
-					: {
-							runtime: TS_RUNTIME,
-							module: TEST_MODULE,
-							export: name,
-							codeHash: ZERO_HASH,
-						};
-			},
-		}),
-	) as Ir;
+	const built = buildNamed({ root }, root.name, params, {
+		pack: { id: "test", version: "0.1.0" },
+		resolveCode: (fn) => {
+			const name = exports.get(fn);
+			return name === undefined
+				? undefined
+				: {
+						runtime: TS_RUNTIME,
+						module: TEST_MODULE,
+						export: name,
+						codeHash: ZERO_HASH,
+					};
+		},
+	});
+	const parsed = parseIr(JSON.parse(built));
+	if (!parsed.ok) throw new BuildError(parsed.diagnostics[0] as Diagnostic);
+	return parsed.ir;
 }
 
 /**

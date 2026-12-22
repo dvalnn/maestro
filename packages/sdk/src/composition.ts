@@ -234,20 +234,28 @@ export function build<P extends Types, R>(
 	params: Partial<Values<P>>,
 	context: BuildContext,
 ): Ir {
+	const parsed = parseIr(JSON.parse(emitted(root, params, context)));
+	if (!parsed.ok) throw new BuildError(parsed.diagnostics[0] as Diagnostic);
+	return parsed.ir;
+}
+
+// The IR as canonical JSON, which `parseIr` has not checked.
+function emitted<P extends Types, R>(
+	root: Composition<P, Types, R>,
+	params: Partial<Values<P>>,
+	context: BuildContext,
+): string {
 	if (Object.keys(root.ports).length > 0)
 		throw fail(
 			"SCOPE.ports",
 			`composition '${root.name}' has ports, so it builds only through use()`,
 			`Build a composition without ports that calls use() on '${root.name}'`,
 		);
-	const emitted = inBuild(context, (s) => {
+	return inBuild(context, (s) => {
 		const all = withDefaults(root.params, params);
 		const returned = frozen(() => root.build(all, {} as PortRefs<Types>));
-		return JSON.parse(canonicalJson(emit(root, s, returned))) as unknown;
+		return canonicalJson(emit(root, s, returned));
 	});
-	const parsed = parseIr(emitted);
-	if (!parsed.ok) throw new BuildError(parsed.diagnostics[0] as Diagnostic);
-	return parsed.ir;
 }
 
 function emit(
@@ -352,8 +360,8 @@ export function describe(
 }
 
 /**
- * Builds twice and emits canonical JSON (SDK-12).
- * @throws `SCOPE.name` when none has that name, `BUILD.unstable` when the two builds differ, else as `build` does.
+ * Builds twice and emits canonical JSON (SDK-12). It leaves `parseIr` to its reader.
+ * @throws `SCOPE.name` when none has that name, `BUILD.unstable` when the two builds differ, else the build diagnostic.
  */
 export function buildNamed(
 	exports: Readonly<Record<string, unknown>>,
@@ -368,8 +376,8 @@ export function buildNamed(
 			`no exported composition is named '${name}'`,
 			"Name one of the compositions the module exports",
 		);
-	const first = canonicalJson(build(root, params, context));
-	if (first !== canonicalJson(build(root, params, context)))
+	const first = emitted(root, params, context);
+	if (first !== emitted(root, params, context))
 		throw fail(
 			"BUILD.unstable",
 			`two builds of '${name}' with the same params gave different IR`,

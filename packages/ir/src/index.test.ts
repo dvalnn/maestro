@@ -244,6 +244,16 @@ test("schema diagnostics name the offending property", () => {
 	]);
 });
 
+test("a port name off its pattern gives one diagnostic", () => {
+	const diagnostics = rejects(
+		minimal,
+		(ir) => (ir.nodes[0].out = { "bad name": { type: "string" } }),
+	);
+	expect(diagnostics.map((d) => d.message)).toEqual([
+		expect.stringContaining("must match the pattern"),
+	]);
+});
+
 test("schema diagnostics skip noise from the branch that failed", () => {
 	const diagnostics = rejects(minimal, (ir) => delete ir.nodes[0].worker);
 	expect(diagnostics.map((d) => d.message)).toEqual([

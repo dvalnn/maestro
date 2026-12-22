@@ -234,8 +234,10 @@ function shapeDiagnostics(
 	value: unknown,
 	found: readonly ErrorObject[],
 ): Diagnostic[] {
-	// An "if" error only repeats its "then" branch's more precise error.
-	const errors = found.filter((e) => e.keyword !== "if");
+	// An "if" or "propertyNames" error only repeats the more precise error of the schema it applies.
+	const errors = found.filter(
+		(e) => e.keyword !== "if" && e.keyword !== "propertyNames",
+	);
 	const isExtra = (e: (typeof errors)[number]) =>
 		e.keyword === "unevaluatedProperties" ||
 		e.keyword === "additionalProperties";

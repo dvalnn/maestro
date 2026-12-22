@@ -254,6 +254,24 @@ describe("a pack", () => {
 		expect(String(error).replaceAll(dir, "<dir>")).toContain(message);
 	});
 
+	test("fails a build whose IR breaks the schema, which the pack itself does not check", async () => {
+		const dir = await packOf(join(DEMO, "index.ts"), await scratch(), {
+			entry: "bad.js",
+		});
+		await Bun.write(
+			join(dir, "bad.js"),
+			`export const describe = () => [{ name: "bad", params: { properties: {}, required: [] }, examples: [] }];
+export const build = () => '{"irVersion":"1.0"}';`,
+		);
+		const result = (await openPack({ dir })).build("bad", {});
+		expect(result.ok ? [] : result.diagnostics).toContainEqual(
+			expect.objectContaining({
+				code: "IR.schema",
+				message: expect.stringContaining("missing required property 'nodes'"),
+			}),
+		);
+	});
+
 	test("refuses two packs that share an id, naming both", async () => {
 		const one = await demoPack();
 		const two = await demoPack();
