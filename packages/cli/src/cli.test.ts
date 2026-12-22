@@ -4914,6 +4914,32 @@ export const differingReasons = composition(
 		);
 	});
 
+	test("ls gives no disk size for a concert a host cannot measure again as an encore of it settles", async () => {
+		const w = await world();
+		let refused: string | undefined;
+		const host = hostOf(ECHO, {
+			usage: (id: string) => {
+				if (id === refused) throw new Error("usage unavailable");
+				return 2048;
+			},
+		});
+		const deps = { hosts: [host] };
+		const first = idOf(await w.call(["perform", ...GREET], deps));
+		const sizes = async () =>
+			json(await w.call(["ls", "--json"], deps)).map(
+				(r: { id: string; diskUse?: number }) => [r.id, r.diskUse],
+			);
+		expect(await sizes()).toEqual([[first, expect.any(Number)]]);
+		refused = first;
+		const encore = idOf(
+			await w.call(["encore", first, "-c", "concurrency=2"], deps),
+		);
+		expect(await sizes()).toEqual([
+			[encore, expect.any(Number)],
+			[first, undefined],
+		]);
+	});
+
 	test("a host that cannot drop a concert's work as it settles leaves its outcome and keeps its disk use", async () => {
 		const w = await world();
 		const host = hostOf(ECHO, {
@@ -5910,6 +5936,11 @@ describe("prune", () => {
 			expect([...report.pruned].sort()).toEqual([whole, incomplete].sort());
 			expect(report.failures).toEqual([]);
 			expect(report).not.toHaveProperty("freed");
+			const rows = json(await w.call(["ls", "--json"]));
+			const row = rows.find((r: { id: string }) => r.id === incomplete);
+			expect(typeof row.diskUse).toBe(
+				phase === "before" ? "number" : "undefined",
+			);
 		},
 	);
 

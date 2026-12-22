@@ -339,9 +339,9 @@ is no age cutoff, and `--status running` is refused. `prune --all` takes no conc
 
 `prune --work` takes the same selection and flags. It deletes only what each host can make again, such as the lane
 working copies an older concert still holds. The concert, its artifacts, sessions and lane versions stay. It measures
-each concert afresh, never reading the size the record keeps, and records the size after. `freed` is the size before
-minus the size after, summed over the concerts it pruned. Its dry run lists each concert's fresh size and gives no
-`wouldFree`.
+each concert afresh, never reading the size the record keeps, and records the size after, or none when a part cannot be
+measured. `freed` is the size before minus the size after, summed over the concerts it pruned. Its dry run lists each
+concert's fresh size and gives no `wouldFree`.
 
 When any part of a pruned concert cannot be measured before or after, `--json` leaves `freed` out and the text says the
 size is unknown. The concert still counts as pruned, and the exit code stays the same. The text output of `prune` warns

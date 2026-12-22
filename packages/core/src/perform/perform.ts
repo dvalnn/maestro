@@ -343,8 +343,7 @@ async function dropWork(options: Opened, concert: string) {
 		}
 }
 
-// The concert it encores is measured again, as this one continued its sessions. A size that is not whole is not
-// recorded, so `prune` measures a concert that has none.
+// The concert it encores is measured again, as this one continued its sessions.
 async function keepDiskUse(
 	options: Opened,
 	concerts: readonly (string | undefined)[],
@@ -352,15 +351,14 @@ async function keepDiskUse(
 	const setup = (host: Host) => hostSetup(host, options.config, options.roots);
 	for (const concert of concerts) {
 		if (concert === undefined) continue;
-		const { bytes, failures } = await diskUseOf(
+		const use = await diskUseOf(
 			resolve(options.dir),
 			concert,
 			options.hosts,
 			setup,
 		);
-		if (failures.length > 0) continue;
 		try {
-			options.record.setDiskUse(concert, bytes);
+			options.record.setDiskUse(concert, use);
 		} catch {
 			// The concert it encores was removed while it ran.
 		}

@@ -171,9 +171,9 @@ const wholeBytes = ({ bytes, failures }: DiskUse) =>
 	failures.length === 0 ? bytes : undefined;
 
 // Another prune may remove the concert while this one runs, which leaves no record to keep its size.
-function recordDiskUse({ store }: Stored, id: string, bytes: number) {
+function recordDiskUse({ store }: Stored, id: string, use: DiskUse) {
 	try {
-		store.setDiskUse(id, bytes);
+		store.setDiskUse(id, use);
 	} catch (error) {
 		if (store.find(id)) throw error;
 	}
@@ -184,8 +184,7 @@ async function remeasured(
 	concert: ConcertRecord,
 ): Promise<DiskUse> {
 	const use = await measured(stored, concert);
-	const whole = wholeBytes(use);
-	if (whole !== undefined) recordDiskUse(stored, concert.id, whole);
+	recordDiskUse(stored, concert.id, use);
 	return use;
 }
 

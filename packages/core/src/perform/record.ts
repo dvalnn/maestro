@@ -14,6 +14,7 @@ import type { ConcertLimits, KeyPath, LayerName, ParsedLayer } from "../config";
 import type { HostNodeResult, Metrics } from "../host";
 import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
+import type { DiskUse } from "./artifacts";
 
 // The `user_version` of a file SQLite just created.
 const NEW_STORE_VERSION = 0;
@@ -76,7 +77,8 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // spend. A concert's `profile` holds the names of the presets it was performed with (a JSON list, or one bare name in a
 // row written before presets repeated), `params` its root params as given (JSON), `encore_of` the concert it is an
 // encore of, `fingerprint` the digest `begin` was given, and `limits` the ceiling of its latest attempt (JSON), NULL
-// when it had none. `disk_use` is the bytes the concert holds on disk, measured when it settles, NULL until then.
+// when it had none. `disk_use` is the bytes the concert holds on disk, measured when it settles, NULL until then and
+// when a part could not be measured.
 // `snapshot` is its config snapshot (JSON): each layer's text and how it was read, NULL in a row written before
 // snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a row
 // written before they were kept.
@@ -294,7 +296,8 @@ export interface Records {
 	/** Concerts matching every field of `filter`, newest first. */
 	concerts(filter?: ConcertFilter): ConcertRecord[];
 	setTour(concert: string, tour: string | undefined): void;
-	setDiskUse(concert: string, bytes: number): void;
+	/** Clears the recorded size when `use` is not whole. */
+	setDiskUse(concert: string, use: DiskUse): void;
 	/** @throws Error when the concert is running. */
 	remove(concert: string): void;
 	/** A concert's node instances, in the order they started or settled without starting, read as one snapshot. */
@@ -405,7 +408,8 @@ export interface RecordWriter {
 	): void;
 	/** An instance still running settles `failed` with `CONCERT_FINISHED`. */
 	finish(concert: string, result: ConcertResult, at: number): void;
-	setDiskUse(concert: string, bytes: number): void;
+	/** Clears the recorded size when `use` is not whole. */
+	setDiskUse(concert: string, use: DiskUse): void;
 	setFacts(concert: string, facts: Record<string, Facts>): void;
 	metrics(concert: string): Metrics;
 	/** How many concerts are running with their process alive. */
@@ -632,12 +636,12 @@ function settleRow(
 }
 
 // @throws Error when the record holds no concert `id`.
-function setDiskUse(db: Database, id: string, bytes: number) {
+function setDiskUse(db: Database, id: string, { bytes, failures }: DiskUse) {
 	const updated = db
-		.query<{ id: string }, [number, string]>(
+		.query<{ id: string }, [number | null, string]>(
 			"UPDATE concerts SET disk_use = ? WHERE id = ? RETURNING id",
 		)
-		.get(bytes, id);
+		.get(failures.length === 0 ? bytes : null, id);
 	if (!updated) throw unknownConcert(id);
 }
 
@@ -755,7 +759,7 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			db.exec("UPDATE concerts SET tour = ? WHERE id = ?", [tour ?? null, id]);
 		},
-		setDiskUse: (id, bytes) => setDiskUse(db, id, bytes),
+		setDiskUse: (id, use) => setDiskUse(db, id, use),
 		remove: writing(db, (id: string) => {
 			const row = rowOf(id);
 			if (row.status === "running")
@@ -1083,7 +1087,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				],
 			);
 		}),
-		setDiskUse: (id, bytes) => setDiskUse(db, id, bytes),
+		setDiskUse: (id, use) => setDiskUse(db, id, use),
 		close: () => db.close(),
 	};
 }

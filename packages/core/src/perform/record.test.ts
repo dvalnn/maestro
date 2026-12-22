@@ -318,7 +318,7 @@ test("a resumed concert holds no disk use until it settles again", async () => {
 	const ir = await fixtureIr();
 	record.begin({ id: "c", ir, startedAt: 1 });
 	record.finish("c", { outcome: "failed", reason: "x" }, 2);
-	record.setDiskUse("c", 100);
+	record.setDiskUse("c", { bytes: 100, failures: [] });
 	expect(reader.find("c")).toMatchObject({ diskUse: 100 });
 	record.resume({ id: "c", ir });
 	expect(reader.find("c")).not.toHaveProperty("diskUse");
