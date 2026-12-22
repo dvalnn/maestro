@@ -37,7 +37,7 @@ function checkout(
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "doc-comments-"));
 	dirs.push(dir);
-	for (const script of ["doc-comments.ts", "tracked-files.ts"])
+	for (const script of ["doc-comments.ts", "lintable-files.ts"])
 		cpSync(join(import.meta.dir, script), join(dir, "scripts", script));
 	writeFileSync(
 		join(dir, "scripts", "doc-comments-exceptions.json"),
@@ -99,27 +99,36 @@ test("stacked blocks in tracked TypeScript files are refused and each pair is lo
 	).toHaveLength(4);
 });
 
-test("separated blocks and untracked TypeScript files leave the check silent", () => {
-	const dir = checkout(
-		{
-			"src/clean.ts": [
-				"/** first */",
-				"",
-				"/** second */",
-				"export const a = 1;",
-				"/** third */",
-				"export const b = 2;",
-				"/** fourth */",
-				"export const c = 3;",
-			].join("\n"),
-			"src/ignored.js": "/** first */\n/** second */\n",
-		},
-		{ "src/untracked.ts": "/** first */\n/** second */\n" },
-	);
+test("separated blocks leave the check silent", () => {
+	const dir = checkout({
+		"src/clean.ts": [
+			"/** first */",
+			"",
+			"/** second */",
+			"export const a = 1;",
+			"/** third */",
+			"export const b = 2;",
+			"/** fourth */",
+			"export const c = 3;",
+		].join("\n"),
+		"src/ignored.js": "/** first */\n/** second */\n",
+	});
 	const result = check(dir);
 	expect(result.code).toBe(0);
 	expect(result.out).toBe("");
 	expect(result.err).toBe("");
+});
+
+test("a new file git does not track is checked, and one it ignores is not", () => {
+	const stacked = "/** first */\n/** second */\n";
+	const dir = checkout(
+		{ ".gitignore": "ignored.ts\n" },
+		{ "src/untracked.ts": stacked, "src/ignored.ts": stacked },
+	);
+	const result = check(dir);
+	expect(result.code).toBe(1);
+	expect(result.err).toContain("src/untracked.ts:1");
+	expect(result.err).not.toContain("src/ignored.ts");
 });
 
 test("a stacked pair at the end of a file, after a block close with a note, or on CR line ends is found, and a line comment is not a close", () => {
@@ -324,8 +333,8 @@ test("a failed scan names the cause and a fix without a stack trace", () => {
 		join(dir, "scripts", "doc-comments.ts"),
 	);
 	cpSync(
-		join(import.meta.dir, "tracked-files.ts"),
-		join(dir, "scripts", "tracked-files.ts"),
+		join(import.meta.dir, "lintable-files.ts"),
+		join(dir, "scripts", "lintable-files.ts"),
 	);
 	const result = check(dir);
 	expect(result.code).toBe(2);

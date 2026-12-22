@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { trackedFiles } from "./tracked-files";
+import { lintableFiles } from "./lintable-files";
 
 const EXIT_FOUND = 1;
 const EXIT_FAILED = 2;
@@ -185,7 +185,7 @@ export function findings(source: string): Finding[] {
 
 export async function scan(root: string): Promise<Record<string, Finding[]>> {
 	const out: Record<string, Finding[]> = {};
-	for (const file of trackedFiles(root, "*.md").sort()) {
+	for (const file of lintableFiles(root, "*.md").sort()) {
 		const found = findings(await Bun.file(resolve(root, file)).text());
 		if (found.length) out[file] = found;
 	}

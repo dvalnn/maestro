@@ -6,7 +6,7 @@ import {
 	SyntaxKind,
 } from "typescript/ast";
 import { API } from "typescript/async";
-import { trackedFiles } from "./tracked-files";
+import { lintableFiles } from "./lintable-files";
 
 const EXIT_FOUND = 1;
 const EXIT_FAILED = 2;
@@ -300,9 +300,9 @@ function overLong(
 		.map((unit) => unit.line + 1);
 }
 
-/** The breaches of each rule in the tracked TypeScript files under `root`, as `path:line`; a stale exception of the over-long rule is listed by its file and symbol. */
+/** The breaches of each rule in the TypeScript files under `root`, as `path:line`; a stale exception of the over-long rule is listed by its file and symbol. */
 export async function scan(root: string): Promise<Findings> {
-	const files = trackedFiles(root, "*.ts", "*.tsx", "*.mts");
+	const files = lintableFiles(root, "*.ts", "*.tsx", "*.mts");
 	const listed: Exception[] = await Bun.file(resolve(root, EXCEPTIONS)).json();
 	const keys = new Set(listed.map((e) => keyOf(e.file, e.symbol)));
 	const used = new Set<string>();

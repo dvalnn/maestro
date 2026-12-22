@@ -100,11 +100,13 @@ test("each list item, block quote and footnote is a paragraph of its own", async
 	expect(await lines(`- ${six}\n  G.\n`)).toEqual([1]);
 });
 
-test("a file git does not track is not scanned and a deleted file is skipped", async () => {
-	const dir = repo({ "gone.md": `${words(30)}.\n` });
+test("a new file git does not track is scanned, and an ignored or a deleted file is skipped", async () => {
+	const long = `${words(30)}.\n`;
+	const dir = repo({ ".gitignore": "ignored.md\n", "gone.md": long });
 	rmSync(join(dir, "gone.md"));
-	writeFileSync(join(dir, "draft.md"), `${words(30)}.\n`);
-	expect(await scan(dir)).toEqual({});
+	writeFileSync(join(dir, "draft.md"), long);
+	writeFileSync(join(dir, "ignored.md"), long);
+	expect(Object.keys(await scan(dir))).toEqual(["draft.md"]);
 });
 
 test("a file above its baseline fails and an unlisted file has a baseline of zero", async () => {
@@ -192,8 +194,8 @@ const script = resolve(import.meta.dir, "plain-english.ts");
 function checkout(baseline: string, files: Record<string, string>) {
 	return repo({
 		"scripts/plain-english.ts": readFileSync(script, "utf8"),
-		"scripts/tracked-files.ts": readFileSync(
-			resolve(import.meta.dir, "tracked-files.ts"),
+		"scripts/lintable-files.ts": readFileSync(
+			resolve(import.meta.dir, "lintable-files.ts"),
 			"utf8",
 		),
 		"scripts/plain-english-baseline.json": baseline,
