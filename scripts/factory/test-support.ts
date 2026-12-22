@@ -320,6 +320,8 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const changed: string[] = [];
 	const compared: string[] = [];
 	const diffed: string[] = [];
+	// A file's text at a revision, keyed `<revision>:<path>`.
+	const sources: Record<string, string> = {};
 	const steps: string[] = [];
 	const trees: string[] = [];
 	const kept: (string[] | "all")[] = [];
@@ -381,6 +383,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 			diffed.push(commit);
 			return TINY_DIFF;
 		},
+		source: async (revision, path) => sources[`${revision}:${path}`],
 		changed: async (from, to, paths) => {
 			compared.push(`${from}..${to}`);
 			return paths.filter((p) => changed.includes(p));
@@ -412,6 +415,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		changed,
 		compared,
 		diffed,
+		sources,
 		conflicting,
 		heal: () => (failing = undefined),
 	};

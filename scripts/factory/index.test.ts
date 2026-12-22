@@ -246,6 +246,7 @@ function setup(
 			| "refused"
 			| "fixes"
 			| "diffed"
+			| "sources"
 		>;
 	} = {},
 ) {
@@ -1929,6 +1930,41 @@ describe("a build", () => {
 
 	const NOTICE =
 		"Draft: 1 finding remains upheld after the last fix round; see Findings.";
+
+	test("draws the exports a spec's target states from the landed commit and its parent, for the PR's Target", async () => {
+		const landing = fakeLanding();
+		const index = "packs/p/src/index.ts";
+		Object.assign(landing.sources, {
+			[`abc123-:${index}`]: "export { a };",
+			[`abc123:${index}`]: "export { a, b };",
+		});
+		const t = setup(
+			[
+				specced(7, "in-progress", {
+					slice: "s1",
+					result: {
+						...ready,
+						spec: {
+							...(ready.spec as NonNullable<Triage["spec"]>),
+							exports: [{ package: "packs/p", added: ["c"], removed: [] }],
+						},
+					},
+				}),
+			],
+			[{ ...sliceConcert("s1", 7), base: "sha-main" }],
+			{ s1: { status: "ok", outputs: {} } },
+			undefined,
+			{
+				landing,
+				reports: { s1: { ...NO_REPORT, touched: ["packs/p/src/b.ts"] } },
+			},
+		);
+		await t.run();
+		await t.published(7);
+		expect(t.opened[0]?.body).toContain(
+			"| Exports of `packs/p` | + `c` | + `b` |",
+		);
+	});
 
 	test("lands an ok slice in a fresh workspace and opens its draft PR, unarmed, with its notice first, the plan held against the change and its review's record, then gives its upheld findings to the attempt left", async () => {
 		const concerts: Recorded[] = [

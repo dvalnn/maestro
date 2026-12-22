@@ -389,7 +389,10 @@ test("a spec comment reads in order without an Acceptance section", () => {
 		result: result("needs-approval", {
 			risk: "high",
 			area: "cli",
-			spec: reviewed,
+			spec: {
+				...reviewed,
+				exports: [{ package: "packs/p", added: ["greet"], removed: ["old"] }],
+			},
 			reasons: ["touches a contract"],
 			related: [4],
 		}),
@@ -437,6 +440,11 @@ test("a spec comment reads in order without an Acceptance section", () => {
 			"```diff",
 			"+ greet(name)",
 			"```",
+			"",
+			"#### Target",
+			"",
+			"- Files: only those under Touches.",
+			"- Exports of `packs/p`: + `greet`, - `old`",
 			"",
 			"#### Decisions",
 			"",
@@ -1001,6 +1009,71 @@ test("a PR body folds the change held against the plan above the review's record
 	// A spec that planned no path, or a concert from before `touched`, holds nothing to compare.
 	expect(planned([], ["a.ts"])).not.toContain("Plan:");
 	expect(planned(["a.ts"])).not.toContain("Plan:");
+});
+
+test("a PR body holds the spec's target against the views the tick drew: one line when they match, a table of the views that differ, and a view it could not draw never held", () => {
+	const classics = {
+		package: "packs/classics",
+		added: ["fixUntilCleanWith"],
+		removed: [],
+	};
+	const target = (
+		stated:
+			| { package: string; added: string[]; removed: string[] }[]
+			| undefined,
+		touched?: string[],
+		exports?: { package: string; added: string[]; removed: string[] }[],
+	) =>
+		pullBody({
+			issue: 5,
+			spend: [SPENT],
+			risk: "low",
+			result: result("ready-for-agent", {
+				spec: {
+					...spec,
+					touches: ["a.ts"],
+					...(stated && { exports: stated }),
+				},
+			}),
+			pr: "## Summary\n\nx",
+			touched,
+			exports,
+		});
+	expect(target([classics], ["a.ts", "a.test.ts"], [classics])).toContain(
+		"**Risk:** low\n\n**Target held:** files and exports match the spec.\n\n",
+	);
+	// Names match in any order, and a type matches with or without its prefix.
+	const stated = { package: "packs/p", added: ["Tests", "b"], removed: [] };
+	const found = { package: "packs/p", added: ["a", "b"], removed: [] };
+	expect(
+		target([stated], ["a.ts"], [{ ...found, added: ["b", "type Tests"] }]),
+	).toContain("**Target held:**");
+	expect(target([stated], ["a.ts"], [found])).toContain(
+		"| Exports of `packs/p` | + `Tests`, + `b` | + `a`, + `b` |",
+	);
+	expect(
+		target(
+			[classics],
+			["a.ts", "types.ts"],
+			[
+				{ package: "packs/classics", added: ["type Tests"], removed: ["old"] },
+				{ package: "packages/ir", added: [], removed: [] },
+			],
+		),
+	).toContain(
+		[
+			"**Target:** 2 of 2 views differ from the spec, the owner's call.",
+			"",
+			"| View | Expected | Found |",
+			"| --- | --- | --- |",
+			"| Files | only the files under Touches | + `types.ts` |",
+			"| Exports of `packs/classics` | + `fixUntilCleanWith` | + `type Tests`, - `old` |",
+			"",
+		].join("\n"),
+	);
+	expect(target([])).toContain("**Target:** not checked.");
+	// A spec that states no target, as one from before it, takes no line.
+	expect(target(undefined, ["b.ts"], [])).not.toContain("Target");
 });
 
 const PROPOSAL = {

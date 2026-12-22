@@ -122,6 +122,18 @@ const ByHand = Json<ValueOf<typeof HandRun>[]>({
 	items: HandRun.schema,
 	maxItems: MAX_BY_HAND,
 });
+// The target's exports view: what the change means each package to add and remove (scripts/shape.ts).
+const ExportTarget = Struct({
+	package: Text(),
+	added: List(Text()),
+	removed: List(Text()),
+});
+const Exports = Json<ValueOf<typeof ExportTarget>[]>({
+	type: "array",
+	items: ExportTarget.schema,
+	description:
+		"The names each touched package's src/index.ts adds and removes, by its directory such as packs/classics; [] for none. A type is named plainly; a name behind `export *` is not seen. Leave it out when the change draws no Shape.",
+});
 const SPEC_FIELDS = {
 	what: Text(),
 	decisions: List(Point),
@@ -130,7 +142,7 @@ const SPEC_FIELDS = {
 };
 const SpecPart = shape(
 	{ ...SPEC_FIELDS, requirements: List(Text()), consequences: Text() },
-	{ figures: Figures, proof: Proof, byHand: ByHand },
+	{ figures: Figures, proof: Proof, byHand: ByHand, exports: Exports },
 );
 // A direct ruling's is marked `brief` and has no figures or consequences.
 const Spec = shape(
@@ -142,6 +154,7 @@ const Spec = shape(
 		proof: Proof,
 		byHand: ByHand,
 		brief: Bool(),
+		exports: Exports,
 	},
 );
 export type Spec = ValueOf<typeof Spec>;

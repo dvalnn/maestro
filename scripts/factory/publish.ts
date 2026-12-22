@@ -11,6 +11,7 @@ import {
 } from "../../.maestro/forge";
 import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
+import { type ExportDelta, exportDelta, indexOf, packagesOf } from "../shape";
 import { isPublish, isSlice, startLandingCheck, tourOf } from "./concerts";
 import { halt } from "./halt";
 import type { Concert, Report, Spend } from "./maestro";
@@ -454,6 +455,7 @@ function pullText(
 	report: Report,
 	spend: readonly Spend[],
 	diff?: string,
+	exports?: readonly ExportDelta[],
 ) {
 	const result = data.result;
 	if (!result?.spec) throw new Error(`#${issue.number} holds no spec`);
@@ -472,6 +474,7 @@ function pullText(
 		proof: report.proof ? proofOf(report.proof) : undefined,
 		title: issue.title,
 		diff,
+		exports,
 	};
 	return {
 		title: result.spec.subject,
@@ -936,6 +939,18 @@ async function running(tick: Tick, concert: string) {
 	return (await tick.maestro.running()).some((c) => c.id === concert);
 }
 
+// The Target's exports view: each touched package's index on the commit against its parent (scripts/shape.ts).
+const exportsView = (tick: Tick, commit: string, touched: readonly string[]) =>
+	Promise.all(
+		packagesOf(touched).map(async (pkg) =>
+			exportDelta(
+				pkg,
+				await tick.landing.source(`${commit}-`, indexOf(pkg)),
+				await tick.landing.source(commit, indexOf(pkg)),
+			),
+		),
+	);
+
 async function pullOfBuild(
 	tick: Tick,
 	entry: Entry,
@@ -950,7 +965,18 @@ async function pullOfBuild(
 	const diff = isTiny(data, report)
 		? await tick.landing.diff(commit)
 		: undefined;
-	const text = pullText(issue, data, report, await spendOf(tick, tour), diff);
+	const exports =
+		data.result?.spec?.exports && report.touched
+			? await exportsView(tick, commit, report.touched)
+			: undefined;
+	const text = pullText(
+		issue,
+		data,
+		report,
+		await spendOf(tick, tour),
+		diff,
+		exports,
+	);
 	const split = await splitOf(tick, issue);
 	const head = branchOf(split?.epic ?? issue.number);
 	const pull = await inWorkspace(

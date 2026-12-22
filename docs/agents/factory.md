@@ -368,6 +368,9 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   each one's subject, door and risk above them. A PR is a draft, titled with the `WIP: ` prefix, when the review left
   findings upheld, no lens delivered a review, or the change edits `docs/rulings.md` or `docs/adr/`; a draft is never
   armed. The body is `pullBody` in `route.ts` and the writer prompt `.maestro/publish/prompts/writer.md`.
+- **Target.** A spec's Target is checked against the landed commit and its parent. The files must stay under Touches,
+  and each touched package's `src/index.ts` must export what it lists (`scripts/shape.ts`). The body says the views
+  held, or tables those that differ for the owner. A build that recorded no touched files is not checked.
 - **Opened head.** A PR the tick opens must show the commit it pushed, since CI passes an `opened` event the tour
   manager sent unchecked. When a hand push made the head differ, the tick drafts the PR, arms nothing and halts.
 

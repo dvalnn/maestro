@@ -13,6 +13,7 @@ import {
 } from "../../.maestro/triage/schemas";
 import { childBody, withoutByHand } from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
+import type { ExportDelta } from "../shape";
 import type { Reviewer, Spend } from "./maestro";
 import { fenced } from "./text";
 import {
@@ -389,11 +390,31 @@ const figureLines = ({ kind, caption, source, notes }: Figure) => [
 const shapeLines = (figures: readonly Figure[]) =>
 	figures.flatMap((f, i) => [...(i ? [""] : []), ...figureLines(f)]);
 
+const deltaText = ({
+	added,
+	removed,
+}: Pick<ExportDelta, "added" | "removed">) =>
+	[...added.map((n) => `+ \`${n}\``), ...removed.map((n) => `- \`${n}\``)].join(
+		", ",
+	) || "no change";
+
+// The views the tick checks the PR against (scripts/shape.ts); none for a spec that states no target.
+const targetSpecLines = ({ exports }: Spec) =>
+	exports
+		? [
+				"- Files: only those under Touches.",
+				...(exports.length
+					? exports.map((d) => `- Exports of \`${d.package}\`: ${deltaText(d)}`)
+					: ["- Exports: no change."]),
+			]
+		: [];
+
 const designSections = (spec: Spec) => [
 	...section("Requirements", numberedLines("R", spec.requirements ?? [])),
 	...section("Proof", numberedLines("P", spec.proof ?? [])),
 	...section("By hand", numberedLines("H", (spec.byHand ?? []).map(handLine))),
 	...section("Shape", shapeLines(spec.figures ?? [])),
+	...section("Target", targetSpecLines(spec)),
 	...section("Decisions", pointLines(spec.decisions)),
 	...section("Consequences", spec.consequences ? [spec.consequences] : []),
 	...section("Left out", pointLines(spec.excluded)),
@@ -870,6 +891,8 @@ export type Landed = {
 	/** Whether another attempt takes the upheld findings, which the body says under the notice. */
 	interim?: boolean;
 	guards?: Guards;
+	/** The exports view of the landed commit against its base, for the Target; absent when it was not read. */
+	exports?: readonly ExportDelta[];
 	proof?: Proof;
 	moved?: readonly Moved[];
 	touched?: readonly string[];
@@ -943,11 +966,72 @@ export const isTest = (path: string) =>
 		path,
 	);
 
+const NO_DELTA = { added: [], removed: [] };
+
+// By name, in any order: a type-only export's `type ` prefix is syntax, not design.
+const sameNames = (a: readonly string[], b: readonly string[]) => {
+	const names = (list: readonly string[]) =>
+		[...new Set(list.map((n) => n.replace(/^type /, "")))].sort().join();
+	return names(a) === names(b);
+};
+
+function exportRows(
+	stated: readonly ExportDelta[],
+	found: readonly ExportDelta[],
+) {
+	const packages = [...new Set([...stated, ...found].map((d) => d.package))];
+	return packages.sort().flatMap((pkg) => {
+		const expected = stated.find((d) => d.package === pkg) ?? NO_DELTA;
+		const shown = found.find((d) => d.package === pkg) ?? NO_DELTA;
+		return sameNames(expected.added, shown.added) &&
+			sameNames(expected.removed, shown.removed)
+			? []
+			: [[`Exports of \`${pkg}\``, deltaText(expected), deltaText(shown)]];
+	});
+}
+
+// Tests are the tester's to choose: no spec plans them.
+const unplanned = (touches: readonly string[], touched: readonly string[]) =>
+	touched.filter((p) => !touches.includes(p) && !isTest(p));
+
+function fileRows(touches: readonly string[], touched: readonly string[]) {
+	const extra = unplanned(touches, touched);
+	return extra.length
+		? [
+				[
+					"Files",
+					"only the files under Touches",
+					extra.map((p) => `+ \`${p}\``).join(", "),
+				],
+			]
+		: [];
+}
+
+function targetLines({ result, touched, exports }: Landed) {
+	const spec = result.spec;
+	if (!spec?.exports) return [];
+	if (!touched || !exports) return ["**Target:** not checked.", ""];
+	const files = fileRows(spec.touches, touched);
+	const named = exportRows(spec.exports, exports);
+	const rows = [...files, ...named];
+	if (!rows.length)
+		return ["**Target held:** files and exports match the spec.", ""];
+	const views = [files, named].filter((r) => r.length).length;
+	return [
+		`**Target:** ${views} of 2 views differ from the spec, the owner's call.`,
+		"",
+		"| View | Expected | Found |",
+		"| --- | --- | --- |",
+		...rows.map((r) => `| ${r.join(" | ")} |`),
+		"",
+	];
+}
+
 function planRecord({ result, touched }: Landed) {
 	const planned = result.spec?.touches ?? [];
 	if (!planned.length || !touched) return [];
 	const left = planned.filter((p) => !touched.includes(p));
-	const added = touched.filter((p) => !planned.includes(p) && !isTest(p));
+	const added = unplanned(planned, touched);
 	const kept = planned.length - left.length;
 	return [
 		`<details><summary>Plan: touches ${kept} of ${planned.length} planned ${planned.length === 1 ? "path" : "paths"}, ${added.length} unplanned</summary>`,
@@ -1328,6 +1412,7 @@ function writtenBody(landed: Landed, { text, placed }: Placed) {
 		"",
 		...(placed.has(TESTS_KEY) ? [] : testsLine(landed)),
 		...dangerLine(landed, merge),
+		...targetLines(landed),
 		...leftOver(landed, placed),
 		...proofRecord(landed),
 		...testsRecord(landed),

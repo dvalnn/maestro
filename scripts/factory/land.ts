@@ -20,6 +20,8 @@ const INSTALL = ["bun", "install", "--frozen-lockfile"];
 export type Landing = {
 	fetch(): Promise<void>;
 	diff(commit: string): Promise<string>;
+	/** The file at `revision`; absent when the revision has no such path. */
+	source(revision: string, path: string): Promise<string | undefined>;
 	changed(
 		from: string,
 		to: string,
@@ -384,6 +386,21 @@ export function landing(
 		},
 		diff: async (commit) =>
 			(await run(repo, ["jj", "diff", "-r", commit, "--git"])).trimEnd(),
+		source: async (revision, path) => {
+			const shown = await capture(repo, [
+				"jj",
+				"file",
+				"show",
+				"-r",
+				revision,
+				rootFile(path),
+			]);
+			if (shown.code === 0) return shown.out;
+			if (shown.err.includes("No such path")) return undefined;
+			throw new Error(
+				`jj file show ${path} exited ${shown.code}:\n${shown.tail}`,
+			);
+		},
 		changed: async (from, to, paths) =>
 			paths.length
 				? (
