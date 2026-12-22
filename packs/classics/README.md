@@ -173,9 +173,10 @@ and the builder's `sightings`: the ports of `fix_until_clean`. The tester joins 
 `build/build` either way, and an encore that turns `testFirst` off continues that builder's session.
 
 `fix_until_clean` forwards `tests` and `checks` to `repair_until_green`, `tests` and `grounds` to `tiered_review`. It
-runs at most `maxFixes` fix rounds; a param it leaves unset stays the callee's own, so `classics.tiered_review.*`
-reaches it, and of `classics.repair_until_green.*` the `maxRepairs` and `fix` params do. `test_first` gives the built
-lane and the tester's `TestMap`; its builder replies with the `Overrules` of any test it rejects.
+runs at most `maxFixes` fix rounds; a param it leaves unset stays the callee's own. So `classics.tiered_review.*`
+reaches it, but for `tests`, `checks` and `gated`. Of `classics.repair_until_green.*` the `maxRepairs` and `fix` params
+do. `test_first` gives the built lane and the tester's `TestMap`; its builder replies with the `Overrules` of any test
+it rejects.
 
 The fix seat of `fix_until_clean` replies with `FixAnswers`: one answer per finding under `## upheld`. An answer is
 `fixed`, `declined` with the reason, or `out-of-reach` with what it needs. The next round's `tiered_review` takes them

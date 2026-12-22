@@ -149,6 +149,17 @@ const board = composition("board", {
 		expect(Object.keys(node("fix_until_clean/fixes").out)).toContain("tier");
 	});
 
+	test("warns that it sets the lens checks a config key gives", async () => {
+		const key = "classics.tiered_review.checks";
+		const composed = ["compose", file, "--json", "-c", `${key}=[lint]`];
+		const { out, code } = await maestro(composed);
+		expect(code).toBe(0);
+		const [warning] = JSON.parse(out).plan.diagnostics;
+		expect(warning).toMatchObject({ code: "CFG.fixed", severity: "warning" });
+		expect(warning.message).toContain(`'${key}'`);
+		expect(warning.message).toContain("classics.fix_until_clean sets");
+	});
+
 	test("the step's lenses relay the state's upheld, and the init's relay none of it", async () => {
 		const { out } = await maestro(["compose", file, "--json"]);
 		const { nodes, edges } = JSON.parse(out).plan.ir;

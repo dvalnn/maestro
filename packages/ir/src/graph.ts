@@ -20,7 +20,7 @@ import type {
 } from "./types";
 
 /** The IR version this package emits and reads. See README.md for the compatibility policy. */
-export const IR_VERSION = "1.5";
+export const IR_VERSION = "1.6";
 
 export const IMPLICIT_OUT = {
 	ok: { type: "boolean" },

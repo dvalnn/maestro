@@ -176,6 +176,8 @@ export type Scope = {
 	/** The pack that declares the scope's composition; absent, the composition counts in any pack. */
 	pack?: string;
 	ports: Ports;
+	/** The names of the params the scope's `use` sets, sorted; absent when it sets none, and before IR 1.6. */
+	fixed?: string[];
 };
 
 export type Ir = {

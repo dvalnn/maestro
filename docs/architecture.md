@@ -362,6 +362,10 @@ A key that no installed registrant claims is a compose error with a did-you-mean
 composition the concert does not use (`CFG.unreached`). A key a file or preset gives to an installed but unused
 registrant or composition is ignored, its value still checked against the param's schema (D-24).
 
+A key for a param that a `use` sets does nothing there, as the use site wins. Compose warns of it from every layer
+(`CFG.fixed`), and goes on. The warning names the key and each composition whose `use` sets the param. A param that a
+build empties by another of its params, as `gated` empties the `checks` of `tiered_review`, gives no warning by itself.
+
 Refs: CFG-01, CFG-02, CFG-04, CFG-05, CFG-06, D-17, D-19, D-24, HOST-12.
 
 ## 9. Workers and code nodes

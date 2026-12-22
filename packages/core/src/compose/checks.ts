@@ -14,6 +14,7 @@ import {
 	mapWorkers,
 	messageOf,
 	type Ports,
+	type Scope,
 	schemaMarkers,
 	unreachableMarkers,
 	type Validator,
@@ -26,6 +27,7 @@ import {
 	type KeyPath,
 	schemaErrors,
 	sourceOf,
+	valueAt,
 } from "../config";
 import type { Host, NodeKind } from "../host";
 import type { LoadCode } from "../node";
@@ -173,6 +175,56 @@ function unreached(
 		);
 }
 
+// The composition that uses the scope: the nearest enclosing scope's, or the root's.
+function userOf(ir: Ir, id: string): string {
+	const outer = ir.scopes
+		.filter((s) => id.startsWith(`${s.id}/`))
+		.reduce<Scope | undefined>(
+			(near, s) => (near && near.id.length > s.id.length ? near : s),
+			undefined,
+		);
+	if (!outer) return `${ir.composition.pack}.${ir.composition.id}`;
+	return outer.pack === undefined
+		? outer.composition
+		: `${outer.pack}.${outer.composition}`;
+}
+
+// Each param of `pack` that a `use` sets, by its config key, with the compositions whose uses set it.
+function fixedParams(ir: Ir, pack: string) {
+	const fixed = new Map<string, { path: KeyPath; users: Set<string> }>();
+	for (const scope of ir.scopes.filter((s) => (s.pack ?? pack) === pack))
+		for (const param of scope.fixed ?? []) {
+			const path = [pack, scope.composition, param];
+			const key = path.join(".");
+			const { users } = fixed.get(key) ?? { users: new Set<string>() };
+			fixed.set(key, { path, users: users.add(userOf(ir, scope.id)) });
+		}
+	return [...fixed].map(([key, entry]) => ({ key, ...entry }));
+}
+
+function fixedByUse(config: Composed, pack: string, ir: Ir): Diagnostic[] {
+	return fixedParams(ir, pack)
+		.filter(({ path }) => valueAt(config.values, path) !== undefined)
+		.map(({ key, path, users }) => {
+			const by = [...users].toSorted().join(", ");
+			const source = sourceOf(config, path);
+			const hint = source?.concert
+				? `Drop it with -c ${key}=!delete, unless another use needs it`
+				: `Remove '${key}', unless another use or composition needs it`;
+			return {
+				...configDiagnostic(
+					"CFG.fixed",
+					source,
+					`config key '${key}' does nothing where ${by} sets that param in its use of '${path[1]}'`,
+					hint,
+				),
+				severity: "warning",
+				// A recorded key's own fix says to set it, which does nothing here.
+				hint,
+			};
+		});
+}
+
 function collisions(
 	core: ComposeInput["core"],
 	hosts: readonly Host[],
@@ -227,6 +279,7 @@ export function checkConfig(
 				? [
 						...packErrors(config, key, compositions),
 						...unreached(config, key, compositions, ir),
+						...fixedByUse(config, key, ir),
 					]
 				: [];
 		}),

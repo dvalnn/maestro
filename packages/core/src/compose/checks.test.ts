@@ -455,6 +455,71 @@ describe("config", () => {
 		expect(await via("unused")).toEqual(["CFG.unreached"]);
 	});
 
+	test("warns of a key a use overrides, naming the compositions that use it and the layer, and of no other key", async () => {
+		const scope = (id: string, composition: string, fixed?: string[]) => ({
+			id,
+			composition,
+			pack: "demo",
+			ports: {},
+			...(fixed && { fixed }),
+		});
+		const base = await ir();
+		const root = `${base.composition.pack}.${base.composition.id}`;
+		const nested = {
+			...base,
+			irVersion: "1.6",
+			scopes: [
+				...base.scopes,
+				scope("outer", "middle"),
+				scope("outer/deep", "inner", ["b", "a"]),
+				scope("outer/free", "inner"),
+				scope("outer/free/leaf", "inner", ["b"]),
+				scope("direct", "inner", ["a"]),
+				{ ...scope("rival", "inner", ["c"]), pack: "rival" },
+			],
+		};
+		const via = async (text: string, recorded: object = {}) => {
+			const result = await composeWith(nested, {
+				packs: { demo: { inner: ["a", "b", "c"], middle: ["a"] } },
+				config: layered([
+					parseLayer(`${text}\ndataRoot: /data\n`, {
+						layer: "workspace",
+						file: "/w/c.yaml",
+						...recorded,
+					}),
+				]),
+			});
+			if (!result.ok) throw new Error(JSON.stringify(result.diagnostics));
+			return result.plan.diagnostics;
+		};
+		expect(
+			await via(
+				"demo:\n  middle: { a: 1 }\n  inner:\n    a: 1\n    b: 1\n    c: 1",
+			),
+		).toMatchObject([
+			{
+				code: "CFG.fixed",
+				severity: "warning",
+				message: carrying(
+					"'demo.inner.b'",
+					"where demo.inner, demo.middle sets",
+				),
+				source: { file: "/w/c.yaml", line: 5 },
+			},
+			{
+				code: "CFG.fixed",
+				severity: "warning",
+				message: carrying("'demo.inner.a'", `where demo.middle, ${root} sets`),
+				source: { file: "/w/c.yaml", line: 4 },
+			},
+		]);
+		expect(await via("demo:\n  inner: { c: 1 }")).toEqual([]);
+		const recorded = { concert: "7f3c2a", fix: "Set that key" };
+		expect(await via("demo:\n  inner: { a: 1 }", recorded)).toMatchObject([
+			{ hint: carrying("-c demo.inner.a=!delete") },
+		]);
+	});
+
 	test("locates a config error at the file and line that set the key", async () => {
 		const layer = parseLayer(
 			"demo:\n  greet:\n    nmae: x\ndataRoot: /data\n",

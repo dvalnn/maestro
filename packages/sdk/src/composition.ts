@@ -169,11 +169,13 @@ export function use<P extends Types, Q extends Types, R>(
 			);
 	const id = claimId(opts.label, sub.name);
 	const pack = sub.pack ?? s.context.pack.id;
+	const fixed = Object.keys(opts.params ?? {}).toSorted();
 	s.scopes.push({
 		id,
 		composition: sub.name,
 		pack,
 		ports: schemas(sub.ports),
+		...(fixed.length > 0 && { fixed }),
 	});
 	const refs = Object.fromEntries(
 		Object.entries(sub.ports).map(([name, type]) => {

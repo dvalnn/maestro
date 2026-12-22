@@ -165,7 +165,7 @@ A code node is the SDK's answer to "this needs real code". It runs only at perfo
 - **Reuse.** A pack that uses another's subcomposition imports its source, and its bundle includes it (ADR 0002, ADR
   0008).
 - **Params.** A subcomposition owns its params. The use site sets them for that instance and wins over every other layer
-  (D-17).
+  (D-17). The scope lists the names it sets, so compose can warn of a config key that they override.
 - **Optional ports.** A port declared `Optional(type)` may be left out of a `use` feed, or fed `undefined`. Its entry in
   the body's ports is then `undefined` at build time, so the body skips what depends on it, and no node or edge is added
   for it. A missing required port, a required port fed `undefined` and an undeclared key are `TYPE.ports`.
@@ -248,7 +248,8 @@ and any error stops before any concert starts (NFR-02).
 - `REF` a Ref used as a value or escaped its scope.
 - `TYPE` edge schema mismatch, a build that returns no node, a bad `readJson`.
 - `BOUND` a group without a bound, a bound over a cap, a bad code node `timeout`.
-- `CFG` unclaimed or unreached key, schema violation, missing key or examples, params refused together.
+- `CFG` unclaimed or unreached key, a key a `use` overrides (a warning), schema violation, missing key or examples,
+  params refused together.
 - `HOST` anything a host `validate` hook reports, such as a lane extended twice.
 - `BUILD` an ambient read during build (SDK-11), or two builds with different IR (SDK-12).
 - `ASSERT` an `assert` that fails at build.

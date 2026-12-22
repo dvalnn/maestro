@@ -79,6 +79,7 @@ The prefixes are catalogued in [sdk-spec: Diagnostics catalogue](../../../../doc
 | `TYPE.owner`    | checks         | An `x-maestro-type` name neither core (`CORE_TYPES`) nor an installed host owns.           |
 | `CFG.unclaimed` | checks         | A config key nothing installed claims, at any level.[^claims] Hints a near name.           |
 | `CFG.unreached` | checks         | A `-c` key under an installed pack's composition the concert never uses.[^claims]          |
+| `CFG.fixed`     | checks         | A warning: a config key for a param that a `use` in the concert sets.[^fixed]              |
 | `CFG.schema`    | checks         | A config namespace is off the schema of core or a host whose kinds the IR uses.[^pack]     |
 | `CFG.claim`     | checks         | A pack's id is a namespace core or an installed host already claims.                       |
 | `HOST.kind`     | checks         | A node kind no installed host registers.                                                   |
@@ -95,6 +96,10 @@ The prefixes are catalogued in [sdk-spec: Diagnostics catalogue](../../../../doc
     A top-level key belongs to core, an installed host or an installed pack (D-17, D-24). A `-c` key under a composition
     the concert does not use is `CFG.unreached`: neither the root nor any scope names it. A file or preset key there is
     ignored.
+
+[^fixed]:
+    The use wins, so the key does nothing there. A scope's `fixed` names its params (IR 1.6). The composition that uses
+    it is the nearest enclosing scope's, or the root's.
 
 [^pack]: Or a pack's value, or a composition's under it, is not a mapping.
 

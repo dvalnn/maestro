@@ -59,7 +59,7 @@ Refs: CORE-17.
 
 ## Versioning
 
-`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.5`, and emits `1.5`. The rationale is in
+`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.6`, and emits `1.6`. The rationale is in
 [ADR 0004](../../docs/adr/0004-ir-flat-graph-and-version-policy.md).
 
 - **Minor** changes are additive and optional: a new optional field, or a new value where readers already reject the
@@ -83,16 +83,16 @@ Refs: CORE-16, ADR 0004, D-30.
 
 ### Document and ids
 
-| Field         | Content                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `irVersion`   | See [Versioning](#versioning).                                                                              |
-| `composition` | `id`, `version`, `pack`, optional `doc`.                                                                    |
-| `emitter`     | `name` and `version` of what produced the IR, optional `sourceHash`. Hand-written IR uses `"hand"`.         |
-| `scopes`      | One per subcomposition use: `id`, `composition`, optional `pack`[^scope-pack] and its `ports` with schemas. |
-| `nodes`       | Flat list. Nesting is by id.                                                                                |
-| `edges`       | Flat list, port to port.                                                                                    |
-| `result`      | `{ "node": id }`, the node the build returned, where the result rule starts.[^result]                       |
-| `schemas`     | Optional. Port schemas by key, which ports name: see [Shared schemas](#shared-schemas).                     |
+| Field         | Content                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `irVersion`   | See [Versioning](#versioning).                                                                                                              |
+| `composition` | `id`, `version`, `pack`, optional `doc`.                                                                                                    |
+| `emitter`     | `name` and `version` of what produced the IR, optional `sourceHash`. Hand-written IR uses `"hand"`.                                         |
+| `scopes`      | One per subcomposition use: `id`, `composition`, optional `pack`[^scope-pack], its `ports` with schemas and optional `fixed`[^scope-fixed]. |
+| `nodes`       | Flat list. Nesting is by id.                                                                                                                |
+| `edges`       | Flat list, port to port.                                                                                                                    |
+| `result`      | `{ "node": id }`, the node the build returned, where the result rule starts.[^result]                                                       |
+| `schemas`     | Optional. Port schemas by key, which ports name: see [Shared schemas](#shared-schemas).                                                     |
 
 Nodes and scopes share one id space. An id is a path of `[A-Za-z0-9_-]` segments joined by `/`. Anything inside a scope
 or a group has the id `<enclosing id>/<segment>`, so every proper prefix of an id is a declared scope or group node, its
@@ -343,7 +343,7 @@ A plan for a `parMap` over two topics, then a loop, with a host that counts one 
 
 ```json
 {
-  "ir": { "irVersion": "1.5", "nodes": [], "edges": [], "schemas": {} },
+  "ir": { "irVersion": "1.6", "nodes": [], "edges": [], "schemas": {} },
   "expansion": {
     "topics": { "": { "keys": ["alpha", "beta"] } },
     "loop": { "": { "upTo": 2 } }
@@ -398,12 +398,19 @@ Refs: ADR 0007, ADR 0008, CORE-14.
 
 [^scope-pack]: The pack that declares the scope's composition. Absent, any pack's.
 
+[^scope-fixed]:
+    The names of the params the use sets, sorted, without their values. Absent when it sets none. A config key for one
+    of them does nothing at that scope.
+
 [^approvals]: The approval-node instances, present only when the IR holds an approval (ADR 0021).
 
 [^approval]: It declares no outputs, so a dependent reads its status ports. It holds until an operator rules (ADR 0021).
 
 ## Changelog
 
+- **1.6**: a scope gained an optional `fixed`, the names of the params its `use` sets. Compose reads it to warn of a
+  config key that such a use overrides (`CFG.fixed`). IR before 1.6 has no such list, so it gives no warning. An older
+  maestro refuses 1.6 IR.
 - **1.5**: a skipped `Settled` gained an optional `cause`, which `settledSchema` declares (ADR 0023). The executor sets
   it only under 1.5 and later, since IR before 1.5 embeds a `Settled` schema closed to it. An older maestro refuses 1.5
   IR, so a composition that reads the cause never runs where none is set.
