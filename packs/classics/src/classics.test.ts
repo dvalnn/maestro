@@ -18,7 +18,6 @@ import {
 	Markdown,
 	reject,
 	type Settled,
-	Text,
 	use,
 } from "@maestro/sdk";
 import { buildIr } from "@maestro/testkit";
@@ -934,6 +933,18 @@ describe("concertOf", () => {
 	});
 });
 
+const misplaced = () => ({
+	answers: literal([], FixAnswers),
+	owed: literal([], List(Owed)),
+	excused: literal([], List(Excused)),
+});
+
+function built() {
+	const b = builder({ label: "b", task: "t", lane: fresh() });
+	const spec = changeset(b.out.lane, { label: "spec" }).out.changeset;
+	return { change: b.out.lane, session: b.out.session, spec };
+}
+
 describe("tallyOf", () => {
 	const carried = { lane: "c.gate", session: "c.build", delivered: 1 };
 	const heldAll = found.map((f) => ({
@@ -1689,6 +1700,26 @@ describe("tallyOf", () => {
 			outputs: { upheld: [], fixable: false },
 		});
 	});
+
+	test("tally refuses the keys it reads only from earlier, naming each", () => {
+		const outdated = composition("outdated", { examples: [{}] }, () => {
+			const { change, session, spec } = built();
+			const reads = { ...reviewReads({ change, spec }), ...misplaced() };
+			// @ts-expect-error a spread carries the retired keys
+			tally(reads, {}, { session });
+			return change;
+		});
+		expect(() => buildIr(outdated, {})).toThrow(
+			expect.objectContaining({
+				diagnostic: expect.objectContaining({
+					code: "TYPE.ports",
+					message: expect.stringMatching(
+						/tally.*answers.*owed.*excused.*earlier/u,
+					),
+				}),
+			}),
+		);
+	});
 });
 
 describe("moves", () => {
@@ -1715,15 +1746,10 @@ describe("moves", () => {
 	});
 	test("reviewReads refuses the keys it takes only inside earlier, naming each", () => {
 		const outdated = composition("outdated", { examples: [{}] }, () => {
-			const b = builder({ label: "b", task: "t", lane: fresh() });
-			const old = {
-				answers: literal([], FixAnswers),
-				owed: literal([], List(Owed)),
-				excused: literal([], List(Excused)),
-			};
+			const { change, spec } = built();
 			// @ts-expect-error a spread carries the retired keys
-			reviewReads({ change: b.out.lane, spec: literal("x", Text()), ...old });
-			return b.out.lane;
+			reviewReads({ change, spec, ...misplaced() });
+			return change;
 		});
 		expect(() => buildIr(outdated, {})).toThrow(
 			expect.objectContaining({

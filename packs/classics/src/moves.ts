@@ -269,13 +269,13 @@ export type Reads = {
 
 type Misplaced = { [K in keyof Carried]?: never };
 
-function refuseMisplaced(carried: Carried) {
-	const fed = fedOf(carried);
+function refuseMisplaced(move: string, { answers, owed, excused }: Carried) {
+	const fed = fedOf({ answers, owed, excused });
 	if (!fed.length) return;
 	const names = fed.join(" and ");
 	throw new BuildError({
 		code: "TYPE.ports",
-		message: `classics.reviewReads takes ${names} only inside earlier`,
+		message: `classics.${move} takes ${names} only inside earlier`,
 		hint: `Move ${names} into earlier, beside its upheld and round`,
 	});
 }
@@ -295,8 +295,7 @@ export function reviewReads(
 	},
 ): Reads {
 	const { change, spec, earlier, brief, sightings, since, evidence } = review;
-	const { answers, owed, excused } = review;
-	refuseMisplaced({ answers, owed, excused });
+	refuseMisplaced("reviewReads", review);
 	const wholePatches = changeset(change, { label: "patches" }).out.changeset;
 	const patches = since
 		? changeset(change, { label: "fix-patches", since }).out.changeset
@@ -345,7 +344,7 @@ type Settles =
 
 /** The tally of a review over the `groups` of lenses built from `reads`. Without a `consolidator`, or with `consolidators` empty, every held finding stands. */
 export function tally(
-	reads: Reads,
+	reads: Reads & Misplaced,
 	groups: Record<string, Group>,
 	settles: Settles & {
 		label?: string;
@@ -355,6 +354,7 @@ export function tally(
 		tier?: Ref<Tier>;
 	},
 ) {
+	refuseMisplaced("tally", reads);
 	const { change, brief, attached, common } = reads;
 	const earlier = reads.earlier?.upheld;
 	const earlierRound = reads.earlier?.round;

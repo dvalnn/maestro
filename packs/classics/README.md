@@ -260,9 +260,9 @@ that says what the gate tests. `fixUntilClean` is `fixUntilCleanWith()`, with no
 ## Moves
 
 The moves are in `src/moves.ts`: `challenged` (a lens and its `challenge` as one review member), `challenge`,
-`inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads` and `tally`. `reviewReads` takes the fix
-seat's `answers`, the `owed` findings and the `excused` declines only inside its `earlier` round, and refuses them
-outside it.
+`inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads` and `tally`. `reviewReads` and `tally`
+take the fix seat's `answers`, the `owed` findings and the `excused` declines only inside the `earlier` round, and
+refuse them outside it.
 
 ## Contracts
 
