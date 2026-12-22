@@ -1277,10 +1277,8 @@ describe("profiles", () => {
 		expect(await w.call(resume)).toMatchObject({ code: 0 });
 	});
 
-	test("a concert or an IR built before profiles is refused, to be performed anew", async () => {
+	test("an IR built before profiles is refused, to be performed anew", async () => {
 		const w = await repoWorld(SMOKE_RUNTIME("stub"));
-		const gate = join(w.cwd, "gate");
-		const file = await gated(gate);
 		// A genuine 1.0 shape: inline ports and no schemas table, which 1.3 added.
 		const legacy = (shared: unknown) => {
 			const parsed = parseIr(shared);
@@ -1306,24 +1304,6 @@ describe("profiles", () => {
 			),
 		);
 		expect(await w.call(["perform", irFile])).toMatchObject({
-			code: 1,
-			err: expect.stringContaining(refusal),
-		});
-
-		const failed = await w.call(["perform", file]);
-		expect(failed).toMatchObject({ code: 1 });
-		const db = new Database(join(w.root, "data/maestro/record.db"));
-		const id = idOf(failed);
-		const { ir } = db.query("SELECT ir FROM concerts WHERE id = ?").get(id) as {
-			ir: string;
-		};
-		db.run("UPDATE concerts SET ir = ? WHERE id = ?", [
-			JSON.stringify(legacy(JSON.parse(ir))),
-			id,
-		]);
-		db.close();
-		writeFileSync(gate, "");
-		expect(await w.call(["resume", id])).toMatchObject({
 			code: 1,
 			err: expect.stringContaining(refusal),
 		});

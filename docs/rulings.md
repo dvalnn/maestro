@@ -112,11 +112,10 @@ A decision sets direction. A ruling settles a question the requirements left ope
 ### Resume
 
 - **R-01 Resume runs under the recorded config, then its own `-c`.** `resume` composes the code defaults, the concert's
-  config snapshot and its own `-c`, re-runs pre-flight under the running maestro, then performs the stored IR with its
-  code hashes recomputed. Its `-c` holds for that attempt only, and it reads no config file
-  ([ADR 0019](adr/0019-a-concert-records-its-config.md)). A changed profile or an edited code node reruns no kept
-  instance; `--from` does. Why: the IR and the snapshot are what the concert ran, and code pinned by hash is their
-  intended edge.
+  config snapshot and its own `-c`, which the concert then records. It builds the composition as it is now, and re-runs
+  pre-flight under the running maestro. It reads no config file ([ADR 0019](adr/0019-a-concert-records-its-config.md)).
+  A changed profile or an edited step reruns no kept instance whose result still fits; `--from` does. Why: an operator
+  edits the composition to fix what stopped the concert, and the snapshot keeps the config it was performed with.
 
 ### Profiles
 

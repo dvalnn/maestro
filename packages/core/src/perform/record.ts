@@ -77,9 +77,9 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // earlier attempt, which a resume performs again. `earlier_metrics` holds the metrics of the attempts a resume
 // replaced, which still count as spend. A concert's `profile` holds the names of the presets it was performed with (a
 // JSON list, or one bare name in a row written before presets repeated), `params` its root params as given (JSON),
-// `encore_of` the concert it is an encore of, `fingerprint` the digest `begin` was given, and `limits` the ceiling of
-// its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the concert holds on disk, measured when it
-// settles, NULL until then and when a part could not be measured.
+// `encore_of` the concert it is an encore of, `fingerprint` the digest `begin` was given, NULL once a resume performed
+// another, and `limits` the ceiling of its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the
+// concert holds on disk, measured when it settles, NULL until then and when a part could not be measured.
 // `snapshot` is its config snapshot (JSON): each layer's text and how it was read, NULL in a row written before
 // snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a row
 // written before they were kept.
@@ -359,17 +359,20 @@ export interface RecordWriter {
 		>,
 	): void;
 	/**
-	 * Restarts a failed or rejected concert, performed by this process. Clears its facts until `setFacts`, and marks stale
-	 * each instance record `keptOf` does not keep.
+	 * Restarts a failed or rejected concert, performed by this process, and marks stale each instance `keptOf` does not
+	 * keep. Clears its facts until `setFacts`.
 	 * @returns the concert and the records kept.
 	 * @throws Unresumable when running or `ok`.
 	 */
-	resume(concert: {
-		id: string;
-		ir: Ir;
-		limits?: ConcertLimits;
-		from?: Step;
-	}): {
+	resume(
+		concert: {
+			id: string;
+			ir: Ir;
+			limits?: ConcertLimits;
+			from?: Step;
+			snapshot?: ConfigSnapshot;
+		} & Partial<Pick<ConcertOrigin, "moduleDir" | "config">>,
+	): {
 		concert: ConcertRecord;
 		kept: InstanceRecord[];
 	};
@@ -423,7 +426,12 @@ export interface RecordWriter {
 	finish(concert: string, result: ConcertResult, at: number): void;
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
-	setFacts(concert: string, facts: Record<string, Facts>): void;
+	/** Drops the concert's fingerprint when it is not `fingerprint`, as its kept instances come from another. */
+	setFacts(
+		concert: string,
+		facts: Record<string, Facts>,
+		fingerprint: string,
+	): void;
 	metrics(concert: string): Metrics;
 	/** How many concerts are running with their process alive. */
 	runningConcerts(): number;
@@ -952,7 +960,15 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		db.exec(`DELETE FROM approvals ${where}`, [id, node, expansion]);
 	};
 
-	const resume: RecordWriter["resume"] = ({ id, ir, limits, from }) => {
+	const resume: RecordWriter["resume"] = ({
+		id,
+		ir,
+		limits,
+		from,
+		snapshot,
+		moduleDir,
+		config,
+	}) => {
 		const row = look.rowOf(id);
 		const refused = unresumable(concertOf(row));
 		if (refused) throw refused;
@@ -961,11 +977,25 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			throw new Error(
 				`concert '${id}' is being pruned by process ${pruner}\nWait for the prune to end, then resume the concert if it is still listed`,
 			);
-		const kept = keptOf(ir, instancesOf(db, id), from);
+		const kept = keptOf(
+			ir,
+			{ ir: concertOf(row).ir, instances: instancesOf(db, id) },
+			from,
+		);
 		db.exec(
 			`UPDATE concerts SET ir = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
-			result_expansion = NULL, reason = NULL, disk_use = NULL, facts = NULL, limits = ? WHERE id = ?`,
-			[JSON.stringify(ir), process.pid, limitsColumn(limits), id],
+			result_expansion = NULL, reason = NULL, disk_use = NULL, facts = NULL, limits = ?,
+			snapshot = coalesce(?, snapshot), module_dir = coalesce(?, module_dir), config = coalesce(?, config)
+			WHERE id = ?`,
+			[
+				JSON.stringify(ir),
+				process.pid,
+				limitsColumn(limits),
+				json(snapshot),
+				moduleDir ?? null,
+				listColumn(config),
+				id,
+			],
 		);
 		db.exec("UPDATE instances SET stale = 1 WHERE concert = ?", [id]);
 		for (const { node, expansion } of kept)
@@ -1018,12 +1048,12 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 	return {
 		begin: writing(db, begin),
 		resume: writing(db, resume),
-		setFacts: (id, facts) => {
+		setFacts: (id, facts, fingerprint) => {
 			const updated = db
-				.query<{ id: string }, [string, string]>(
-					"UPDATE concerts SET facts = ? WHERE id = ? RETURNING id",
+				.query<{ id: string }, [string, string, string]>(
+					"UPDATE concerts SET facts = ?, fingerprint = CASE fingerprint WHEN ? THEN fingerprint END WHERE id = ? RETURNING id",
 				)
-				.get(JSON.stringify(facts), id);
+				.get(JSON.stringify(facts), fingerprint, id);
 			if (!updated) throw unknownConcert(id);
 		},
 		metrics: (id) => metricsOf(db, id),
@@ -1266,8 +1296,8 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 		concert.title ?? null,
 		concert.moduleDir ?? "",
 		concert.file ?? null,
-		concert.presets?.length ? JSON.stringify(concert.presets) : null,
-		concert.config?.length ? JSON.stringify(concert.config) : null,
+		listColumn(concert.presets),
+		listColumn(concert.config),
 		json(concert.params),
 		concert.encoreOf ?? null,
 		concert.fingerprint ?? null,
@@ -1276,6 +1306,9 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 		json(concert.facts),
 	];
 }
+
+const listColumn = (list: readonly string[] | undefined) =>
+	list?.length ? JSON.stringify(list) : null;
 
 const limitsColumn = (limits: ConcertLimits | undefined) =>
 	limits && Object.keys(limits).length > 0 ? JSON.stringify(limits) : null;

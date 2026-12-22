@@ -13,13 +13,22 @@ import {
 	type ConcertRecord,
 	type ConcertResult,
 	perform as conduct,
+	edited,
+	type InstanceRecord,
+	keptOf,
 	type Records,
 	type Step,
 	Unencorable,
 	under,
 	unresumable,
 } from "@maestro/core/perform";
-import { indexGraph, MS_PER_UNIT, mapWorkers } from "@maestro/ir";
+import {
+	type GraphIndex,
+	type Ir,
+	indexGraph,
+	MS_PER_UNIT,
+	mapWorkers,
+} from "@maestro/ir";
 import { hintLine, shortIds } from "@maestro/render-text/live";
 import { STDLIB_HASH, STDLIB_MODULE } from "@maestro/sdk/loader";
 import { changesOf } from "./changeset";
@@ -37,6 +46,7 @@ import {
 	textOf,
 	textsOf,
 	type Values,
+	warn,
 	without,
 } from "./command";
 import type { Overrides } from "./config";
@@ -54,6 +64,7 @@ import {
 	resolveInstanceName,
 	resultDoc,
 	resumeRefused,
+	usageError,
 } from "./output";
 import {
 	compositionHelp,
@@ -63,6 +74,7 @@ import {
 	prepare,
 	requireNoParamFiles,
 	resumable,
+	targetOf,
 } from "./prepare";
 import {
 	artifactsOf,
@@ -231,6 +243,13 @@ const tourOf = (values: Values, env: Deps["env"]) => {
 };
 
 // Each stdlib reference is keyed on the stdlib this engine embeds (ADR 0008).
+const keyedOnStdlib = (prepared: Prepared): Prepared => ({
+	...prepared,
+	ir: mapWorkers(prepared.ir, (ref) =>
+		ref.module === STDLIB_MODULE ? { ...ref, codeHash: STDLIB_HASH } : ref,
+	),
+});
+
 async function begin(
 	session: Session,
 	args: readonly string[],
@@ -245,12 +264,9 @@ async function begin(
 	);
 	if (prepared.staged === undefined)
 		requireNoParamFiles(prepared.ir, args[0] ?? "");
-	const ir = mapWorkers(prepared.ir, (ref) =>
-		ref.module === STDLIB_MODULE ? { ...ref, codeHash: STDLIB_HASH } : ref,
-	);
 	return {
 		session,
-		prepared: { ...prepared, ir },
+		prepared: keyedOnStdlib(prepared),
 		overrides: overridesOf(prepared.values),
 		tour: tourOf(prepared.values, session.deps.env),
 		title: textOf(prepared.values, "title") || undefined,
@@ -266,22 +282,19 @@ async function encored(
 ): Promise<Start> {
 	const row = concertOf(store, prefix);
 	const session = await recordedSession(located, store, row, own);
-	const target =
-		row.file === undefined
-			? `${row.pack}.${row.composition}`
-			: join(row.moduleDir, row.file);
-	const start = await begin(session, [target, ...args], row.params ?? {});
-	return {
-		...start,
-		encore: row.id,
-		overrides: {
-			presets: row.presets,
-			config: [...(row.config ?? []), ...own],
-		},
-	};
+	const start = await begin(
+		session,
+		[targetOf(row), ...args],
+		row.params ?? {},
+	);
+	return { ...start, encore: row.id, overrides: overriding(row, own) };
 }
 
-// A resume's `-c` holds for this attempt only, so the start carries no `overrides` to record.
+const overriding = (row: ConcertRecord, own: readonly string[]) => ({
+	presets: row.presets,
+	config: [...(row.config ?? []), ...own],
+});
+
 async function restart(
 	located: Located,
 	store: Records,
@@ -295,9 +308,73 @@ async function restart(
 	const session = await recordedSession(located, store, row, own);
 	const text = textOf(values, "from");
 	const from = text === undefined ? undefined : stepOf(store, row, text);
-	const prepared = await resumable(session, row, values);
-	return { session, prepared, resume: row.id, from };
+	const prepared = keyedOnStdlib(
+		await resumable(session, row, values, artifactsOf(session, row.id)),
+	);
+	if (from && !holds(prepared.ir, from.node))
+		throw usageError(
+			`the composition no longer has step '${text}'`,
+			"Name a step it still has, or leave --from out",
+		);
+	warnOfEdits(session, store, row, prepared, from);
+	return {
+		session,
+		prepared,
+		resume: row.id,
+		from,
+		overrides: overriding(row, own),
+	};
 }
+
+// Names what an edit runs again, and the kept steps it does not reach, before any spend.
+function warnOfEdits(
+	{ deps }: Session,
+	store: Records,
+	{ id, ir: before }: ConcertRecord,
+	{ ir, values }: Prepared,
+	from: Step | undefined,
+) {
+	const attempt = { ir: before, instances: store.instances(id) };
+	const [index, old] = [indexGraph(ir), indexGraph(before)];
+	const kept = keptOf(ir, attempt, from);
+	const names = (instances: readonly InstanceRecord[]) =>
+		[...new Set(instances.map((i) => i.node))].join(", ");
+	const again = names(
+		keptOf(before, attempt, from).filter(
+			(i) => !kept.includes(i) && holds(ir, i.node),
+		),
+	);
+	const { changed = [], rest = [] } = Object.groupBy(kept, (i) =>
+		edited(index, old, i.node) ? "changed" : "rest",
+	);
+	const same = names(changed);
+	const code = names(rest.filter((i) => codeOf(index, i) !== codeOf(old, i)));
+	const lines = [
+		again && `runs again: ${again}`,
+		same && `kept from before the edit: ${same}`,
+		code && `kept, though its code may have changed: ${code}`,
+		(same || code) && "To run a kept step again, name it with --from <step>",
+	].filter(Boolean);
+	if (lines.length > 0)
+		warn(
+			deps,
+			values,
+			[`composition changed since concert ${id}`, ...lines].join("\n  "),
+		);
+}
+
+const holds = (ir: Ir, step: string) =>
+	ir.nodes.some((n) => n.id === step || n.id.startsWith(`${step}/`));
+
+// The code of its node, and of each group around it that names its items by a key function.
+const codeOf = ({ nodes, groupsOf }: GraphIndex, { node }: InstanceRecord) =>
+	[node, ...groupsOf(node)]
+		.map((id) => {
+			const found = nodes.get(id);
+			if (found?.kind === "code") return found.worker.codeHash;
+			return found && "key" in found ? found.key?.codeHash : undefined;
+		})
+		.join();
 
 function stepOf(store: Records, { id, ir }: ConcertRecord, text: string): Step {
 	const graph = indexGraph(ir);
@@ -407,22 +484,20 @@ async function conducted(
 		concurrency: session.config.core.concurrency,
 		limits: session.config.core.limits,
 		ir: prepared.ir,
-		...(start.resume === undefined
-			? {
-					encore: start.encore,
-					stage: prepared.staged,
-					workspaceDir: session.config.workspace,
-					origin: {
-						workspace: session.config.core.workspace,
-						moduleDir: prepared.moduleDir,
-						file: prepared.file && basename(prepared.file),
-						tour: start.tour,
-						title: start.title,
-						params: prepared.params,
-						...start.overrides,
-					},
-				}
-			: { resume: start.resume, from: start.from }),
+		encore: start.encore,
+		resume: start.resume,
+		from: start.from,
+		stage: prepared.staged,
+		workspaceDir: session.config.workspace,
+		origin: {
+			workspace: session.config.core.workspace,
+			moduleDir: prepared.moduleDir,
+			file: prepared.file && basename(prepared.file),
+			tour: start.tour,
+			title: start.title,
+			params: prepared.params,
+			...start.overrides,
+		},
 	}).catch((error) => {
 		throw error instanceof Unencorable ? encoreRefused(error) : error;
 	});
@@ -532,7 +607,7 @@ export const resume: Command = {
 			"maestro resume 7f3c2a --from loop[1]/repair",
 		],
 		[
-			"Resume with -c over the concert's recorded config, for this attempt",
+			"Resume with -c over the concert's recorded config, and keep it there",
 			"maestro resume 7f3c2a -c concurrency=2",
 		],
 	],

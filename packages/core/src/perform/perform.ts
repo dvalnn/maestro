@@ -86,7 +86,7 @@ type PerformBase = {
 	roots: Roots;
 	loadCode: LoadCode;
 	recordPath: string;
-	/** A resumed concert keeps its own. */
+	/** A resumed concert takes only `moduleDir` and `config` from it, and keeps the rest of its own. */
 	origin?: ConcertOrigin;
 	/** The directory of the workspace a new concert is performed in, which its config snapshot records (ADR 0019). */
 	workspaceDir?: string;
@@ -274,8 +274,18 @@ function enter(
 	facts: Record<string, Facts> | undefined,
 ): Entered {
 	const { record, resume, from, encore, ir, limits } = opened;
+	const snapshot = snapshotOf(opened.config, opened.workspaceDir);
 	if (resume !== undefined) {
-		const { concert, kept } = record.resume({ id, ir, limits, from });
+		const { moduleDir, config } = opened.origin ?? {};
+		const { concert, kept } = record.resume({
+			id,
+			ir,
+			limits,
+			from,
+			snapshot,
+			moduleDir,
+			config,
+		});
 		return {
 			kept: new Map(kept.map((i) => [instanceKey(i), i])),
 			encore: concert.encoreOf,
@@ -290,7 +300,7 @@ function enter(
 		fingerprint: facts && fingerprintOf(ir, opened.config, facts),
 		limits,
 		facts,
-		snapshot: snapshotOf(opened.config, opened.workspaceDir),
+		snapshot,
 	});
 	return { kept: new Map(), encore };
 }
@@ -427,10 +437,11 @@ const namesCauses = (irVersion: string) => readsFrom(irVersion, CAUSES_MINOR);
 
 async function recordedFacts(
 	id: string,
-	{ env, record, resume }: Opened,
+	{ env, record, resume, ir, config }: Opened,
 ): Promise<Record<string, Facts>> {
 	const facts = await env();
-	if (resume !== undefined) record.setFacts(id, facts);
+	if (resume !== undefined)
+		record.setFacts(id, facts, fingerprintOf(ir, config, facts));
 	return facts;
 }
 

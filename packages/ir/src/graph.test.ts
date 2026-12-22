@@ -144,16 +144,6 @@ test("instanceName leaves a node outside every group unkeyed", async () => {
 	expect(index.instanceName({ node: "ghost", expansion: "" })).toBe("ghost");
 });
 
-test("instanceName throws on an expansion without one key per group", async () => {
-	const [, index] = await fixture("nested-groups.json");
-	expect(() =>
-		index.instanceName({ node: "angles/polish/step", expansion: "[risk]" }),
-	).toThrow();
-	expect(() =>
-		index.instanceName({ node: "angles/polish/step", expansion: "oops" }),
-	).toThrow();
-});
-
 test("parseSelector reads back the node and keys instanceName shows", async () => {
 	const [, index] = await fixture("nested-groups.json");
 	const node = "angles/polish/step";

@@ -77,10 +77,9 @@ test.each<[string, ReturnType<typeof parseInstance>]>([
 	expect(parseInstance(text, NESTED)).toEqual(parsed);
 });
 
-test("an instance whose expansion does not fit its groups cannot be shown", () => {
-	expect(() => formatInstance({ node: "a/b", expansion: "" }, ["a"])).toThrow(
-		"a/b",
-	);
+test("an instance recorded before its groups changed shows its keys last, and a malformed path throws", () => {
+	expect(formatInstance({ node: "a/b", expansion: "[0]" }, [])).toBe("a/b[0]");
+	expect(formatInstance({ node: "a/b", expansion: "" }, ["a"])).toBe("a/b");
 	expect(() =>
 		formatInstance({ node: "a/b", expansion: "risk" }, ["a"]),
 	).toThrow();

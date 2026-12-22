@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, stat } from "node:fs/promises";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { closest } from "@maestro/core";
@@ -6,7 +7,12 @@ import {
 	type ComposeResult,
 	compose,
 } from "@maestro/core/compose";
-import { CORE_CONFIG, type Composed, valueAt } from "@maestro/core/config";
+import {
+	CORE_CONFIG,
+	type Composed,
+	type Layer,
+	valueAt,
+} from "@maestro/core/config";
 import type { ConcertRecord, Staged } from "@maestro/core/perform";
 import {
 	type Diagnostic,
@@ -50,7 +56,7 @@ import {
 	failure,
 	usageError,
 } from "./output";
-import { paramValues } from "./params";
+import { bytesOf, paramValues, type Resumed } from "./params";
 import { openSession, overridesOf, type Session } from "./session";
 
 export type Prepared = {
@@ -108,6 +114,7 @@ export type Reading = {
 	options: Options;
 	examples: boolean;
 	recorded?: Readonly<Record<string, unknown>>;
+	resumed?: Resumed;
 };
 
 const FILE = /\.(?:ts|js)$/;
@@ -262,6 +269,7 @@ function paramsOf(
 		hosts: session.deps.hosts,
 		base: (source) => baseOf(session.deps.cwd, source),
 		exampleDir: bundle.dir,
+		resumed: reading.resumed,
 		bare,
 		lax,
 	});
@@ -561,49 +569,107 @@ export async function persist(
 export const bundleName = (out: string) =>
 	`${basename(out, extname(out))}${BUNDLE_SUFFIX}`;
 
-function codeHashes(ir: Ir): string {
-	const hashes: string[] = [];
-	mapWorkers(ir, (ref) => {
-		if (ref.module !== STDLIB_MODULE) hashes.push(ref.codeHash);
-		return ref;
-	});
-	return hashes.join();
+async function requireCode({ id, moduleDir, file }: ConcertRecord) {
+	const path = file === undefined ? moduleDir : join(moduleDir, file);
+	if (await stat(path).catch(() => undefined)) return;
+	throw new CliError(
+		`the code of concert ${id} was in ${path}, which is gone\nRestore it, or perform its composition as a new concert`,
+	);
 }
 
+/** What a resume of `concert` performs: its composition as it is now, or its recorded graph where it came from an IR file. */
 export async function resumable(
 	session: Session,
 	concert: ConcertRecord,
 	values: Values,
+	artifacts: string,
 ): Promise<Prepared> {
-	const { id, moduleDir, file } = concert;
-	const path = file === undefined ? moduleDir : join(moduleDir, file);
-	if (
-		!(await stat(path).then(
-			() => true,
-			() => false,
-		))
-	)
-		throw new CliError(
-			`the code of concert ${id} was in ${path}, which is gone\nRestore it, or perform its composition as a new concert`,
-		);
-	const packs = await installed(session);
-	const bundle = file === undefined ? undefined : await openFile(path);
-	const loader = bundle ?? moduleLoader(moduleDir);
-	const ir = await withCurrentHashes(concert.ir, loader.codeHash);
-	if (codeHashes(ir) !== codeHashes(concert.ir))
-		warn(
-			session.deps,
+	const { moduleDir, params } = concert;
+	if (params === undefined) {
+		await requireCode(concert);
+		const loader = moduleLoader(moduleDir);
+		return {
+			ir: await withCurrentHashes(concert.ir, loader.codeHash),
+			loader,
+			moduleDir,
+			config: session.config.composed,
+			claims: claimsOf(await installed(session)),
 			values,
-			`composition changed since concert ${id}; using its recorded graph, and its kept steps do not run again: name one with --from <step> to run it and all that reads from it`,
-		);
-	return {
-		ir,
-		loader,
-		moduleDir,
-		config: session.config.composed,
-		claims: claimsOf(packs),
-		file: bundle && path,
-		text: bundle?.text,
-		values,
+		};
+	}
+	// A pack may have moved, but one its config lists must be where it says.
+	if (
+		concert.file !== undefined ||
+		session.config.packs.some((p) => p.dir === moduleDir)
+	)
+		await requireCode(concert);
+	const reading = {
+		verb: "resume",
+		options: {},
+		examples: false,
+		recorded: params,
+		resumed: {
+			copyOf: (source: string) => {
+				const given = [params, ...session.config.layers.flatMap(valuesIn)];
+				const copy = recordedCopy(concert.ir, source, artifacts, given);
+				if (copy)
+					warn(
+						session.deps,
+						values,
+						`'${source}' is gone, so the resume uses the concert's copy of it`,
+					);
+				return copy;
+			},
+		},
 	};
+	const prepared = await prepare(session, reading, [targetOf(concert)]);
+	return { ...prepared, values };
+}
+
+/** The composition a concert was performed from, as `perform` takes it. */
+export const targetOf = ({
+	pack,
+	composition,
+	moduleDir,
+	file,
+}: ConcertRecord) =>
+	file === undefined ? `${pack}.${composition}` : join(moduleDir, file);
+
+// Found by name, as the record keeps no source path. So nothing else `given` or recorded may have that name.
+function recordedCopy(
+	{ nodes }: Ir,
+	source: string,
+	artifacts: string,
+	given: readonly unknown[],
+): Uint8Array | undefined {
+	const named = (path: string) => basename(path) === basename(source);
+	const copies = new Set(
+		nodes
+			.flatMap((n) => outsidePaths([n.literals, "items" in n && n.items]))
+			.filter(named),
+	);
+	const [path] = copies;
+	return path !== undefined &&
+		copies.size === 1 &&
+		given.flatMap(textsIn).filter(named).length === 1 &&
+		!existsSync(source)
+		? bytesOf(join(artifacts, path))
+		: undefined;
+}
+
+type Tagged =
+	Layer | (Layer["entries"] extends ReadonlyMap<string, infer T> ? T : never);
+
+function valuesIn(tagged: Tagged): unknown[] {
+	if (tagged.kind === "map")
+		return [...tagged.entries.values()].flatMap(valuesIn);
+	if (tagged.kind === "list") return tagged.items.map((i) => i.value);
+	return tagged.kind === "scalar" ? [tagged.value] : [];
+}
+
+function textsIn(value: unknown): string[] {
+	if (typeof value === "string") return [value];
+	return typeof value === "object" && value !== null
+		? Object.values(value).flatMap(textsIn)
+		: [];
 }

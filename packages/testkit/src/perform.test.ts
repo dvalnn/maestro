@@ -14,6 +14,7 @@ import type {
 import type { CodeEntry, LoadCode } from "@maestro/core/node";
 import {
 	type ApprovalRequest,
+	edited,
 	type InstanceRecord,
 	openRecord,
 	type PerformOptions,
@@ -31,6 +32,7 @@ import {
 	type Ir,
 	type IrEdge,
 	type IrNode,
+	indexGraph,
 	MAESTRO_TYPE,
 	MAX_TIMEOUT,
 	type Ports,
@@ -57,6 +59,7 @@ import {
 	type Ref,
 	readJson,
 	Text,
+	use,
 } from "@maestro/sdk";
 import { planPanelIr } from "@maestro/sdk/fixtures/examples";
 import * as workers from "@maestro/sdk/fixtures/workers";
@@ -2360,7 +2363,7 @@ test("a held approval reads its ruling only at its poll interval, and a cancel w
 	expect(Date.now() - cancelled).toBeLessThan(1000);
 });
 
-test("a resume keeps an ok approval, and asks again when it performs again on other inputs", async () => {
+test("a resume keeps an ok approval, and asks again when it was edited or performs again on other inputs", async () => {
 	const asked: string[] = [];
 	const rule = (request: ApprovalRequest) => {
 		asked.push(String(request.inputs.text));
@@ -2380,21 +2383,41 @@ test("a resume keeps an ok approval, and asks again when it performs again on ot
 	});
 	expect(again.result).toMatchObject({ node: "publish", outcome: "failed" });
 	expect(asked).toEqual(["v1"]);
-	const changed = await start({
-		ir: approvalGraph(),
-		resume: concert,
-		from: { node: "draft", keys: [] },
-		dir,
-		hosts: [fakeHost()],
-		loadCode: loader({ draft: () => ({ text: "v2" }), publish: () => ({}) }),
-		concurrency: 1,
-	});
 	const record = readerIn(dir);
-	await until(() => record.openApprovals().length > 0);
-	const [request] = record.openApprovals();
-	expect(request?.inputs.text).toBe("v2");
-	if (request) record.rule(request, OK);
-	expect(await changed.done).toMatchObject({ node: "publish", outcome: "ok" });
+	const askedAgain = async (
+		more: Pick<PerformOptions, "ir" | "from">,
+		publish: () => object,
+	) => {
+		const changed = await start({
+			...more,
+			resume: concert,
+			dir,
+			hosts: [fakeHost()],
+			loadCode: loader({ draft: () => ({ text: "v2" }), publish }),
+			concurrency: 1,
+		});
+		await until(() => record.openApprovals().length > 0);
+		const [request] = record.openApprovals();
+		if (request) record.rule(request, OK);
+		const { node, outcome } = await changed.done;
+		return [request?.prompt, request?.inputs.text, node, outcome];
+	};
+	const ir = approvalGraph();
+	const hold = ir.nodes.find((n) => n.id === "hold");
+	if (hold?.kind === "approval") hold.prompt = "Publish it now?";
+	expect(await askedAgain({ ir }, fails)).toEqual([
+		"Publish it now?",
+		"v1",
+		"publish",
+		"failed",
+	]);
+	const from = { node: "draft", keys: [] };
+	expect(await askedAgain({ ir, from }, () => ({}))).toEqual([
+		"Publish it now?",
+		"v2",
+		"publish",
+		"ok",
+	]);
 	const holds = record
 		.events(concert)
 		.filter((e) => e.node === "hold")
@@ -2404,6 +2427,9 @@ test("a resume keeps an ok approval, and asks again when it performs again on ot
 		"awaiting",
 		"settled",
 		"reused",
+		"running",
+		"awaiting",
+		"settled",
 		"running",
 		"awaiting",
 		"settled",
@@ -3137,6 +3163,8 @@ const AFTER = [...PARTS, "sum"];
 const twoRounds = { lint: RED, "loop/relint[0]": RED };
 
 type Attempt = {
+	/** The graph as edited since the attempt before. */
+	ir?: Ir;
 	from?: PerformOptions["from"];
 	/** Cancels the concert before any instance starts. */
 	cut?: true;
@@ -3165,8 +3193,14 @@ const ending = (body: () => object) =>
 	buildIr(
 		composition("ending", { examples: [{}] }, () => stepOf("end", body())),
 		{},
-		{ gate, decide, crashOnce, openLater },
+		{ gate, decide, crashOnce, openLater, firstLetter, lastLetter },
 	);
+function firstLetter(item: string) {
+	return item.slice(0, 1);
+}
+function lastLetter(item: string) {
+	return item.slice(-1);
+}
 const decide = ({ checks }: { checks: Settled<string>[] }) => ({
 	go: checks.every((c) => c.outcome === "ok"),
 });
@@ -3202,6 +3236,150 @@ const layered = (depth: number) =>
 		const note = stepOf("note", { in: { all } });
 		return { in: { note: note.out.v, root: stepOf("last").out.v } };
 	});
+
+const paidOn = (a: object, paid: object) =>
+	ending(() => {
+		const v = stepOf("a", a).out.v;
+		return { in: { v: stepOf("paid", { in: { v }, ...paid }).out.v } };
+	});
+const overList = (items: string[]) =>
+	ending(() => ({
+		in: {
+			all: iter.parMap(items, (v) => stepOf("part", { in: { v } }), {
+				label: "all",
+				onError: "continue",
+			}).out.results,
+			paid: stepOf("paid").out.v,
+		},
+	}));
+const upTo = (max: number) =>
+	ending(() => {
+		const tries = loop.while((s) => not(s.out.more), {
+			init: stepOf("a"),
+			step: (s) => stepOf("s", { in: { v: s.out.v } }),
+			max,
+			tolerate: "rejected",
+			label: "tries",
+		});
+		return { in: { v: stepOf("paid", { in: { v: tries.out.v } }).out.v } };
+	});
+const overOutput = (from: "a" | "b") =>
+	ending(() => {
+		const out = { ...STEP_OUT, items: List(Text()) };
+		const steps = {
+			a: hostNode(FAKE_TASK, { label: "a", out }),
+			b: hostNode(FAKE_TASK, { label: "b", out }),
+		};
+		const all = iter.parMap(
+			steps[from].out.items,
+			(v) => stepOf("part", { in: { v } }),
+			{ label: "all", onError: "continue", max: 2 },
+		).out.results;
+		const v = stepOf("paid", { in: { all } }).out.v;
+		return { in: { v, a: steps.a.out.v, b: steps.b.out.v } };
+	});
+const keyedBy = (key: (item: string) => string) =>
+	ending(() => ({
+		in: {
+			all: iter.parMap(["xy", "yx"], (v) => stepOf("part", { in: { v } }), {
+				label: "all",
+				onError: "continue",
+				key,
+			}).out.results,
+		},
+	}));
+// Each edit, the graph before and after it, and what the resume performs.
+const EDITS: [string, Ir, Ir, string[]][] = [
+	[
+		"what a finished step reads keeps it",
+		paidOn({ in: { v: "old" } }, {}),
+		paidOn({ in: { v: "new" } }, {}),
+		["end"],
+	],
+	[
+		"a finished step's outputs performs it again",
+		paidOn({ out: { v: Text() } }, {}),
+		paidOn({}, {}),
+		["a", "paid", "end"],
+	],
+	[
+		"a finished step that now reads a new one performs both",
+		paidOn({}, {}),
+		ending(() => {
+			const v = stepOf("a").out.v;
+			const more = stepOf("added").out.v;
+			return { in: { v: stepOf("paid", { in: { v, more } }).out.v } };
+		}),
+		["added", "paid", "end"],
+	],
+	[
+		"the items of a list performs every member again",
+		overList(["x", "y"]),
+		overList(["x", "z"]),
+		["all/part[x]", "all/part[z]", "end"],
+	],
+	[
+		"a loop's limit keeps its rounds, and performs the new one and the loop's readers",
+		upTo(1),
+		upTo(2),
+		["tries/s[1]", "paid", "end"],
+	],
+	[
+		"a loop that makes it one step performs that step and its readers",
+		upTo(1),
+		ending(() => {
+			const v = stepOf("tries").out.v;
+			return { in: { v: stepOf("paid", { in: { v } }).out.v } };
+		}),
+		["tries", "paid", "end"],
+	],
+	[
+		"a step's place, out of a loop, performs it and its readers",
+		upTo(1),
+		ending(() => {
+			const sub = composition("moved", { examples: [{}] }, () => stepOf("s"));
+			const v = use(sub, {}, { label: "tries" }).out.v;
+			return { in: { v: stepOf("paid", { in: { v } }).out.v } };
+		}),
+		["tries/s", "paid", "end"],
+	],
+	[
+		"which step gives a list its items performs its members and readers",
+		overOutput("a"),
+		overOutput("b"),
+		["all/part[i]", "paid", "end"],
+	],
+	[
+		"the key function of a list performs every member again",
+		keyedBy(firstLetter),
+		keyedBy(lastLetter),
+		["all/part[x]", "all/part[y]", "end"],
+	],
+];
+
+test("an edit to what a loop starts on edits each step of it, and one to the order of inputs edits none", () => {
+	const from = (label: string) =>
+		ending(() => {
+			const tries = loop.while((s) => not(s.ok), {
+				init: stepOf(label),
+				step: () => stepOf("s"),
+				max: 1,
+				label: "tries",
+			});
+			return { in: { v: tries.out.v } };
+		});
+	const [a, b] = [indexGraph(from("a")), indexGraph(from("b"))];
+	expect(edited(a, a, "tries/s")).toBe(false);
+	expect(edited(b, a, "tries/s")).toBe(true);
+	const reading = (...labels: string[]) =>
+		indexGraph(
+			ending(() => {
+				const v = labels.map((label) => [label, stepOf(label).out.v]);
+				return { in: Object.fromEntries(v) };
+			}),
+		);
+	expect(edited(reading("b", "a"), reading("a", "b"), "end")).toBe(false);
+});
 
 test.each<[string, Attempt[], Ir?]>([
 	[
@@ -3634,11 +3812,19 @@ test.each<[string, Attempt[], Ir?]>([
 			{ performs: ["parMap/part[x]", "note", "sum"] },
 		],
 	],
-])("a resume %s", async (_, attempts, ir = resumeGraph()) => {
+	...EDITS.map(([edit, before, after, performs]): [string, Attempt[], Ir] => [
+		`after an edit to ${edit}`,
+		[{ settles: { end: DOWN } }, { ir: after, performs }],
+		before,
+	]),
+])("a resume %s", async (_, attempts, first = resumeGraph()) => {
+	let graph = first;
 	const { dir, open } = await workspace();
 	let id: string | undefined;
 	const seen: unknown[] = [];
-	for (const { from, cut, settles = {}, ...expected } of attempts) {
+	for (const attempt of attempts) {
+		const { from, cut, settles = {}, ...expected } = attempt;
+		graph = attempt.ir ?? graph;
 		const calls: string[] = [];
 		const killed = Promise.withResolvers<void>();
 		const settle = ({ node, expansion }: HostInstance): Step => {
@@ -3649,20 +3835,23 @@ test.each<[string, Attempt[], Ir?]>([
 				return (
 					step ?? {
 						outcome: "ok",
-						outputs: { v: name, more: false, items: [] },
+						outputs: { v: name, more: false, items: ["i"] },
 					}
 				);
 			killed.resolve();
 			return pending();
 		};
 		const concert = await start({
-			ir,
+			ir: graph,
 			hosts: [
 				fakeHost({
-					steps: Object.fromEntries(ir.nodes.map((n) => [n.id, settle])),
+					steps: Object.fromEntries(graph.nodes.map((n) => [n.id, settle])),
 				}),
 			],
-			loadCode: loader({ ...stdlib, gate, decide, crashOnce, openLater }),
+			loadCode: loader({
+				...stdlib,
+				...{ gate, decide, crashOnce, openLater, firstLetter, lastLetter },
+			}),
 			dir,
 			concurrency: 1,
 			...(id && { resume: id, from }),

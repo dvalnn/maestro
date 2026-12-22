@@ -6,7 +6,7 @@ How to pick a stopped or finished concert back up, and how to clear concerts awa
 
 `maestro resume <id>`, after fixing what stopped it, goes on from where the concert stopped and keeps every finished
 step. `--from <step>` runs a finished step again too, with all that reads from it. It runs from any folder under the
-concert's recorded config, its own `-c` on top for that attempt only, and reads no config file.
+concert's recorded config with its own `-c` on top, which the concert keeps, and reads no config file.
 
 - It takes no `--preset`. A concert performed before config snapshots cannot be resumed: perform it anew.
 - An error naming the concert is fixed with a `-c` on the resume (`-c <key>=!delete` drops a recorded key), or by
@@ -14,10 +14,11 @@ concert's recorded config, its own `-c` on top for that attempt only, and reads 
 - `--from` takes a name from `ls <id>`, such as `build` or `loop[1]/repair`, or a scope such as `loop[1]`.
 - It takes no composition, `--tour` or `--title`, and is refused for a running concert (wait or kill it first) or an
   `ok` one (encore it, or perform anew).
-- It runs the graph recorded at first perform, from the pack or file still at its path: an edit adds or removes no node.
-  Code nodes load the file as it is now, hashed over the whole bundle (ADR 0008), and a `warning:` on stderr says they
-  changed. A finished code node keeps its result: name it with `--from` to run the new code. After editing a
-  composition, perform a new concert.
+- It builds the composition anew, so an edit to it, its code or a file param reaches each step that runs. A finished
+  step keeps its result unless that no longer fits the edited graph. A `warning:` on stderr names the finished steps an
+  edit runs again and those it keeps: name a kept one with `--from` to run it as edited.
+- A file param whose file is gone uses the concert's copy, with a `warning:`. A concert performed from an IR file runs
+  its recorded graph.
 
 ## Encore
 

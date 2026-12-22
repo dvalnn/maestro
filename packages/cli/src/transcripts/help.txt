@@ -131,7 +131,7 @@ Examples:
   maestro resume 7f3c2a
   # Run a finished step again too, and all that reads from it
   maestro resume 7f3c2a --from loop[1]/repair
-  # Resume with -c over the concert's recorded config, for this attempt
+  # Resume with -c over the concert's recorded config, and keep it there
   maestro resume 7f3c2a -c concurrency=2
 
 Common flags: -c/--config, --color, --debug, -h/--help (see 'maestro --help')

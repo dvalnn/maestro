@@ -111,7 +111,7 @@ export type GraphIndex = {
 	ancestors(id: string): string[];
 	/** Enclosing groups, outermost first. Scopes do not affect execution, so they are left out. */
 	groupsOf(id: string): string[];
-	/** @throws when the expansion is not a path with one key per enclosing group. */
+	/** @throws when the expansion is not a path of keys. */
 	instanceName(instance: NonNullable<ArtifactRef["producer"]>): string;
 	/**
 	 * The node and keys a name selects: one instance, or with keys left off the later groups, every instance under it.

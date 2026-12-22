@@ -459,7 +459,7 @@ describe("a concert in another process", () => {
 			out: "text       done",
 			err: expect.stringMatching(
 				new RegExp(
-					`^warning: composition changed since concert ${id}; using its recorded graph, .*--from <step>.*\nconcert ${id}${closingOf(id, "ok").source}`,
+					`^warning: composition changed since concert ${id}\n  kept, though its code may have changed: .*shape\n  .*--from <step>\nconcert ${id}${closingOf(id, "ok").source}`,
 				),
 			),
 		});
@@ -552,7 +552,7 @@ describe("the real maestro.ts", () => {
 });
 
 describe("resume", () => {
-	test("resume overrides last one attempt, and an encore keeps the performed presets and -c with its own -c above them, in its snapshot and resume", async () => {
+	test("a resume's -c stays with the concert, and an encore keeps its presets and -c with its own -c above them, in its snapshot and resume", async () => {
 		const w = await world();
 		const host: Host = {
 			...fakeHost({
@@ -617,7 +617,7 @@ describe("resume", () => {
 		);
 		expect((await modeOf(["resume", id])).mode).toEqual({
 			source: "a",
-			keep: "perform",
+			keep: "attempt",
 			from: "b",
 		});
 		const encore = await modeOf([
@@ -631,7 +631,7 @@ describe("resume", () => {
 			added: true,
 		});
 		const kept = await modeOf(["encore", id, "-c", "mode.from=again"]);
-		expect(kept.mode).toEqual({ source: "a", keep: "perform", from: "again" });
+		expect(kept.mode).toEqual({ source: "a", keep: "attempt", from: "again" });
 		const configured = (concert: string) =>
 			w.call(["config", concert, "--json"], outside);
 		expect(
@@ -639,7 +639,12 @@ describe("resume", () => {
 		).toMatchObject({ encoreOf: id });
 		expect(json(await configured(encore.id))).toMatchObject({
 			presets: ["a", "b"],
-			flags: ["mode.keep=perform", "mode.keep=encore", "mode.added=true"],
+			flags: [
+				"mode.keep=perform",
+				"mode.keep=attempt",
+				"mode.keep=encore",
+				"mode.added=true",
+			],
 		});
 		expect(configValues(await configured(encore.id))).toMatchObject({
 			"demo.greet.name": "y",
@@ -650,7 +655,7 @@ describe("resume", () => {
 		});
 		expect(json(await configured(kept.id))).toMatchObject({
 			presets: ["a", "b"],
-			flags: ["mode.keep=perform", "mode.from=again"],
+			flags: ["mode.keep=perform", "mode.keep=attempt", "mode.from=again"],
 		});
 		expect((await modeOf(["resume", encore.id])).mode).toEqual({
 			source: "a",
@@ -695,7 +700,7 @@ export const work = composition("work", { examples: [{}] }, () => {
 			json(await w.call(["ls", id, "mark", "--json"])).outputs.text;
 		const kept = await w.call(["resume", id], { hosts: [failAfter] });
 		expect(kept.err).toMatch(
-			/^warning: composition changed .* --from <step> to run it/,
+			/^warning: composition changed .*\n {2}kept, though its code may have changed: mark\n/,
 		);
 		expect(kept.err).toContain(`To go further back: maestro resume `);
 		expect(await markOf()).toBe("hi v1");
@@ -738,9 +743,33 @@ export const work = composition("work", { examples: [{}] }, () => {
 				})
 			).err,
 		).not.toContain("warning:");
+		await Bun.write(file, source.replace('"before"', '"start"'));
+		expect(await w.call(["resume", again, "--from", "before"])).toMatchObject({
+			code: 2,
+			err: expect.stringContaining(
+				"the composition no longer has step 'before'",
+			),
+		});
+		expect(
+			(await w.call(["resume", again], { hosts: [hostOf()] })).err,
+		).toMatch(
+			/^warning: composition changed since concert \S+\n {2}runs again: mark\nconcert /,
+		);
+		await Bun.write(
+			file,
+			source.replace(
+				"{ examples: [{}] }",
+				'{ params: { extra: Text() }, examples: [{ extra: "x" }] }',
+			),
+		);
+		expect((await w.call(["resume", again])).err).toContain(
+			"Give it a default, or perform the composition as a new concert",
+		);
+		await Bun.write(file, source);
+		const lost = idOf(await w.call(["perform", file], { hosts: [failAfter] }));
 		await rm(file);
-		const refused = (await w.call(["resume", again])).err;
-		expect(refused).toContain(again);
+		const refused = (await w.call(["resume", lost])).err;
+		expect(refused).toContain(lost);
 		expect(refused).toContain(file);
 		expect(refused).toMatch(/\n {2}\S/);
 	});
@@ -896,6 +925,20 @@ export const work = composition("work", { examples: [{}] }, () => {
 			db.query("SELECT profile, config FROM concerts WHERE id = ?").get(plain),
 		).toEqual({ profile: null, config: null });
 		db.close();
+	});
+
+	test("an IR file's concert resumes its recorded graph, whatever became of the file", async () => {
+		const w = await world();
+		const out = join(w.root, "greet.json");
+		await w.call(["compose", ...GREET, "--out", out]);
+		const id = idOf(
+			await w.call(["perform", out], { hosts: [failing("echo/echo")] }),
+		);
+		await rm(out);
+		expect(await w.call(["resume", id], { hosts: [hostOf()] })).toMatchObject({
+			code: 0,
+			err: expect.not.stringContaining("warning:"),
+		});
 	});
 
 	test("a pack's concert whose modules directory is gone is refused, naming it", async () => {
@@ -1231,7 +1274,7 @@ export const docs = composition("docs", {
 		},
 	);
 
-	test("reaches a node as its staged copy, which a resume keeps and an encore reads anew", async () => {
+	test("reaches a node as its staged copy, which a resume and an encore read anew, a resume using the copy of one that is gone", async () => {
 		const w = await world();
 		const spec = join(w.cwd, "spec.md");
 		const stop = join(w.root, "stop");
@@ -1248,14 +1291,102 @@ export const docs = composition("docs", {
 			outputs: { text: "v1" },
 		});
 
+		const elsewhere = { cwd: w.root };
+		await rm(spec);
+		const gone = await w.call(["resume", id], elsewhere);
+		expect(gone.err).toStartWith(
+			`warning: '${spec}' is gone, so the resume uses the concert's copy of it\nconcert `,
+		);
+		expect(gone.err).toContain("stopped");
+
 		await Bun.write(spec, "v2");
 		await rm(stop);
-		const resumed = await w.call(["resume", id, "--json"]);
-		expect(json(resumed)).toMatchObject({ outputs: { text: "v1|v1" } });
-		const elsewhere = { cwd: w.root };
+		const resumed = await w.call(["resume", id], elsewhere);
+		expect(resumed).toMatchObject({
+			out: "text       v1|v2",
+			err: expect.stringContaining("\n  kept from before the edit: read\n"),
+		});
 		const encore = await w.call(["encore", id, "--json"], elsewhere);
 		expect(json(encore)).toMatchObject({ outputs: { text: "v2|v2" } });
 	});
+
+	test("whose file is gone is refused on a resume when another param's file has its name", async () => {
+		const w = await world();
+		const [spec, items] = ["a/x.json", "b/x.json"].map((f) => join(w.cwd, f));
+		const stop = join(w.root, "stop");
+		await Bun.write(spec ?? "", "[]");
+		await Bun.write(items ?? "", "[]");
+		await Bun.write(stop, "");
+		const id = idOf(
+			await w.call([
+				...["perform", SPEC, "--spec", spec ?? "", "--items", items ?? ""],
+				...["--stop", stop],
+			]),
+		);
+		await rm(items ?? "");
+		expect(await w.call(["resume", id])).toMatchObject({
+			code: 2,
+			err: expect.stringMatching(
+				/b\/x\.json', which is not a readable file\n {2}Fix that, or perform the composition as a new concert/,
+			),
+		});
+	});
+
+	test.each([
+		{ from: "the user config", user: "v1/doc.md", used: true },
+		{ from: "the workspace config", workspace: "v1/doc.md", used: true },
+		{
+			from: "the config, under a -c that names another missing file",
+			workspace: "v1/doc.md",
+			flags: ["-c", "demo.docs.doc=v2/doc.md"],
+			used: false,
+		},
+	])(
+		"whose file is gone, from $from, resumes on the copy: $used",
+		async ({ user, workspace, flags = [], used }) => {
+			const w = await world();
+			const stop = join(w.root, "stop");
+			const source = join(await scratch(), "index.ts");
+			await Bun.write(
+				source,
+				`import { existsSync, readFileSync } from "node:fs";
+import { code, composition, Markdown, Text } from "@maestro/sdk";
+export function readDoc({ doc }, ctx) {
+	if (existsSync(${JSON.stringify(stop)})) throw new Error("stopped");
+	return { text: readFileSync(ctx.path(doc), "utf8") };
+}
+export const docs = composition("docs", { pack: "demo", examples: [{}], params: { doc: Markdown() } }, ({ doc }) =>
+	code(readDoc, { in: { doc }, out: { text: Text() } }),
+);
+`,
+			);
+			await packOf(source, w.pack);
+			const [userDir, workDir] = [
+				join(w.env.XDG_CONFIG_HOME, "maestro"),
+				w.cwd,
+			];
+			const section = (doc?: string) =>
+				doc ? `demo:\n  docs:\n    doc: ${doc}\n` : "";
+			await Bun.write(join(userDir, "config.yaml"), section(user));
+			await Bun.write(
+				join(workDir, ".maestro/config.yaml"),
+				`packs: [${w.pack}]\n${section(workspace)}`,
+			);
+			const doc = join(user ? userDir : workDir, "v1/doc.md");
+			await Bun.write(doc, "v1");
+			await Bun.write(stop, "");
+			const bare = { hosts: [] };
+			const id = idOf(await w.call(["perform", "demo.docs"], bare));
+			await rm(doc);
+			await rm(stop);
+			const resumed = await w.call(["resume", id, ...flags], bare);
+			expect(resumed).toMatchObject(
+				used
+					? { code: 0, out: expect.stringContaining("v1") }
+					: { code: 2, err: expect.stringContaining("v2/doc.md'") },
+			);
+		},
+	);
 
 	test("held by a saved IR refuses to perform, sending the caller to the composition file", async () => {
 		const w = await world();

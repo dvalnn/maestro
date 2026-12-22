@@ -65,9 +65,13 @@ export type ParamRequest = {
 	exampleDir: string;
 	/** The root comes from a bare file, whose own params no config key can reach. */
 	bare?: boolean;
+	resumed?: Resumed;
 	/** A required root param no layer or flag gives is left unset, not refused: a verb that builds nothing reads this. */
 	lax?: boolean;
 };
+
+/** A resume takes no param flags. `copyOf` gives the concert's copy of a file param whose source is gone. */
+export type Resumed = { copyOf: (source: string) => Uint8Array | undefined };
 
 type Params = {
 	/** The config with the flags on top and the example set filling the root params nothing else gives. */
@@ -83,6 +87,7 @@ type Reading = {
 	config: Composed;
 	hosts: readonly Host[];
 	base: ParamRequest["base"];
+	resumed: ParamRequest["resumed"];
 	composition: Described;
 	path: KeyPath;
 	root: boolean;
@@ -96,10 +101,14 @@ const naming = (r: Reading, name: string) =>
 		? `param '${name}' (${flagOf(name)}) of '${r.path.join(".")}'`
 		: `config '${[...r.path, name].join(".")}'`;
 
+const ANEW = "perform the composition as a new concert";
+
 const fixing = (r: Reading, name: string) =>
-	r.root
-		? `Pass a valid ${flagOf(name)}, or fix '${[...r.path, name].join(".")}' in the config`
-		: `Fix '${[...r.path, name].join(".")}' in the config`;
+	r.resumed
+		? `Fix that, or ${ANEW}`
+		: r.root
+			? `Pass a valid ${flagOf(name)}, or fix '${[...r.path, name].join(".")}' in the config`
+			: `Fix '${[...r.path, name].join(".")}' in the config`;
 
 type Refused = { diagnostics: Diagnostic[] };
 type Read = { value: unknown; staged: Staged[] } | Refused;
@@ -134,7 +143,7 @@ function typed(
 // Covers the backslash and the control characters the IR's artifact path pattern refuses in a segment.
 const UNSAFE_NAME = /[\\\p{Cc}]/u;
 
-function bytesOf(path: string): Uint8Array | undefined {
+export function bytesOf(path: string): Uint8Array | undefined {
 	try {
 		return readFileSync(path);
 	} catch {
@@ -170,14 +179,18 @@ function fileOf(
 			`${named}, whose name holds a backslash or control character`,
 			"Rename the file, then pass its new path",
 		);
-	const bytes = bytesOf(source);
+	const now = bytesOf(source);
+	const bytes = now ?? r.resumed?.copyOf(source);
 	if (bytes === undefined)
 		return refuse(`${named}, which is not a readable file`, fixing(r, name));
 	const unparsed = type === CORE_TYPES.jsonFile ? notJson(bytes) : undefined;
 	if (unparsed !== undefined)
 		return refuse(`${named}, which is not JSON: ${unparsed}`, fixing(r, name));
 	const ref = stagedRef(basename(source), bytes);
-	return { value: ref, staged: { source, ref, from: flagOf(name) } };
+	// The concert already holds the copy its bytes came from.
+	return now
+		? { value: ref, staged: { source, ref, from: flagOf(name) } }
+		: { value: ref };
 }
 
 function hostValue(
@@ -215,6 +228,10 @@ function hostValue(
 }
 
 function requiredHint(r: Reading, name: string): string {
+	if (r.resumed)
+		return r.bare
+			? `Give it a default, or ${ANEW}`
+			: `Pass -c ${[...r.path, name].join(".")}=<value>, or ${ANEW}`;
 	const flag = flagOf(name);
 	const ways = [`Pass ${flag}`];
 	if (!r.bare) ways.push(`set '${[...r.path, name].join(".")}' in the config`);
@@ -380,6 +397,7 @@ export function paramValues(request: ParamRequest): Params {
 		hosts: request.hosts,
 		base: (source) =>
 			source?.layer === "example" ? request.exampleDir : request.base(source),
+		resumed: request.resumed,
 		composition,
 		path: [id, composition.name],
 		root: isRoot,

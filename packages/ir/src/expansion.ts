@@ -51,20 +51,20 @@ export function parseExpansion(expansion: string): string[] | undefined {
 }
 
 /**
- * A node instance merged into one name, each key right after its group's id (`lens[risk]/skeptic`); `groups` are the
- * node's enclosing groups, outermost first.
- * @throws when the expansion is not a path with one key per group.
+ * A node instance merged into one name, each key right after its group's id (`lens[risk]/skeptic`), or all keys last
+ * where they do not fit `groups`, outermost first.
+ * @throws when `expansion` is malformed.
  */
 export function formatInstance(
 	{ node, expansion }: NonNullable<ArtifactRef["producer"]>,
 	groups: readonly string[],
 ): string {
 	const keys = parseExpansion(expansion);
-	if (keys?.length !== groups.length)
-		throw new Error(
-			`expansion '${expansion}' of '${node}' does not have one key per group (${groups.length})`,
-		);
-	return keyed(node, keys, groups);
+	if (!keys)
+		throw new Error(`expansion '${expansion}' of '${node}' is not a path`);
+	return keys.length === groups.length
+		? keyed(node, keys, groups)
+		: node + expansion;
 }
 
 function keyed(

@@ -31,8 +31,8 @@ Limits of a resume:
   - A code step in a loop, or over a list, judged an earlier rejection.
   - A kill came after a needed step went red, before the steps it blocks were recorded. A second resume also gets past
     this one.
-- **An edit does not reach a kept instance.** The resume warns, and `--from` runs the edited step with all that reads
-  from it.
+- **An edit does not reach a kept instance whose result still fits.** The resume builds the composition again and warns,
+  naming the kept steps. `--from` runs an edited step with all that reads from it.
 - **Readers run even when a new result equals the old one.** Nothing compares results.
 
 ## Considered options
@@ -45,6 +45,8 @@ Limits of a resume:
   from which. Rejected.
 - **One command for both.** A new concert that keeps earlier results spreads one piece of work, its spend and its limits
   over several concerts. Rejected.
+- **Perform the recorded graph.** A fix to the composition would then need a new concert, which pays for the finished
+  work again. Rejected.
 - **A fork in place of either.** To resume, it would need a composition that starts at the point of failure. To encore,
   it would need a port for each agent's session. Rejected for these two uses. ADR 0015 stays proposed for the third row.
 

@@ -27,7 +27,8 @@ A composition is a `.ts` or `.js` file that exports exactly one composition, a `
 - A root `File`, `Markdown` or `JsonFile` param takes a path: a flag's relative to the working directory, a config
   value's as other config paths are (see [Config](#config)). A `JsonFile` that is not JSON is refused. The record keeps
   a flag's path absolute.
-- A new concert stages a copy of the file, which a resume keeps; an encore reads and hashes it anew.
+- A new concert stages a copy of the file. A resume and an encore read it anew. A resume uses the copy when the file is
+  gone.
 - An IR file is already built and takes no param flags. `perform` refuses one that holds a file param's file: perform
   its composition file instead.
 - `compose --out <file>` of a bare file writes its code as `<file stem>.bundle.js` beside the IR, so the IR loads on its
@@ -134,8 +135,15 @@ sizes in bytes.
 
 [Architecture](../../docs/architecture.md#resume-and-encore) holds the behaviour. A recorded value the running maestro
 refuses names the concert: fix it with a `-c` on the resume, such as `-c <key>=!delete` for a key it dropped, or perform
-anew. A changed code hash prints a warning on stderr and the resume goes on. After editing a composition, perform a new
-concert.
+anew. A resume builds the composition anew. When an edit touches a finished step, a warning on stderr says which steps
+run again and which keep their result:
+
+```text
+warning: composition changed since concert 7f3c2a
+  runs again: summary
+  kept from before the edit: build
+  To run a kept step again, name it with --from <step>
+```
 
 `resume --from <step>` runs a finished step again too, and all that reads from it. The step is an instance as
 `ls <concert>` names it, such as `loop[1]/repair`, or a scope such as `loop[1]`. An unknown one is refused before the

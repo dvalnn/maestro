@@ -258,8 +258,9 @@ fails before any node runs, is cancelled, or loses its process has a result with
 Both run from any folder, under the concert's [config snapshot](#config-snapshot) with their own `-c` on top, validated
 against the running maestro.
 
-**Resume** keeps the concert's id and runs its stored IR. Its `-c` holds for that attempt only. It goes on from where
-the concert stopped, or from the step `--from` names.
+**Resume** keeps the concert's id. It builds the composition again, so an edit to it, its code or a file param reaches
+the steps that run. Its `-c` stays with the concert. It goes on from where the concert stopped, or from the step
+`--from` names.
 
 **The rule: a resume runs what did not finish, each failure or rejection that nothing went on from, and all that reads
 from those. It keeps the rest.** A step went on from a rejection by starting on it, and from a failure only if that step
@@ -272,8 +273,14 @@ too, unless it is the concert's result. So a finished review is not paid for twi
 - **A resume can stop again at the same step.** [ADR 0026](adr/0026-resume-goes-on-and-encore-does-the-work-again.md)
   lists the cases. The CLI then prints a hint that names `--from`.
 - **`--from` adds its step to those that run,** or each instance under a scope it names.
-- **An edit to the code of a kept instance does not run it again.** A resume whose code hashes differ from the recorded
-  ones warns, names `--from`, and goes on.
+- **An edit runs a finished step again only where its result no longer fits.** The step then has other outputs, is an
+  approval that changed, is in a list whose items changed, or moved into or out of a loop or list. A step that reads a
+  new step, or a changed loop or list, runs again too.
+- **Any other edit keeps the finished step.** Before it starts, the CLI warns which finished steps an edit runs again,
+  and which it keeps.
+- **A file param whose source is gone** uses the concert's copy, with a warning. It does so only when no other param's
+  file has that name.
+- **A concert performed from an IR file** has no composition to build, so it runs its recorded graph.
 - **Readers run even when a new result equals the old one.** Nothing compares results, and nothing is reused across
   concerts.
 - A session that a kept instance continued goes on from its latest turn. The host does not take it back.
@@ -288,7 +295,8 @@ composition again. Every instance runs again and nothing is reused, and a resume
   encore takes no `--preset`; a new preset or seat is a new `perform`.
 - Refusal: each concert records a **fingerprint**, a digest of its IR, its config values and the host facts (the target
   revision, the seed's commit when config sets one, and a digest of the profiles). An encore is refused before it is
-  recorded when its fingerprint equals its concert's, or while its concert or another in its encore chain is running.
+  recorded when its fingerprint equals its concert's, or while its concert or another in its encore chain is running. A
+  resume of anything else than the concert was performed from drops the concert's fingerprint.
 - Hosts: core passes `HostContext.encore` to each host instance and reads nothing of it.
 
 Refs: CORE-09, ADR 0008, `rulings.md` "Resume".
@@ -440,7 +448,8 @@ latest approval request of each approval instance. The tables are in `packages/c
   paths resolve against. A later command parses each text again, so it resolves the files `perform` resolved. The
   snapshot also holds the workspace directory, whose `.maestro/` profiles are read.
 - **How it composes.** The code defaults of the running maestro, with the data root of `$XDG_DATA_HOME` and the recorded
-  workspace name, then the snapshot. A resume or encore adds its own `-c`, relative to the recorded workspace root.
+  workspace name, then the snapshot. A resume or encore adds its own `-c`, relative to the recorded workspace root. A
+  resume records it in the snapshot.
 - **Who reads it.** The [CLI README](../packages/cli/README.md) lists the commands and what each does when the snapshot
   is missing, unreadable or no longer composes.
 
