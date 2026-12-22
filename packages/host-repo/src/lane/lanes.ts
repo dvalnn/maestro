@@ -1,4 +1,6 @@
 import {
+	chmodSync,
+	copyFileSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -31,11 +33,13 @@ export type Standing = "holds" | "held" | "apart";
 
 export interface Lane {
 	readonly dir: string;
-	/**
-	 * Host paths to bind read-only at the same paths (`SandboxSpec.readOnly`), so that git works in the lane: the
-	 * lane's own git directory and the store's objects. git there can read and diff but never write.
-	 */
+	/** Host paths to bind read-only at the same paths (`SandboxSpec.readOnly`): the store's objects, which git in the lane reads. */
 	readonly readOnly: Bind[];
+	/**
+	 * Host paths to bind writable at the same paths: the lane's own git directory, so git there writes its index, HEAD,
+	 * refs and objects. The host never reads it back (ADR 0027).
+	 */
+	readonly writable: Bind[];
 	readonly checkedOut: boolean;
 	/** The target commit the lane chain was cut from, not the commit a fork or extend opened at. */
 	readonly base: string;
@@ -63,6 +67,8 @@ export interface Lane {
 	apply(changeset: Changeset, strategy?: ApplyStrategy): Promise<string[]>;
 	/** Removes the working copy and its git directory. A version it sealed stays. */
 	discard(): void;
+	/** Makes the git directory anew at `head()`, so no sandbox reads what an earlier one left there (ADR 0027). */
+	renew(): void;
 }
 
 /**
@@ -134,6 +140,40 @@ const NO_COMMON_ANCESTOR = 1;
 
 // `git merge-base --is-ancestor` exits 1 when the first commit is not an ancestor of the second.
 const NOT_ANCESTOR = 1;
+
+// What the host keeps of a lane's git directory and copies into each one it makes: its index, and the sparse set.
+const HOST_FILES = [
+	"index",
+	"config",
+	"config.worktree",
+	"info/sparse-checkout",
+];
+
+// Every file with a working copy's change. With sparse checkout on, git takes a file the sparse set leaves out as
+// changed when it is present, and still leaves out one that is absent.
+const ADD = ["-c", "core.sparseCheckout=true", "add", "-A"];
+
+// Removes `path` whole, even where a sandbox took a directory's permissions away; the host owns every file in a lane.
+function removeTree(path: string) {
+	try {
+		rmSync(path, { recursive: true, force: true });
+	} catch {
+		openUp(path);
+		rmSync(path, { recursive: true, force: true });
+	}
+}
+
+// lstat, so no link is followed.
+function openUp(path: string) {
+	if (!lstatSync(path, { throwIfNoEntry: false })?.isDirectory()) return;
+	chmodSync(path, 0o700);
+	for (const name of readdirSync(path)) openUp(join(path, name));
+}
+
+const copyPresent = (from: string, to: string, files: string[]) => {
+	for (const f of files)
+		if (existsSync(join(from, f))) copyFileSync(join(from, f), join(to, f));
+};
 
 const EXTENSION_REF = /^refs\/maestro\/[^/]+\/[^/]+\/extended(-by\/[^/]+)?$/;
 
@@ -334,8 +374,8 @@ export function openLanes(options: LanesOptions): Lanes {
 	const root = resolvePath(options.root);
 	const { sparse } = options;
 	const store = join(root, "store.git");
-	// The host's git names the store and the work tree, never a lane's `.git`, which the agent can write. The one
-	// exception is `checkedOutLane`, which sets sparse on the lane's git dir before any sandbox runs.
+	// The host's git names the store, the work tree and the lane's `host` index, never the lane's git directory, which a
+	// sandbox writes. The one exception is `checkedOutLane`, which sets sparse there before any sandbox runs (ADR 0027).
 	const G = (...a: string[]) => [
 		`--git-dir=${store}`,
 		`--attr-source=${EMPTY_TREE}`,
@@ -353,11 +393,17 @@ export function openLanes(options: LanesOptions): Lanes {
 		};
 	};
 	const concertDir = (c: string) => join(root, "lanes", enc(concertId(c)));
-	// A lane is one directory: `work` is the working copy, `git` its git directory (HEAD, index, no refs).
+	// A lane is one directory: `work` is the working copy, `git` its git directory, which a sandbox writes, and `host`
+	// what the host keeps from it: the index it seals through and the sparse set, which no sandbox sees.
 	const paths = (v: Version) => {
 		const { concert, node } = parse(v);
 		const home = join(concertDir(concert), enc(node));
-		return { home, dir: join(home, "work"), gitdir: join(home, "git") };
+		return {
+			home,
+			dir: join(home, "work"),
+			gitdir: join(home, "git"),
+			host: join(home, "host"),
+		};
 	};
 
 	// Created aside and renamed in, so concerts racing to create it all end up with the one store.
@@ -544,7 +590,7 @@ export function openLanes(options: LanesOptions): Lanes {
 
 	async function takeBack(at: Version) {
 		const p = paths(at);
-		rmSync(p.home, { recursive: true, force: true });
+		removeTree(p.home);
 		await deleteRefs(await refsUnder(refs(at).own));
 		return p;
 	}
@@ -555,48 +601,71 @@ export function openLanes(options: LanesOptions): Lanes {
 		return p;
 	}
 
-	// The lane's git directory is empty and borrows the store's objects through alternates.
 	async function checkout(at: Version, commit: string) {
 		const p = await claim(at);
 		try {
 			mkdirSync(p.dir);
-			mkdirSync(join(p.gitdir, "objects", "info"), { recursive: true });
-			mkdirSync(join(p.gitdir, "refs"));
-			writeFileSync(
-				join(p.gitdir, "objects", "info", "alternates"),
-				`${join(store, "objects")}\n`,
-			);
+			mkdirSync(join(p.host, "info"), { recursive: true });
 			await git(
 				[...G(`--work-tree=${p.dir}`), "read-tree", "--reset", "-u", commit],
-				{ GIT_INDEX_FILE: join(p.gitdir, "index") },
+				{ GIT_INDEX_FILE: join(p.host, "index") },
 			);
 		} catch (e) {
-			rmSync(p.home, { recursive: true, force: true });
+			removeTree(p.home);
 			throw e;
 		}
 	}
 
-	// Points the lane's git at `head`. Its `.git` file is rewritten too, undoing anything the last agent did to it.
+	// A lane opened before the host kept its own index had a git directory no sandbox could write, so it is taken as the
+	// host's.
+	function adopt(at: Version) {
+		const { home, gitdir, host } = paths(at);
+		if (existsSync(host)) return;
+		// Made aside and renamed in, so a cut leaves no `host` short of the files it takes.
+		const aside = mkdtempSync(join(home, "host.adopt-"));
+		mkdirSync(join(aside, "info"));
+		copyPresent(gitdir, aside, HOST_FILES);
+		renameSync(aside, host);
+	}
+
+	// The lane's git directory, made anew from what the host keeps, so nothing a sandbox left there is read or followed.
+	// It is empty of objects and borrows the store's through alternates. Its `.git` file is rewritten too.
+	function rebuild(at: Version, commit: string) {
+		const { dir, gitdir, host } = paths(at);
+		removeTree(gitdir);
+		mkdirSync(join(gitdir, "objects", "info"), { recursive: true });
+		mkdirSync(join(gitdir, "refs"));
+		mkdirSync(join(gitdir, "info"));
+		writeFileSync(
+			join(gitdir, "objects", "info", "alternates"),
+			`${join(store, "objects")}\n`,
+		);
+		writeFileSync(join(gitdir, "HEAD"), `${commit}\n`);
+		copyPresent(host, gitdir, HOST_FILES);
+		removeTree(join(dir, ".git"));
+		writeFileSync(join(dir, ".git"), `gitdir: ${gitdir}\n`);
+	}
+
+	// Points the lane's git at `head`, on a git directory made anew.
 	function open(
 		at: Version,
 		head: string,
 		base: string,
 		checkedOut: boolean,
 	): Lane {
-		const { home, dir, gitdir } = paths(at);
-		const idx = { GIT_INDEX_FILE: join(gitdir, "index") };
+		const { home, dir, gitdir, host } = paths(at);
+		const idx = { GIT_INDEX_FILE: join(host, "index") };
 		let current = head;
 		const point = (commit: string) => {
 			current = commit;
-			writeFileSync(join(gitdir, "HEAD"), `${commit}\n`);
-			rmSync(join(dir, ".git"), { recursive: true, force: true });
-			writeFileSync(join(dir, ".git"), `gitdir: ${gitdir}\n`);
+			rebuild(at, commit);
 		};
+		adopt(at);
 		point(head);
 		const lg: LaneGit = { dir, wt: G(`--work-tree=${dir}`), idx, at };
 		const { wt } = lg;
 		const staged = async () => {
-			await git([...wt, "add", "-A"], idx);
+			await git([...wt, ...ADD], idx);
 			const tree = await value([...wt, "write-tree"], idx);
 			const fields = await nulFields(lg, [
 				"diff-tree",
@@ -610,7 +679,8 @@ export function openLanes(options: LanesOptions): Lanes {
 		return guarded<Lane>(
 			{
 				dir,
-				readOnly: [{ src: gitdir }, { src: join(store, "objects") }],
+				readOnly: [{ src: join(store, "objects") }],
+				writable: [{ src: gitdir }],
 				checkedOut,
 				base,
 				head: () => current,
@@ -656,7 +726,8 @@ export function openLanes(options: LanesOptions): Lanes {
 				},
 				apply: (changeset, strategy = "3way") =>
 					applyChangeset(lg, changeset, strategy),
-				discard: () => rmSync(home, { recursive: true, force: true }),
+				discard: () => removeTree(home),
+				renew: () => rebuild(at, current),
 			},
 			root,
 			laneNames(at),
@@ -664,11 +735,11 @@ export function openLanes(options: LanesOptions): Lanes {
 	}
 
 	// A working copy checked out from `head`, narrowed to `sparse`. This is the host's only git call on a lane's git
-	// directory, made before any sandbox has run there (ADR 0005).
+	// directory, made before any sandbox has run there; the host keeps the sparse set it writes (ADR 0027).
 	async function checkedOutLane(at: Version, head: string, base: string) {
 		const lane = open(at, head, base, true);
 		if (!sparse) return lane;
-		const { dir, gitdir } = paths(at);
+		const { dir, gitdir, host } = paths(at);
 		const set = [
 			`--git-dir=${gitdir}`,
 			`--work-tree=${dir}`,
@@ -676,17 +747,28 @@ export function openLanes(options: LanesOptions): Lanes {
 			"sparse-checkout",
 			"set",
 		];
+		const idx = { GIT_INDEX_FILE: join(host, "index") };
 		// Patterns go on stdin, so no argument limit bounds them.
 		const { err, code } = Array.isArray(sparse)
-			? await spawnGit([...set, "--cone", "--", ...sparse])
+			? await spawnGit([...set, "--cone", "--", ...sparse], idx)
 			: await spawnGit(
 					[...set, "--no-cone", "--stdin"],
-					{},
+					idx,
 					`${sparse.patterns.join("\n")}\n`,
 				);
-		if (code === 0) return lane;
-		lane.discard();
-		throw new Error(`target.sparse: ${err.trim()}`);
+		try {
+			if (code !== 0) throw new Error(`target.sparse: ${err.trim()}`);
+			copyPresent(
+				gitdir,
+				host,
+				HOST_FILES.filter((f) => f !== "index"),
+			);
+			rebuild(at, head);
+			return lane;
+		} catch (e) {
+			lane.discard();
+			throw e;
+		}
 	}
 
 	async function diskUse(concert: string) {
@@ -694,7 +776,7 @@ export function openLanes(options: LanesOptions): Lanes {
 	}
 
 	async function drop(concert: string) {
-		rmSync(concertDir(concert), { recursive: true, force: true });
+		removeTree(concertDir(concert));
 	}
 
 	async function checkedOutAt(at: Version, commit: string, base: string) {
@@ -854,7 +936,7 @@ async function applyChangeset(
 	cs: Changeset,
 	strategy: ApplyStrategy,
 ): Promise<string[]> {
-	await git([...l.wt, "add", "-A"], l.idx);
+	await git([...l.wt, ...ADD], l.idx);
 	const before = await value([...l.wt, "write-tree"], l.idx);
 	const restore = () =>
 		git([...l.wt, "read-tree", "--reset", "-u", before], l.idx);

@@ -366,20 +366,24 @@ describe("target.prepare", () => {
 		},
 	);
 
-	test("a prepare cannot write the lane's git directory, so the host never follows a link it plants there", async () => {
+	test("a prepare may write the lane's git directory, and the host never follows a link it plants there", async () => {
 		const victim = join(tmp("victim"), "file");
 		writeFileSync(victim, "kept\n");
 		const { host } = stubHost(() => [OK]);
-		const ir = irOf(host, [inline("x", fresh, "true")], "x");
+		const ir = irOf(
+			host,
+			[
+				inline("x", fresh, "true"),
+				inline("e", { mode: "extend" }, "true", "x"),
+			],
+			"e",
+		);
 		const config = prepared(
 			toyTarget(),
-			`ln -sf ${victim} "$(git rev-parse --git-dir)/HEAD"`,
+			`g="$(git rev-parse --git-dir)"; for f in HEAD index config; do ln -sf ${victim} "$g/$f"; done`,
 		);
 		const { result } = await performed(host, ir, config);
-		expect(result).toMatchObject({
-			outcome: "failed",
-			reason: expect.stringMatching(/^target\.prepare line 1 exited 1: ln: /),
-		});
+		expect(result.outcome).toBe("ok");
 		expect(readFileSync(victim, "utf8")).toBe("kept\n");
 	});
 
@@ -387,13 +391,13 @@ describe("target.prepare", () => {
 		[
 			"cone-mode directories",
 			["packages/app"],
-			"test -f packages/app/x && test ! -e packages/lib",
+			'test -f packages/app/x && test ! -e packages/lib && test -z "$(git status --porcelain)"',
 			"packages/lib/y",
 		],
 		[
 			"non-cone patterns with a negation",
 			{ patterns: ["/*", "!/b/", "/b/keep.txt"] },
-			"test -f root.txt && test -f b/keep.txt && test ! -e b/drop.txt",
+			'test -f root.txt && test -f b/keep.txt && test ! -e b/drop.txt && test -z "$(git status --porcelain)"',
 			"b/drop.txt",
 		],
 	])(

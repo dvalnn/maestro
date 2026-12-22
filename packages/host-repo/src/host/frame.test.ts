@@ -51,7 +51,7 @@ test("a write-lane builder's frame states its working copy, checks and reply, in
 	for (const key of [...REPORT_KEYS, '"map"']) expect(reply).toContain(key);
 	expect(reply).not.toContain('"outcome"');
 	expect(paragraphs(sections["Working copy"])).toBe(2);
-	expect(sections["Working copy"]).toContain("copy the file under `/tmp`");
+	expect(sections["Working copy"]).toContain("Git works here, writes included");
 	const readChecks = sectionsOf(
 		frame({ ...run, lane: "read", kind: VERDICT }),
 	).Checks?.split("\n")[2];
@@ -71,7 +71,7 @@ test("a read-lane frame keeps a draft in the working copy and omits the verify l
 	});
 	const sections = sectionsOf(text);
 	expect(Object.keys(sections)).toEqual(["Working copy", "Checks", "Reply"]);
-	expect(sections["Working copy"]).toContain("git show HEAD:<path>");
+	expect(sections["Working copy"]).toContain("git checkout -- <path>");
 	expect(sections.Checks).toContain("`check all`");
 	expect(sections.Reply).toContain("`/out/findings.md`");
 	for (const key of [...REPORT_KEYS, '"outcome"'])

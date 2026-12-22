@@ -195,3 +195,5 @@ Decisions that weighed alternatives, each with its D-nn where it has one.
 - [ADR 0024](adr/0024-a-review-measures-no-coverage-per-part-of-a-change.md): a review measures no coverage per part of
   a change (D-37).
 - [ADR 0025](adr/0025-a-check-learns-its-share-of-the-machine.md): a check learns its share of the machine.
+- [ADR 0027](adr/0027-a-lane-s-git-directory-is-the-sandbox-s-to-write.md): a lane's git directory is the sandbox's to
+  write.

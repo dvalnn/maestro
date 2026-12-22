@@ -951,7 +951,7 @@ async function execute(
 					...extras.readOnly,
 					...opening.readOnly,
 				],
-				writable: extras.writable,
+				writable: [...lane.writable, ...extras.writable],
 				env: { PATH: setup.path, ...extras.env },
 				instructions: stage(
 					staging.staged,

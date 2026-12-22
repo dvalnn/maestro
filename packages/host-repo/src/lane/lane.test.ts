@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	chmodSync,
 	existsSync,
 	lstatSync,
 	mkdirSync,
@@ -784,6 +785,7 @@ async function inSandbox(lane: Lane, script: string) {
 	const p = bubblewrap.start({
 		lane: lane.dir,
 		readOnly: lane.readOnly,
+		writable: lane.writable,
 		argv: ["sh", "-c", script],
 	});
 	const out: string[] = [];
@@ -793,7 +795,7 @@ async function inSandbox(lane: Lane, script: string) {
 
 describe("git inside a lane", () => {
 	test.skipIf(!Bun.which("bwrap"))(
-		"reads its own lane's history and diff, cannot write, and sees no other lane",
+		"reads its own lane's history, writes its own git but never the store's, and sees no other lane",
 		async () => {
 			const target = toyTarget();
 			const lanes = openLanes({ target, root: tmp("root") });
@@ -807,54 +809,181 @@ describe("git inside a lane", () => {
 			}
 			await (await lanes.fork("c1.build", "c1.sibling")).seal();
 			const lane = await lanes.extend("c1.build", "c1.fix");
-			writeFileSync(join(lane.dir, "a.txt"), "fixed\n");
+			const objects = lane.readOnly[0]?.src ?? "";
 
 			const { out, code } = await inSandbox(
 				lane,
 				`git status --porcelain 2>&1; echo "status=$?"
-				git status 2>&1 | head -1
-				git diff | grep '^[-+][a-z]'
 				git log --all --format='log %s'
-				echo "refs=$(git for-each-ref | wc -l) reflog=$(git reflog 2>/dev/null | wc -l)"
-				(git add a.txt) 2>/dev/null && echo "WROTE add" || echo "DENIED add"
-				(git commit -qam x) 2>/dev/null && echo "WROTE commit" || echo "DENIED commit"
-				(git update-ref refs/heads/x HEAD) 2>/dev/null && echo "WROTE ref" || echo "DENIED ref"
-				(touch "$(git rev-parse --git-dir)/x") 2>/dev/null && echo "WROTE gitdir" || echo "DENIED gitdir"
-				(touch "$(git rev-parse --git-path objects)/info/x") 2>/dev/null && echo "WROTE objects" || echo "DENIED objects"
-				test -e "${dirname(lane.readOnly[1]?.src ?? "")}/refs" && echo "SEES store refs" || echo "no store refs"
+				echo "refs=$(git for-each-ref | wc -l)"
+				echo fixed > a.txt
+				git diff | grep '^[-+][a-z]'
+				git checkout -- a.txt && cat a.txt
+				echo fixed > a.txt && echo hidden > hidden.txt && echo kept > b.txt
+				G="git -c user.name=a -c user.email=a@a"
+				$G add -A && $G commit -qm agent && $G log -1 --format='commit %H %s'
+				$G update-ref refs/heads/x HEAD && echo "wrote ref"
+				echo late > hidden.txt && $G update-index --assume-unchanged hidden.txt
+				rm b.txt && $G update-index --skip-worktree b.txt
+				echo "git sees: $($G status --porcelain | wc -l)"
+				(touch "${objects}/x") 2>/dev/null && echo "WROTE store objects" || echo "DENIED store objects"
+				test -e "${dirname(objects)}/refs" && echo "SEES store refs" || echo "no store refs"
 				echo x > /lane/agent.txt`,
 			);
 			expect(code).toBe(0);
-			expect(out).toEqual([
-				" M a.txt",
+			const agent = out.find((l) => l.startsWith("commit "))?.split(" ")[1];
+			expect(out.map((l) => (l.startsWith("commit ") ? "commit" : l))).toEqual([
 				"status=0",
-				"Not currently on any branch.", // plain `git status`: HEAD is detached and has no reflog
-				"-built",
-				"+fixed",
 				"log c1.build",
 				"log two",
 				"log one",
-				"refs=0 reflog=0",
-				"DENIED add",
-				"DENIED commit",
-				"DENIED ref",
-				"DENIED gitdir",
-				"DENIED objects",
+				"refs=0",
+				"-built",
+				"+fixed",
+				"built",
+				"commit",
+				"wrote ref",
+				"git sees: 0",
+				"DENIED store objects",
 				"no store refs",
 			]);
 
-			// What the sandboxed process wrote is sealed; its git attempts left nothing behind.
+			// The seal records the working copy against the lane's commit, whatever the agent committed or hid from git.
 			await lane.seal();
 			const cs = await lanes.changeset("c1.fix");
 			const applied = applyToBase(target, cs.base, cs.patches);
 			expect(readFileSync(join(applied, "a.txt"), "utf8")).toBe("fixed\n");
 			expect(readFileSync(join(applied, "agent.txt"), "utf8")).toBe("x\n");
+			expect(readFileSync(join(applied, "hidden.txt"), "utf8")).toBe("late\n");
+			expect(existsSync(join(applied, "b.txt"))).toBe(false);
 			expect(cs.patches).toHaveLength(2);
+			// The agent's commit never reaches the store.
+			const inStore = Bun.spawnSync([
+				"git",
+				`--git-dir=${dirname(objects)}`,
+				"cat-file",
+				"-e",
+				`${agent}^{commit}`,
+			]);
+			expect(agent).toMatch(/^[0-9a-f]{40}$/);
+			expect(inStore.exitCode).not.toBe(0);
+
+			// A reopened lane's git stands on the sealed commit, with nothing changed.
+			const reopened = await lanes.extend("c1.fix", "c1.next");
+			const status = await inSandbox(
+				reopened,
+				"git status --porcelain; git log -1 --format=%s",
+			);
+			expect(status.out).toEqual(["c1.fix"]);
 		},
 	);
 });
 
 describe("what the host seals", () => {
+	test("a sparse lane seals a file the sparse set leaves out once it is present, and keeps the absent ones", async () => {
+		const target = toyTarget();
+		commitTo(target, { "keep/k": "k\n", "out/x": "x\n", "out/y": "y\n" });
+		const lanes = openLanes({ target, root: tmp("root"), sparse: ["keep"] });
+		const lane = await lanes.fresh("main", "c1.sparse");
+		expect(existsSync(join(lane.dir, "out"))).toBe(false);
+		mkdirSync(join(lane.dir, "out"));
+		writeFileSync(join(lane.dir, "out", "x"), "outside\n");
+		expect(await lane.changes()).toEqual(["out/x"]);
+		await lane.seal();
+		const cs = await lanes.changeset("c1.sparse");
+		const applied = applyToBase(target, cs.base, cs.patches);
+		expect(readFileSync(join(applied, "out", "x"), "utf8")).toBe("outside\n");
+		expect(readFileSync(join(applied, "out", "y"), "utf8")).toBe("y\n");
+	});
+
+	test.each([
+		[
+			"hooks and config that would run a command",
+			(gitdir: string, marker: string, _victim: string) => {
+				mkdirSync(join(gitdir, "hooks"), { recursive: true });
+				for (const hook of [
+					"pre-commit",
+					"post-checkout",
+					"post-index-change",
+				]) {
+					writeFileSync(
+						join(gitdir, "hooks", hook),
+						`#!/bin/sh\ntouch ${marker}\n`,
+					);
+					chmodSync(join(gitdir, "hooks", hook), 0o755);
+				}
+				writeFileSync(
+					join(gitdir, "config"),
+					`[core]\n\tfsmonitor = touch ${marker}\n\tworktree = ${dirname(marker)}\n\thooksPath = hooks\n`,
+				);
+			},
+		],
+		[
+			"alternates that name another object store",
+			(gitdir: string, _marker: string, victim: string) =>
+				writeFileSync(
+					join(gitdir, "objects", "info", "alternates"),
+					`${victim}\n`,
+				),
+		],
+		[
+			"links planted at its HEAD, index, config and objects",
+			(gitdir: string, _marker: string, victim: string) => {
+				for (const f of ["HEAD", "index", "config", "objects"]) {
+					rmSync(join(gitdir, f), { recursive: true, force: true });
+					symlinkSync(join(victim, "file"), join(gitdir, f));
+				}
+			},
+		],
+		[
+			"a directory with its permissions taken away",
+			(gitdir: string, _marker: string, _victim: string) => {
+				mkdirSync(join(gitdir, "trap", "in"), { recursive: true });
+				chmodSync(join(gitdir, "trap"), 0);
+			},
+		],
+		[
+			"the directory itself swapped for a link",
+			(gitdir: string, _marker: string, victim: string) => {
+				rmSync(gitdir, { recursive: true });
+				symlinkSync(victim, gitdir);
+			},
+		],
+	])(
+		"what a sandbox leaves in the lane's git directory, %s, is never run, read or followed at seal or reopen",
+		async (_name, plant) => {
+			const target = toyTarget();
+			const lanes = openLanes({ target, root: tmp("root") });
+			const marker = join(tmp("marker"), "ran");
+			const victim = tmp("victim");
+			writeFileSync(join(victim, "file"), "kept\n");
+			const lane = await lanes.fresh("main", "c1.plant");
+			writeFileSync(join(lane.dir, "a.txt"), "planted\n");
+			plant(lane.writable[0]?.src ?? "", marker, victim);
+
+			await lane.seal();
+			const next = await lanes.extend("c1.plant", "c1.next");
+			writeFileSync(join(next.dir, "c.txt"), "c\n");
+			expect(await next.changes()).toEqual(["c.txt"]);
+			await next.seal();
+
+			expect(existsSync(marker)).toBe(false);
+			expect(readdirSync(victim)).toEqual(["file"]);
+			expect(readFileSync(join(victim, "file"), "utf8")).toBe("kept\n");
+			const cs = await lanes.changeset("c1.next");
+			const applied = applyToBase(target, cs.base, cs.patches);
+			expect(readFileSync(join(applied, "a.txt"), "utf8")).toBe("planted\n");
+			expect(readFileSync(join(applied, "c.txt"), "utf8")).toBe("c\n");
+			// The reopened lane's git directory is the host's again.
+			const gitdir = next.writable[0]?.src ?? "";
+			expect(lstatSync(gitdir).isDirectory()).toBe(true);
+			expect(
+				readFileSync(join(gitdir, "objects", "info", "alternates"), "utf8"),
+			).toBe(`${next.readOnly[0]?.src}\n`);
+			expect(existsSync(join(gitdir, "hooks"))).toBe(false);
+		},
+	);
+
 	test("a .git the agent plants or redirects is never run, never sealed, and is restored on extend", async () => {
 		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
 		const marker = join(tmp("marker"), "ran");
@@ -883,8 +1012,20 @@ describe("what the host seals", () => {
 		expect(planted_).not.toContain(".git/");
 		const next = await lanes.extend("c1.redirected", "c1.next");
 		expect(readFileSync(join(next.dir, ".git"), "utf8")).toBe(
-			`gitdir: ${next.readOnly[0]?.src}\n`,
+			`gitdir: ${next.writable[0]?.src}\n`,
 		);
+	});
+
+	test("a lane made before the host kept its own index takes its git directory's as the host's on extend", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		const old = await lanes.fresh("main", "c1.old");
+		writeFileSync(join(old.dir, "c.txt"), "c\n");
+		await old.seal();
+		rmSync(join(dirname(old.dir), "host"), { recursive: true });
+		const next = await lanes.extend("c1.old", "c1.next");
+		expect(await next.changes()).toEqual([]);
+		writeFileSync(join(next.dir, "d.txt"), "d\n");
+		expect(await next.changes()).toEqual(["d.txt"]);
 	});
 
 	test("the lane's .gitattributes cannot change the bytes sealed or checked out", async () => {

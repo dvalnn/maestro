@@ -48,6 +48,8 @@ export type Sandboxed = {
 	path: string;
 	readOnly: Bind[];
 	writable: Bind[];
+	/** Called before each line's sandbox starts. */
+	renew: () => void;
 	/** Host directories seen through a layer whose writes die with the sandbox. */
 	overlays: Bind[];
 	output?: string;
@@ -96,6 +98,7 @@ async function runLine(
 	line: string,
 	deadline: number | undefined,
 ): Promise<Ended> {
+	s.renew();
 	const proc = bubblewrap.start({
 		lane: s.dir,
 		// Stderr joins stdout, so the output keeps the order it arrived in.

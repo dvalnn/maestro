@@ -28,6 +28,9 @@ the process died before the settle, or when the drop failed. A resume can then s
 
 ## Inside the sandbox
 
+ADR 0027 supersedes this section: the lane's git directory is now bound writable, and the host seals through an index of
+its own.
+
 The sandbox binds two paths read-only, at their host paths (`Lane.readOnly`): the lane's `git` directory and
 `<root>/store.git/objects`. With those binds, `git status`, `diff`, `log`, `show` and `blame` work in `/lane`.
 `git status` exits 0 with correct output and silently skips the index refresh. Every write to git fails: `add`,

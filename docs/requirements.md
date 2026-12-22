@@ -110,9 +110,9 @@ Priority: **Must** required; **Should** wanted, may slip; **May** optional.
   ([Lanes](../packages/host-repo/README.md#lanes)).
 - **HOST-03 (Must).** The repo host writes only its lanes. No host node kind writes the target's checkout, refs or
   commits, and results leave only as a changeset node's output. A code node is the author's code (ADR 0022).
-- **HOST-04 (Must).** An agent runs sandboxed: writable only in its lane, its outbox, its session directory and the
-  writable binds of the checks it may run; read-only binds declared by the node, config or those checks, and the
-  artifacts it reads as attachments; secrets never written to logs, events or records.
+- **HOST-04 (Must).** An agent runs sandboxed: writable only in its lane, its lane's git directory, its outbox, its
+  session directory and the writable binds of the checks it may run; read-only binds declared by the node, config or
+  those checks, and the artifacts it reads as attachments; secrets never written to logs, events or records.
 - **HOST-11 (Must).** The host's compose-time hook enforces lane rules and bind validity.
 - **HOST-12 (Should).** The host owns the `target`, `profiles`, `seats` and `sandbox` config namespaces.
 - **HOST-13 (Must).** A lane ref param names a lane version left by an earlier concert,

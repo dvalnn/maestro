@@ -10,7 +10,7 @@ export function run(cwd: string, command: string[], env = {}, mayFail = false) {
 }
 
 export async function unpackBase(base: string, tree: string) {
-	// An archive and no worktree: a sandboxed lane's git directory is read-only.
+	// An archive and no worktree: a worktree would write into the caller's repository.
 	const archive = join(tree, "base.tar");
 	run(process.cwd(), ["git", "archive", "-o", archive, base]);
 	run(tree, ["tar", "-xf", archive]);

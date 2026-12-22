@@ -64,8 +64,8 @@ would read as another type or break the line: `"true"`, `"3"`, a line holding `:
 - An agent sees a check's `hint`, never its command.
 - `MAESTRO_LANE_BASE`, seen by every check and prepare line (over an `env` entry of that name), is the commit the lane
   was cut from: a check judging only the change runs `git diff $MAESTRO_LANE_BASE`. `HEAD` is the lane's latest version.
-- An agent running `check` mid-work has new files untracked (`git add` is denied in its sandbox), which that diff
-  misses: list them with `git ls-files --others --exclude-standard`.
+- An agent running `check` mid-work may have new files untracked, which that diff misses: list them with
+  `git ls-files --others --exclude-standard`.
 - `MAESTRO_CHECK_OUTPUT` is an empty writable directory outside the lane, for reports, build logs or a baseline. The
   check node keeps it as its `output` artifact, pass or fail; an agent's `check` command gets a fresh one, discarded.
 - `MAESTRO_CORES` is the check's share of the cores among the running concerts, at least 1. Pass it to the flag that

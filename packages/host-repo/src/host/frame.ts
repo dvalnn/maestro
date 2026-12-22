@@ -203,11 +203,11 @@ export type Run = {
 
 const LANE_TEXT = {
 	write:
-		"Your working copy is the current directory. Leave your changes uncommitted: the run records the working copy as a version when you finish. To try a change by hand, copy the file under `/tmp` first and copy it back after. `git show HEAD:<path> > <path>` restores only a file you have not changed.",
-	read: "Your working copy is the current directory, and it is discarded when you finish: change files freely to try something, and restore one with `git show HEAD:<path> > <path>`. Keep a draft you will revise in the working copy.",
+		"Your working copy is the current directory. Leave your changes uncommitted: the run records the working copy as a version when you finish. `git checkout -- <path>` restores a file to the lane's commit.",
+	read: "Your working copy is the current directory, and it is discarded when you finish: change files freely to try something, and restore one with `git checkout -- <path>`. Keep a draft you will revise in the working copy.",
 };
 const GIT =
-	"Git reads such as `status`, `diff` and `log` work here, and every git write fails by design. Try a git mutation in a fresh `git init` under `/tmp`. `/tmp` is empty again at the start of each turn: keep nothing there that a later turn needs.";
+	"Git works here, writes included, but the run records only your working copy: a commit or a staged change adds nothing to it. `/tmp` is empty again at the start of each turn: keep nothing there that a later turn needs.";
 const SHELL =
 	"Your shell is bash, already set up: call tools by their bare names. Judge a command by its exit status, never by words in its output.";
 const CHECKS =

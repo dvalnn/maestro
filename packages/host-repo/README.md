@@ -132,8 +132,8 @@ The staged system-prompt file holds the profile's instructions, when it has any,
 | `## Reply`        | the output contract, each JSON schema pretty-printed        |
 
 [^wc]:
-    A write lane is left uncommitted, a read lane is a discarded fork the agent may change freely; git writes fail by
-    design.
+    A write lane is left uncommitted, a read lane is a discarded fork the agent may change freely. git writes work, but
+    only the working copy is recorded.
 
 [^frame-checks]: Never the command itself; the agent runs them and writes no new ones (HOST-15).
 
@@ -610,9 +610,9 @@ what an agent is told the check covers, and is required for a check an agent run
 host paths at their own paths, and `env` sets variables for that check.
 
 A toolchain, cache or lock file shared across lanes goes in `readOnly` or `writable`. Each line runs in its own `sh -c`,
-so shell variables and `cd` do not carry to the next; the exit codes are in Check node. A check judging only the change
-runs `git diff $MAESTRO_LANE_BASE`, which misses an agent's new untracked files (`git add` is denied in its sandbox):
-list them with `git ls-files --others --exclude-standard`.
+so shell variables and `cd` do not carry to the next; the exit codes are in Check node. Nor does git's state: the lane's
+git directory is made anew before each line. A check judging only the change runs `git diff $MAESTRO_LANE_BASE`, which
+misses an agent's new untracked files: list them with `git ls-files --others --exclude-standard`.
 
 ### Prepare and sparse
 
@@ -654,7 +654,8 @@ The backend is bubblewrap behind a pluggable interface, on Linux x64 only (D-25)
 - Every bind, read-only or writable, is absolute once config anchors it, exists and is not inside a lane. An inline
   check on a `repo.check` node is not config, so its binds must be absolute as written. A writable bind also neither
   contains nor lies inside the lanes or the target repository.
-- No sandbox can write a lane's git directory (ADR 0005).
+- A sandbox may write its lane's git directory. The host never reads what it leaves there, and seals through an index of
+  its own (ADR 0027).
 
 ## Harness adapters
 

@@ -1564,6 +1564,17 @@ describe("perform", () => {
 			/exited 1: bad news$/,
 		],
 		[
+			{
+				run: [
+					"echo evil > a.txt; git update-index --assume-unchanged a.txt",
+					"git diff --quiet HEAD",
+				],
+			},
+			"rejected",
+			["'inline'", "line 2", "exited 1"],
+			/exited 1$/,
+		],
+		[
 			{ run: "echo summary; echo warn >&2; exit 1" },
 			"rejected",
 			["'inline'", "line 1", "exited 1"],
