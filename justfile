@@ -12,7 +12,7 @@ check: fmt lint types test
 ci: check
     scripts/ci.sh
 
-# apply Biome's safe lint fixes and import sorting without formatting, lower the Plain English baseline, then check the domain words, stacked doc comments, prompt imports and Plain English limits,
+# apply Biome's safe lint fixes and import sorting without formatting, lower the Plain English baseline, then check the domain words, stacked or misplaced doc comments, over-long comments, prompt imports and Plain English limits,
 # that no echo of a variable is left in a #!/bin/sh script (print it with printf '%s\n'),
 # that docs/rulings.md links every ADR in docs/adr,
 # and that no git conflict marker of a merge onto main is left in (factory.md, Rules, Build: Encore)

@@ -1,0 +1,21 @@
+[
+	{
+		"file": "packages/core/src/perform/record.ts",
+		"symbol": "SCHEMA",
+		"reason": "the record schema's column semantics, which no other place states"
+	},
+	{
+		"file": "packages/host-repo/src/sandbox/plan.ts",
+		"symbol": "mountPlan",
+		"reason": "the sandbox's whole confinement policy"
+	},
+	{
+		"file": "packages/host-repo/src/sandbox/types.ts",
+		"symbol": "SandboxSpec",
+		"reason": "which host paths a sandbox may write, a confinement policy"
+	},
+	{
+		"file": "packs/classics/acceptance/compare.ts",
+		"reason": "the usage of the script's three subcommands, which no doc holds"
+	}
+]

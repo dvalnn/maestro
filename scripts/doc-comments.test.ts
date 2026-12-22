@@ -33,11 +33,16 @@ function runGit(dir: string, ...args: string[]) {
 function checkout(
 	tracked: Record<string, string>,
 	untracked: Record<string, string> = {},
+	exceptions: { file: string; symbol?: string; reason: string }[] = [],
 ) {
 	const dir = mkdtempSync(join(tmpdir(), "doc-comments-"));
 	dirs.push(dir);
 	for (const script of ["doc-comments.ts", "tracked-files.ts"])
 		cpSync(join(import.meta.dir, script), join(dir, "scripts", script));
+	writeFileSync(
+		join(dir, "scripts", "doc-comments-exceptions.json"),
+		JSON.stringify(exceptions),
+	);
 	linkModules(dir);
 	runGit(dir, "init", "-q");
 	for (const [path, content] of Object.entries(tracked)) {
@@ -146,7 +151,7 @@ test("delimiters inside a template literal, a string, a regex literal or JSX tex
 		"src/string.ts":
 			'export const s = "/* a */";\nexport const u = "/** b */";\n',
 		"src/jsx.tsx":
-			"export const j = <div>\n/* example */\n/** example */\n</div>;\n",
+			"export const j = <div>\n/* example */\n/** example */\n</div>;\nexport const k = <p>/** example */ text</p>;\n",
 		"src/regex.ts":
 			"export const r = /\\/*x/;\n// */\n/** doc */\nexport const q = 1;\n",
 	});
@@ -155,6 +160,159 @@ test("delimiters inside a template literal, a string, a regex literal or JSX tex
 		"src/sep.ts": "/* first */\u2029/** second */\nexport const x = 1;",
 	});
 	expect(check(pair).err).toMatch(/src\/sep\.ts:1(?!\d)/);
+});
+
+const words = (n: number) => Array(n).fill("w").join(" ");
+
+const located = (text: string, pattern: RegExp) =>
+	[...text.matchAll(pattern)].map((m) => m[0]);
+
+// `file:line` of each line holding the marker `BAD`.
+const marked = (file: string, lines: string[]) =>
+	lines.flatMap((line, i) =>
+		line.includes("BAD") ? [`${file}:${i + 1}`] : [],
+	);
+
+test("a doc comment is refused unless it sits on an export, an exported object's member or a member of an interface, type literal, class or enum", () => {
+	const lines = [
+		"/** ok: export */",
+		"export const a = 1;",
+		"/** ok: by name */",
+		"const b = 1;",
+		"/** ok: renamed */",
+		"const r = 1;",
+		"/** ok: second declarator */",
+		"const d1 = 1, d2 = 2;",
+		"/** ok: destructured */",
+		"const { e1 } = { e1: 1 };",
+		"/** ok: through an exported name */",
+		"const holder = { m5 };",
+		"export { b, r as z, d2, e1, holder };",
+		"export { d } from './x';",
+		"/** BAD: not exported, its name only re-exported from another module */",
+		"const d = 1;",
+		"/** ok: shorthand of an exported object */",
+		"function m1() {}",
+		"/** ok: renamed in an exported object */",
+		"function m2() {}",
+		"/** ok: nested in an exported object */",
+		"function m3() {}",
+		"/** ok: default-exported object */",
+		"function m4() {}",
+		"/** ok: member of an object exported by name */",
+		"function m5() {}",
+		"/** BAD: member of an object that is not exported */",
+		"function m6() {}",
+		"const unused = { m6 };",
+		"export const iter = { m1 };",
+		"export const loop = { while: m2, inner: { m3 } } as const;",
+		"export default { m4 } satisfies object;",
+		"export const o = {",
+		"  /** BAD: property */",
+		"  p: 1,",
+		"};",
+		"type T = {",
+		"  /** ok: literal member */",
+		"  q: string;",
+		"};",
+		"class K {",
+		"  /** ok: class member */",
+		"  m = 1;",
+		"}",
+		"const KE = class {",
+		"  /** ok: class expression member */",
+		"  m = 1;",
+		"};",
+		"enum E {",
+		"  /** ok: enum member */",
+		"  A,",
+		"}",
+		"interface I {",
+		"  /** ok: interface member */",
+		"  m: string;",
+		"}",
+		"interface /** BAD: name */ Named {}",
+		"class Sub extends /** BAD: heritage */ K {}",
+		"interface J {",
+		"  m: string;",
+		"  /** BAD: before the closing brace */",
+		"}",
+		"const s = 1; /** BAD: trailing */",
+		"export const after = 1;",
+		"export function f() {",
+		"  /** BAD: local sharing an exported name */",
+		"  const b = 1;",
+		"  return b;",
+		"}",
+	];
+	const result = check(checkout({ "src/doc.ts": lines.join("\n") }));
+	expect(result.code).toBe(1);
+	expect(located(result.err, /src\/doc\.ts:\d+/g)).toEqual(
+		marked("src/doc.ts", lines),
+	);
+	expect(result.err.trim().split("\n").at(-1)).toContain("Use `//`");
+});
+
+test("a comment over 40 words is refused unless it is a directive or listed, and a listed exception that matches none is refused", () => {
+	const a = [
+		"export const keep = 1;",
+		`// BAD ${words(20)}`,
+		`// ${words(20)}`,
+		"export const b = 2;",
+		"/**",
+		` * ${words(40)}`,
+		" */",
+		"export const c = 3;",
+		`// biome-ignore lint/a: ${words(50)}`,
+		`// @ts-expect-error ${words(50)}`,
+		`/* @ts-ignore ${words(50)} */`,
+		`// @ts-nocheck ${words(50)}`,
+		`/// <reference path="x" /> ${words(50)}`,
+		`/// <amd-module name="x" /> ${words(50)}`,
+		`/// BAD ${words(40)}`,
+		`export const t = 1; // ${words(30)}`,
+		`// ${words(30)}`,
+		"",
+		`// ${words(30)}`,
+		`export const w = 1; // ${words(30)}`,
+	];
+	const ex = [
+		`// ${words(41)}`,
+		"export function longOne() {",
+		`  // ${words(41)}`,
+		"}",
+		`export const u = 1; // ${words(41)}`,
+		"export const v = 1;",
+		`// BAD ${words(41)}`,
+		"export function other() {}",
+	];
+	const dir = checkout(
+		{
+			"src/a.ts": a.join("\n"),
+			"src/ex.ts": ex.join("\n"),
+			"src/ex2.ts": `// BAD ${words(41)}\nexport function longOne() {}\n`,
+			"src/header.ts": `// ${words(41)}\nimport "./ex";\n`,
+			"src/gone.ts": "// short\nexport const gone = 1;\n",
+		},
+		{},
+		[
+			{ file: "src/ex.ts", symbol: "longOne", reason: "r" },
+			{ file: "src/ex.ts", symbol: "u", reason: "r" },
+			{ file: "src/header.ts", reason: "r" },
+			{ file: "src/gone.ts", symbol: "gone", reason: "r" },
+		],
+	);
+	const result = check(dir);
+	expect(result.code).toBe(1);
+	expect(located(result.err, /src\/\w+\.ts:\d+/g)).toEqual([
+		...marked("src/a.ts", a),
+		...marked("src/ex.ts", ex),
+		"src/ex2.ts:1",
+	]);
+	expect(result.err).toContain(
+		"doc-comments-exceptions.json: src/gone.ts gone",
+	);
+	expect(result.err).not.toMatch(/src\/header\.ts/);
 });
 
 test("a failed scan names the cause and a fix without a stack trace", () => {

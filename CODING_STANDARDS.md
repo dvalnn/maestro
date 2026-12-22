@@ -25,14 +25,21 @@ in `just check`, never tests.
 
 ## Comments
 
-Contract-only: a comment says what the name and type cannot. That is a contract, invariant, precondition, unit, encoded
-format, ownership or lifetime, security assumption, or a pointer to a decision (D-n, ADR).
+The default is no comment. Write one only for a fact the name, the types and the body cannot show:
 
-- `/** */` goes on exports and interface members that carry one of those. Plain data types stay bare.
-- `//` inside a body says why: a threat, an ordering constraint, a workaround.
-- One or two sentences. A comment that needs a paragraph signals a design to fix or an ADR to point at.
-- Tags: `@deprecated <replacement>`, and `@throws` when throwing is part of the contract. A parameter's constraint goes
-  in the sentence.
+- an outside system's behaviour, such as what git or a harness does;
+- a security, ordering or concurrency constraint;
+- an invariant or a precondition that callers rely on and no type carries;
+- a unit or an encoded format, where the name cannot hold it;
+- the reason the obvious alternative is wrong, or a pointer to the decision (D-n, ADR).
+
+A comment that says what the code says is deleted, even when it saves reading the body. One that explains a weak name, a
+loose type or a function doing too much is a fix to make in the code.
+
+- `/** */` is for an export or a member of an interface, type literal, class or enum. `//` is for everything else.
+- One or two sentences, 40 words at most. A comment that needs a paragraph signals a design to fix or an ADR to point
+  at. A true exception is listed with its reason in `scripts/doc-comments-exceptions.json`.
+- Tags: `@deprecated <replacement>`, and `@throws` when callers handle the throw.
 - History, slices and tickets live in jj and the ADRs, so comments describe the code as it is.
 - A behaviour change updates or deletes its comment in the same change.
 
