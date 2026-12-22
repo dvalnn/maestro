@@ -136,16 +136,18 @@ export type LanesOptions = {
 	sparse?: Sparse;
 };
 
+const IDENTITY = { name: "maestro", email: "maestro@localhost" };
+
 // Fixed identity and no system or user config, so the operator's settings cannot change a version.
 const GIT_ENV = {
 	PATH: process.env.PATH ?? "/usr/bin:/bin",
 	GIT_CONFIG_NOSYSTEM: "1",
 	GIT_CONFIG_GLOBAL: "/dev/null",
 	GIT_TERMINAL_PROMPT: "0",
-	GIT_AUTHOR_NAME: "maestro",
-	GIT_AUTHOR_EMAIL: "maestro@localhost",
-	GIT_COMMITTER_NAME: "maestro",
-	GIT_COMMITTER_EMAIL: "maestro@localhost",
+	GIT_AUTHOR_NAME: IDENTITY.name,
+	GIT_AUTHOR_EMAIL: IDENTITY.email,
+	GIT_COMMITTER_NAME: IDENTITY.name,
+	GIT_COMMITTER_EMAIL: IDENTITY.email,
 };
 
 const operatorConfig = () => ({
@@ -186,7 +188,8 @@ const NO_COMMON_ANCESTOR = 1;
 // `git merge-base --is-ancestor` exits 1 when the first commit is not an ancestor of the second.
 const NOT_ANCESTOR = 1;
 
-// What the host keeps of a lane's git directory and copies into each one it makes: its index, and the sparse set.
+// What the host keeps of a lane's git directory and copies into each one it makes: its index, its config with
+// the commit identity, and the sparse set.
 const HOST_FILES = [
 	"index",
 	"config",
@@ -867,6 +870,10 @@ export function openLanes(options: LanesOptions): Lanes {
 		try {
 			mkdirSync(p.dir);
 			mkdirSync(join(p.host, "info"), { recursive: true });
+			writeFileSync(
+				join(p.host, "config"),
+				`[user]\n\tname = ${IDENTITY.name}\n\temail = ${IDENTITY.email}\n`,
+			);
 			await git(
 				[...G(`--work-tree=${p.dir}`), "read-tree", "--reset", "-u", commit],
 				{ GIT_INDEX_FILE: join(p.host, "index") },

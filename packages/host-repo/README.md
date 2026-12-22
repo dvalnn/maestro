@@ -133,7 +133,7 @@ The staged system-prompt file holds the profile's instructions, when it has any,
 
 [^wc]:
     A write lane is left uncommitted, a read lane is a discarded fork the agent may change freely. git writes work, but
-    only the working copy is recorded.
+    only the working copy is recorded. A commit there is by `maestro`, the identity the host seals under.
 
 [^frame-checks]: Never the command itself; the agent runs them and writes no new ones (HOST-15).
 

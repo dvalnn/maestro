@@ -956,12 +956,12 @@ describe("git inside a lane", () => {
 				git diff | grep '^[-+][a-z]'
 				git checkout -- a.txt && cat a.txt
 				echo fixed > a.txt && echo hidden > hidden.txt && echo kept > b.txt
-				G="git -c user.name=a -c user.email=a@a"
-				$G add -A && $G commit -qm agent && $G log -1 --format='commit %H %s'
-				$G update-ref refs/heads/x HEAD && echo "wrote ref"
-				echo late > hidden.txt && $G update-index --assume-unchanged hidden.txt
-				rm b.txt && $G update-index --skip-worktree b.txt
-				echo "git sees: $($G status --porcelain | wc -l)"
+				git add -A && git commit -qm agent && git log -1 --format='commit %H %s'
+				git log -1 --format='by %an <%ae>, %cn <%ce>'
+				git update-ref refs/heads/x HEAD && echo "wrote ref"
+				echo late > hidden.txt && git update-index --assume-unchanged hidden.txt
+				rm b.txt && git update-index --skip-worktree b.txt
+				echo "git sees: $(git status --porcelain | wc -l)"
 				(touch "${objects}/x") 2>/dev/null && echo "WROTE store objects" || echo "DENIED store objects"
 				test -e "${dirname(objects)}/refs" && echo "SEES store refs" || echo "no store refs"
 				echo x > /lane/agent.txt`,
@@ -978,6 +978,7 @@ describe("git inside a lane", () => {
 				"+fixed",
 				"built",
 				"commit",
+				"by maestro <maestro@localhost>, maestro <maestro@localhost>",
 				"wrote ref",
 				"git sees: 0",
 				"DENIED store objects",
@@ -1022,6 +1023,7 @@ describe("what the host seals", () => {
 		const lanes = openLanes({ target, root: tmp("root"), sparse: ["keep"] });
 		const lane = await lanes.fresh("main", "c1.sparse");
 		expect(existsSync(join(lane.dir, "out"))).toBe(false);
+		expect(git(lane.dir, "config", "user.name")).toBe("maestro");
 		mkdirSync(join(lane.dir, "out"));
 		writeFileSync(join(lane.dir, "out", "x"), "outside\n");
 		expect(await lane.changes()).toEqual(["out/x"]);
