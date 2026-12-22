@@ -52,7 +52,7 @@ Either resumes. A concert that already settled exits 0 and says so on stderr.
 `maestro prune` deletes concerts with their records and lanes. It selects by id, by the filters in `prune --help`, or
 with `--all`, every settled concert, asks before deleting (`--yes` without a terminal), and takes the lane refs into a
 pruned concert with it. It refuses a running concert named by id or `--status running`. It leaves running ones out of a
-filter.
+filter. When it cannot measure all of a concert, its sizes read `at least` and `--json` leaves them out.
 
 It keeps a concert whose config snapshot is missing, unreadable or no longer composes. It releases what the hosts hold
 under that config, so it cannot prune the concert without it.

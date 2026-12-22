@@ -5976,6 +5976,61 @@ describe("prune", () => {
 		},
 	);
 
+	test("a whole prune gives the least size of a concert it cannot measure in text, and no size under --json", async () => {
+		const w = await world();
+		const concerts = join(w.env.XDG_DATA_HOME, "maestro/concerts");
+		const perform = async () => {
+			const id = idOf(
+				await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
+			);
+			await Bun.write(join(concerts, id, "artifacts/a.txt"), "x".repeat(10));
+			return id;
+		};
+		const [whole, partial, other] = [
+			await perform(),
+			await perform(),
+			await perform(),
+		];
+		unmeasured(w, whole, partial, other);
+		const asked: string[] = [];
+		const deps = {
+			hosts: [
+				hostOf(ECHO, {
+					usage: (id: string) => {
+						if (id !== whole) throw new Error("usage unavailable");
+						return 100;
+					},
+				}),
+			],
+			confirm: async (question: string) => {
+				asked.push(question);
+				return true;
+			},
+		};
+
+		const dry = await w.call(["prune", whole, partial, "-n"], deps);
+		expect(dry.out.split("\n")).toEqual([
+			expect.stringMatching(new RegExp(`^${whole} .*s +110 B$`)),
+			expect.stringMatching(new RegExp(`^${partial} .*s +at least 10 B$`)),
+		]);
+		expect(dry.err).toEndWith("would prune 2 concerts, freeing at least 120 B");
+		expect(
+			json(await w.call(["prune", whole, partial, "-n", "--json"], deps)),
+		).toEqual({
+			pruned: [],
+			wouldPrune: [{ id: whole, bytes: 110 }, { id: partial }],
+			freed: 0,
+			failures: [],
+		});
+
+		const pruned = await w.call(["prune", whole, partial], deps);
+		expect(asked).toEqual(["Prune 2 concerts, freeing at least 120 B?"]);
+		expect(pruned.err).toEndWith("pruned 2, freed at least 120 B");
+		expect(
+			json(await w.call(["prune", other, "--yes", "--json"], deps)),
+		).toEqual({ pruned: [other], failures: [] });
+	});
+
 	test("prune --work reports every concert when another prune removes one after selection", async () => {
 		const w = await world();
 		const bytes = new Map<string, number>();

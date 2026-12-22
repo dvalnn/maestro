@@ -170,6 +170,14 @@ async function measured(
 const wholeBytes = ({ bytes, failures }: DiskUse) =>
 	failures.length === 0 ? bytes : undefined;
 
+const sizeText = (use: DiskUse) =>
+	`${wholeBytes(use) === undefined ? "at least " : ""}${formatBytes(use.bytes)}`;
+
+const totalOf = (uses: readonly DiskUse[]): DiskUse => ({
+	bytes: uses.reduce((sum, use) => sum + use.bytes, 0),
+	failures: uses.flatMap((use) => use.failures),
+});
+
 // Another prune may remove the concert while this one runs, which leaves no record to keep its size.
 function recordDiskUse({ store }: Stored, id: string, use: DiskUse) {
 	try {
@@ -188,8 +196,13 @@ async function remeasured(
 	return use;
 }
 
-async function diskOf(stored: Stored, concert: ConcertRecord): Promise<number> {
-	return concert.diskUse ?? (await remeasured(stored, concert)).bytes;
+async function diskOf(
+	stored: Stored,
+	concert: ConcertRecord,
+): Promise<DiskUse> {
+	return concert.diskUse === undefined
+		? remeasured(stored, concert)
+		: { bytes: concert.diskUse, failures: [] };
 }
 
 type Freeing = {
@@ -292,46 +305,42 @@ async function confirmed(
 	return session.deps.confirm(question);
 }
 
-// `freed` is undefined when it is not known.
-type Freed = { freed: number | undefined };
+// `freed` is undefined when not even a least size is known.
+type Freed = { freed: DiskUse | undefined };
 
 type Outcome = Freed & { pruned: string[]; failures: Failure[] };
 
-type Step = (
-	concert: ConcertRecord,
-	size: number | undefined,
-) => Promise<Freed | Failure>;
+type Sized = { concert: ConcertRecord; size: DiskUse };
 
-const freedBetween = (
-	before: number | undefined,
-	after: number | undefined,
-): Freed => ({
-	freed:
-		before === undefined || after === undefined ? undefined : before - after,
-});
+type Step = (target: Sized) => Promise<Freed | Failure>;
 
-function freedIn(steps: readonly Freed[]): number | undefined {
-	let sum = 0;
-	for (const { freed } of steps) {
-		if (freed === undefined) return undefined;
-		sum += freed;
-	}
-	return sum;
+function freedBetween(before: DiskUse, after: DiskUse): Freed {
+	const [held, left] = [wholeBytes(before), wholeBytes(after)];
+	return {
+		freed:
+			held === undefined || left === undefined
+				? undefined
+				: { bytes: held - left, failures: [] },
+	};
+}
+
+function freedIn(steps: readonly Freed[]): DiskUse | undefined {
+	const known = steps.flatMap(({ freed }) => freed ?? []);
+	return known.length === steps.length ? totalOf(known) : undefined;
 }
 
 async function pruneAll(
-	targets: readonly ConcertRecord[],
-	sizes: readonly (number | undefined)[],
+	targets: readonly Sized[],
 	step: Step,
 ): Promise<Outcome> {
 	const pruned: string[] = [];
 	const steps: Freed[] = [];
 	const failures: Failure[] = [];
-	for (const [i, concert] of targets.entries()) {
-		const done = await step(concert, sizes[i]);
+	for (const target of targets) {
+		const done = await step(target);
 		if ("reason" in done) failures.push(done);
 		else {
-			pruned.push(concert.id);
+			pruned.push(target.concert.id);
 			steps.push(done);
 		}
 	}
@@ -344,6 +353,7 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 			jsonOf(
 				{
 					...outcome,
+					freed: outcome.freed && wholeBytes(outcome.freed),
 					failures: outcome.failures.map(({ id, reason }) => ({ id, reason })),
 				},
 				deps,
@@ -353,7 +363,7 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 	const freed =
 		outcome.freed === undefined
 			? "freed size unknown"
-			: `freed ${formatBytes(outcome.freed)}`;
+			: `freed ${sizeText(outcome.freed)}`;
 	deps.stderr(`pruned ${outcome.pruned.length}, ${freed}`);
 	for (const f of outcome.failures)
 		deps.stderr(
@@ -368,18 +378,20 @@ const concertsWord = (count: number) =>
 
 function rehearsed(
 	{ session: { deps }, values, json }: Stored,
-	targets: readonly ConcertRecord[],
-	sizes: readonly number[],
-	total: number | undefined,
+	targets: readonly Sized[],
+	total: DiskUse | undefined,
 ) {
 	if (json)
 		deps.stdout(
 			jsonOf(
 				{
 					pruned: [],
-					wouldPrune: targets.map((c, i) => ({ id: c.id, bytes: sizes[i] })),
+					wouldPrune: targets.map(({ concert, size }) => ({
+						id: concert.id,
+						bytes: wholeBytes(size),
+					})),
 					freed: 0,
-					wouldFree: total,
+					wouldFree: total && wholeBytes(total),
 					failures: [],
 				},
 				deps,
@@ -389,18 +401,18 @@ function rehearsed(
 		if (targets.length > 0)
 			deps.stdout(
 				table(
-					targets.map((c, i) => [
-						c.id,
-						stateWord(c.status, colorOf(deps, values).out),
-						duration(elapsedOf(c)),
-						formatBytes(sizes[i] ?? 0),
+					targets.map(({ concert, size }) => [
+						concert.id,
+						stateWord(concert.status, colorOf(deps, values).out),
+						duration(elapsedOf(concert)),
+						sizeText(size),
 					]),
 				),
 			);
 		deps.stderr(
 			total === undefined
 				? `would delete the working copies of ${concertsWord(targets.length)}`
-				: `would prune ${concertsWord(targets.length)}, freeing ${formatBytes(total)}`,
+				: `would prune ${concertsWord(targets.length)}, freeing ${sizeText(total)}`,
 		);
 	}
 	return EXIT.ok;
@@ -427,52 +439,53 @@ function finished(stored: Stored, outcome: Outcome) {
 	return outcome.failures.length > 0 ? EXIT.failed : EXIT.ok;
 }
 
-async function prunedWhole(stored: Stored, targets: readonly ConcertRecord[]) {
-	const sizes = await Promise.all(targets.map((c) => diskOf(stored, c)));
-	const total = sizes.reduce((sum, size) => sum + size, 0);
-	if (isSet(stored.values, "dry-run"))
-		return rehearsed(stored, targets, sizes, total);
-	const question = `Prune ${concertsWord(targets.length)}, freeing ${formatBytes(total)}?`;
+const sizedBy = (
+	concerts: readonly ConcertRecord[],
+	sizeOf: (concert: ConcertRecord) => Promise<DiskUse>,
+): Promise<Sized[]> =>
+	Promise.all(
+		concerts.map(async (concert) => ({ concert, size: await sizeOf(concert) })),
+	);
+
+async function prunedWhole(stored: Stored, concerts: readonly ConcertRecord[]) {
+	const targets = await sizedBy(concerts, (c) => diskOf(stored, c));
+	const total = totalOf(targets.map(({ size }) => size));
+	if (isSet(stored.values, "dry-run")) return rehearsed(stored, targets, total);
+	const question = `Prune ${concertsWord(targets.length)}, freeing ${sizeText(total)}?`;
 	if (!(await proceeds(stored, targets.length, question)))
 		return declined(stored);
-	const whole: Step = async ({ id }, size) =>
-		(await pruneOne(stored, id)) ?? { freed: size };
-	return finished(stored, await pruneAll(targets, sizes, whole));
+	const whole: Step = async ({ concert, size }) =>
+		(await pruneOne(stored, concert.id)) ?? { freed: size };
+	return finished(stored, await pruneAll(targets, whole));
 }
 
 async function leanOne(
 	stored: Stored,
-	concert: ConcertRecord,
-	before: number | undefined,
+	{ concert, size }: Sized,
 ): Promise<Freed | Failure> {
 	const row = stored.store.find(concert.id) ?? concert;
 	if (row.status === "running") return running(row);
 	const kept = await released(stored, row, DROP);
 	if (kept) return { id: row.id, ...kept };
-	return freedBetween(before, wholeBytes(await remeasured(stored, row)));
+	return freedBetween(size, await remeasured(stored, row));
 }
 
-async function prunedWork(stored: Stored, targets: readonly ConcertRecord[]) {
-	const uses = await Promise.all(targets.map((c) => measured(stored, c)));
+async function prunedWork(stored: Stored, concerts: readonly ConcertRecord[]) {
+	const targets = await sizedBy(concerts, (c) => measured(stored, c));
 	if (isSet(stored.values, "dry-run"))
-		return rehearsed(
-			stored,
-			targets,
-			uses.map((use) => use.bytes),
-			undefined,
-		);
+		return rehearsed(stored, targets, undefined);
 	const question = `Delete the working copies of ${concertsWord(targets.length)}?`;
 	if (!(await proceeds(stored, targets.length, question)))
 		return declined(stored);
-	const lean: Step = (concert, before) => leanOne(stored, concert, before);
-	return finished(stored, await pruneAll(targets, uses.map(wholeBytes), lean));
+	const lean: Step = (target) => leanOne(stored, target);
+	return finished(stored, await pruneAll(targets, lean));
 }
 
 function pruned(stored: Stored, selection: Selection) {
-	const targets = selected(stored, selection);
+	const concerts = selected(stored, selection);
 	return isSet(stored.values, "work")
-		? prunedWork(stored, targets)
-		: prunedWhole(stored, targets);
+		? prunedWork(stored, concerts)
+		: prunedWhole(stored, concerts);
 }
 
 export const prune: Command = {

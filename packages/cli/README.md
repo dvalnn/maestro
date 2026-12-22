@@ -343,9 +343,10 @@ each concert afresh, never reading the size the record keeps, and records the si
 measured. `freed` is the size before minus the size after, summed over the concerts it pruned. Its dry run lists each
 concert's fresh size and gives no `wouldFree`.
 
-When any part of a pruned concert cannot be measured before or after, `--json` leaves `freed` out and the text says the
-size is unknown. The concert still counts as pruned, and the exit code stays the same. The text output of `prune` warns
-of each part it could not measure, on stderr.
+When a part of a concert cannot be measured, `--json` leaves out each size that counts it: `bytes`, `wouldFree` or
+`freed`. The text gives the size it could measure as `at least`, except that `prune --work` says the size it freed is
+unknown. The concert still counts as pruned, and the exit code stays the same. The text output of `prune` warns of each
+part it could not measure, on stderr.
 
 ## Config
 
