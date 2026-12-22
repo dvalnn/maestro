@@ -258,13 +258,25 @@ fails before any node runs, is cancelled, or loses its process has a result with
 Both run from any folder, under the concert's [config snapshot](#config-snapshot) with their own `-c` on top, validated
 against the running maestro.
 
-**Resume** keeps the concert's id and runs its stored IR. Its `-c` holds for that attempt only. It reuses a recorded
-`ok` instance whose key still matches: a hash of the node definition, its code hash recomputed from the current code,
-and its input values with artifact content hashes.
+**Resume** keeps the concert's id and runs its stored IR. Its `-c` holds for that attempt only. It goes on from where
+the concert stopped, or from the step `--from` names.
 
-- The code hash covers the whole bundle, so any edit to the composition file reruns every code node, and each dependent
-  reruns when its inputs changed. A resume whose code hashes differ from the recorded ones warns and goes on.
-- Any other instance runs again, from `pending`. Nothing is reused across concerts.
+**The rule: a resume runs what did not finish, each failure or rejection that nothing went on from, and all that reads
+from those. It keeps the rest.** A step went on from a rejection by starting on it, and from a failure only if that step
+is kept. So the red checks of a finished repair round stay as they are. A rejection that nothing has read yet is kept
+too, unless it is the concert's result. So a finished review is not paid for twice after a kill.
+
+- **What an instance reads** is its data, guard, lane and session. In a loop, fold or find, a step also reads the round
+  before it.
+- **Free steps** are `code`, asserts and skips. One went on from what it read only if a later step went on from it.
+- **A resume can stop again at the same step.** [ADR 0026](adr/0026-resume-goes-on-and-encore-does-the-work-again.md)
+  lists the cases. The CLI then prints a hint that names `--from`.
+- **`--from` adds its step to those that run,** or each instance under a scope it names.
+- **An edit to the code of a kept instance does not run it again.** A resume whose code hashes differ from the recorded
+  ones warns, names `--from`, and goes on.
+- **Readers run even when a new result equals the old one.** Nothing compares results, and nothing is reused across
+  concerts.
+- A session that a kept instance continued goes on from its latest turn. The host does not take it back.
 - Before any instance runs, core calls each host's `resume?`, so the host can free what the earlier attempt's stale
   instances hold. A host that fails it fails the concert.
 - A concert whose process is still alive cannot be resumed.
@@ -288,7 +300,7 @@ stateDiagram-v2
   [*] --> pending
   pending --> skipped: guard, input or halt
   pending --> failed: input type mismatch
-  pending --> ok: resume reuses the record
+  pending --> ok: resume keeps the record
   pending --> running
   running --> ok
   running --> rejected
@@ -312,7 +324,7 @@ every input value, literals included. It then emits one `awaiting` event and rea
 the ruling. It takes no place under the concurrency cap.
 
 A ruling of `ok` settles it `ok`. A `rejected` ruling settles it `rejected`, and the reason becomes the concert's root
-cause. A resume reuses an `ok` approval whose resume key still matches, and any other resume writes a new request.
+cause. A resume that runs the approval again writes a new request.
 
 Refs: CORE-20, ADR 0021.
 
@@ -396,8 +408,8 @@ no coordination beyond lane isolation. It holds concerts (the IR, the performing
 fingerprint, `limits` and host facts), node instances (outcomes, reasons, metrics, artifact references), events and the
 latest approval request of each approval instance. The tables are in `packages/core/src/perform/record.ts`.
 
-- **Stale rows.** A resume marks the concert's instance rows **stale**. Each one it reuses or replaces stops being
-  stale, and the metrics of a replaced attempt still count towards the concert's.
+- **Stale rows.** A resume marks **stale** each instance row it does not keep. The ones it keeps are not marked, and one
+  it replaces stops being stale. The metrics of a replaced attempt still count towards the concert's.
 - **Dead process.** A concert whose process is gone while still `running` settles `failed`, by whichever reader finds
   it, so `wait` ends and resume can continue. Only `kill` checks that a live process is maestro, so a pid another
   program reused keeps the concert `running` until `kill` settles it.

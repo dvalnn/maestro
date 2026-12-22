@@ -12,7 +12,12 @@ import { dirname, join, relative } from "node:path";
 import { compose } from "@maestro/core/compose";
 import { CORE_CONFIG, valuesLayer } from "@maestro/core/config";
 import type { Host, HostSetup, Roots } from "@maestro/core/host";
-import { concertDirs, openRecord, perform } from "@maestro/core/perform";
+import {
+	concertDirs,
+	openRecord,
+	type PerformOptions,
+	perform,
+} from "@maestro/core/perform";
 import {
 	type HostNode,
 	IR_VERSION,
@@ -349,7 +354,7 @@ export const setupOf = (config: ReturnType<typeof configOf>): HostSetup => ({
 
 export const noCode = async () => () => ({});
 
-type Earlier = { resume?: string; encore?: string };
+type Earlier = Pick<PerformOptions, "resume" | "from" | "encore">;
 
 export async function start(
 	host: Host,

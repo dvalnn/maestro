@@ -10,7 +10,7 @@ How to read what a concert left: its instances, their outputs and artifacts, and
   segments, such as `repair`.
 - An instance name shows its place: `loop[0]/repair` is a loop's first repair, `parMap[risk]/skeptic` the skeptic of
   item `risk`.
-- `stale` marks a row an earlier attempt of a resumed concert left, neither reused nor replaced.
+- `stale` marks a row an earlier attempt of a resumed concert left, neither kept nor replaced.
 - The reason of the instance the closing block's `at` names is the concert's root cause.
 - `ls <id> --json` gives the concert's row, `metrics` and `instances`, one row per instance. A row holds its `name`,
   `status`, `stale`, timings, `tokens`, `reason` and `notes`. An agent's adds `harness`, `model`, `thinking` and

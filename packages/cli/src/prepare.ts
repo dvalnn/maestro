@@ -594,7 +594,7 @@ export async function resumable(
 		warn(
 			session.deps,
 			values,
-			`composition changed since concert ${id}; using its recorded graph`,
+			`composition changed since concert ${id}; using its recorded graph, and its kept steps do not run again: name one with --from <step> to run it and all that reads from it`,
 		);
 	return {
 		ir,

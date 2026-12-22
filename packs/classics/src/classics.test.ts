@@ -41,6 +41,7 @@ import {
 	RUNTIME,
 	root,
 	rulings,
+	stagedOutputs,
 	stubPreset,
 	target,
 	textField,
@@ -490,6 +491,45 @@ describe("build_then_repair", () => {
 			]);
 		});
 	});
+
+	const LOOP = "repair_until_green/loop";
+	test.each([
+		[
+			"a failed repair goes on from it",
+			{ [`${LOOP}[1]/repair/events.jsonl`]: "not JSON" },
+			["recheck[1]", "repair[1]"],
+		],
+		[
+			"red checks after the last repair runs the last checks",
+			{},
+			["recheck[1]"],
+		],
+	])(
+		"a resume after %s, and runs nothing before it",
+		async (_, scripted, expected) => {
+			await stubPreset();
+			const red = ["-c", 'target.checks=!replace {test: "false"}'];
+			const { err } = await maestro(
+				["perform", ...BUILD, ...red, "--preset", "stub"],
+				{ MAESTRO_STUB_OUTPUTS: stagedOutputs(scripted) },
+			);
+			const id = /^concert +(\S+)/m.exec(err)?.[1] ?? "";
+			const starts = async () => {
+				const { out } = await maestro(["ls", id, "--json"]);
+				return array(field(JSON.parse(out), "instances")).map((i) => ({
+					id: `${field(i, "node")}${field(i, "expansion")}`,
+					at: field(i, "startedAt"),
+				}));
+			};
+			const before = new Map((await starts()).map((i) => [i.id, i.at]));
+			await maestro(["resume", id]);
+			const again = (await starts())
+				.filter((i) => i.at !== before.get(i.id))
+				.map((i) => i.id)
+				.filter((i) => /\/(build|check|recheck|repair)(\[|$)/.test(i));
+			expect(again.toSorted()).toEqual(expected.map((i) => `${LOOP}/${i}`));
+		},
+	);
 
 	test("graphs the loop's bound and its next edge", async () => {
 		const { out } = await maestro(["compose", ...BUILD, "--graph"]);

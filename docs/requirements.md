@@ -39,8 +39,8 @@ Priority: **Must** required; **Should** wanted, may slip; **May** optional.
   byte-identical IR.
 - **CORE-07 (Must).** Compose builds, emits the IR, then runs pre-flight. It writes nothing outside a scratch area and
   spends nothing ([pre-flight steps](../packages/core/src/compose/README.md)).
-- **CORE-09 (Must).** A failed or killed concert resumes at node granularity. A recorded `ok` node instance is reused
-  while a content hash of its node definition, code version and inputs still matches.
+- **CORE-09 (Must).** A failed or killed concert resumes from where it stopped, or from a step the operator names. A
+  node instance runs if it has no result to keep, or if one it reads from runs. Every other instance keeps its result.
 - **CORE-10 (Must).** Every node-instance state transition emits a durable event with node id and expansion path. A host
   may emit progress events for an instance it is executing under the same keys.
 - **CORE-12 (Must).** Core has no domain words (D-06). A lint and the core's own suite enforce it.

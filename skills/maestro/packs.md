@@ -59,8 +59,8 @@ await Bun.write("dist/maestro-pack.json", JSON.stringify(manifest, null, 2));
 `dist/` is the pack directory: list it under `packs`, or ship a tarball whose top directory is the pack id:
 `tar -czf shop-0.1.0.tar.gz --transform 's,^dist,shop,' dist`. Installing is in [config.md](config.md), section Packs.
 
-Rebuild whenever the SDK changes version. A code node's hash covers the whole bundle, so after a rebuild a resume reruns
-every code node of the pack.
+Rebuild whenever the SDK changes version. A code node's hash covers the whole bundle, so after a rebuild a resume warns
+that the code changed. It keeps finished nodes: `--from <step>` runs one on the new code.
 
 ## Building on the classics
 

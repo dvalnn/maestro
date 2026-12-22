@@ -11,7 +11,7 @@ export type Enrichment = Readonly<Record<string, unknown>>;
 export type HostEvent = Readonly<Record<string, unknown>>;
 
 /**
- * What an event says about its instance (CORE-10). `reused`: a resume kept its `ok` record. `awaiting`: it holds for an
+ * What an event says about its instance (CORE-10). `reused`: a resume kept its record. `awaiting`: it holds for an
  * approval ruling (ADR 0021), still `running`. `log`: its worker wrote `line`, or its cancel hook failed.
  */
 export type EventBody =

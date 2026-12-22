@@ -43,8 +43,10 @@ import {
 import { partKey, summarize } from "@maestro/ir/fixtures/guards";
 import { isDone } from "@maestro/ir/fixtures/refine";
 import {
+	allSettled,
 	assert,
 	Bool,
+	code as codeNode,
 	composition,
 	Int,
 	iter,
@@ -52,6 +54,7 @@ import {
 	List,
 	loop,
 	not,
+	type Ref,
 	readJson,
 	Text,
 } from "@maestro/sdk";
@@ -61,7 +64,7 @@ import { hostNode } from "@maestro/sdk/host";
 import * as stdlib from "@maestro/sdk/stdlib";
 import { until } from "@maestro/transcript";
 import { type StubOptions, stubConcert } from "./concert";
-import { FAKE_TASK, type FakeScript, fakeHost } from "./fake-host";
+import { FAKE_TASK, type FakeScript, fakeHost, type Step } from "./fake-host";
 import { buildIr } from "./graph";
 
 const FIXTURES = join(import.meta.dir, "../../ir/fixtures");
@@ -100,8 +103,6 @@ const loader =
 		if (!fn) throw new Error(`no fixture function '${ref.export}'`);
 		return fn as CodeEntry;
 	};
-
-type CodeHash = (ref: WorkerRef) => string;
 
 const storage = async (options: { dir?: string }) =>
 	options.dir ?? (await workspace()).dir;
@@ -1981,6 +1982,51 @@ const PAR_FIND = {
 	out: { text: STRING },
 };
 
+test("a resume keeps which member of a parFind settled last", async () => {
+	const { dir } = await workspace();
+	const ir = graph(
+		[
+			{
+				...PAR_FIND,
+				id: "g",
+				items: ["a", "b"],
+				cardinality: { upTo: 2 },
+				inner: { item: STRING },
+				members: { result: "g/t" },
+				cond: { node: "g/no", port: "no" },
+			} as never,
+			task("g/t", { in: { prompt: STRING }, out: { text: STRING } }),
+			code("g/no", "no", { in: { text: STRING }, out: { no: BOOL } }),
+			task("end", { in: { text: STRING } }),
+		],
+		[
+			data("g.item", "g/t.prompt"),
+			data("g/t.text", "g/no.text"),
+			data("g.text", "end.text"),
+		],
+		"end",
+	);
+	const got: unknown[] = [];
+	const steps: FakeScript["steps"] = {
+		"g/t": async (_, { prompt }) => {
+			if (prompt === "a") await Bun.sleep(20);
+			return { outcome: "ok", outputs: { text: String(prompt) } };
+		},
+		end: (_, { text }) => {
+			got.push(text);
+			return { outcome: "failed", reason: "flaky" };
+		},
+	};
+	const options = {
+		dir,
+		script: { steps },
+		code: { no: () => ({ no: false }) },
+	};
+	const { concert } = await play(ir, options);
+	await play(concert, options);
+	expect(got).toEqual(["a", "a"]);
+});
+
 test("a parFind ends on the first member to meet its condition and cancels the others as skipped", async () => {
 	const started = barrier(2);
 	const { result, record, concert } = await play(overItems(PAR_FIND), {
@@ -2314,7 +2360,7 @@ test("a held approval reads its ruling only at its poll interval, and a cancel w
 	expect(Date.now() - cancelled).toBeLessThan(1000);
 });
 
-test("a resume reuses an ok approval whose key matches, and asks again once its inputs change", async () => {
+test("a resume keeps an ok approval, and asks again when it performs again on other inputs", async () => {
 	const asked: string[] = [];
 	const rule = (request: ApprovalRequest) => {
 		asked.push(String(request.inputs.text));
@@ -2334,15 +2380,22 @@ test("a resume reuses an ok approval whose key matches, and asks again once its 
 	});
 	expect(again.result).toMatchObject({ node: "publish", outcome: "failed" });
 	expect(asked).toEqual(["v1"]);
-	const changed = await play(concert, {
+	const changed = await start({
+		ir: approvalGraph(),
+		resume: concert,
+		from: { node: "draft", keys: [] },
 		dir,
-		code: { draft: () => ({ text: "v2" }), publish: () => ({}) },
-		codeHash: () => `sha256:${"1".repeat(64)}`,
-		rule,
+		hosts: [fakeHost()],
+		loadCode: loader({ draft: () => ({ text: "v2" }), publish: () => ({}) }),
+		concurrency: 1,
 	});
-	expect(changed.result).toMatchObject({ node: "publish", outcome: "ok" });
-	expect(asked).toEqual(["v1", "v2"]);
-	const holds = changed.record
+	const record = readerIn(dir);
+	await until(() => record.openApprovals().length > 0);
+	const [request] = record.openApprovals();
+	expect(request?.inputs.text).toBe("v2");
+	if (request) record.rule(request, OK);
+	expect(await changed.done).toMatchObject({ node: "publish", outcome: "ok" });
+	const holds = record
 		.events(concert)
 		.filter((e) => e.node === "hold")
 		.map((e) => e.type);
@@ -2891,20 +2944,6 @@ test("two concerts share one record store at once, and the record answers the CL
 	expect(() => reader.instances("nope")).toThrow(unknown);
 });
 
-const CHANGED = `sha256:${"1".repeat(64)}`;
-const UNCHANGED = worker("").codeHash;
-const INTEGER = { type: "integer" };
-
-const hashes =
-	(...changed: string[]): CodeHash =>
-	(ref) =>
-		changed.includes(ref.export) ? CHANGED : ref.codeHash;
-
-const executed = (calls: string[], names: string[]) =>
-	Object.fromEntries(
-		names.map((n) => [n, calls.filter((c) => c === n).length]),
-	);
-
 async function firstLine(stream: ReadableStream<Uint8Array>) {
 	const { value } = await stream.getReader().read();
 	return new TextDecoder().decode(value).trim();
@@ -2958,8 +2997,6 @@ test("a killed concert resumes without repeating an ok host node, and the record
 	});
 	expect(calls).toEqual(["b", "c"]);
 	expect(result).toMatchObject({ node: "c", outcome: "ok" });
-	const a = byInstance(record.instances(concert)).a;
-	expect(a?.key).toMatch(/^[0-9a-f]{64}$/);
 	const history = (node: string) =>
 		record
 			.events(concert)
@@ -3012,114 +3049,645 @@ test("a resume keeps the wired inputs of an instance it reuses", async () => {
 	expect(after.a?.inputs).toEqual({});
 });
 
-test.each([
-	["an output that changes", 2, { seed: 2, mid: 2, leaf: 2, solo: 1 }],
-	["an output that stays", 1, { seed: 2, mid: 1, leaf: 1, solo: 1 }],
-])(
-	"a changed code hash reruns its node, and its dependents only with %s, and the stored IR takes the hash",
-	async (_, again, expected) => {
-		const calls: string[] = [];
-		let value = 1;
-		let broken = true;
-		const ir = graph(
-			[
-				code("seed", "seed", { out: { v: INTEGER } }),
-				code("mid", "mid", { in: { v: INTEGER }, out: { v: INTEGER } }),
-				code("leaf", "leaf", { in: { v: INTEGER }, out: { v: INTEGER } }),
-				code("solo", "solo", { out: { v: INTEGER } }),
-				code("boom", "boom"),
-			],
-			[data("seed.v", "mid.v"), data("mid.v", "leaf.v")],
-			"boom",
+const resumeGraph = () => {
+	const out = { v: Text(), more: Bool() };
+	const step = (label: string, more: object = {}) =>
+		hostNode(FAKE_TASK, { label, out, ...more });
+	const checked = (v: Ref<string>, prefix: string) => {
+		const checks = ["lint", "test"].map((name) =>
+			step(`${prefix}${name}`, { in: { v } }),
 		);
-		const through = (name: string) => (ports: { v: number }) => {
-			calls.push(name);
-			return { v: ports.v };
-		};
-		const fns = {
-			seed: () => {
-				calls.push("seed");
-				return { v: value };
-			},
-			mid: through("mid"),
-			leaf: through("leaf"),
-			solo: () => {
-				calls.push("solo");
-				return { v: 0 };
-			},
-			boom: () => {
-				if (broken) throw new Error("broken");
-				return {};
-			},
-		};
-		const first = await play(ir, { code: fns });
-		expect(first.result).toMatchObject({ node: "boom", outcome: "failed" });
-		value = again;
-		broken = false;
-		const { result, record, concert } = await play(first.concert, {
-			code: fns,
-			codeHash: hashes("seed"),
-			dir: first.dir,
+		return codeNode(gate, {
+			in: { checks: allSettled(checks.map((c) => c.out.v)) },
+			out: { v: Text() },
+			label: `${prefix}gate`,
+			tolerate: "rejected",
 		});
-		expect(result).toMatchObject({ node: "boom", outcome: "ok" });
-		expect(executed(calls, ["seed", "mid", "leaf", "solo"])).toEqual(expected);
-		const stored = recorded(record, concert).ir.nodes.flatMap((n) =>
-			n.kind === "code" ? [[n.id, n.worker.codeHash]] : [],
-		);
-		expect(Object.fromEntries(stored)).toEqual({
-			seed: CHANGED,
-			mid: UNCHANGED,
-			leaf: UNCHANGED,
-			solo: UNCHANGED,
-			boom: UNCHANGED,
-		});
-	},
-);
-
-test("an input artifact counts by its content hash, not its path, so a rewritten identical file leaves its reader reused", async () => {
-	const file = { [MAESTRO_TYPE]: CORE_TYPES.file };
-	const calls: string[] = [];
-	let broken = true;
-	const fns = {
-		write: async (_: never, ctx: CodeContext) => {
-			calls.push("write");
-			const path = join(ctx.scratch, "note.txt");
-			await writeFile(path, "hello");
-			return { file: path };
-		},
-		read: (ports: { file: ArtifactRef }, ctx: CodeContext) => {
-			calls.push("read");
-			return { text: readFileSync(ctx.path(ports.file), "utf8") };
-		},
-		boom: () => {
-			if (broken) throw new Error("broken");
-			return {};
-		},
 	};
-	const ir = graph(
-		[
-			code("write", "write", { out: { file } }),
-			code("read", "read", { in: { file }, out: { text: STRING } }),
-			code("boom", "boom"),
-		],
-		[data("write.file", "read.file")],
-		"boom",
+	return buildIr(
+		composition("rounds", { examples: [{}] }, () => {
+			const build = step("build");
+			const fixed = loop.while((s) => not(s.ok), {
+				init: checked(build.out.v, ""),
+				step: (s) =>
+					checked(step("repair", { in: { v: s.out.v } }).out.v, "re"),
+				max: 2,
+				tolerate: "rejected",
+			});
+			const parts = iter.parMap(
+				["x", "y"],
+				(item) => step("part", { in: { item, v: fixed.out.v } }),
+				{ onError: "continue" },
+			);
+			const grown = (seed: string) =>
+				loop.while((s) => s.out.more, {
+					init: step(seed),
+					step: (s) => step(`${seed}ling`, { in: { v: s.out.v } }),
+					max: 1,
+					tolerate: "rejected",
+					label: `${seed}s`,
+				}).out.v;
+			const [one, two] = [grown("seed"), grown("bulb")];
+			const late = iter.parMap(
+				["z"],
+				(item) => step("late", { in: { item, one, two } }),
+				{ label: "lates", onError: "stop" },
+			);
+			const idle = step("idle", { in: { v: step("spare").out.v } });
+			const note = step("note", {
+				in: {
+					idle: allSettled([idle.out.v, one], {
+						label: "settled",
+					}),
+					herb: grown("herb"),
+				},
+				tolerate: "rejected",
+			});
+			return step("sum", {
+				in: {
+					v: fixed.out.v,
+					results: parts.out.results,
+					note: note.out.v,
+					late: late.out.results,
+				},
+			});
+		}),
+		{},
+		{ gate },
 	);
-	const first = await play(ir, { code: fns });
-	const before = byInstance(first.record.instances(first.concert)).write;
-	broken = false;
-	const { record, concert } = await play(first.concert, {
-		code: fns,
-		codeHash: hashes("write"),
-		dir: first.dir,
+};
+
+function gate({ checks }: { checks: Settled<string>[] }) {
+	const v = "gated";
+	return checks.every((c) => c.outcome === "ok") ? { v } : reject("red", { v });
+}
+
+const RED = {
+	outcome: "rejected",
+	reason: "red",
+	outputs: { v: "r", more: false },
+} as const;
+const DOWN = { outcome: "failed", reason: "quota" } as const;
+const LISTED = { outcome: "ok", outputs: { items: ["k"] } } as const;
+const MORE = { outcome: "ok", outputs: { v: "m", more: true } } as const;
+const ROUND = (i: number) =>
+	["repair", "relint", "retest"].map((id) => `loop/${id}[${i}]`);
+const PARTS = ["parMap/part[x]", "parMap/part[y]"];
+const AFTER = [...PARTS, "sum"];
+const twoRounds = { lint: RED, "loop/relint[0]": RED };
+
+type Attempt = {
+	from?: PerformOptions["from"];
+	/** Cancels the concert before any instance starts. */
+	cut?: true;
+	/** How each instance settles, `ok` when absent. `KILL` cancels the concert as it starts. */
+	settles?: Record<string, HostNodeResult | typeof KILL>;
+	/** It does not get past what stopped the attempt before. */
+	stops?: true;
+	performs?: string[];
+	stale?: string[];
+};
+const KILL = "kill";
+
+const againFromFirst: Attempt = {
+	from: { node: "loop/s", keys: ["0"] },
+	performs: ["loop/s[0]", "paid", "end"],
+};
+const againFromStart: Attempt = {
+	from: { node: "a", keys: [] },
+	performs: ["a", "paid", "end"],
+};
+// Graphs of steps that keep `end` from starting.
+const STEP_OUT = { v: Text(), more: Bool() };
+const stepOf = (label: string, more: object = {}) =>
+	hostNode(FAKE_TASK, { label, out: STEP_OUT, ...more });
+const ending = (body: () => object) =>
+	buildIr(
+		composition("ending", { examples: [{}] }, () => stepOf("end", body())),
+		{},
+		{ gate, decide, crashOnce, openLater },
+	);
+const decide = ({ checks }: { checks: Settled<string>[] }) => ({
+	go: checks.every((c) => c.outcome === "ok"),
+});
+const anyOf = ending(() => {
+	const any = iter.parFind(
+		["x", "y"],
+		(v) => stepOf("p", { in: { v: stepOf("q", { in: { v } }).out.v } }),
+		(r) => r.out.more,
+		{ label: "any" },
+	);
+	return { in: { v: any.out.v } };
+});
+let opened = false;
+function openLater() {
+	const go = opened;
+	opened = true;
+	return { go };
+}
+let crashed = false;
+function crashOnce() {
+	if (crashed) return { v: "tallied" };
+	crashed = true;
+	throw new Error("crashed");
+}
+const layered = (depth: number) =>
+	ending(() => {
+		let layer = [stepOf("root")];
+		for (let i = 0; i < depth; i++) {
+			const v = Object.fromEntries(layer.map((s, n) => [`v${n}`, s.out.v]));
+			layer = [0, 1, 2].map((n) => stepOf(`s${i}-${n}`, { in: v }));
+		}
+		const all = allSettled(layer.map((s) => s.out.v));
+		const note = stepOf("note", { in: { all } });
+		return { in: { note: note.out.v, root: stepOf("last").out.v } };
 	});
-	expect(calls).toEqual(["write", "read", "write"]);
-	const after = byInstance(record.instances(concert)).write;
-	expect(after?.artifacts).toHaveLength(1);
-	expect(after?.artifacts[0]?.contentHash).toBe(
-		before?.artifacts[0]?.contentHash,
+
+test.each<[string, Attempt[], Ir?]>([
+	[
+		"performs a rejection again whose missing output kept a tolerant reader from starting",
+		[
+			{ settles: { a: { outcome: "rejected", reason: "no" } } },
+			{ performs: ["a", "end"] },
+		],
+		ending(() => ({ in: { v: stepOf("a").out.v }, tolerate: "rejected" })),
+	],
+	[
+		"performs a rejection again whose missing output kept a round from starting on it",
+		[
+			{
+				settles: { a: RED, "loop/s[0]": { outcome: "rejected", reason: "no" } },
+			},
+			{ performs: ["loop/s[0]", "end"] },
+		],
+		ending(() => {
+			const once = loop.while((s) => not(s.ok), {
+				init: stepOf("a"),
+				step: (s) => stepOf("s", { in: { v: s.out.v } }),
+				max: 2,
+				tolerate: "rejected",
+			});
+			return { in: { v: once.out.v } };
+		}),
+	],
+	[
+		"performs a rejection again that a guard on its status waits for",
+		[{ settles: { a: RED } }, { performs: ["a", "end"] }],
+		ending(() => ({ when: stepOf("a").ok })),
+	],
+	[
+		"performs a rejection again that a code node read before its guard stopped the concert",
+		[{ settles: { a: RED } }, { performs: ["a", "end"] }],
+		ending(() => {
+			const checks = allSettled([stepOf("a").out.v]);
+			const go = codeNode(decide, { in: { checks }, out: { go: Bool() } });
+			return { when: go.out.go };
+		}),
+	],
+	[
+		"performs a rejection again that a loop ended on before its first round",
+		[
+			{ settles: { a: { ...RED, outputs: { v: "r", more: true } } } },
+			{
+				performs: ["a", "loop/again[0]", "end"],
+			},
+		],
+		ending(() => {
+			const more = loop.while((s) => not(s.out.more), {
+				init: stepOf("a"),
+				step: (s) => stepOf("again", { in: { v: s.out.v } }),
+				max: 1,
+				tolerate: "rejected",
+			});
+			return { in: { v: more.out.v } };
+		}),
+	],
+	[
+		"performs a rejection again that ended a loop sooner than an earlier attempt did",
+		[
+			{ settles: { a: MORE, "loop/s[0]": MORE, end: DOWN } },
+			{ ...againFromFirst, settles: { end: DOWN } },
+			{ ...againFromFirst, settles: { end: DOWN } },
+			{
+				from: { node: "loop/s", keys: ["0"] },
+				settles: { "loop/s[0]": RED },
+				stale: ["loop/s[1]"],
+			},
+			{ performs: ["loop/s[0]", "paid", "end"] },
+		],
+		ending(() => {
+			const more = loop.while((s) => s.out.more, {
+				init: stepOf("a"),
+				step: (s) => stepOf("s", { in: { v: s.out.v } }),
+				max: 2,
+			});
+			return { in: { v: stepOf("paid", { in: { v: more.out.v } }).out.v } };
+		}),
+	],
+	[
+		"performs a rejection again that a round's guard waits for",
+		[{ settles: { a: RED } }, { performs: ["a", "end"] }],
+		ending(() => {
+			const once = loop.while((s) => not(s.ok), {
+				init: stepOf("a"),
+				step: (s) => stepOf("s", { when: s.out.more }),
+				max: 1,
+				tolerate: "rejected",
+			});
+			return { in: { v: once.out.v } };
+		}),
+	],
+	[
+		"performs only the last round again when a guard waits for what a loop ended on",
+		[
+			{ settles: { a: RED, "loop/s[0]": RED, "loop/s[1]": RED } },
+			{ performs: ["loop/s[1]", "end"] },
+		],
+		ending(() => {
+			const twice = loop.while((s) => not(s.ok), {
+				init: stepOf("a"),
+				step: (s) => stepOf("s", { in: { v: s.out.v } }),
+				max: 2,
+				tolerate: "rejected",
+			});
+			const checks = allSettled([twice.out.v]);
+			const go = codeNode(decide, { in: { checks }, out: { go: Bool() } });
+			return { when: go.out.go };
+		}),
+	],
+	[
+		"performs a rejected step again without the rejection it went on from",
+		[{ settles: { a: RED, end: RED } }, { performs: ["end"] }],
+		ending(() => ({ in: { v: stepOf("a").out.v }, tolerate: "rejected" })),
+	],
+	[
+		"performs the rejection again that a crashed code node read",
+		[{ settles: { a: RED } }, { performs: ["a", "end"] }],
+		ending(() => {
+			const checks = allSettled([stepOf("a").out.v]);
+			const v = codeNode(crashOnce, { in: { checks }, out: { v: Text() } });
+			return { in: { v: v.out.v } };
+		}),
+	],
+	[
+		"from what a loop started on performs its reader again, when an attempt before it ran no round",
+		[
+			{ settles: { a: MORE, end: DOWN } },
+			{ ...againFromStart, settles: { end: DOWN } },
+			againFromStart,
+		],
+		ending(() => {
+			const more = loop.while((s) => s.out.more, {
+				init: stepOf("a"),
+				step: (s) => stepOf("s", { in: { v: s.out.v } }),
+				max: 1,
+			});
+			return { in: { v: stepOf("paid", { in: { v: more.out.v } }).out.v } };
+		}),
+	],
+	[
+		"goes on from a failed step of a fold whose rounds hold a loop over a find",
+		[
+			{ settles: { "f/step/next[1]": DOWN } },
+			{ performs: ["f/step/next[1]", "f/step/next[2]", "end"] },
+		],
+		ending(() => {
+			const f = iter.fold(["x", "y", "z"], {
+				label: "f",
+				first: () => stepOf("first"),
+				step: (s) =>
+					loop.while((t) => t.out.more, {
+						label: "fix",
+						init: stepOf("next", { in: { v: s.out.v } }),
+						step: () =>
+							iter.find(
+								["k", "m"],
+								(v) => stepOf("try", { in: { v } }),
+								(r) => r.out.more,
+							),
+						max: 1,
+					}),
+			});
+			return { in: { v: f.out.v } };
+		}),
+	],
+	[
+		"from one check keeps the red one beside it",
+		[
+			{ settles: { lint: RED, sum: DOWN } },
+			{
+				from: { node: "test", keys: [] },
+				performs: ["test", ...ROUND(0), ...AFTER],
+			},
+		],
+	],
+	[
+		"keeps a red check whose gate a kill kept from starting",
+		[
+			{ settles: { lint: RED, test: KILL } },
+			{
+				performs: [
+					"test",
+					...ROUND(0),
+					"idle",
+					"lates/late[z]",
+					"note",
+					...AFTER,
+				],
+			},
+		],
+	],
+	[
+		"stops again at a guard that a finished step's value keeps shut, and goes on from that step",
+		[
+			{ settles: {} },
+			{ stops: true, performs: [] },
+			{ from: { node: "open", keys: [] }, performs: ["end"] },
+		],
+		ending(() => ({
+			when: codeNode(openLater, { in: {}, out: { go: Bool() }, label: "open" })
+				.out.go,
+		})),
+	],
+	[
+		"performs the one item again that stopped a parMap",
+		[{ settles: { "all/s[y]": RED } }, { performs: ["all/s[y]", "end"] }],
+		ending(() => {
+			const all = iter.parMap(["x", "y"], (v) => stepOf("s", { in: { v } }), {
+				label: "all",
+				onError: "stop",
+			});
+			return { in: { all: all.out.results } };
+		}),
+	],
+	[
+		"goes on from a failed repair past a rejection that every round's check tolerates",
+		[
+			{
+				settles: {
+					a: RED,
+					x: RED,
+					"loop/check[0]": RED,
+					"loop/repair[1]": DOWN,
+				},
+			},
+			{ performs: ["loop/repair[1]", "loop/check[1]", "end"] },
+		],
+		ending(() => {
+			const x = stepOf("x").out.v;
+			const fixed = loop.while((s) => not(s.ok), {
+				init: stepOf("a"),
+				step: (s) => {
+					const v = stepOf("repair", { in: { v: s.out.v } }).out.v;
+					return stepOf("check", { in: { v, x }, tolerate: "rejected" });
+				},
+				max: 2,
+				tolerate: "rejected",
+			});
+			return { in: { v: fixed.out.v } };
+		}),
+	],
+	[
+		"performs what kept every item of a parFind from starting",
+		[
+			{ settles: { "any/q[x]": RED, "any/q[y]": RED } },
+			{ performs: ["any/q[x]", "any/p[x]", "any/q[y]", "any/p[y]", "end"] },
+		],
+		anyOf,
+	],
+	[
+		"keeps an item's rejection when a kill stopped its parFind",
+		[
+			{ settles: { "any/q[x]": RED, "any/q[y]": KILL } },
+			{ performs: ["any/q[y]", "any/p[y]", "end"] },
+		],
+		anyOf,
+	],
+	...(["rejected", "failed"] as const).map(
+		(onFail): [string, Attempt[], Ir] => [
+			`performs a rejection again that an assert ${onFail} on`,
+			[{ settles: { a: RED } }, { performs: ["a", "end"] }],
+			ending(() => {
+				const checks = allSettled([stepOf("a").out.v]);
+				const go = codeNode(decide, { in: { checks }, out: { go: Bool() } });
+				return { when: assert(go.out.go, "go", { onFail }).ok };
+			}),
+		],
+	),
+	[
+		"from a step in one item's loop performs the reader of all items again",
+		[
+			{ settles: { "all/seed[1]": MORE, "all/seed[2]": MORE, end: DOWN } },
+			{
+				from: { node: "all/loop/s", keys: ["1"] },
+				performs: ["all/loop/s[1][0]", "paid", "end"],
+			},
+		],
+		ending(() => {
+			const all = iter.parMap(
+				["1", "2"],
+				(item) =>
+					loop.while((s) => s.out.more, {
+						init: stepOf("seed", { in: { item } }),
+						step: (s) => stepOf("s", { in: { v: s.out.v } }),
+						max: 2,
+					}),
+				{ label: "all", onError: "continue" },
+			);
+			const paid = stepOf("paid", { in: { all: all.out.results } });
+			return { in: { v: paid.out.v } };
+		}),
+	],
+	[
+		"from what one item's empty list came from performs the reader of all items again",
+		[
+			{ settles: { "all/list[x]": LISTED, end: DOWN } },
+			{
+				from: { node: "all/list", keys: ["y"] },
+				settles: { "all/list[y]": LISTED, end: DOWN },
+				performs: ["all/list[y]", "all/each/s[y][k]", "paid", "end"],
+			},
+		],
+		ending(() => {
+			const all = iter.parMap(
+				["x", "y"],
+				(item) => {
+					const out = { items: List(Text()) };
+					const list = hostNode(FAKE_TASK, {
+						label: "list",
+						in: { item },
+						out,
+					});
+					return iter.parMap(
+						list.out.items,
+						(v) => stepOf("s", { in: { v } }),
+						{ label: "each", onError: "continue", max: 1 },
+					);
+				},
+				{ label: "all", onError: "continue" },
+			);
+			const paid = stepOf("paid", { in: { all: all.out.results } });
+			return { in: { v: paid.out.v } };
+		}),
+	],
+	[
+		"opens at once when a failure ran through many skipped steps",
+		[{ settles: { root: DOWN, last: DOWN } }, { performs: ["last", "end"] }],
+		layered(16),
+	],
+	[
+		"goes on from a kill in a later round, past the red check of a finished one",
+		[
+			{ settles: { lint: RED, "loop/relint[0]": RED, "loop/relint[1]": KILL } },
+			{
+				performs: ["loop/relint[1]", "loop/retest[1]", ...AFTER],
+			},
+		],
+	],
+	[
+		"goes on from a failed repair, and starts no check of an earlier round",
+		[
+			{
+				settles: { ...twoRounds, "loop/repair[1]": DOWN },
+			},
+			{ performs: [...ROUND(1), ...AFTER] },
+		],
+	],
+	[
+		"performs every red check again that a gate stopped the concert on, and none of an earlier round",
+		[
+			{
+				settles: {
+					...twoRounds,
+					"loop/relint[1]": RED,
+					"loop/retest[1]": RED,
+				},
+			},
+			{
+				performs: ["loop/relint[1]", "loop/retest[1]", ...AFTER],
+			},
+		],
+	],
+	[
+		"from a step of an earlier round performs every later round again, and later attempts do not read one it left stale",
+		[
+			{ settles: { ...twoRounds, sum: DOWN } },
+			{
+				from: { node: "loop/repair", keys: ["0"] },
+				performs: [...ROUND(0), ...AFTER],
+				settles: { "parMap/part[x]": RED, sum: DOWN },
+				stale: [...ROUND(1), "loop/regate[1]", "loop/allSettled[1]"],
+			},
+			{ performs: ["sum"] },
+		],
+	],
+	[
+		"after one cut short still performs all that reads from a step the cut one ran again",
+		[
+			{ settles: { sum: DOWN } },
+			{ from: { node: "build", keys: [] }, settles: { lint: KILL } },
+			{ performs: ["lint", "test", ...AFTER] },
+		],
+	],
+	[
+		"after one cut short keeps a failure that a step went on from past a skipped one",
+		[
+			{ settles: { spare: DOWN, sum: DOWN } },
+			{ cut: true },
+			{ performs: ["sum"] },
+		],
+	],
+	[
+		"keeps a part that rejected before a kill, and reads its verdict",
+		[
+			{ settles: { "parMap/part[x]": RED, "parMap/part[y]": KILL } },
+			{ performs: ["parMap/part[y]", "sum"] },
+		],
+	],
+	...[DOWN, RED].map((seed): [string, Attempt[]] => [
+		`stops again at a step that needs one ${seed.outcome} which another went on from, and goes on from that one`,
+		[
+			{ settles: { seed } },
+			{ stops: true, performs: [] },
+			{
+				from: { node: "seed", keys: [] },
+				performs: ["seed", "lates/late[z]", "note", "sum"],
+			},
+		],
+	]),
+	[
+		"after a kill beside a rejection performs the killed step, and the one after that performs the rejection",
+		[
+			{ settles: { a: RED, b: KILL } },
+			{ stops: true, performs: ["b"] },
+			{ performs: ["a", "end"] },
+		],
+		ending(() => ({
+			in: { a: stepOf("a").out.v, b: stepOf("b").out.v },
+		})),
+	],
+
+	[
+		"performs a failed part again when nothing that started on it is kept, and keeps a rejection its reader tolerates",
+		[
+			{ settles: { "parMap/part[x]": DOWN, herb: RED, note: DOWN } },
+			{ performs: ["parMap/part[x]", "note", "sum"] },
+		],
+	],
+])("a resume %s", async (_, attempts, ir = resumeGraph()) => {
+	const { dir, open } = await workspace();
+	let id: string | undefined;
+	const seen: unknown[] = [];
+	for (const { from, cut, settles = {}, ...expected } of attempts) {
+		const calls: string[] = [];
+		const killed = Promise.withResolvers<void>();
+		const settle = ({ node, expansion }: HostInstance): Step => {
+			const name = `${node.id}${expansion}`;
+			calls.push(name);
+			const step = settles[name];
+			if (step !== KILL)
+				return (
+					step ?? {
+						outcome: "ok",
+						outputs: { v: name, more: false, items: [] },
+					}
+				);
+			killed.resolve();
+			return pending();
+		};
+		const concert = await start({
+			ir,
+			hosts: [
+				fakeHost({
+					steps: Object.fromEntries(ir.nodes.map((n) => [n.id, settle])),
+				}),
+			],
+			loadCode: loader({ ...stdlib, gate, decide, crashOnce, openLater }),
+			dir,
+			concurrency: 1,
+			...(id && { resume: id, from }),
+		});
+		id = concert.id;
+		if (cut) await concert.cancel();
+		void killed.promise.then(() => concert.cancel());
+		const { outcome } = await concert.done;
+		const stale = open()
+			.instances(id)
+			.filter((i) => i.stale)
+			.map((i) => `${i.node}${i.expansion}`);
+		seen.push({
+			ok: outcome === "ok",
+			performs: expected.performs && calls.toSorted(),
+			stale: expected.stale && stale.toSorted(),
+		});
+	}
+	expect(seen).toEqual(
+		attempts.map(({ cut, settles, stops, performs, stale }) => ({
+			ok: !cut && !settles && !stops,
+			performs: performs?.toSorted(),
+			stale: stale?.toSorted(),
+		})),
 	);
-	expect(after?.artifacts[0]?.path).not.toBe(before?.artifacts[0]?.path);
 });
 
 test("of identical parMap instances a resume reruns only the one that did not settle ok", async () => {
@@ -3527,7 +4095,7 @@ describe("an encore", () => {
 	});
 });
 
-test("a resume marks the records it has not revisited stale, and keeps their spend", async () => {
+test("a resume marks the records it performs again stale at once, and keeps their spend", async () => {
 	const hosts = [
 		fakeHost({
 			steps: {
@@ -3559,7 +4127,7 @@ test("a resume marks the records it has not revisited stale, and keeps their spe
 	await cancelled.cancel();
 	await cancelled.done;
 	expect(stale()).toEqual([
-		["a", true],
+		["a", false],
 		["b", true],
 	]);
 	expect(first.record.metrics(first.concert)).toEqual({ tokens: 3 });

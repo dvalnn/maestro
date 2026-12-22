@@ -459,7 +459,7 @@ describe("a concert in another process", () => {
 			out: "text       done",
 			err: expect.stringMatching(
 				new RegExp(
-					`^warning: composition changed since concert ${id}; using its recorded graph\nconcert ${id}${closingOf(id, "ok").source}`,
+					`^warning: composition changed since concert ${id}; using its recorded graph, .*--from <step>.*\nconcert ${id}${closingOf(id, "ok").source}`,
 				),
 			),
 		});
@@ -469,14 +469,14 @@ describe("a concert in another process", () => {
 		);
 		expect(shape.map((i: { name: string }) => i.name)).toEqual(["shape"]);
 		expect(json(await w.call(["ls", id, "shape", "--json"])).outputs).toEqual({
-			text: "hi v2",
+			text: "hi v1",
 		});
 
 		await rm(w.pack, { recursive: true });
 		expect(await w.call(["resume", id])).toEqual({
 			code: 1,
 			out: "",
-			err: `error: concert ${id} finished ok, so it has nothing to resume\n  Perform its composition as a new concert with 'maestro perform <composition>'`,
+			err: `error: concert ${id} finished ok, so it has nothing to resume\n  Perform its composition again with 'maestro encore ${id}', or as a new concert with 'maestro perform <composition>'`,
 		});
 	}, 30_000);
 });
@@ -663,7 +663,7 @@ describe("resume", () => {
 	const failing = (node: string) =>
 		fakeHost({ steps: { [node]: [{ outcome: "failed", reason: "flaky" }] } });
 
-	test("a bare file's concert resumes from its current source, warning of the edit and rerunning an edited code node only", async () => {
+	test("a bare file's concert resumes from its current source, warning of the edit, which reaches a kept node only by --from", async () => {
 		const w = await world();
 		const file = join(await scratch(), "work.ts");
 		const source = `import { code, composition, Text } from "@maestro/sdk";
@@ -691,12 +691,25 @@ export const work = composition("work", { examples: [{}] }, () => {
 		});
 
 		await Bun.write(file, source.replace("v1", "v2"));
+		const markOf = async () =>
+			json(await w.call(["ls", id, "mark", "--json"])).outputs.text;
+		const kept = await w.call(["resume", id], { hosts: [failAfter] });
+		expect(kept.err).toMatch(
+			/^warning: composition changed .* --from <step> to run it/,
+		);
+		expect(kept.err).toContain(`To go further back: maestro resume `);
+		expect(await markOf()).toBe("hi v1");
+		const unknown = await w.call(["resume", id, "--from", "marked"]);
+		expect(unknown).toMatchObject({
+			code: 2,
+			err: expect.stringContaining("mark"),
+		});
 		const started: string[] = [];
 		const note = (node: string, outputs: Record<string, unknown>) => () => {
 			started.push(node);
 			return { outcome: "ok", outputs } as const;
 		};
-		const resumed = await w.call(["resume", id], {
+		const resumed = await w.call(["resume", id, "--from", "mark"], {
 			hosts: [
 				fakeHost({
 					steps: {
@@ -708,20 +721,10 @@ export const work = composition("work", { examples: [{}] }, () => {
 		});
 		expect(resumed).toMatchObject({
 			code: 0,
-			err: expect.stringMatching(
-				new RegExp(
-					`^warning: composition changed since concert ${id}; using its recorded graph\nconcert ${id}${closingOf(id, "ok").source}`,
-				),
-			),
+			err: expect.not.stringContaining("warning:"),
 		});
 		expect(started).toEqual(["after"]);
-		const marks = json(await w.call(["ls", id, "--json"])).instances.filter(
-			(i: { node: string; stale: boolean }) => i.node === "mark" && !i.stale,
-		);
-		expect(marks.map((i: { name: string }) => i.name)).toEqual(["mark"]);
-		expect(json(await w.call(["ls", id, "mark", "--json"])).outputs).toEqual({
-			text: "hi v2",
-		});
+		expect(await markOf()).toBe("hi v2");
 
 		const again = idOf(await w.call(["perform", file], { hosts: [failAfter] }));
 		expect(
@@ -1070,9 +1073,9 @@ describe("kill", () => {
 					),
 				),
 			});
-			expect(await w.call(["resume", id])).toMatchObject({
-				code: 0,
-			});
+			expect(await w.call(["resume", id], { hosts: [hostOf()] })).toMatchObject(
+				{ code: 0 },
+			);
 			expect((await w.call(["prune", id, "--yes"])).code).toBe(0);
 		} finally {
 			other.kill();

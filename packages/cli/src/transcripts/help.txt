@@ -122,12 +122,15 @@ Arguments:
   <concert>  A concert, as 'maestro ls' lists it
 
 Flags:
-      --json    Print one JSON document on stdout
-      --detach  Run the concert in the background: print its id once it starts, then exit
+      --json         Print one JSON document on stdout
+      --from <step>  Run this step again too, and all that reads from it
+      --detach       Run the concert in the background: print its id once it starts, then exit
 
 Examples:
   # Resume a failed concert after fixing what failed
   maestro resume 7f3c2a
+  # Run a finished step again too, and all that reads from it
+  maestro resume 7f3c2a --from loop[1]/repair
   # Resume with -c over the concert's recorded config, for this attempt
   maestro resume 7f3c2a -c concurrency=2
 

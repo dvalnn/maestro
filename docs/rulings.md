@@ -99,8 +99,9 @@ A decision sets direction. A ruling settles a question the requirements left ope
   at perform time declares a maximum. Rejected: fully dynamic graphs built at perform time.
 - **D-52** Lanes are versioned handles that a host hook checks (HOST-02, HOST-11). Why: a symbolic graph has no program
   order, so versions put the order in the data. Rejected: program order implying correctness.
-- **D-53** Resume reuses node instances by content hash ([ADR 0008](adr/0008-code-nodes-name-exported-functions.md)).
-  Why: reuse stays correct when code or input changes. Rejected: reuse by file presence; a result cache across concerts,
+- **D-53** Resume goes on from where the concert stopped, or from a step the operator names (CORE-09). Why: it does what
+  its name says, and finished work is not paid for twice. Rejected: reuse by a content hash of each instance. A rebuilt
+  lane keeps its name, and a red check of a finished round ran again. Also rejected: a result cache across concerts,
   which would hit only code nodes upstream of every agent node, since agent nodes are never reused across concerts.
 - **D-54** An outcome has four states, with tolerance per edge (CORE-04,
   [ADR 0006](adr/0006-outcomes-aggregate-by-one-rule.md)). Why: a gate's rejection differs from an infrastructure
@@ -113,9 +114,9 @@ A decision sets direction. A ruling settles a question the requirements left ope
 - **R-01 Resume runs under the recorded config, then its own `-c`.** `resume` composes the code defaults, the concert's
   config snapshot and its own `-c`, re-runs pre-flight under the running maestro, then performs the stored IR with its
   code hashes recomputed. Its `-c` holds for that attempt only, and it reads no config file
-  ([ADR 0019](adr/0019-a-concert-records-its-config.md)). The resume key holds no config beyond a host node's own, so a
-  changed profile alone reruns no `ok` instance. Why: the IR and the snapshot are what the concert ran, and code pinned
-  by hash is their intended edge.
+  ([ADR 0019](adr/0019-a-concert-records-its-config.md)). A changed profile or an edited code node reruns no kept
+  instance; `--from` does. Why: the IR and the snapshot are what the concert ran, and code pinned by hash is their
+  intended edge.
 
 ### Profiles
 
@@ -195,5 +196,7 @@ Decisions that weighed alternatives, each with its D-nn where it has one.
 - [ADR 0024](adr/0024-a-review-measures-no-coverage-per-part-of-a-change.md): a review measures no coverage per part of
   a change (D-37).
 - [ADR 0025](adr/0025-a-check-learns-its-share-of-the-machine.md): a check learns its share of the machine.
+- [ADR 0026](adr/0026-resume-goes-on-and-encore-does-the-work-again.md): a resume goes on from the stopping point, and
+  an encore does the work again (R-01).
 - [ADR 0027](adr/0027-a-lane-s-git-directory-is-the-sandbox-s-to-write.md): a lane's git directory is the sandbox's to
   write.

@@ -10,13 +10,16 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import {
 	type Concert,
+	type ConcertRecord,
 	type ConcertResult,
 	perform as conduct,
 	type Records,
+	type Step,
 	Unencorable,
+	under,
 	unresumable,
 } from "@maestro/core/perform";
-import { MS_PER_UNIT, mapWorkers } from "@maestro/ir";
+import { indexGraph, MS_PER_UNIT, mapWorkers } from "@maestro/ir";
 import { hintLine, shortIds } from "@maestro/render-text/live";
 import { STDLIB_HASH, STDLIB_MODULE } from "@maestro/sdk/loader";
 import { changesOf } from "./changeset";
@@ -48,6 +51,7 @@ import {
 	parseTour,
 	printClosing,
 	renderDiagnostics,
+	resolveInstanceName,
 	resultDoc,
 	resumeRefused,
 } from "./output";
@@ -80,6 +84,11 @@ const PERFORM_OPTIONS = { ...COMMON, ...PERFORM_FLAGS } as const;
 const RECORDED_OPTIONS = without(COMMON, "preset");
 const RESUME_OPTIONS = {
 	...RECORDED_OPTIONS,
+	from: {
+		type: "string",
+		arg: "step",
+		desc: "Run this step again too, and all that reads from it",
+	},
 	detach: PERFORM_FLAGS.detach,
 } as const;
 const ENCORE_OPTIONS = { ...RECORDED_OPTIONS, ...PERFORM_FLAGS } as const;
@@ -207,6 +216,7 @@ type Start = {
 	session: Session;
 	prepared: Prepared;
 	resume?: string;
+	from?: Step;
 	encore?: string;
 	overrides?: Overrides;
 	tour?: string;
@@ -283,8 +293,20 @@ async function restart(
 	if (refused) throw resumeRefused(refused);
 	const own = textsOf(values, "config");
 	const session = await recordedSession(located, store, row, own);
+	const text = textOf(values, "from");
+	const from = text === undefined ? undefined : stepOf(store, row, text);
 	const prepared = await resumable(session, row, values);
-	return { session, prepared, resume: row.id };
+	return { session, prepared, resume: row.id, from };
+}
+
+function stepOf(store: Records, { id, ir }: ConcertRecord, text: string): Step {
+	const graph = indexGraph(ir);
+	const instances = store.instances(id);
+	const exact = graph.parseSelector(text);
+	if (exact && under(instances, exact).length > 0) return exact;
+	const names = instances.map((i) => graph.instanceName(i));
+	const name = resolveInstanceName(text, names, id);
+	return graph.parseSelector(name) ?? { node: name, keys: [] };
 }
 
 const SIGNAL_EXITS = {
@@ -325,8 +347,10 @@ async function report(
 	color: Colors,
 	id: string,
 	{ result, stopped }: { result: ConcertResult; stopped?: number },
+	before?: ConcertResult,
 ): Promise<number> {
 	const { deps } = session;
+	const label = () => shortIds(store.ids()).label(id, false);
 	if (json)
 		deps.stdout(
 			jsonOf(concertDoc(store, id, result, artifactsOf(session, id)), deps),
@@ -337,16 +361,24 @@ async function report(
 			artifacts: artifactsOf(session, id),
 			changes: await changesOf({ session, store }, id),
 		});
-	if (stopped === undefined) return exitOf(result.outcome);
-	if (stopped === EXIT.interrupted && !json)
+	if (!json && result.outcome !== "ok" && stoppedAt(before, result))
 		deps.stderr(
 			hintLine(
-				`Resume it: maestro resume ${shortIds(store.ids()).label(id, false)}`,
+				`It stopped at the same step. To go further back: maestro resume ${label()} --from <step>`,
 				color.err,
 			),
 		);
+	if (stopped === undefined) return exitOf(result.outcome);
+	if (stopped === EXIT.interrupted && !json)
+		deps.stderr(hintLine(`Resume it: maestro resume ${label()}`, color.err));
 	return stopped;
 }
+
+const stoppedAt = (
+	before: ConcertResult | undefined,
+	{ node, expansion }: ConcertResult,
+) =>
+	node !== undefined && node === before?.node && expansion === before.expansion;
 
 async function warned({ session, prepared }: Start): Promise<void> {
 	const { diagnostics } = await preflight(session, prepared);
@@ -363,6 +395,8 @@ async function conducted(
 ): Promise<number> {
 	const { deps } = session;
 	const color = colorOf(deps, prepared.values);
+	const before =
+		start.resume === undefined ? undefined : store.result(start.resume);
 	const concert = await conduct({
 		hosts: deps.hosts,
 		config: prepared.config,
@@ -388,7 +422,7 @@ async function conducted(
 						...start.overrides,
 					},
 				}
-			: { resume: start.resume }),
+			: { resume: start.resume, from: start.from }),
 	}).catch((error) => {
 		throw error instanceof Unencorable ? encoreRefused(error) : error;
 	});
@@ -405,7 +439,15 @@ async function conducted(
 		);
 	const stopBlock = liveBlock(deps, store, concert.id, color, json);
 	const settledConcert = await settled(concert, stopBlock);
-	return report(session, store, json, color, concert.id, settledConcert);
+	return report(
+		session,
+		store,
+		json,
+		color,
+		concert.id,
+		settledConcert,
+		before,
+	);
 }
 
 function liveBlock(
@@ -484,6 +526,10 @@ export const resume: Command = {
 		[
 			"Resume a failed concert after fixing what failed",
 			"maestro resume 7f3c2a",
+		],
+		[
+			"Run a finished step again too, and all that reads from it",
+			"maestro resume 7f3c2a --from loop[1]/repair",
 		],
 		[
 			"Resume with -c over the concert's recorded config, for this attempt",

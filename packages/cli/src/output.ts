@@ -534,7 +534,7 @@ export const resumeRefused = ({ concert }: Unresumable) =>
 	concert.status === "running"
 		? stillRunning(concert.id, concert.pid)
 		: new CliError(
-				`concert ${concert.id} finished ok, so it has nothing to resume\nPerform its composition as a new concert with 'maestro perform <composition>'`,
+				`concert ${concert.id} finished ok, so it has nothing to resume\nPerform its composition again with 'maestro encore ${concert.id}', or as a new concert with 'maestro perform <composition>'`,
 			);
 
 export function encoreRefused({ concert }: Unencorable): CliError {

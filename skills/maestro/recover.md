@@ -4,18 +4,20 @@ How to pick a stopped or finished concert back up, and how to clear concerts awa
 
 ## Resume
 
-`maestro resume <id>`, after fixing what failed or rejected, reuses each `ok` instance whose inputs and code are
-unchanged and performs the rest again. It runs from any folder under the concert's recorded config, its own `-c` on top
-for that attempt only, and reads no config file.
+`maestro resume <id>`, after fixing what stopped it, goes on from where the concert stopped and keeps every finished
+step. `--from <step>` runs a finished step again too, with all that reads from it. It runs from any folder under the
+concert's recorded config, its own `-c` on top for that attempt only, and reads no config file.
 
 - It takes no `--preset`. A concert performed before config snapshots cannot be resumed: perform it anew.
 - An error naming the concert is fixed with a `-c` on the resume (`-c <key>=!delete` drops a recorded key), or by
   performing anew.
+- `--from` takes a name from `ls <id>`, such as `build` or `loop[1]/repair`, or a scope such as `loop[1]`.
 - It takes no composition, `--tour` or `--title`, and is refused for a running concert (wait or kill it first) or an
-  `ok` one (perform anew).
+  `ok` one (encore it, or perform anew).
 - It runs the graph recorded at first perform, from the pack or file still at its path: an edit adds or removes no node.
-  Code nodes load the file as it is now, hashed over the whole bundle (ADR 0008), so any edit reruns every code node,
-  with a `warning:` on stderr. After editing a composition, perform a new concert.
+  Code nodes load the file as it is now, hashed over the whole bundle (ADR 0008), and a `warning:` on stderr says they
+  changed. A finished code node keeps its result: name it with `--from` to run the new code. After editing a
+  composition, perform a new concert.
 
 ## Encore
 

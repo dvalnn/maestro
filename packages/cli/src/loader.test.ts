@@ -631,7 +631,7 @@ describe("a held module", () => {
 });
 
 describe("resume", () => {
-	test("a changed bundle reruns its code node, and not an unchanged host node", async () => {
+	test("a resume from a node of a changed bundle runs the new code, and not an unchanged host node", async () => {
 		const dir = await scratch();
 		const packDir = join(dir, "pack");
 		await mkdir(packDir);
@@ -679,6 +679,7 @@ describe("resume", () => {
 			...options,
 			ir: rehashed,
 			resume: failed.id,
+			from: { node: "shape", keys: [] },
 			loadCode: second.loadCode,
 		});
 		expect(await resumed.done).toMatchObject({

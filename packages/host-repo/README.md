@@ -36,7 +36,7 @@ envelope[^outcome], `metrics`, `staged` (the staged text), its latest `session` 
     complete, or a blocked agent (ADR 0012).
 
 The profile gives the agent its runtime (harness, model, thinking level), instructions, limits, context policy,
-read-only binds and own attachments. An attachment's content hash is in the resume key, and a bind is not (ADR 0011).
+read-only binds and own attachments. An attachment is a recorded input, and a bind is not (ADR 0011).
 
 ### Check node
 
@@ -325,7 +325,8 @@ Each line is unchanged or says what changed:
     attachment, of the graph or of a profile, may be named `previous`.
 
 The system prompt is staged anew for every turn. The host keeps the last completed turn in the session's home, so a
-resumed concert compares against it. A fresh session's message is the task alone.
+resumed concert compares against it. A resume goes on from the session's latest turn, also when it runs an earlier step
+again. A fresh session's message is the task alone.
 
 ### Sessions across an encore
 
@@ -655,7 +656,7 @@ keeps its ignored files and git state, so prepare runs once per working copy.
   `target.prepare line 1 exited 7: registry unreachable`.
 - What it makes must be ignored by the repository's `.gitignore`, and is never sealed; any other change fails the node,
   naming the files.
-- Prepare is environment, not input, so neither it nor its binds enter the resume key (ADR 0011).
+- Prepare is environment, not input, so neither it nor its binds are recorded as one (ADR 0011).
 - The long form alone takes `cache: { path, at, env }`: the host directory `path` (absolute, or `~/`), overlaid at `at`
   (not in `/lane`) with writes that die with the sandbox, and `env` set to `at` for its lines. It is mounted only when
   `path` exists and the installed bwrap can overlay (0.10 or later); otherwise prepare runs without it. The cache is

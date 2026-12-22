@@ -4,6 +4,9 @@ status: accepted
 
 # What an agent reads is an artifact, what it runs on is a bind
 
+Since [ADR 0026](0026-resume-goes-on-and-encore-does-the-work-again.md), a changed attachment does not run its node
+again by itself on a resume. The operator names the node with `--from`.
+
 An agent's sandbox can see paths outside its lane, and two mechanisms put them there: a node's `attachments` and the
 binds (`readOnly` on a node, config or check, and `writable` on a check). Without a rule, a pack author would reach for
 whichever is nearer, and a changed input could then fail to rerun the nodes that read it.

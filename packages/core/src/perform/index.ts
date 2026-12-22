@@ -26,3 +26,4 @@ export {
 	unresumable,
 	unrulable,
 } from "./record";
+export { type Step, under } from "./resume";

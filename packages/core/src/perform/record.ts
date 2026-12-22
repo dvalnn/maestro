@@ -15,6 +15,7 @@ import type { HostNodeResult, Metrics } from "../host";
 import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
 import type { DiskUse } from "./artifacts";
+import { keptOf, type Step } from "./resume";
 
 // The `user_version` of a file SQLite just created.
 const NEW_STORE_VERSION = 0;
@@ -72,13 +73,13 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // row. Literals stay readable through the IR and `art`.
 // `workspace` is '' outside any workspace, and `module_dir` is '' when the concert has none. `reason` is set on every
 // non-ok outcome. `result_node` is NULL while a concert is running, and after one that failed before any node ran.
-// `key` is the resume key of an `ok` instance. `stale` marks an instance row left by an earlier attempt, which a resume
-// reuses or replaces. `earlier_metrics` holds the metrics of the attempts a resume replaced, which still count as
-// spend. A concert's `profile` holds the names of the presets it was performed with (a JSON list, or one bare name in a
-// row written before presets repeated), `params` its root params as given (JSON), `encore_of` the concert it is an
-// encore of, `fingerprint` the digest `begin` was given, and `limits` the ceiling of its latest attempt (JSON), NULL
-// when it had none. `disk_use` is the bytes the concert holds on disk, measured when it settles, NULL until then and
-// when a part could not be measured.
+// `key` is read by nothing: a row from an older maestro may hold a resume key. `stale` marks an instance row left by an
+// earlier attempt, which a resume performs again. `earlier_metrics` holds the metrics of the attempts a resume
+// replaced, which still count as spend. A concert's `profile` holds the names of the presets it was performed with (a
+// JSON list, or one bare name in a row written before presets repeated), `params` its root params as given (JSON),
+// `encore_of` the concert it is an encore of, `fingerprint` the digest `begin` was given, and `limits` the ceiling of
+// its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the concert holds on disk, measured when it
+// settles, NULL until then and when a part could not be measured.
 // `snapshot` is its config snapshot (JSON): each layer's text and how it was read, NULL in a row written before
 // snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a row
 // written before they were kept.
@@ -244,14 +245,13 @@ export type ConcertResult =
 			outputs?: Outputs;
 	  });
 
-/** An instance without `startedAt` never started. `stale` marks a record left by an earlier attempt, which the current one has neither reused nor replaced. */
+/** An instance without `startedAt` never started. `stale` marks a record left by an earlier attempt, which the current one has neither kept nor replaced. */
 export type InstanceRecord = NodeInstance & {
 	status: "running" | Outcome;
 	reason?: string;
 	outputs?: Outputs;
 	inputs?: Inputs;
 	enrichment?: Enrichment;
-	key?: string;
 	stale: boolean;
 	startedAt?: number;
 	settledAt?: number;
@@ -267,7 +267,6 @@ export type Settling = (
 	  })
 ) & {
 	artifacts?: readonly ArtifactRef[];
-	key?: string;
 };
 
 export type EnrichedInstance = {
@@ -360,14 +359,19 @@ export interface RecordWriter {
 		>,
 	): void;
 	/**
-	 * Restarts a failed or rejected concert as `running`, performed by this process, with `ir` and `limits`. Its facts are
-	 * cleared until `setFacts`; its records stay.
-	 * @returns the concert and its earlier instance records.
+	 * Restarts a failed or rejected concert, performed by this process. Clears its facts until `setFacts`, and marks stale
+	 * each instance record `keptOf` does not keep.
+	 * @returns the concert and the records kept.
 	 * @throws Unresumable when running or `ok`.
 	 */
-	resume(concert: { id: string; ir: Ir; limits?: ConcertLimits }): {
+	resume(concert: {
+		id: string;
+		ir: Ir;
+		limits?: ConcertLimits;
+		from?: Step;
+	}): {
 		concert: ConcertRecord;
-		instances: InstanceRecord[];
+		kept: InstanceRecord[];
 	};
 	/**
 	 * Records that `instance` started, with its `running` event. A record from before a resume is replaced, its events
@@ -381,8 +385,8 @@ export interface RecordWriter {
 		inputs?: Inputs,
 	): void;
 	/**
-	 * Keeps `instance`'s `ok` record from before a resume, with a `reused` event.
-	 * @throws Error when the concert has settled or the instance has no `ok` record from before.
+	 * Keeps `instance`'s record from before a resume, with a `reused` event.
+	 * @throws Error when the concert or the instance does not allow it: the concert settled, or the instance did not.
 	 */
 	reuse(concert: string, instance: NodeInstance, at: number): void;
 	/**
@@ -616,11 +620,10 @@ function settleRow(
 	at: number,
 ) {
 	db.exec(
-		`INSERT INTO instances (concert, node, expansion, status, reason, outputs, enrichment, settled_at, key)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`INSERT INTO instances (concert, node, expansion, status, reason, outputs, enrichment, settled_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (concert, node, expansion) DO UPDATE SET status = excluded.status, reason = excluded.reason,
-		outputs = excluded.outputs, enrichment = excluded.enrichment, settled_at = excluded.settled_at,
-		key = excluded.key`,
+		outputs = excluded.outputs, enrichment = excluded.enrichment, settled_at = excluded.settled_at`,
 		[
 			id,
 			instance.node,
@@ -630,7 +633,6 @@ function settleRow(
 			json(s.outputs),
 			json(s.enrichment),
 			at,
-			s.outcome === "ok" ? (s.key ?? null) : null,
 		],
 	);
 	const reason = s.outcome === "ok" ? undefined : s.reason;
@@ -950,7 +952,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		db.exec(`DELETE FROM approvals ${where}`, [id, node, expansion]);
 	};
 
-	const restart = writing(db, (id: string, ir: Ir, limits?: ConcertLimits) => {
+	const resume: RecordWriter["resume"] = ({ id, ir, limits, from }) => {
 		const row = look.rowOf(id);
 		const refused = unresumable(concertOf(row));
 		if (refused) throw refused;
@@ -959,17 +961,20 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			throw new Error(
 				`concert '${id}' is being pruned by process ${pruner}\nWait for the prune to end, then resume the concert if it is still listed`,
 			);
+		const kept = keptOf(ir, instancesOf(db, id), from);
 		db.exec(
 			`UPDATE concerts SET ir = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, facts = NULL, limits = ? WHERE id = ?`,
 			[JSON.stringify(ir), process.pid, limitsColumn(limits), id],
 		);
 		db.exec("UPDATE instances SET stale = 1 WHERE concert = ?", [id]);
-		return {
-			concert: concertOf(look.rowOf(id)),
-			instances: instancesOf(db, id),
-		};
-	});
+		for (const { node, expansion } of kept)
+			db.exec(
+				"UPDATE instances SET stale = 0 WHERE concert = ? AND node = ? AND expansion = ?",
+				[id, node, expansion],
+			);
+		return { concert: concertOf(look.rowOf(id)), kept };
+	};
 
 	// The refusal for the first concert in the encore chain of `id` that is running with its process alive.
 	const chainRunning = (id: string): Unencorable | undefined => {
@@ -1012,7 +1017,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 
 	return {
 		begin: writing(db, begin),
-		resume: ({ id, ir, limits }) => restart(id, ir, limits),
+		resume: writing(db, resume),
 		setFacts: (id, facts) => {
 			const updated = db
 				.query<{ id: string }, [string, string]>(
@@ -1042,15 +1047,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			},
 		),
 		reuse: writing(db, (id: string, instance: NodeInstance, at: number) => {
-			writable(id, instance, ["ok"]);
-			const { changes } = db.exec(
-				"UPDATE instances SET stale = 0 WHERE concert = ? AND node = ? AND expansion = ? AND stale = 1",
-				[id, instance.node, instance.expansion],
-			);
-			if (changes === 0)
-				throw new Error(
-					`'${instance.node}${instance.expansion}' of concert '${id}' has no ok record from before the resume, so it cannot be reused`,
-				);
+			writable(id, instance, ["ok", "rejected", "failed"]);
 			insertEvent(db, id, instance, { type: "reused" }, at);
 		}),
 		settle: writing(
@@ -1493,7 +1490,6 @@ function instanceOf(
 		...(outputs !== undefined && { outputs }),
 		...(inputs !== undefined && { inputs }),
 		...(enrichment !== undefined && { enrichment }),
-		...(row.key !== null && { key: row.key }),
 		stale: row.stale === 1,
 		...(row.started_at !== null && { startedAt: row.started_at }),
 		...(row.settled_at !== null && { settledAt: row.settled_at }),

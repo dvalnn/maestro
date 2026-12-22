@@ -131,6 +131,59 @@ describe("apply", () => {
 		expect(readdirSync(artifact("csr", "changeset"))).not.toContain("message");
 	});
 
+	test("a resume that rebuilds a lane with the same files still cuts the patches since it", async () => {
+		const { host } = stubHost((req) => [
+			{ write: `${req.instance}.txt`, content: "x\n" },
+			OK,
+		]);
+		const ir = (prompt: string) =>
+			irOf(
+				host,
+				[
+					{
+						id: "first",
+						kind: "agent",
+						config: { ...builder, lane: { mode: "fresh" } },
+						literals: { prompt },
+					},
+					{
+						id: "second",
+						kind: "agent",
+						config: { ...builder, lane: { mode: "extend" } },
+						literals: { prompt: "second" },
+						lane: "first",
+					},
+					{
+						id: "css",
+						kind: "changeset",
+						config: {},
+						lane: "second",
+						since: true,
+						message: true,
+						literals: { message: prompt },
+						wires: { since: "first.lane" },
+					},
+					{
+						id: "last",
+						kind: "check",
+						config: { lane: { mode: "read" }, check: { run: "false" } },
+						lane: "second",
+						tolerates: "css",
+					},
+				],
+				"last",
+			);
+		const config = configOf(toyTarget());
+		const { id } = await performed(host, ir("one"), config);
+		// Git dates a commit by the second, so the rebuilt lane gets another commit.
+		await Bun.sleep(1000);
+		const again = await performed(host, ir("two"), config, {
+			resume: id,
+			from: { node: "first", keys: [] },
+		});
+		expect(again.instances.find((i) => i.node === "css")?.status).toBe("ok");
+	});
+
 	test("a changeset's since input is an earlier version, its patches and base start from there", async () => {
 		const target = toyTarget();
 		const { host } = edits({ "l.txt": "l\n" }, { "r.txt": "r\n" });

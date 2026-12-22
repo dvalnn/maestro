@@ -4,6 +4,9 @@ status: accepted
 
 # Code nodes name exported functions, resolved by the loader
 
+Since [ADR 0026](0026-resume-goes-on-and-encore-does-the-work-again.md), a resume does not match by a resume key. A
+changed `codeHash` makes it warn, and the node runs again only when the operator names it with `--from`.
+
 A code node's IR names its function as `worker: {runtime, module, export, codeHash}`. That reference must survive
 everything that happens after build: a concert runs them in another process on resume (CORE-09), hand-written IR runs
 with no SDK (IR-01, AC-8), and the resume key covers `codeHash` (CORE-09). A function value carries none of this, and a

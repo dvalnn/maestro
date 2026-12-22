@@ -2153,6 +2153,69 @@ describe("perform", () => {
 		).toContain("seen.txt");
 	});
 
+	test("a resume reviews a rebuilt lane or continued session again, and does not settle ok on the old review", async () => {
+		const { host, requests } = stubHost((req) => [
+			{ write: "f.txt", content: req.prompt },
+			OK,
+		]);
+		const ir = (prompt: string) =>
+			irOf(
+				host,
+				[
+					{
+						id: "build",
+						kind: "agent",
+						config: agentOn(fresh),
+						literals: { prompt },
+					},
+					{
+						id: "review",
+						kind: "check",
+						config: {
+							lane: { mode: "extend" },
+							check: { run: "grep -q one f.txt" },
+						},
+						lane: "build",
+					},
+					{
+						id: "talk",
+						kind: "agent",
+						config: agentOn(fresh),
+						literals: { prompt: "talk" },
+						session: "build",
+					},
+					{
+						id: "last",
+						kind: "check",
+						config: {
+							lane: { mode: "read" },
+							check: { run: "grep -q two f.txt" },
+						},
+						lane: "review",
+						tolerates: "talk",
+					},
+				],
+				"last",
+			);
+		const config = configOf(toyTarget());
+		const first = await performed(host, ir("one"), config);
+		expect(first.result).toMatchObject({ outcome: "rejected", node: "last" });
+		const again = await performed(host, ir("two"), config, {
+			resume: first.id,
+			from: { node: "build", keys: [] },
+		});
+		expect(again.result).toMatchObject({
+			outcome: "rejected",
+			node: "review",
+		});
+		expect(requests.map((r) => r.instance)).toEqual([
+			"build",
+			"talk",
+			"build",
+			"talk",
+		]);
+	});
+
 	test("a resume releases an earlier attempt's lane extension before any instance of the resumed attempt runs", async () => {
 		const { host } = stubHost(() => [
 			{ write: "gate.txt", content: "g\n" },

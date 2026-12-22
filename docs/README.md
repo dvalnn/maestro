@@ -34,7 +34,7 @@ home; no repo doc links into them for its facts.
 | Group behaviour (keying, onError, loops) | architecture: Execution model         | sdk-spec, IR README[^groups]       |
 | Group field shapes, `itemKey` alphabet   | `packages/ir/README.md`               | sdk-spec, compose README           |
 | Outcomes, result rule, tolerance         | architecture: Execution model         | sdk-spec, IR README, glossary      |
-| Resume and code-hash reuse               | architecture: Execution model         | CLI README                         |
+| Resume: what is kept and what runs again | architecture: Execution model         | CLI README                         |
 | Approval hold and its ruling             | architecture: Approval hold           | CLI README, glossary, ADR 0021     |
 | Worker protocol                          | architecture: Workers and code nodes  | sdk-spec                           |
 | Record store, events, data root          | architecture: Record and events       | IR README, CLI README              |

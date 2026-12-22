@@ -72,11 +72,12 @@ import {
 	type ConcertOrigin,
 	type ConcertResult,
 	type ConfigSnapshot,
+	type InstanceRecord,
 	openWriter,
 	type RecordWriter,
 	type Settling,
 } from "./record";
-import { type Kept, keptOf, type Leaf, resumeKey } from "./resume";
+import { type Leaf, resumeKey, type Step } from "./resume";
 import { tsWorker } from "./ts-worker";
 
 type PerformBase = {
@@ -102,12 +103,13 @@ const APPROVAL_POLL_MS = 1000;
 
 /**
  * `ir` passed `parseIr`, and each code reference carries its current `codeHash` (ADR 0008). With `resume`, `ir` replaces
- * the stored IR and only an `ok` instance whose resume key still matches is reused (architecture 7); `encore` is then
- * ignored.
+ * the stored IR, `keptOf` says what performs again, and `encore` is ignored.
  */
 export type PerformOptions = PerformBase & {
 	ir: Ir;
 	resume?: string;
+	/** With `resume`, a step to perform again, and so all that reads from it. */
+	from?: Step;
 	encore?: string;
 };
 
@@ -126,7 +128,7 @@ type Opened = Omit<PerformOptions, "recordPath"> & {
 	env: () => Promise<Record<string, Facts>>;
 };
 
-type Entered = { kept: Map<string, Kept>; encore?: string };
+type Entered = { kept: Map<string, InstanceRecord>; encore?: string };
 
 // Never recorded: the call is abandoned only on a halt, and `executeIn` settles it with that halt.
 const ABANDONED: HostNodeResult = { outcome: "failed", reason: "abandoned" };
@@ -157,7 +159,7 @@ type Frame = {
 };
 
 // `cause` is the next state the result rule follows (architecture 7), while `skip` is the cause the record keeps (ADR
-// 0023). `reused` is an `ok` instance a resume kept, which has no new record.
+// 0023). `reused` is an instance a resume kept, which has no new record.
 type Ending = (
 	| Executed
 	| (Extract<Settling, { outcome: "skipped" }> & { skip: SkipCause })
@@ -171,11 +173,11 @@ type Running = { frame: Frame; cancel(): Promise<void>; halted?: Halt };
 type Slots = { acquire(): Promise<void>; release(): void };
 
 // `started` holds the instance keys `record.start` took, `inflight` each node settling until it has, `kept` the
-// instances a resume may reuse.
+// instances a resume keeps.
 type Live = {
 	id: string;
 	index: GraphIndex;
-	kept: ReadonlyMap<string, Kept>;
+	kept: ReadonlyMap<string, InstanceRecord>;
 	loadCode: LoadCode;
 	kit: Kit;
 	slots: Slots;
@@ -271,10 +273,13 @@ function enter(
 	opened: Opened,
 	facts: Record<string, Facts> | undefined,
 ): Entered {
-	const { record, resume, encore, ir, limits } = opened;
+	const { record, resume, from, encore, ir, limits } = opened;
 	if (resume !== undefined) {
-		const { concert, instances } = record.resume({ id, ir, limits });
-		return { kept: keptOf(instances), encore: concert.encoreOf };
+		const { concert, kept } = record.resume({ id, ir, limits, from });
+		return {
+			kept: new Map(kept.map((i) => [instanceKey(i), i])),
+			encore: concert.encoreOf,
+		};
 	}
 	record.begin({
 		id,
@@ -505,6 +510,8 @@ function startFrame(
 async function settleNode(c: Live, node: IrNode, frame: Frame): Promise<State> {
 	const instance = { node: node.id, expansion: formatExpansion(frame.keys) };
 	const sources = await upstreams(c, node, frame);
+	const kept = c.kept.get(instanceKey(instance));
+	if (kept) return reuse(c, kept);
 	const stop =
 		haltOf(frame) ??
 		gate(c, node, frame, sources) ??
@@ -518,6 +525,32 @@ async function settleNode(c: Live, node: IrNode, frame: Frame): Promise<State> {
 		? await group(c, node, frame, instance, inputs, sources)
 		: await leaf(c, node, frame, instance, inputs);
 	return settle(c, instance, ending);
+}
+
+function reuse(
+	c: Live,
+	{
+		node,
+		expansion,
+		status,
+		reason = "",
+		outputs,
+		settledAt = 0,
+	}: InstanceRecord,
+): State {
+	const instance = { node, expansion };
+	c.kit.record.reuse(c.id, instance, Date.now());
+	const ending: Ending =
+		status === "ok"
+			? { outcome: "ok", outputs: outputs ?? {} }
+			: {
+					outcome: status === "rejected" ? "rejected" : "failed",
+					reason,
+					outputs,
+				};
+	// Before every new settlement, in the order of the earlier ones.
+	const order = settledAt - Number.MAX_SAFE_INTEGER;
+	return { ...settle(c, instance, { ...ending, reused: true }), order };
 }
 
 // Unrecorded when reused, or never started in a halted concert (architecture 7).
@@ -561,8 +594,6 @@ function start(
 	c.kit.record.start(c.id, instance, at, inputs);
 	c.started.add(instanceKey(instance));
 }
-
-const isFanIn = (node: IrNode) => node.kind === "code" && node.fanin === true;
 
 const isInner = (c: Live, edge: IrEdge) =>
 	c.index.groupsOf(edge.to.node).includes(edge.from.node);
@@ -650,6 +681,8 @@ function gate(
 		...(status && source?.outcome !== "ok" && { cause: source }),
 	};
 }
+
+const isFanIn = (node: IrNode) => node.kind === "code" && node.fanin === true;
 
 // A fan-in node takes any outcome over a `data` or `collect` edge (ADR 0006).
 function blocks(
@@ -768,18 +801,11 @@ async function leaf(
 ): Promise<Ending> {
 	const halted = haltOf(frame);
 	if (halted) return halted;
-	const key = resumeKey(node, inputs);
-	const kept = c.kept.get(instanceKey(instance));
-	if (kept?.key === key) {
-		c.kit.record.reuse(c.id, instance, Date.now());
-		return { outcome: "ok", outputs: kept.outputs, key, reused: true };
-	}
 	// A hold executes nothing, so it takes no slot from the concurrency cap.
-	if (node.kind === "approval")
-		return { ...(await hold(c, node, frame, instance, inputs, key)), key };
+	if (node.kind === "approval") return hold(c, node, frame, instance, inputs);
 	await c.slots.acquire();
 	try {
-		return { ...(await settleLeaf(c, node, frame, instance, inputs)), key };
+		return await settleLeaf(c, node, frame, instance, inputs);
 	} finally {
 		c.slots.release();
 	}
@@ -805,12 +831,12 @@ async function hold(
 	frame: Frame,
 	instance: NodeInstance,
 	inputs: Inputs,
-	key: string,
 ): Promise<Ending> {
 	const late = haltOf(frame);
 	if (late) return late;
 	const { record } = c.kit;
 	start(c, instance, Date.now(), wiredInputs(node, inputs));
+	const key = resumeKey(node, inputs);
 	const request = { key, prompt: node.prompt, inputs };
 	record.ask(c.id, instance, request, Date.now());
 	let wake = () => {};

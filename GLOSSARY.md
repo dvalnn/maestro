@@ -66,10 +66,10 @@ agents continuing their counterparts' sessions. [Home](docs/architecture.md#resu
 
 **Node instance**: One concrete run of a node within a concert, identified by node id and expansion path. _Avoid_: leg
 
-**Resume key**: What a recorded `ok` node instance is reused on at resume: its definition, code and inputs.
-[Home](docs/architecture.md#resume-and-encore)
+**Resume key**: What a ruling on an approval counts for: the node's definition and inputs.
+[Home](docs/architecture.md#approval-hold)
 
-**Stale instance**: A row left by an earlier attempt of a resumed concert, neither reused nor replaced.
+**Stale instance**: A row left by an earlier attempt of a resumed concert, neither kept nor replaced.
 [Home](docs/architecture.md#10-record-and-events)
 
 **Event**: A state transition of a node instance.
