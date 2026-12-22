@@ -157,7 +157,10 @@ so it sets `gated`.
 `output` is the output directory of the checks that ran on `change`. It attaches when `evidence` names a check. Each
 lens and the consolidator then read every check's files at `/in/evidence`. Their tasks tell them to read the named
 checks' output there, not run them. Without `output`, as in `review_change`, `evidence` changes nothing.
-`fix_until_clean` gives each round its gate's `output`.
+`fix_until_clean` gives each round its gate's `output`, unless it has a [second gate](#a-second-gate).
+
+`ran` is a text that names what else passed on `change`, besides the target's checks. Each lens's task states it after
+the claim of `gated`. `fix_until_clean` sets it only for a second gate.
 
 `since` is a lane version `change` extends. Given it, the patches the lenses read hold only what changed after it; they
 still read the whole lane. The consolidator gets the same patches, with no scope rule. The seats, the checklist and the
@@ -231,6 +234,27 @@ lenses read only the fix's patches:
 Each passed sighting takes the concert id `sighting/S<n>`, behind `R<n>-` from round two. One the consolidator upholds
 joins the upheld findings, lens `sighting`, with the class it gives. A review with no consolidator, at the tiny tier,
 holds no sighting as a finding: it stays a sighting for the masterclass.
+
+### A second gate
+
+A test that cannot be a target check, such as one on a board or a device farm, can still run before every review. Write
+it as a composition and hand it to `fixUntilCleanWith`, which returns a `fix_until_clean` that runs it in every round:
+
+```ts
+const reviewed = use(fixUntilCleanWith(boardTests), built, { params: { maxFixes: 3 } });
+```
+
+The second gate takes the ports of `repair_until_green`: the builder's `session`, the `spec`, and the `lane` and
+`sightings` of the target-check gate. It returns a node whose outputs hold a `lane` and `sightings`, and compose refuses
+one that does not. It reads its own params from config. When it rejects, the round ends as when the target's checks stay
+red, with no review.
+
+The lane it gives must be one on which the target's checks and its own test both last ran green. So a second gate that
+repairs runs both again after each change, inside its own loop. `fix_until_clean` does not check this.
+
+The review takes the second gate's `lane` and `sightings`. It reads no check output, even under `evidence`, since that
+output may describe an older tree. Its `ran` is the second gate's `doc`, or its name when it has none, so write a `doc`
+that says what the gate tests. `fixUntilClean` is `fixUntilCleanWith()`, with no second gate.
 
 ## Moves
 

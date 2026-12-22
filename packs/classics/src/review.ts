@@ -24,6 +24,7 @@ import CORRECTNESS from "./prompts/_correctness.md" with { type: "text" };
 import DESIGN from "./prompts/_design.md" with { type: "text" };
 import DOCS from "./prompts/_docs.md" with { type: "text" };
 import EVIDENCE from "./prompts/_evidence.md" with { type: "text" };
+import RAN from "./prompts/_ran.md" with { type: "text" };
 import SMELLS from "./prompts/_smells.md" with { type: "text" };
 import SPEC from "./prompts/_spec.md" with { type: "text" };
 import TESTS from "./prompts/_tests.md" with { type: "text" };
@@ -137,11 +138,13 @@ export const lensLead = (
 		earlier,
 		since,
 		gated,
+		ran,
 		evidence = [],
 	}: {
 		earlier?: boolean;
 		since?: boolean;
 		gated?: boolean;
+		ran?: string;
 		evidence?: readonly string[];
 	},
 ) =>
@@ -150,6 +153,7 @@ export const lensLead = (
 		...(since ? [LENS_SINCE] : []),
 		own,
 		...(gated ? [GATED] : []),
+		...(ran ? [fill(RAN, { ran })] : []),
 		...evidenceParts(evidence),
 	);
 

@@ -72,6 +72,8 @@ and contracts. `@maestro/classics/code` exports its code-node functions alone.
   `targetChecks` (`check`), `masterclass`.
 - Patterns, which a composition `use`s: `repairUntilGreen` (`repair_until_green`), `panel`, `tieredReview`
   (`tiered_review`), `fixUntilClean` (`fix_until_clean`), `testFirst` (`test_first`), `buildChange` (`build`).
+  `fixUntilCleanWith(gate)` returns a `fix_until_clean` that runs `gate`, a composition with the ports of
+  `repair_until_green` that gives a `lane` and `sightings`, in every round before the review.
 - Moves: `challenge`, `challenged`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads`,
   `tally`. `sealedBase` gives a read lane the target's base. `reviewReads` builds what the lenses read from the `change`
   and the `spec`; `tally` takes those reads, each lens group's results and how the review settles. `reviewReads` makes

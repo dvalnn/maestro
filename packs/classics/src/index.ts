@@ -18,7 +18,7 @@ export {
 	tieredOf,
 	toMarkdown,
 } from "./code";
-export { fixUntilClean, maxFixes } from "./fix-until-clean";
+export { fixUntilClean, fixUntilCleanWith, maxFixes } from "./fix-until-clean";
 export {
 	KINDS,
 	Masterclass,

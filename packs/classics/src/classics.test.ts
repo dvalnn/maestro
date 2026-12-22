@@ -1215,10 +1215,15 @@ test.each<[string, Fed]>([
 
 describe("fix_until_clean", () => {
 	const green = ["-c", 'target.checks=!replace {test: "true"}'];
-	let file: string;
-	beforeAll(() => {
-		file = compositionFile(
-			"cleaned",
+	function cleanedFile(
+		name: string,
+		{
+			declarations = "",
+			cleaner = "fixUntilClean",
+		}: { declarations?: string; cleaner?: string } = {},
+	) {
+		return compositionFile(
+			name,
 			`import { fixUntilClean } from "@maestro/classics";
 import { briefOf, toMarkdown } from "@maestro/classics/code";
 import { builder } from "@maestro/classics";
@@ -1227,18 +1232,100 @@ import { code, composition, Markdown, use } from "@maestro/sdk";
 import { Brief } from "@maestro/classics";
 
 export * from "@maestro/classics/code";
-export const cleaned = composition("cleaned", { examples: [{}] }, () => {
+${declarations}
+export const cleaned = composition("${name}", { examples: [{}] }, () => {
 	const spec = code(toMarkdown, { in: { text: "spec" }, out: { file: Markdown() } }).out.file;
 	const built = builder({ label: "build", task: "build", lane: fresh() });
 	const { brief } = code(briefOf, { in: { report: built.out.report }, out: { brief: Brief } }).out;
 	return use(
-		fixUntilClean,
+		${cleaner},
 		{ lane: built.out.lane, session: built.out.session, spec, brief },
 		{ params: { maxFixes: 3 } },
 	);
 });
 `,
 		);
+	}
+
+	let file: string;
+	beforeAll(() => {
+		file = cleanedFile("cleaned");
+	});
+
+	function withBoardGate(
+		name: string,
+		{
+			lanePort = "Lane",
+			outputs = "{ lane: Lane, sightings: Sightings }",
+			red = false,
+			doc,
+			returns = true,
+		}: {
+			lanePort?: string;
+			outputs?: string;
+			red?: boolean;
+			doc?: string;
+			returns?: boolean;
+		} = {},
+	) {
+		return cleanedFile(name, {
+			cleaner: "fixUntilCleanWith(board)",
+			declarations: `
+import { fixUntilCleanWith, Sightings } from "@maestro/classics";
+import { Lane, Session } from "@maestro/host-repo-sdk";
+import { Optional, reject } from "@maestro/sdk";
+
+export const verifyBoard = ({ lane, sightings = [] }) => {
+	const result = { lane, sightings };
+	return ${red ? 'reject("Board test failed", result)' : "result"};
+};
+const board = composition("board", {
+	doc: ${JSON.stringify(doc)},
+	ports: { lane: ${lanePort}, session: Session, spec: Markdown(), sightings: Optional(Sightings) },
+}, (params, ports) => ${returns ? "" : "void "}code(verifyBoard, {
+	in: ports, out: ${outputs}, label: "verify-board",
+}));`,
+		});
+	}
+
+	test("refuses a second gate with an incompatible lane port or a missing output", async () => {
+		await composeEntry([withBoardGate("board_valid")]);
+		const wrongLane = withBoardGate("board_wrong_lane", {
+			lanePort: "Session",
+		});
+		expect((await maestro(["compose", wrongLane, "--json"])).code).not.toBe(0);
+		for (const file of [
+			withBoardGate("board_no_lane", { outputs: "{ sightings: Sightings }" }),
+			withBoardGate("board_no_sightings", { outputs: "{ lane: Lane }" }),
+			withBoardGate("board_no_return", { returns: false }),
+		]) {
+			const refused = await maestro(["compose", file, "--json"]);
+			expect(refused.code, file).not.toBe(0);
+			expect(JSON.parse(refused.out), file).toMatchObject({
+				diagnostics: [{ code: "TYPE.ports" }],
+			});
+		}
+	});
+
+	test("each round's lenses are told the second gate's doc, or its name when it has none", async () => {
+		const told = async (entry: string, text: string) => {
+			const { nodes } = await composeEntry([entry]);
+			return ["", "fixes/"].flatMap((round) => {
+				const selector = nodes.find(
+					(n) =>
+						field(n, "id") === `fix_until_clean/${round}tiered_review/tieredOf`,
+				);
+				const lead = field(field(selector, "literals"), "leads");
+				return ["behaviour", "standards"].map((half) =>
+					textField(lead, half).includes(text),
+				);
+			});
+		};
+		const doc = "Flashes the rig and runs its suite.";
+		const all = [true, true, true, true];
+		expect(await told(file, "board")).toEqual(all.map(() => false));
+		expect(await told(withBoardGate("told_doc", { doc }), doc)).toEqual(all);
+		expect(await told(withBoardGate("told_name"), "board")).toEqual(all);
 	});
 
 	test("loops while the tally is fixable, up to maxFixes, each round gating then reviewing", async () => {
@@ -1361,6 +1448,112 @@ export const cleaned = composition("cleaned", { examples: [{}] }, () => {
 		expect(
 			await attached("-c", "classics.tiered_review.evidence=[test]"),
 		).toMatchObject([[first], [first], [fixed], [fixed]]);
+	});
+
+	test("in each round the second gate reads what the target checks passed, and the review its lane and sightings", async () => {
+		const { edges } = await composeEntry([withBoardGate("board_ports")]);
+		for (const round of ["", "fixes/"]) {
+			const at = `fix_until_clean/${round}`;
+			const board = `${at}second_gate/verify-board`;
+			const feeds = (from: string, to: string) =>
+				new Set(
+					edges
+						.filter(
+							(e) =>
+								textField(field(e, "from"), "node") === from &&
+								textField(field(e, "to"), "node").startsWith(to),
+						)
+						.map(
+							(e) =>
+								`${field(field(e, "from"), "port")} > ${field(field(e, "to"), "port")}`,
+						),
+				);
+			expect([...feeds(`${at}gate/loop`, board)].sort()).toEqual([
+				"lane > lane",
+				"sightings > sightings",
+			]);
+			expect([...feeds(`${at}gate/loop`, `${at}tiered_review/`)]).toEqual([]);
+			const reviewed = [...feeds(board, `${at}tiered_review/`)].join();
+			expect(reviewed).toContain("lane > ");
+			expect(reviewed).toContain("sightings > ");
+			const fed = (port: string) =>
+				edges
+					.filter(
+						(e) =>
+							field(field(e, "to"), "node") === board &&
+							field(field(e, "to"), "port") === port,
+					)
+					.map((e) => textField(field(e, "from"), "node"));
+			expect(fed("session")).toEqual([
+				round ? "fix_until_clean/fixes/fix" : "build",
+			]);
+			expect(fed("spec")).toEqual(["toMarkdown"]);
+		}
+	});
+
+	test("a review after the second gate has no check output even with evidence configured", async () => {
+		const { edges } = await composeEntry([
+			withBoardGate("board_evidence"),
+			"-c",
+			"classics.tiered_review.evidence=[test]",
+		]);
+		expect(
+			edges.filter((edge) => {
+				const to = field(edge, "to");
+				return (
+					textField(to, "node").includes("/tiered_review/") &&
+					field(to, "port") === "evidence"
+				);
+			}),
+		).toEqual([]);
+	});
+
+	async function performedRounds(entry: string, flags: string[]) {
+		await stubPreset();
+		const { err, code } = await maestro([
+			"perform",
+			entry,
+			...flags,
+			"--preset",
+			"stub",
+		]);
+		const id = /^concert +(\S+)/m.exec(err)?.[1];
+		expect(id, err).toBeDefined();
+		const listed = await maestro(["ls", id ?? "", "--json"]);
+		expect(listed.code, listed.err).toBe(0);
+		const doc: unknown = JSON.parse(listed.out);
+		return { code, instances: array(field(doc, "instances")) };
+	}
+
+	const boardSteps = (instances: unknown[]) =>
+		instances.filter((step) =>
+			textField(step, "node").endsWith("/verify-board"),
+		);
+	const reviewSteps = (instances: unknown[]) =>
+		instances.filter((step) =>
+			textField(step, "node").endsWith("/tiered_review/lens/lens"),
+		);
+
+	test("handles a second gate rejection like a target-check gate rejection", async () => {
+		const targetRed = await performedRounds(
+			file,
+			checkOverrides({ test: "false" }),
+		);
+		const boardRed = await performedRounds(
+			withBoardGate("board_red", { red: true }),
+			green,
+		);
+		expect(boardSteps(boardRed.instances)).toMatchObject([
+			{ status: "rejected" },
+		]);
+		expect(boardRed.code).toBe(targetRed.code);
+		const started = (instances: unknown[]) =>
+			reviewSteps(instances).filter(
+				(step) => field(step, "startedAt") !== undefined,
+			);
+		expect(started(boardRed.instances)).toHaveLength(
+			started(targetRed.instances).length,
+		);
 	});
 
 	test("evidence changes nothing in a review with no gate", async () => {

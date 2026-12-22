@@ -157,6 +157,12 @@ export const tieredReview = composition(
 				description: "The target checks the lenses may run, by name",
 			}),
 			gated,
+			ran: Optional(
+				Text({
+					description:
+						"What else passed on the change, besides the target's checks: its lenses are told so",
+				}),
+			),
 			tests: testsParam,
 			evidence: List(Text(), {
 				default: [],
@@ -176,6 +182,7 @@ export const tieredReview = composition(
 			grounds,
 			checks,
 			gated,
+			ran,
 			tests,
 			evidence,
 		},
@@ -223,6 +230,7 @@ export const tieredReview = composition(
 			earlier: earlier !== undefined,
 			since: since !== undefined,
 			gated,
+			ran,
 			evidence: named,
 		});
 		const selected = code(tieredOf, {
