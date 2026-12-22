@@ -1069,11 +1069,15 @@ describe("kill", () => {
 		}
 	});
 
-	test("a process running this program's own executable is maestro, any other is not", () => {
-		const sleep = realpathSync(Bun.which("sleep") ?? "sleep");
-		const other = Bun.spawn([sleep, "30"]);
+	test("a process running this program's own executable is maestro, any other is not", async () => {
+		const cat = realpathSync(Bun.which("cat") ?? "cat");
+		const other = Bun.spawn([cat], { stdin: "pipe" });
 		try {
-			expect(isMaestro(other.pid, sleep)).toBe(true);
+			// A spawn can return before the child runs its own executable; an echo says that it does.
+			other.stdin.write("ready");
+			other.stdin.flush();
+			await other.stdout.getReader().read();
+			expect(isMaestro(other.pid, cat)).toBe(true);
 			expect(isMaestro(other.pid, process.execPath)).toBe(false);
 			expect(isMaestro(process.pid, process.execPath)).toBe(false);
 		} finally {
