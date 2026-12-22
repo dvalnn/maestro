@@ -243,8 +243,6 @@ async function performMasterclass(
 			if (bind.dst?.startsWith("/in/"))
 				mounted.push(readFileSync(bind.src, "utf8"));
 		return [
-			// The planner seat's standing output, which the masterclass does not read.
-			{ write: "/out/plan.md", content: "# Plan\n" },
 			replying({
 				report: { summary: "Proposed improvements" },
 				masterclass: { proposals },

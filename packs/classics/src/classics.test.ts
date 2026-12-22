@@ -220,6 +220,9 @@ test("classics.masterclass plans its read-only planner with Markdown inputs", as
 		}),
 	);
 	expect(ofKind(nodes, "repo.changeset")).toEqual([]);
+	const planner = nodes.find((node) => field(node, "id") === "planner");
+	expect(field(planner, "out")).toHaveProperty("masterclass");
+	expect(field(planner, "out")).not.toHaveProperty("plan");
 });
 
 describe("classics.task", () => {

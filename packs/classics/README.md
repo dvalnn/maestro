@@ -308,10 +308,8 @@ pack to reuse.
 | `skeptic`           | `classics/skeptic`          | `rulings`        | `instructions.md`                              |
 | `consolidator`      | `classics/consolidator`     | `verdict`        | `instructions.md`                              |
 | `scout`             | `classics/scout`            | `answers`        | `instructions.md`                              |
-| `planner`           | `classics/planner`          | `plan`[^planner] | `instructions.md`                              |
+| `planner`           | `classics/planner`          | the call's       | `instructions.md`                              |
 | `agent`             | `classics/agent`            | the call's       | `instructions.md`                              |
-
-[^planner]: `masterclass` adds a `masterclass` reply field, and reads no `plan`.
 
 [^lens]:
     Each lens's task holds a checklist drawn from `skills/`, which it rules on item by item; `LENSES` holds the tasks.

@@ -1,4 +1,11 @@
-import { extend, fresh, Lane, read, seat } from "@maestro/host-repo-sdk";
+import {
+	extend,
+	fresh,
+	Lane,
+	MarkdownOut,
+	read,
+	seat,
+} from "@maestro/host-repo-sdk";
 import {
 	allSettled,
 	code,
@@ -370,6 +377,7 @@ export const planReview = composition(
 			label: "plan",
 			task: task(REQUEST, PLAN),
 			lane: read(base),
+			out: { plan: MarkdownOut("plan.md") },
 		});
 		return use(
 			panel,
