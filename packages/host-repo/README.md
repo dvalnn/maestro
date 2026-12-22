@@ -225,9 +225,9 @@ binds, which bind paths cannot scope to one command.
 ### Write scope
 
 An agent's `writes` is a list of glob patterns relative to the repository root, such as `tests/**`, matched with Bun's
-glob. A seat's and a call's lists are unioned, and an empty union means no scope. Pre-flight refuses an entry that is
-empty, absolute, starts with `./`, holds a `..` segment or holds a `\`, naming its position in `writes`. Bun's glob
-matches no changed path against a leading `./`, and reads a `\` as an escape.
+glob. A seat's and a call's lists are unioned, and an empty union means no scope. Pre-flight refuses an entry with an
+empty, `.` or `..` segment, such as `/x`, `./x` or `tests/`, or with a `\`, naming its position in `writes`. Bun's glob
+matches no changed path against such a segment, and reads a `\` as an escape. To cover a directory, write `tests/**`.
 
 An agent with a scope may seal a lane it does not `read`. Before it does, the host matches each changed path against the
 patterns. It matches an added, modified, deleted or untracked file by its path as written, and a renamed file by both

@@ -79,12 +79,41 @@ const scoped = (host: Host) =>
 	);
 
 describe("compose", () => {
-	test.each(["", "/tests/**", "tests/../src/**", "./tests/**", "tests\\**"])(
+	test.each([
+		"",
+		"/tests/**",
+		"tests/../src/**",
+		"./tests/**",
+		"tests\\**",
+		"app/\\[id\\]/**",
+		"tests/./x",
+		"packages/cli/./src/**",
+		"tests/.",
+		"tests//x",
+		"tests/",
+		"a\n/./x",
+		"a\n/../x",
+	])(
 		"pre-flight refuses write pattern %j and names its position",
-		(pattern) => checkWritePattern(pattern),
+		async (pattern) => {
+			const composed = await composeWithWrites(["tests/**", pattern]);
+			expect(composed.ok).toBe(false);
+			expect(composed.ok ? [] : composed.diagnostics).toContainEqual(
+				expect.objectContaining({ node: "a", message: carrying("'writes.1'") }),
+			);
+		},
 	);
 
-	async function checkWritePattern(pattern: string) {
+	test("pre-flight accepts write patterns with dot prefixes and line breaks inside segments", async () => {
+		const composed = await composeWithWrites([
+			".maestro/**",
+			"tests/..cache/**",
+			"tests/line\nbreak",
+		]);
+		expect(composed.ok).toBe(true);
+	});
+
+	async function composeWithWrites(writes: string[]) {
 		const { host } = stubHost(() => [OK]);
 		const agent = agentOn(fresh);
 		const ir = irOf(
@@ -92,12 +121,12 @@ describe("compose", () => {
 			[{ id: "a", kind: "agent", config: agent, literals: { prompt: "go" } }],
 			"a",
 		);
-		const composed = await compose({
+		return compose({
 			ir: {
 				...ir,
 				nodes: ir.nodes.map((node) => ({
 					...node,
-					config: { ...agent, writes: ["tests/**", pattern] },
+					config: { ...agent, writes },
 				})),
 			},
 			config: configOf(toyTarget()),
@@ -108,10 +137,6 @@ describe("compose", () => {
 			loadCode: noCode,
 			caps: {},
 		});
-		expect(composed.ok).toBe(false);
-		expect(composed.ok ? [] : composed.diagnostics).toContainEqual(
-			expect.objectContaining({ node: "a", message: carrying("'writes.1'") }),
-		);
 	}
 
 	test("a double extension and a session crossing harnesses are HOST errors, with no harness run", async () => {

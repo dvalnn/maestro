@@ -163,11 +163,11 @@ const OUTBOX_FILE = {
 	pattern: "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
 };
 
-// A glob relative to the repository root: not empty, not absolute, no leading `./`, no `..` segment and no `\`, which
-// Bun's glob reads as an escape. Bun matches neither `./x` nor an escaped separator against a changed path.
+// Bun's glob matches an empty, `.` or `..` segment against no changed path, and reads `\` as an escape. `[^/]` rather
+// than `.` carries the segment rule across a line break.
 const WRITE_PATTERN = {
 	type: "string",
-	pattern: "^(?!/)(?!\\./)(?!(.*/)?\\.\\.(/|$))[^\\\\]+$",
+	pattern: "^(?!([^/]+/)*\\.\\.?(/|$))[^/\\\\]+(/[^/\\\\]+)*$",
 } as const;
 
 const CURRENT_AGENT_CONFIG = {
