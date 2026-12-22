@@ -655,23 +655,24 @@ function settleRunning(db: Database, id: string, reason: string, at: number) {
 type Lookup = {
 	rowIf(id: string): ConcertRow | undefined;
 	rowOf(id: string): ConcertRow;
-	/** Whether `row` was `running` with its process gone, so it is now settled. */
+	/** Whether `row` was `running` with its process gone: it is now settled, or a resume has taken it over since `row` was read. */
 	reaped(row: ConcertRow): boolean;
 };
 
 function lookupOf(db: Database, alive: Alive): Lookup {
-	const reap = writing(db, (id: string) => {
+	const reap = writing(db, ({ id, pid }: ConcertRow) => {
 		const at = Date.now();
-		settleRunning(db, id, PROCESS_EXITED, at);
-		db.exec(
-			"UPDATE concerts SET status = 'failed', settled_at = ?, reason = ? WHERE id = ? AND status = 'running'",
-			[at, PROCESS_EXITED, id],
+		// A resume may have put its own pid in the row since it was read.
+		const { changes } = db.exec(
+			"UPDATE concerts SET status = 'failed', settled_at = ?, reason = ? WHERE id = ? AND pid = ? AND status = 'running'",
+			[at, PROCESS_EXITED, id, pid],
 		);
+		if (changes > 0) settleRunning(db, id, PROCESS_EXITED, at);
 	});
 
 	const reaped = (row: ConcertRow) => {
 		if (row.status !== "running" || alive(row.pid)) return false;
-		reap(row.id);
+		reap(row);
 		return true;
 	};
 

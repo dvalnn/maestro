@@ -565,6 +565,34 @@ test("a running concert is settled when the alive check says its process is gone
 	record.close();
 });
 
+test("a reader that found a concert's process gone leaves it running when a resume took it over meanwhile", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const ir = await fixtureIr();
+	expect(
+		await inProcess(
+			path,
+			`record.begin({ id: "c", ir: ${JSON.stringify(ir)}, startedAt: 1 });`,
+		),
+	).toBe("");
+	const writer = openWriter(path);
+	const reader = openRecord(path, {
+		alive: (pid) => {
+			if (pid === process.pid) return true;
+			writer.resume({ id: "c", ir });
+			writer.start("c", A, 2);
+			return false;
+		},
+	});
+	expect(reader.find("c")).toMatchObject({
+		status: "running",
+		pid: process.pid,
+	});
+	expect(reader.instances("c")).toMatchObject([{ ...A, status: "running" }]);
+	reader.close();
+	writer.close();
+});
+
 test("the open approvals leave out the request of a concert whose process died while it held", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
