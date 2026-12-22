@@ -1,8 +1,8 @@
 # Building in the CLI area
 
 - A change to an exit code, a message or a `--json` shape also breaks tests outside `packages/cli`:
-  `.maestro/slice.test.ts` and `packs/classics/src/classics.test.ts` run the real `maestro`. Verify with `check test`,
-  never `bun test packages/cli` alone.
+  `.maestro/slice.test.ts` and the tests in `packs/classics/src` run the real `maestro`. Verify with `check test`, never
+  `bun test packages/cli` alone.
 - A `--json` document, a serialized `Diagnostic` included, is read by scripts: a new, renamed or dropped field changes
   what they see. Update `packages/cli/README.md` with it.
 - An exit code depends on where a diagnostic came from, not on its code alone (`isArgument` in

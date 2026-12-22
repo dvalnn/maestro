@@ -351,6 +351,6 @@ done. Two routes reach the code:
 - Code node directly. Import `tallyOf` and `concertOf` from `@maestro/classics/code`. `tallyOf(args, ctx)` takes a
   context of `{ scratch: mkdtempSync(...) }` and returns the tally, or a rejection that holds it.
   `concertOf({ findings, lens, earlierRound? })` takes no context and names each finding by its concert id.
-- Recipe or pattern. Call the `performed(name, exported, scripted)` helper in `src/classics.test.ts`. It is local to a
+- Recipe or pattern. Call the `performed(name, exported, scripted)` helper in `src/recipes.test.ts`. It is local to a
   describe block there, not a pack export. It runs `name` on the stub harness. `scripted` maps each instance id to its
   output, and the result holds the concert `id` and its `ls` listing.
