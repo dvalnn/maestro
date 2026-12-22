@@ -5846,7 +5846,7 @@ describe("prune", () => {
 		["release", [], [], 2],
 		["dropWork", ["--work"], ["failed"], 0],
 	])(
-		"during a prune's %s its concert keeps its status and takes no resume and no other prune",
+		"during a prune's %s its concert keeps its status and takes no resume and no other prune, which prunes the rest",
 		async (phase, flags: string[], left: string[], resumed: number) => {
 			const w = await world();
 			const hosts = [hostOf()];
@@ -5855,24 +5855,32 @@ describe("prune", () => {
 					({ status }: { status: string }) => status,
 				);
 			const during: unknown[] = [];
-			const id = idOf(
-				await w.call(["perform", ...GREET], {
-					hosts: [hostOf({ outcome: "failed", reason: "x" })],
-				}),
-			);
+			const perform = async () =>
+				idOf(
+					await w.call(["perform", ...GREET], {
+						hosts: [hostOf({ outcome: "failed", reason: "x" })],
+					}),
+				);
+			const [id, rest] = [await perform(), await perform()];
 			const pruning = hostOf(ECHO, {
 				[phase]: async () => {
-					during.push(
-						(await w.call(["resume", id], { hosts })).code,
-						(await w.call(["prune", id, "--yes"], { hosts })).code,
-						await statuses(),
-					);
+					const resume = await w.call(["resume", id], { hosts });
+					const other = await w.call(["prune", id, rest, "--yes", "--json"], {
+						hosts,
+					});
+					during.push(resume.code, other.code, json(other), await statuses());
 				},
 			});
 			expect(
 				await w.call(["prune", ...flags, id, "--yes"], { hosts: [pruning] }),
 			).toMatchObject({ code: 0, out: id });
-			expect(during).toEqual([1, 1, ["failed"]]);
+			const kept = { id, reason: expect.stringContaining(`${process.pid}`) };
+			expect(during).toEqual([
+				1,
+				1,
+				expect.objectContaining({ pruned: [rest], failures: [kept] }),
+				["failed"],
+			]);
 			expect(await statuses()).toEqual(left);
 			expect((await w.call(["resume", id], { hosts })).code).toBe(resumed);
 		},
