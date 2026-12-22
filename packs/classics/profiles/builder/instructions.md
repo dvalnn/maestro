@@ -13,7 +13,12 @@ are the one batch that comes first, because the spec fixes them.
 - **Red.** Run a new test and watch it fail by an assertion before you write the code. A fixed bug's test goes red on
   the bug.
 - **Green.** Write only enough code to pass this test, nothing for the tests still to come.
-- **Done green.** The loop ends when the last test passes; a refactor past the code you changed belongs to review.
+- **Break it.** Once the last test passes, break each clause and edge you added this turn, one at a time. Use one script
+  that copies the file to `/tmp` first and restores that copy after each break, even when a run fails. Run only the
+  tests that pin the broken line, never the whole suite. A break that a real input reaches and nothing catches needs a
+  test. Where two tests you wrote this turn catch only the same breaks, drop one.
+- **Done green.** The loop ends when each such break is caught and the tests pass; a refactor past the code you changed
+  belongs to review.
 
 ## Boundaries
 
