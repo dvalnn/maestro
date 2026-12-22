@@ -29,7 +29,7 @@ lists them; every other flag is in `maestro <verb> --help`.
    `-c target.seed.patch=<file>` for a patch on the base. A working copy brings every untracked file git does not
    ignore, so first check `git status` for one an agent must not read. It stands on `HEAD`, so drop a configured base
    with `-c target.base=!delete`. The changeset holds only the agents' work, and `maestro cs apply` refuses uncommitted
-   changes, so commit or stash yours first.
+   changes, so the seeded work is committed first, never stashed.
 
 4. **Perform detached.** `perform` holds its terminal until the concert settles, and a signal to its process group
    cancels it. `--detach` runs it in a session of its own:

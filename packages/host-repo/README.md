@@ -377,8 +377,9 @@ takes no seed.
 - `{ patch: <path> }` is `target.base`, else the target's `HEAD`, with the patch file applied.
 
 The host builds a seed commit in its store, on that base, and makes it the lane chain's base. So a changeset and
-`MAESTRO_LANE_BASE` hold only the agents' work. The same content on the same base gives the same commit, and a seed with
-no change gives the base itself.
+`MAESTRO_LANE_BASE` hold only the agents' work. `maestro cs apply` refuses a checkout with uncommitted changes, so
+commit the seeded work before it, and do not stash it: the changeset builds on it. The same content on the same base
+gives the same commit, and a seed with no change gives the base itself.
 
 The host takes the seed again as each fresh lane opens, on a resume too. So an edit during a concert reaches its later
 fresh lanes. A node fails when its patch is unreadable or does not apply. It also fails when the working copy holds a

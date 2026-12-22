@@ -1417,12 +1417,17 @@ describe("changeset", () => {
 		return p.stdout.toString().trim();
 	};
 
-	async function edited(file = "edit.ts", base = "one\n") {
+	async function edited(file = "edit.ts", base = "one\n", seeded?: string) {
 		const w = await repoWorld();
 		writeFileSync(join(w.target, "a.txt"), base);
 		git(w.target, "add", "a.txt");
 		git(w.target, "commit", "-q", "-m", "two");
-		const done = await w.call(["perform", join(REPO, file)]);
+		if (seeded !== undefined) writeFileSync(join(w.target, "a.txt"), seeded);
+		const seed =
+			seeded === undefined
+				? []
+				: ["-c", "target.base=!delete", "-c", "target.seed=working-copy"];
+		const done = await w.call(["perform", join(REPO, file), ...seed]);
 		expect(done).toMatchObject({ code: 0 });
 		const cs = (...args: string[]) => w.call(["cs", ...args], { env: GIT_ENV });
 		return { ...w, id: idOf(done), cs };
@@ -2260,6 +2265,26 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 	// The changeset's base is the first check's version, which only the host store holds.
 	const sinceSeed = () => edited("since.ts", LINES);
 
+	test("apply says to commit the seeded work, not to stash it, and then applies on it", async () => {
+		const seeded = LINES.replace("2\n", "seeded\n");
+		const w = await edited("edit.ts", LINES, seeded);
+		expect(await w.cs("apply", w.id)).toMatchObject({
+			code: 1,
+			err: `error: ${w.target} has uncommitted changes\n  Commit the seeded work first, and do not stash it: the changeset builds on it`,
+		});
+		git(w.target, "commit", "-q", "-am", "seeded");
+		expect(await w.cs("apply", w.id)).toMatchObject({ code: 0 });
+	});
+
+	test("apply lets unrelated edits be stashed when the seed added nothing", async () => {
+		const w = await edited("edit.ts", LINES, LINES);
+		writeFileSync(join(w.target, "a.txt"), "unrelated\n");
+		expect(await w.cs("apply", w.id)).toMatchObject({
+			code: 1,
+			err: expect.stringContaining("Commit or stash them first"),
+		});
+	});
+
 	test("a changeset whose base only the store holds is shown and counted, and the checkout stays as it was", async () => {
 		const w = await sinceSeed();
 		git(w.target, "config", "core.splitIndex", "true");
@@ -2294,6 +2319,10 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 0,
 			out: expect.stringContaining("a.txt"),
+		});
+		expect(await w.cs("apply", w.id)).toMatchObject({
+			code: 1,
+			err: expect.stringContaining("Commit or stash them first"),
 		});
 		renameSync(storeOf(w), join(w.root, "gone"));
 		expect(a(w.target)).toBe(LINES.replace("15", "agent"));

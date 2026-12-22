@@ -555,6 +555,12 @@ function keepStaged(checkout: Checkout, borrowed: Checkout) {
 	output(checkout, ["unpack-objects", "-q"], pack);
 }
 
+// A seed that added nothing is a commit of the target, which the checkout holds.
+function onSeededWork({ row, checkout }: Picked) {
+	const seed = row.facts?.[HOST_NAME]?.seed;
+	return typeof seed === "string" && !holds(checkout, seed);
+}
+
 // A base only the store holds is borrowed for the three-way merge.
 function stage(p: Picked, deps: Deps) {
 	const lent = !holds(p.checkout, p.base);
@@ -581,7 +587,7 @@ async function applied(stored: Stored, prefix: string) {
 		);
 	if (dirty(p.checkout))
 		throw new CliError(
-			`${p.checkout.repo} has uncommitted changes\nCommit or stash them first`,
+			`${p.checkout.repo} has uncommitted changes\n${onSeededWork(p) ? "Commit the seeded work first, and do not stash it: the changeset builds on it" : "Commit or stash them first"}`,
 		);
 	stage(p, deps);
 	const color = colorFlag(deps, values);
