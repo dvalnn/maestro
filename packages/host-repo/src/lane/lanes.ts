@@ -824,11 +824,11 @@ const diffEntries = (fields: string[]) =>
 // The files a patch touches, a rename giving both names.
 // @throws if the patch is malformed
 async function patchFiles(l: LaneGit, patch: string) {
-	// `-z` numstat: `<added>\t<deleted>\t<path>`, or for a rename `<added>\t<deleted>\t` then old and new path.
-	return (await nulFields(l, ["apply", "--numstat"], patch)).flatMap((f) => {
-		const m = /^\S+\t\S+\t(.*)$/s.exec(f);
-		return m ? (m[1] ? [m[1]] : []) : [f];
-	});
+	// `-z` numstat gives `<added>\t<deleted>\t<path>`, naming only the new path of a rename; `-R` names the old one.
+	const read = (...direction: string[]) =>
+		nulFields(l, ["apply", ...direction, "--numstat"], patch);
+	const fields = [...(await read()), ...(await read("-R"))];
+	return [...new Set(fields.map((f) => f.replace(/^\S+\t\S+\t/, "")))];
 }
 
 async function applyPatch(l: LaneGit, patch: string, strategy: ApplyStrategy) {

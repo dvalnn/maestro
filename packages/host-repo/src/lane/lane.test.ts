@@ -720,6 +720,25 @@ describe("apply", () => {
 		},
 	);
 
+	test.each([
+		{ strategy: "clean", left: "one\n2\n3\n4\n5\n" },
+		{ strategy: "3way", left: null },
+	] as const)(
+		"$strategy names both paths of a rename it refuses",
+		async ({ strategy, left }) => {
+			const { lanes, css } = await forks(
+				{ "ñ.txt": "1\n2\n3\n4\n5\n" },
+				{ "ñ.txt": left },
+				{ "ñ.txt": null, "ü.txt": "uno\n2\n3\n4\n5\n" },
+			);
+
+			const merge = await lanes.fork("c1.root", "c1.merge");
+			expect(await merge.apply(css[0] as Changeset, strategy)).toEqual([]);
+			const refused = await merge.apply(css[1] as Changeset, strategy);
+			expect(refused.sort()).toEqual(["ñ.txt", "ü.txt"]);
+		},
+	);
+
 	test("unusable input throws and leaves the lane as it was", async () => {
 		const { lanes } = await forks({}, { "a.txt": "a2\n", "new.txt": "n\n" });
 		const good = await lanes.changeset("c1.f0");
