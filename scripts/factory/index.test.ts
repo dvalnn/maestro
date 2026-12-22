@@ -5323,13 +5323,20 @@ describe("a split's children", () => {
 			true,
 		],
 	])(
-		"a landing that %s covers nothing: its PR stays a draft",
+		"a landing that %s covers nothing: its PR stays a draft, its epic unedited",
 		async (_, review, revisionBase, kept) => {
 			const { t, pushed, data } = await revised(review, revisionBase);
 			expect(pushed).toBeDefined();
 			expect(t.writes.some((w) => w.startsWith("arm"))).toBe(false);
 			expect(t.pulls.find((p) => p.number === 31)?.title).toStartWith("WIP:");
 			expect(data.reviewHead === "sha9").toBe(kept);
+			// From the push to the PR rewrite only the landing's record could edit the epic.
+			const landing = t.writes.slice(
+				t.writes.findIndex((w) => w.startsWith("push")),
+				t.writes.findIndex((w) => w.startsWith("rewrite")),
+			);
+			expect(landing.length).toBeGreaterThan(0);
+			expect(landing).not.toContain(`edit comment ${specAt(t.find(9))?.id}`);
 		},
 	);
 
@@ -6108,6 +6115,35 @@ describe("a stack review", () => {
 			expect(dataAt(t.find(9)).stackFix?.landed).toBeUndefined();
 		},
 	);
+
+	test("a publish cut at its second edit of the epic never leaves the child's commit as the stack fix", async () => {
+		const t = epicWith(
+			"in-progress",
+			{
+				stackReview: "r1",
+				concert: "r1",
+				reviewHead: "sha9",
+				stackFix: { attempts: 1, landed: "sha9" },
+			},
+			{ slice: "s2", revisionBase: "sha9" },
+		);
+		t.concerts.unshift(sliceConcert("s2", 7));
+		t.results.s2 = { status: "ok", outputs: {} };
+		await t.run();
+		const spec = specAt(t.find(9))?.id;
+		const { editComment } = t.forge;
+		let edits = 0;
+		t.forge.editComment = async (id, body) => {
+			if (id === spec && ++edits === 2) throw new Error("cut at second edit");
+			return editComment(id, body);
+		};
+		await t.published(7);
+		const pushed = t.writes
+			.find((w) => w.startsWith("push") && w.includes("maestro-tm/i9"))
+			?.split(" ")[1];
+		expect(pushed).toBeDefined();
+		expect(dataAt(t.find(9)).stackFix?.landed).not.toBe(pushed);
+	});
 
 	test("files each blocking finding no open issue carries, in the epic's milestone and found by it, when the tip is not open, listing them without a review", async () => {
 		const t = epicWith("in-review", { stackReview: "r1", reviewHead: "sha9" });

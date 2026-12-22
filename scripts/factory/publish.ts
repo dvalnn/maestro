@@ -268,15 +268,10 @@ async function redraftIfMoved(
 	const stack = stackReviewOf(covered);
 	if (stack.kind !== "settled" || stack.head !== freed.sha) return;
 	await tick.forge.editPull(now.number, titled(epicTitle, true), now.body);
-	const epic = await tick.forge.issue(split.epic);
-	const data = dataOf(
-		specCommentOf(await tick.forge.comments(split.epic))?.body ?? "",
-	);
-	await writeSpec(
+	await writeEpic(
 		tick,
 		split.epic,
-		stateOf(epic) ?? "in-progress",
-		unreviewed(data),
+		unreviewed(await epicData(tick, split.epic)),
 	);
 	tick.say(`#${split.epic}'s batch PR moved as it was freed, drafted again`);
 }
@@ -301,36 +296,49 @@ export const carryFix = (data: Data, from: string, to: string): Data => ({
 	},
 });
 
-// A push from any other head records nothing, so the gate holds it.
+const coversHead = (data: Data, head: string) => {
+	const stack = stackReviewOf(data);
+	return stack.kind === "settled" && stack.head === head;
+};
+
+async function writeEpic(tick: Tick, epic: number, data: Data) {
+	const issue = await tick.forge.issue(epic);
+	await writeSpec(tick, epic, stateOf(issue) ?? "in-progress", data);
+}
+
+// A rebase keeps the commits, so what names the old head follows it. Any other head records nothing, so the gate holds it.
 async function carryHead(
 	tick: Tick,
 	split: Split | undefined,
-	from: string | undefined,
+	from: string,
 	to: string,
 ) {
-	if (!split || from === undefined) return;
-	const { epic } = split;
-	const data = await epicData(tick, epic);
-	const stack = stackReviewOf(data);
-	const reviewed = stack.kind === "settled" && stack.head === from;
-	const fix = data.stackFix?.landed === from;
-	if (!reviewed && !fix) return;
-	const issue = await tick.forge.issue(epic);
-	await writeSpec(tick, epic, stateOf(issue) ?? "in-progress", {
+	if (!split) return;
+	const data = await epicData(tick, split.epic);
+	const reviewed = coversHead(data, from);
+	if (!reviewed && data.stackFix?.landed !== from) return;
+	await writeEpic(tick, split.epic, {
 		...carryFix(data, from, to),
 		reviewHead: reviewed ? to : data.reviewHead,
 	});
 }
 
-// A child's landing pushed past a stack fix commit, so the next encore folds into the head again.
-async function leaveFix(tick: Tick, split: Split | undefined) {
+// One write: a cut between two could leave the fix record naming the child's commit, which the next encore would then
+// land on top of.
+async function recordHead(
+	tick: Tick,
+	split: Split | undefined,
+	from: string | undefined,
+	to: string,
+) {
 	if (!split) return;
 	const data = await epicData(tick, split.epic);
-	if (!data.stackFix?.landed) return;
-	const issue = await tick.forge.issue(split.epic);
-	await writeSpec(tick, split.epic, stateOf(issue) ?? "in-progress", {
+	const reviewed = from !== undefined && coversHead(data, from);
+	if (!reviewed && !data.stackFix?.landed) return;
+	await writeEpic(tick, split.epic, {
 		...data,
-		stackFix: { ...data.stackFix, landed: undefined },
+		reviewHead: reviewed ? to : data.reviewHead,
+		stackFix: data.stackFix && { ...data.stackFix, landed: undefined },
 	});
 }
 
@@ -559,8 +567,7 @@ async function publish(
 	split: Split | undefined,
 ) {
 	await tick.forge.push(dir, commit, pull.head, "force");
-	await carryHead(tick, split, entry.data.revisionBase, commit);
-	await leaveFix(tick, split);
+	await recordHead(tick, split, entry.data.revisionBase, commit);
 	const open = (await tick.forge.pulls()).find((p) => p.head === pull.head);
 	const shown = split
 		? await batched(
