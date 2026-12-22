@@ -14,7 +14,7 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { declared, piHarness } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/1.9.1");
+const FIXTURES = join(import.meta.dir, "../fixtures/1.11.0");
 const dirs: string[] = [];
 const tmp = (name: string) => {
 	const d = mkdtempSync(join(tmpdir(), `pi-${name}-`));
@@ -64,7 +64,7 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 
 // Seam: the adapter's usage, context events and final metrics from pi's stream.
 describe("stand-in pi", () => {
-	test("the recorded 1.9.1 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
+	test("the recorded 1.11.0 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
 		const req = request("write hello.txt");
 		const unknown = '{"type":"future_event","extra":{"a":1}}';
 		const compactions = [
@@ -76,8 +76,8 @@ describe("stand-in pi", () => {
 		const lines = fixture().map((line) =>
 			line.startsWith('{"type":"message_end"')
 				? line.replace(
-						'"input":2324,"output":30,"cacheRead":0,"cacheWrite":0,"totalTokens":2354',
-						'"input":124,"output":30,"cacheRead":2100,"cacheWrite":100,"totalTokens":2354',
+						'"input":2311,"output":31,"cacheRead":0,"cacheWrite":0,"totalTokens":2342',
+						'"input":111,"output":31,"cacheRead":2100,"cacheWrite":100,"totalTokens":2342',
 					)
 				: line,
 		);
@@ -85,7 +85,10 @@ describe("stand-in pi", () => {
 		if (recorded === undefined) throw new Error("no tool_execution_end line");
 		// Synthetic: the recorded run has no failed tool.
 		const failed = recorded
-			.replace('"call_1"', '"call_2"')
+			.replace(
+				'"toolu_01JTA7zU1MrMCadxST8QELcF"',
+				'"toolu_01JTA7zU1MrMCadxST8QELcF_2"',
+			)
 			.replace('"isError":false', '"isError":true');
 		const run = piHarness(
 			standIn([...lines, failed, ...compactions, unknown]),
@@ -97,11 +100,11 @@ describe("stand-in pi", () => {
 			outcome: "ok",
 			reply: "done",
 			metrics: {
-				tokens_in: 2304,
-				tokens_out: 149,
+				tokens_in: 2266,
+				tokens_out: 162,
 				tokens_cache_read: 2100,
 				tokens_cache_write: 100,
-				tokens_reasoning: 70,
+				tokens_reasoning: 83,
 			},
 		});
 		expect(seen.filter((e) => e.kind === "raw")).toHaveLength(1);
@@ -110,20 +113,30 @@ describe("stand-in pi", () => {
 				kind: "tool",
 				name: "write",
 				input: { path: "hello.txt", content: "hi" },
-				id: "call_1",
+				id: "toolu_01JTA7zU1MrMCadxST8QELcF",
 			},
 		]);
 		const results = seen.filter((e) => e.kind === "tool_result");
 		expect(results).toEqual([
-			{ kind: "tool_result", id: "call_1", bytes: 31, error: false },
-			{ kind: "tool_result", id: "call_2", bytes: 31, error: true },
+			{
+				kind: "tool_result",
+				id: "toolu_01JTA7zU1MrMCadxST8QELcF",
+				bytes: 31,
+				error: false,
+			},
+			{
+				kind: "tool_result",
+				id: "toolu_01JTA7zU1MrMCadxST8QELcF_2",
+				bytes: 31,
+				error: true,
+			},
 		]);
 		expect(JSON.stringify(results)).not.toContain("Successfully");
 		expect(
 			seen.filter((e) => e.kind === "context" || e.kind === "compaction"),
 		).toEqual([
-			{ kind: "context", used: 2180 },
-			{ kind: "context", used: 2324 },
+			{ kind: "context", used: 2155 },
+			{ kind: "context", used: 2311 },
 			{ kind: "compaction" },
 		]);
 		expect(seen.at(-1)).toEqual({
@@ -556,7 +569,7 @@ describe("stand-in pi", () => {
 		expect(said.map((e) => e.kind)).toEqual(["thinking", "thinking", "text"]);
 		expect(said.at(-2)).toEqual({
 			kind: "thinking",
-			text: "Good, the file has been written successfully. Now I need to reply with exactly: done",
+			text: 'The write operation was successful. Now I need to reply with exactly "done" as requested.',
 		});
 	});
 
