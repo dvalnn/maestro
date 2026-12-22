@@ -1106,6 +1106,29 @@ test("a PR body's Health line lists each suppression added outside tests, and a 
 	).toContain(
 		"**Health:** 1 suppression added, the owner's call; 1 removed; Plain English baseline 9 → 7.\n- `a.ts:3` `@ts-expect-error`\n\n",
 	);
+	// Under a Merge line, the line joins the Verdict, above the writer's folds.
+	expect(
+		pullBody({
+			issue: 5,
+			spend: [SPENT],
+			risk: "low",
+			result: result("ready-for-agent", { spec }),
+			pr: "## Verdict\n\n**Merge:** two-way door · factory.\n\n<details><summary>Requirements</summary>\n\n</details>",
+			health: { added: [], removed: [], baselines: [plain] },
+		}),
+	).toContain(
+		"**Merge:** two-way door · factory · low risk.\n\n**Health:** no suppression added; baselines unchanged.\n\n<details><summary>Requirements</summary>",
+	);
+	expect(
+		pullBody({
+			issue: 5,
+			spend: [SPENT],
+			risk: "low",
+			result: result("ready-for-agent", { spec }),
+			pr: "## Verdict\n\n**Merge:** two-way door · factory.\nBecause x.",
+			health: { added: [], removed: [], baselines: [plain] },
+		}),
+	).toContain("baselines unchanged.\n\nBecause x.");
 	expect(
 		health({
 			added: [],

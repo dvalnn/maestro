@@ -1433,15 +1433,20 @@ function writtenBody(landed: Landed, { text, placed }: Placed) {
 	const lines = text.split("\n");
 	const at = shownMerge(lines);
 	const merge = lines[at];
-	if (merge !== undefined)
+	// The Verdict ends at the Merge line, so the tick's own verdict lines follow it, above any fold.
+	const verdict = [...targetLines(landed), ...healthLines(landed)];
+	if (merge !== undefined) {
 		lines[at] = merge.replace(MERGE, `$1 · ${landed.risk} risk`);
+		// Each verdict line ends blank; that blank goes when one already follows the Merge line.
+		const tail = lines[at + 1]?.trim() ? verdict : verdict.slice(0, -1);
+		if (verdict.length) lines.splice(at + 1, 0, "", ...tail);
+	}
 	return [
 		lines.join("\n"),
 		"",
 		...(placed.has(TESTS_KEY) ? [] : testsLine(landed)),
 		...dangerLine(landed, merge),
-		...targetLines(landed),
-		...healthLines(landed),
+		...(merge === undefined ? verdict : []),
 		...leftOver(landed, placed),
 		...proofRecord(landed),
 		...testsRecord(landed),
