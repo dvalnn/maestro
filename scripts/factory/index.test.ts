@@ -4064,7 +4064,14 @@ describe("a publish", () => {
 			result: {
 				...ready,
 				contract: "the --json flag",
-				spec: { ...spec, proof: ["it shrinks"] },
+				spec: {
+					...spec,
+					proof: ["it shrinks"],
+					byHand: [
+						{ run: "Run a.", shows: "b" },
+						{ run: "Run\nc", shows: "d" },
+					],
+				},
 			},
 		});
 	const files = {
@@ -4089,6 +4096,7 @@ describe("a publish", () => {
 			["--review", files.review],
 			["--brief", files.brief],
 			["--claims", "P1 it shrinks"],
+			["--runs", "H1 Run a. It shows: b\nH2 Run c. It shows: d"],
 			["--contract", "the --json flag"],
 			["--preset", "low"],
 		];

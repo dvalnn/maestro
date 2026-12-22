@@ -11,7 +11,7 @@ import {
 	Triage,
 	type Verdict,
 } from "../../.maestro/triage/schemas";
-import { childBody } from "../../.maestro/triage/spec-body";
+import { childBody, withoutByHand } from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
 import type { Reviewer, Spend } from "./maestro";
 import { fenced } from "./text";
@@ -747,12 +747,12 @@ export const requestOf = (
 	[
 		`# #${number} ${title}`,
 		"",
-		...requestedLines(spec),
+		...requestedLines({ ...spec, byHand: undefined }),
 		"## The ask",
 		"",
 		ASK_LEAD,
 		"",
-		askOf(body),
+		withoutByHand(askOf(body)).trimEnd(),
 		"",
 	].join("\n");
 
@@ -1256,6 +1256,12 @@ const seenKey = (name: string) => `seen ${name}`;
 
 const handLine = ({ run, shows }: HandRun) =>
 	`${run.replace(/\.$/, "")}. It shows: ${shows}`;
+
+/** One numbered line per hand run, as the publish takes them. */
+export const runsOf = (result: Triage) =>
+	(result.spec?.byHand ?? [])
+		.map((h, i) => `${handKey(i + 1)} ${oneLine(handLine(h))}`)
+		.join("\n");
 
 const handItem = (key: string, h: HandRun) =>
 	`- [ ] **${key}** ${continued(handLine(h), "  ")}`;

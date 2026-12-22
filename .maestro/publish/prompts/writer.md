@@ -15,7 +15,7 @@ Place that evidence where it serves the reader, each piece by a marker. Give a m
 line before and after it, never inside a list:
 
 - `<!-- evidence: P1 -->` for a claim's result in `proof`, `1.json` being `P1`;
-- `<!-- evidence: H1 -->` for a hand run in the spec's By hand, shown as a task item the owner ticks;
+- `<!-- evidence: H1 -->` for the hand run `H1` under `## runs`, shown as a task item the owner ticks;
 - `<!-- evidence: tests -->` for the line on which of the change's tests fail on the base, from `guards`;
 - `<!-- evidence: seen help -->` for a transcript in `seen` that holds `help.diff` or `help.png`.
 
@@ -98,8 +98,8 @@ Direct is the same, except **Asked** is the issue's ask. A hand brief with no re
 - Cite only runs that are attached. Never paste or describe terminal output a transcript holds: place it. A requirement
   has no test of its own by default: name a test only where one exists.
 - A part nothing measured keeps its pair. Its evidence is the line
-  `Not measured: <the part>. <why the lane could not reach it>.` When the spec's By hand has a run for the part, the why
-  is `No lane can reach it; run it by hand:`, then its marker.
+  `Not measured: <the part>. <why the lane could not reach it>.` When `## runs` has a run for the part, the why is
+  `No lane can reach it; run it by hand:`, then its marker.
 - Never drop a part nobody measured, nor answer it with evidence that shows something less. Built gives no requirement
   count: the Requirements fold's summary does.
 - **Your call** is a drift the owner must choose on. Examples: a requirement met otherwise than written, a decision

@@ -502,6 +502,23 @@ test("build and re-triage requests leave out the stored spec's Acceptance sectio
 		expect(text).toContain("#### Touches\n\n- `a.ts`");
 		expect(text).not.toContain("#### Acceptance");
 	}
+	expect(request).not.toContain("#### By hand");
+	expect(last).toContain("#### By hand\n\n- **H1** Run greet.sh.");
+});
+
+test("a build request leaves the By hand section out of the ask, and keeps the rest as written", () => {
+	const kept = "Ask.\r\n\r\n```md\r\n## By hand\r\n```\r\n\r\n";
+	const request = requestOf(
+		{
+			number: 7,
+			title: "Greet",
+			body: `${kept}#### By hand\r\n\r\n\`\`\`sh\r\n# Run a\r\n\`\`\`\r\n\r\n##### Details\r\n\r\n- Run c\r\n\r\n#### Left out\r\n\r\n- b\r\n\r\n#### By hand\r\n\r\n- Run d\r\n\r\n### Summary\r\n\r\n- e\r\n`,
+		},
+		spec,
+	);
+	expect(request).toEndWith(
+		`\n${kept}#### Left out\r\n\r\n- b\r\n\r\n### Summary\r\n\r\n- e\n`,
+	);
 });
 
 const briefed = result("ready-for-agent", {

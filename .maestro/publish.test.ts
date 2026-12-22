@@ -62,6 +62,8 @@ test.each([
 			"P1 a\nP2 b",
 			"--contract",
 			"the harness value",
+			"--runs",
+			"H1 run it",
 		],
 		attached: [
 			"guards",
@@ -71,7 +73,7 @@ test.each([
 			"seen",
 			"spec",
 		] as string[],
-		relayed: ["upheld", "builder", "door"] as string[],
+		relayed: ["upheld", "builder", "door", "runs"] as string[],
 		proved: true,
 	},
 ])(
@@ -92,6 +94,7 @@ test.each([
 		).toEqual(proved ? ["door", "proved", "prover"] : []);
 		expect(node("prover")?.includes("P1") ?? false).toBe(proved);
 		expect(node("door")?.includes("the harness value") ?? false).toBe(proved);
+		expect(node("runs")?.includes("H1 run it") ?? false).toBe(proved);
 		// A claim's check runs on the prover's lane, the others on the writer's.
 		expect(node("seen")).toContain("just pictures");
 		expect(node("guarded")).toContain("just guards");

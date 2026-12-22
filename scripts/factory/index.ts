@@ -97,6 +97,7 @@ import {
 	restackComment,
 	reviewComment,
 	reviewRequest,
+	runsOf,
 	type Spec,
 	STACK_FIXES,
 	type StackFix,
@@ -1864,6 +1865,7 @@ async function publishDue(tick: Tick, entries: Entry[]) {
 		risk: result.risk,
 		files: built,
 		claims: claimsOf(result),
+		runs: runsOf(result),
 		contract: result.contract,
 	});
 	if (id instanceof Error) {

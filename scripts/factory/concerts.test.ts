@@ -175,12 +175,13 @@ describe("starting a concert", () => {
 			],
 		],
 		[
-			"a publish of a landed commit, in main's tree, cut at it, over the build's files, claims and contract, under the triaged risk",
+			"a publish of a landed commit, in main's tree, cut at it, over the build's files, claims, runs and contract, under the triaged risk",
 			(t) =>
 				startPublish(t.tick, issue, {
 					...PUBLISH_INPUT,
 					files: { ...PUBLISH_INPUT.files, review: "v.md", brief: "{}" },
 					claims: "P1 a",
+					runs: "H1 b",
 					contract: "the --json flag",
 				}),
 			MAIN,
@@ -199,6 +200,8 @@ describe("starting a concert", () => {
 				"{}",
 				"--claims",
 				"P1 a",
+				"--runs",
+				"H1 b",
 				"--contract",
 				"the --json flag",
 				...presets("low"),
@@ -207,7 +210,7 @@ describe("starting a concert", () => {
 			],
 		],
 		[
-			"a publish with no review, brief, claims or contract, which it leaves out",
+			"a publish with no review, brief, claims, runs or contract, which it leaves out",
 			(t) => startPublish(t.tick, issue, PUBLISH_INPUT),
 			MAIN,
 			[

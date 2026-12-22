@@ -339,6 +339,8 @@ export function startPublish(
 		files: { spec: string; upheld: string; review?: string; brief?: string };
 		/** What the spec's proof claims, as `claims` takes them; empty for none. */
 		claims?: string;
+		/** The spec's hand runs, as `runs` takes them; empty for none. */
+		runs?: string;
 		/** The one-way door the planner named. */
 		contract?: string;
 	},
@@ -358,6 +360,7 @@ export function startPublish(
 			...(files.review ? ["--review", files.review] : []),
 			...(files.brief ? ["--brief", files.brief] : []),
 			...(input.claims ? ["--claims", input.claims] : []),
+			...(input.runs ? ["--runs", input.runs] : []),
 			...(input.contract ? ["--contract", input.contract] : []),
 		],
 		presets: [riskOf(issue, input.risk)],

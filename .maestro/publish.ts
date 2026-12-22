@@ -120,6 +120,11 @@ export const publish = composition(
 				description:
 					"What the change is for, one numbered claim per line, such as `P1 it shrinks`; empty for no proof",
 			}),
+			runs: Text({
+				default: "",
+				description:
+					"The spec's hand runs for the writer, one numbered line each, such as `H1 Run a. It shows: b`; empty for none",
+			}),
 			contract: Text({
 				default: "",
 				description:
@@ -134,7 +139,7 @@ export const publish = composition(
 			},
 		],
 	},
-	({ revs, spec, upheld, review, brief, claims, contract }) => {
+	({ revs, spec, upheld, review, brief, claims, runs, contract }) => {
 		const target = commits(revs).out.lane;
 		const changes = changeset(target, { label: "changes" }).out.changeset;
 		const seen = onBase(target, LANE_BASE, recipe("pictures"), "seen");
@@ -198,6 +203,7 @@ export const publish = composition(
 				upheld: fileOf(upheld, "upheld"),
 				...(brief && { builder: literal(brief, Brief) }),
 				...(contract && { door: markdownOf(contract, "door") }),
+				...(runs && { runs: markdownOf(runs, "runs") }),
 			},
 			out: { pr: MarkdownOut("pr.md") },
 			tolerate: "rejected",

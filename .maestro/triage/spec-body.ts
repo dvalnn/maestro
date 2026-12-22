@@ -64,6 +64,25 @@ function linesOf(body: string) {
 	});
 }
 
+// The level of the By hand heading whose section a heading line leaves open; 0 when none.
+function cutAt(text: string, heading: string, open: number) {
+	const level = text.length - text.replace(/^#+/, "").length;
+	if (open && level > open) return open;
+	return heading.toLowerCase() === "by hand" ? level : 0;
+}
+
+/** The body without its By hand sections and their subsections, every other line as written. */
+export function withoutByHand(body: string) {
+	const written = body.split("\n");
+	let cut = 0;
+	return linesOf(body)
+		.flatMap(({ text, heading }, i) => {
+			if (heading !== undefined) cut = cutAt(text, heading, cut);
+			return cut ? [] : [written[i]];
+		})
+		.join("\n");
+}
+
 function opened(
 	named: Map<string, string[]>,
 	repeated: string[],
