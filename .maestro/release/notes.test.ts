@@ -54,6 +54,14 @@ function expectRejected(result: unknown, ...named: string[]) {
 
 const BARE = "- `ls` reads the compact row of a running concert.";
 
+const commitRef = (sha: string) =>
+	`[\`${sha.slice(0, 8)}\`](https://git.amorimcasa.org/tiago/maestro/commit/${sha})`;
+
+test("a bullet may cite the commit of a change that names no issue", () => {
+	const notes = notesWith(`${BARE} (${commitRef("fe057b40".repeat(5))})`);
+	expect(checked(notes)).toEqual({ notes: REF });
+});
+
 test("notes with the required heading and a ref on every Added, Changed and Fixed bullet pass unchanged, a wrapped ref too", () => {
 	expect(checked(notesWith())).toEqual({ notes: REF });
 });
@@ -64,7 +72,7 @@ test("notes missing the Install or upgrade heading are rejected", () => {
 });
 
 test.each(["Added", "Changed", "Fixed"])(
-	"a bullet with no issue ref under ## %s is rejected",
+	"a bullet with no ref under ## %s is rejected",
 	(section) => {
 		const notes = notesWith().replace(
 			`## ${section}\n`,
@@ -80,7 +88,8 @@ test.each([
 		"a link to another host",
 		`${BARE} ([#713](https://github.com/dvalnn/maestro/issues/713))`,
 	],
-])("%s is not an issue ref", (_, fixed) => {
+	["a commit link with a short sha", `${BARE} (${commitRef("fe057b40")})`],
+])("%s is not a ref", (_, fixed) => {
 	expectRejected(checked(notesWith(fixed)), "## Fixed", fixed);
 });
 

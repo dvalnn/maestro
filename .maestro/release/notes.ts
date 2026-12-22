@@ -3,8 +3,9 @@ import { type ArtifactRef, type CodeContext, reject } from "@maestro/sdk";
 
 const REQUIRED = ["Install or upgrade"];
 const REFERENCED = new Set(["Added", "Changed", "Fixed"]);
-const ISSUE_REF =
-	/\[#\d+\]\(https:\/\/git\.amorimcasa\.org\/tiago\/maestro\/issues\/\d+\)/;
+// An issue, or the commit of a change that names none.
+const REF =
+	/\[(?:#\d+|`[\da-f]{8}`)\]\(https:\/\/git\.amorimcasa\.org\/tiago\/maestro\/(?:issues\/\d+|commit\/[\da-f]{40})\)/;
 
 const ORDINAL =
 	"(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|\\d+(?:st|nd|rd|th))";
@@ -63,10 +64,10 @@ function notesProblems(notes: string, tag: string): string[] {
 			(h) => `missing the heading \`## ${h}\``,
 		),
 		...bullets
-			.filter((b) => REFERENCED.has(b.section) && !ISSUE_REF.test(b.text))
+			.filter((b) => REFERENCED.has(b.section) && !REF.test(b.text))
 			.map(
 				(b) =>
-					`a bullet under ## ${b.section} has no issue ref: ${b.text.split("\n")[0]}`,
+					`a bullet under ## ${b.section} has no issue or commit ref: ${b.text.split("\n")[0]}`,
 			),
 	];
 }

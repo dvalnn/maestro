@@ -1,6 +1,6 @@
 Write the release notes of maestro {tag} to `notes.md`. The attached patches are every commit since {prev}, the release
 before it, one commit per patch. A commit names its issues in its `Refs: #N` and `Closes #N` lines, and those give each
-bullet its refs.
+bullet its refs. A patch's first line, `From <sha>`, gives the ref of a commit that names no issue.
 
 ## Structure
 
@@ -49,5 +49,7 @@ steps are in [INSTALL.md](https://git.amorimcasa.org/tiago/maestro/src/tag/<tag>
 - End every bullet under `## Added`, `## Changed` and `## Fixed` with its issue refs as forge links in parentheses:
   `([#713](https://git.amorimcasa.org/tiago/maestro/issues/713))`, several joined by `, `. An upgrade note carries the
   refs of the change it comes from when it has one.
+- A change whose commits name no issue takes its commit as the ref. The link's text is the first 8 characters of the
+  sha, and its address holds the whole sha: ``([`fe057b40`](https://git.amorimcasa.org/tiago/maestro/commit/<sha>))``.
 - Name commands, flags, keys and files in backticks, as the user types them.
 - Give a measured number when it shows the change: "from 718 KB to 31 KB".

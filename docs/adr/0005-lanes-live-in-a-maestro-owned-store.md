@@ -9,6 +9,9 @@ Each lane root holds one bare git repository owned by maestro, the store. A base
 store under `refs/maestro/<concert>/<node instance>/version`. The changeset is `format-patch` from the chain's base to
 the version. This settles HOST-03.
 
+ADR 0027 supersedes two facts of the next paragraphs. A lane has a third part, `host`, which no sandbox sees, and the
+host seals through the index there, not the lane's.
+
 A lane is one directory with two parts:
 
 - `work` is the working copy, which the sandbox mounts at `/lane`. Its `.git` file names the lane's git directory.
