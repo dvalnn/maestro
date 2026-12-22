@@ -11,8 +11,8 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 
 ## Contents
 
-- [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Fingerprint, Short id, Concert record,
-  Node instance, Resume key, Stale instance, Event, Outcome, Node result, Result rule, Metric
+- [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Short id, Concert record, Node instance,
+  Resume key, Stale instance, Event, Outcome, Node result, Result rule, Metric
 - [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Publish, Stack review, Restack, Masterclass,
   Watermark, Dependency
 - [Authoring](#authoring): Composition, Subcomposition, Params, Ports, Plain value, Ref, Example input set, Code node,
@@ -52,11 +52,9 @@ plan (as a verb)
 **Concert**: One run of the perform stage over a graph, with an id, a record and a result. _Avoid_: run, execution,
 performance
 
-**Encore**: A new concert that performs an earlier one's composition again with a new ask under its recorded config, its
-agents continuing their counterparts' sessions. [Home](docs/architecture.md#resume-and-encore) _Avoid_: rerun, continue
-
-**Fingerprint**: A digest of a concert's IR, config values and host facts.
-[Home](docs/architecture.md#resume-and-encore)
+**Encore**: A new concert that improves an earlier one's result: it performs the same composition with the operator's
+guidance, its agents continuing their counterparts' sessions. [Home](docs/architecture.md#resume-and-encore) _Avoid_:
+rerun, continue
 
 **Short id**: A concert's display id, shown in place of its UUIDv7 and taken by commands as a prefix.
 [Home](packages/cli/README.md#concert-ids)

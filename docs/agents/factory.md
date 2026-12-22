@@ -251,7 +251,6 @@ what code cannot say.
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the ticket is requeued to
     `ready-for-agent` with its attempts kept;
   - a landing that fails, a conflict no build can be told included, a failed `just check` not;
-  - an encore with nothing changed, which is refused;
   - a PR the tick just opened whose head is not the commit it pushed, after a hand push in between: the PR becomes a
     draft and stays unarmed, and the retry pushes the landed commit again;
   - a spec comment's data line the tick cannot read;

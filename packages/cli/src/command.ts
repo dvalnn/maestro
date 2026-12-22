@@ -207,6 +207,9 @@ export const peek = (options: Options, args: readonly string[]): Values =>
 		allowNegative: true,
 	}).values as Values;
 
+/** Whether `arg` is words and no flag, though it starts with a dash as a list does: a flag's name holds no space. */
+export const isProse = (arg: string) => /^-[^=\s]*\s/.test(arg);
+
 export function splitFirst(options: Options, args: readonly string[]) {
 	const { tokens = [] } = parseArgs({
 		args: [...args],

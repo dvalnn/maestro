@@ -17,7 +17,6 @@ import {
 	openRecord,
 	openWriter,
 	PROCESS_EXITED,
-	Unencorable,
 	Unprunable,
 	Unrulable,
 	unrulable,
@@ -828,7 +827,7 @@ async function factsFixture(behaviour: {
 	return { path, host, options };
 }
 
-test("shared and inline IR give the same recorded IR and encore fingerprint", async () => {
+test("shared and inline IR give the same recorded IR", async () => {
 	const { path, options } = await factsFixture({
 		environment: () => ({ place: "/checkout" }),
 	});
@@ -847,9 +846,6 @@ test("shared and inline IR give the same recorded IR and encore fingerprint", as
 	if (!loaded.ok) return;
 	const first = await perform({ ...options, ir: inline });
 	expect((await first.done).outcome).toBe("ok");
-	await expect(
-		perform({ ...options, ir: loaded.ir, encore: first.id }),
-	).rejects.toBeInstanceOf(Unencorable);
 	const second = await perform({ ...options, ir: loaded.ir });
 	expect((await second.done).outcome).toBe("ok");
 	const reader = openRecord(path);

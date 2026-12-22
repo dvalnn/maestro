@@ -309,16 +309,17 @@ store; one given a session continues it in place. Each outputs its latest sessio
 ### What a continuing agent is told
 
 A continuing agent's user message opens with what changed since the session's last turn, then the task under `# Task`.
-Each line is unchanged or says what changed:
+An encore may send the operator's words instead: see [Sessions across an encore](#sessions-across-an-encore). Each line
+is unchanged or says what changed:
 
-| Line                | Says                                                                                                                                                                                                                                                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Task`              | the task, changed or not, laid out as above                                                                                                                                                                                                                                                                            |
-| `Attachments`       | by content hash, each changed, new or dropped[^previous]                                                                                                                                                                                                                                                               |
-| `Working copy`      | the commits it stood on then and now, with the `git diff` between them; a lane checked out anew says so, and that a file outside the commit is gone; a working copy that neither holds the last commit nor is held by it says it stands on another history and names the `git diff` from its lane's cut commit instead |
-| `Outbox`            | present only when outputs are declared: the outbox is empty, each file written whole                                                                                                                                                                                                                                   |
-| `/tmp`              | always: scratch files under `/tmp` are gone, as it starts empty each turn                                                                                                                                                                                                                                              |
-| `Contract: changed` | present only when the frame's `## Reply` section differs                                                                                                                                                                                                                                                               |
+| Line                | Says                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Task`              | the task, changed or not, laid out as above                                                                                                                                                                                                                                                                                                                                       |
+| `Attachments`       | by content hash, each changed, new or dropped[^previous]                                                                                                                                                                                                                                                                                                                          |
+| `Working copy`      | the commits it stood on then and now, with the `git diff` between them; a lane checked out anew says so, and that a file outside the commit is gone; a working copy that neither holds the last commit nor is held by it says it stands on another history and names the `git diff` from its lane's cut commit instead, or from the last commit when it stands on that cut commit |
+| `Outbox`            | present only when outputs are declared: the outbox is empty, each file written whole                                                                                                                                                                                                                                                                                              |
+| `/tmp`              | always: scratch files under `/tmp` are gone, as it starts empty each turn                                                                                                                                                                                                                                                                                                         |
+| `Contract: changed` | present only when the frame's `## Reply` section differs                                                                                                                                                                                                                                                                                                                          |
 
 [^previous]:
     A changed one's earlier copy is at `/in/previous/<name>` (the mounted name, see the footnote on attachments), so no
@@ -326,15 +327,39 @@ Each line is unchanged or says what changed:
 
 The system prompt is staged anew for every turn. The host keeps the last completed turn in the session's home, so a
 resumed concert compares against it. A resume goes on from the session's latest turn, also when it runs an earlier step
-again. A fresh session's message is the task alone.
+again. A fresh session's message is the task alone, outside an encore.
 
 ### Sessions across an encore
 
 In an encore an agent with no `session` input continues its counterpart's session: the instance of the same node at the
 same keys in the concert the encore repeats, in a `loop` its last iteration. An agent's own session input wins over any
 counterpart, and a seat saying `encore: false` starts fresh. With no usable counterpart session the agent starts fresh
-and its enrichment's `encoreFresh` says why, which `ls <concert>` shows as a `Fresh session` note. An encore cuts fresh
-lanes: it continues sessions, not lanes (D-27).
+and its enrichment's `encoreFresh` says why, which `ls <concert>` shows as a `Fresh session` note.
+
+What each agent is told of the encore's guidance:
+
+| Agent                                                          | Its message                                      |
+| -------------------------------------------------------------- | ------------------------------------------------ |
+| Continues a session that finished this same task, no `verdict` | The words, then what changed since its last turn |
+| Any other: a `verdict` seat, a new task, a fresh session       | Its task, then `## What the operator now asks`   |
+| Goes on in the `session` of an agent of this encore            | Its task alone, as that agent has the words      |
+
+The section quotes the words, and those of earlier encores this agent has not had. When the earlier concert was
+rejected, the reason follows. A verdict seat judges against the words too. Later iterations of a `loop` that go on in
+one session get the task and the section again.
+
+A fresh lane at the target's base or seed starts from the earlier result instead:
+
+- The result is the work of the lane that the default changeset of `maestro cs apply` came from. The host commits it
+  onto the base or seed as that is now, in its own store, and the lanes start there. An encore that failed before it
+  made a changeset passes on the result it started from. A changeset still diffs against the base, so it holds the
+  earlier change and the new one.
+- When both changed the same lines, the encore is refused before any agent starts. `--on base` starts from the current
+  base without the earlier change. `--on result` starts from the earlier code, on its old base.
+- A `target.repo`, `target.base` or `target.seed` typed on the encore, or on a resume of it, starts the lanes exactly
+  there.
+- maestro keeps the words and the start under the config key `encore`, which only an encore reads.
+- `Starts from:` on stderr names the code. A concert that made no changeset starts from the base.
 
 ## Lanes
 

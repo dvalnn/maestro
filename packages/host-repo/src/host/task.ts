@@ -142,6 +142,28 @@ function tree(attached: Attached[]): string {
 
 export type Relayed = { title: string; text: string };
 
+export type Asked = { guidance: string[]; rejected?: string };
+
+const quoted = (text: string) =>
+	text
+		.trim()
+		.split("\n")
+		.map((line) => `> ${line}`.trimEnd())
+		.join("\n");
+
+export const rejection = (reason: string) =>
+	`The run was rejected: ${reason.trim().replace(/[^.!?]$/, "$&.")}`;
+
+/** The section that gives an encore's guidance to an agent that is also sent its task. */
+export const askedOf = ({ guidance, rejected }: Asked) =>
+	[
+		"## What the operator now asks",
+		"This run improves an earlier result. On top of the task above, the operator asks:",
+		...guidance.map(quoted),
+		...(rejected === undefined ? [] : [rejection(rejected)]),
+		"Where the two conflict, this wins. Do or judge the part that is yours.",
+	].join("\n\n");
+
 export const taskOf = (
 	task: string,
 	relayed: Relayed[],

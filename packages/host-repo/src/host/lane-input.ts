@@ -60,7 +60,12 @@ async function openLane(
 	at: Version,
 ): Promise<InstanceLane> {
 	if (input.mode === "fresh") {
-		const from = input.base ?? seedOf(setup) ?? baseOf(setup);
+		const start = setup.encore?.start;
+		const from =
+			input.base ??
+			(start && { kind: "start" as const, ...start }) ??
+			seedOf(setup) ??
+			baseOf(setup);
 		return { lane: await store.lanes.fresh(from, at), read: false };
 	}
 	const version = laneVersion(value);

@@ -75,7 +75,7 @@ A decision sets direction. A ruling settles a question the requirements left ope
   SQLite file in WAL mode and the concurrency cap is per concert. Why: it keeps the first version simple.
 - **D-27** Cross-concert lanes are forked, read or made into a changeset only, never extended
   ([HOST-13](requirements.md#coding-agent-host-host)). Why: earlier concerts stay immutable and extend-at-most-once
-  never needs cross-concert tracking; an encore continues sessions, not lanes.
+  never needs cross-concert tracking; an encore continues sessions, and starts from a copy of the earlier result.
 - **D-29** CLI details that `--help` does not show: `compose --out <file>` saves the IR; `compose` prints diagnostics
   and a one-line plan summary by default, with `--graph` and `--plan` for more; `perform` tells a composition from an IR
   file by extension, and resume is `resume <concert id>`.

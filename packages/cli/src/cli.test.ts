@@ -1608,7 +1608,7 @@ describe("perform", () => {
 		const commands = [
 			["perform", ...GREET],
 			["resume", id],
-			["encore", id, "--name", "y"],
+			["encore", id, "Improve it", "--name", "y"],
 		];
 		const plain = [];
 		const documents = [];
@@ -1935,7 +1935,9 @@ describe("perform", () => {
 			});
 			const id = idOf(failed);
 			const args =
-				verb === "encore" ? [verb, id, "-c", "concurrency=2"] : [verb, id];
+				verb === "encore"
+					? [verb, id, "Improve it", "-c", "concurrency=2"]
+					: [verb, id];
 			const live = await held(w, args);
 			live.finish();
 			expect((await live.running).code).toBe(0);
@@ -2552,12 +2554,14 @@ describe("usage errors", () => {
 			["cs", "show", id],
 			["cs", "apply", id],
 		];
-		const presets = [["resume", id], ["encore", id], ...readers].map(
-			(command) => ({
-				command,
-				flags: ["--preset", "fast"],
-			}),
-		);
+		const presets = [
+			["resume", id],
+			["encore", id, "Improve it"],
+			...readers,
+		].map((command) => ({
+			command,
+			flags: ["--preset", "fast"],
+		}));
 		const overrides = readers.flatMap((command) =>
 			["-c", "--config"].map((flag) => ({
 				command,
@@ -4011,6 +4015,7 @@ describe("the record", () => {
 			[
 				"encore",
 				previous,
+				"Improve it",
 				"-c",
 				"concurrency=2",
 				"--tour",
@@ -4932,7 +4937,10 @@ export const differingReasons = composition(
 		expect(await sizes()).toEqual([[first, expect.any(Number)]]);
 		refused = first;
 		const encore = idOf(
-			await w.call(["encore", first, "-c", "concurrency=2"], deps),
+			await w.call(
+				["encore", first, "Improve it", "-c", "concurrency=2"],
+				deps,
+			),
 		);
 		expect(await sizes()).toEqual([
 			[encore, expect.any(Number)],

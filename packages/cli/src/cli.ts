@@ -9,6 +9,7 @@ import {
 	columnsOf,
 	type Deps,
 	helpOf,
+	isProse,
 	isSet,
 	type Options,
 	parse,
@@ -64,7 +65,7 @@ const VERBS: readonly Verb[] = [
 	{
 		name: "encore",
 		alias: "e",
-		summary: "Perform a concert's composition again as a new concert",
+		summary: "Improve a concert's result with guidance, as a new concert",
 		load: async () => (await import("./perform")).encore,
 	},
 	{
@@ -280,6 +281,13 @@ function printDiagnostics(
 		for (const line of renderDiagnostics(diagnostics, color)) deps.stderr(line);
 }
 
+// Read as a word, so that no letter of it is taken for a short flag.
+const flagsOf = (options: Options, args: readonly string[]) =>
+	peek(
+		options,
+		args.map((a) => (isProse(a) ? "words" : a)),
+	);
+
 function report(
 	error: unknown,
 	deps: Deps,
@@ -287,7 +295,7 @@ function report(
 	options: Options,
 	at?: At,
 ): number {
-	const early = peek(options, args);
+	const early = flagsOf(options, args);
 	const json = Object.hasOwn(options, "json") && isSet(early, "json");
 	const { err: color } = colorOf(deps, early);
 	const diagnostics = diagnosticsOf(error);
@@ -385,7 +393,7 @@ export async function main(
 			usage: command.usage,
 			examples: command.examples !== undefined,
 		};
-		const common = peek(COMMON, argv);
+		const common = flagsOf(COMMON, argv);
 		if (isSet(common, "help")) {
 			const { out } = colorOf(deps, common);
 			const extra = await extraHelp(command, args, deps);

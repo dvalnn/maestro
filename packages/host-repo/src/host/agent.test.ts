@@ -602,33 +602,46 @@ describe("agent encore", () => {
 			.trim();
 		const again = { ...config, values: { ...config.values, concurrency: 2 } };
 		await performed(host, ir, again, { encore: first.id });
-		const wc =
-			(requests.at(-1)?.prompt ?? "")
-				.split("\n")
-				.find((l) => l.startsWith("- Working copy: ")) ?? "";
+		const [atCut, wc] = requests
+			.slice(-2)
+			.map(
+				({ prompt }) =>
+					prompt.split("\n").find((l) => l.startsWith("- Working copy: ")) ??
+					"",
+			);
+		expect(atCut).toMatch(
+			new RegExp(
+				`was \`([0-9a-f]{40})\`[^\\n]*another history[^\\n]*\`git diff \\1 ${cut}\`[^\\n]*$`,
+			),
+		);
 		expect(wc).toMatch(
 			new RegExp(`now \`(?!${cut})([0-9a-f]{40})\`.*\`git diff ${cut} \\1\``),
 		);
 	});
 
-	test("an encore after only a profile file changed is not refused", async () => {
-		const dir = profile("edited", "runtime: { harness: stub, model: none }\n", {
-			"kb.md": "a\n",
-		});
-		const { host } = stubHost(() => [OK]);
+	test("an encore on the same task sends the words and what changed in the profile", async () => {
+		const dir = profile(
+			"told",
+			"runtime: { harness: stub, model: none }\nattachments: { kb: { path: kb.md, hint: read it } }\n",
+			{ "kb.md": "a\n" },
+		);
+		const { host, requests } = stubHost(() => [OK]);
 		const config = configOf(toyTarget());
 		const ir = irOf(
 			host,
-			[agent("w", { config: agentOn(fresh, "edited") })],
+			[agent("w", { config: agentOn(fresh, "told") })],
 			"w",
 		);
+		const asking = {
+			...config,
+			values: { ...config.values, encore: { guidance: ["Shorter."] } },
+		};
 		const first = await performed(host, ir, config);
 		writeFileSync(join(dir, "kb.md"), "b\n");
-		const second = await performed(host, ir, config, { encore: first.id });
-		expect(second.result).toMatchObject({ outcome: "ok" });
-		await expect(
-			performed(host, ir, config, { encore: second.id }),
-		).rejects.toThrow(second.id);
+		await performed(host, ir, asking, { encore: first.id });
+		expect(requests.at(-1)?.prompt).toMatch(
+			/^Shorter\.\n\n---\nAttachments: `\/in\/kb\.md` changed[^\n]*\.$/,
+		);
 	});
 });
 

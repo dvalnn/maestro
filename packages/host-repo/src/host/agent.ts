@@ -18,6 +18,7 @@ import type { Inputs } from "@maestro/core/node";
 import { yamlOf } from "@maestro/host-repo-sdk/yaml";
 import {
 	CORE_TYPES,
+	canonicalJson,
 	compact,
 	durationText,
 	type HostEvent,
@@ -65,6 +66,7 @@ import {
 	type AgentConfig,
 	agentCheck,
 	agentConfig,
+	type EncoreSetup,
 	isLegacyAgent,
 	LANE_PORT,
 	listed,
@@ -73,8 +75,9 @@ import {
 	requireTarget,
 	SESSION_PORT,
 	SESSION_TYPE,
+	setupIn,
 } from "./config";
-import { counterpartSession, keysOf } from "./encore";
+import { counterpartSession, heardIn, keysOf } from "./encore";
 import {
 	CUT_OFF,
 	correction,
@@ -109,8 +112,8 @@ import {
 	partialDir,
 	type Session,
 } from "./store";
-import { type Attached, type Relayed, taskOf } from "./task";
-import { continuation, digests, keepTurn, type Turn } from "./turn";
+import { type Attached, askedOf, type Relayed, taskOf } from "./task";
+import { chatTurn, continuation, digests, keepTurn, type Turn } from "./turn";
 import { contextIn, keepWindow } from "./windows";
 
 // Between an instance id and a session's index in the id of a session a handoff starts, as in `<instance>#2`.
@@ -552,7 +555,13 @@ export function stage(
 	return path;
 }
 
-type Seated = { session: Session; continues: boolean; fallback?: string };
+type Seated = {
+	session: Session;
+	continues: boolean;
+	/** Digest of the job its counterpart last answered, in an encore. */
+	job?: string;
+	fallback?: string;
+};
 
 type Staging = Seated & {
 	profile: Profile;
@@ -668,6 +677,8 @@ async function keepPartial(
 
 type Extras = AgentChecks & {
 	sources: Record<string, string>;
+	/** The names in `sources` its profile gives, not the graph. */
+	own: ReadonlySet<string>;
 	attached: Attached[];
 };
 
@@ -714,12 +725,12 @@ function extrasOf(
 	const fromGraph = Object.fromEntries(
 		graph.map(([name]) => [name, artifactInput(inputs, context, name)]),
 	);
-	const sources: Record<string, string> = Object.fromEntries(
-		[
-			...Object.entries(fromGraph),
-			...own.map(([name, a]): [string, string] => [name, a.path]),
-		].map(([name, src]) => [mountedName(name as string, src as string), src]),
-	);
+	const mounted = (given: [string, string][]) =>
+		Object.fromEntries(
+			given.map(([name, src]) => [mountedName(name, src), src]),
+		);
+	const ownSources = mounted(own.map(([name, a]) => [name, a.path]));
+	const sources = { ...mounted(Object.entries(fromGraph)), ...ownSources };
 	const mounts: Bind[] = Object.entries(sources).map(([name, src]) => ({
 		src,
 		dst: attachmentPath(name),
@@ -736,6 +747,7 @@ function extrasOf(
 	return {
 		...checks,
 		sources,
+		own: new Set(Object.keys(ownSources)),
 		attached,
 		readOnly: [...mounts, ...checks.readOnly],
 	};
@@ -766,8 +778,7 @@ function sessionOf(
 					harness,
 					profile: profile.name,
 				});
-	if (matched && "session" in matched)
-		return { session: matched.session, continues: true };
+	if (matched && "session" in matched) return { ...matched, continues: true };
 	return {
 		session: mintSession(
 			root,
@@ -814,6 +825,46 @@ export const agentPrompt = (
 			offersSightings(out),
 		),
 	);
+
+type Job = {
+	prompt: string;
+	relayed: Relayed[];
+	attached: Attached[];
+	/** The graph's attachments, by name and digest. */
+	given: [string, string][];
+};
+
+// `kept` is `sent` without the file tree, `whole` what a handoff's fresh session gets. `chat` is the guidance alone, for
+// an encore of the job the agent last answered, in a session that has not `heard` it.
+function tasksOf(
+	{ prompt, relayed, attached, given }: Job,
+	encore: EncoreSetup | undefined,
+	earlier: {
+		job?: string;
+		verdict?: boolean;
+		heard: boolean;
+		handed: boolean;
+	},
+) {
+	const bare = taskOf(prompt, relayed, []);
+	const job = sha256Hex(canonicalJson({ task: bare, given }));
+	const task = taskOf(prompt, relayed, attached);
+	if (!encore) return { job, sent: task, kept: bare, whole: task };
+	const whole = `${task}\n\n${askedOf(encore)}`;
+	if (earlier.heard && earlier.handed)
+		return { job, sent: task, kept: bare, whole };
+	const newest = { ...encore, guidance: encore.guidance.slice(-1) };
+	const told = askedOf(earlier.job === undefined ? encore : newest);
+	return {
+		job,
+		sent: `${task}\n\n${told}`,
+		kept: `${bare}\n\n${told}`,
+		whole,
+		...(earlier.job === job &&
+			!earlier.verdict &&
+			!earlier.heard && { chat: newest }),
+	};
+}
 
 function policyOf(
 	profile: Profile,
@@ -863,7 +914,7 @@ async function execute(
 	context: HostContext,
 	live: Live,
 ): Promise<HostNodeResult> {
-	const setup = repoSetup(context.setup);
+	const setup = setupIn(context);
 	const config = agentConfig(instance.node.config);
 	const { profile: name } = seatBinding(context.setup, instance, config);
 	const profile = await resolveProfile(name, context.setup);
@@ -885,11 +936,12 @@ async function execute(
 		context,
 	);
 	const { session, continues } = seated;
-	const keptLatest = (latest: Session) =>
+	const keptLatest = (latest: Session, job?: string) =>
 		keepLatest(store.root, context.concert, instance.id, {
 			node: instance.node.id,
 			keys: keysOf(instance),
 			session: latest.id,
+			job,
 		});
 	keptLatest(session);
 	const run = { concert: context.concert, instance, live, emit: context.emit };
@@ -927,21 +979,48 @@ async function execute(
 				offersSightings(instance.node.out),
 			);
 			const { kind, out: outputs } = told;
-			const task = textInput(inputs, "prompt");
-			const relayed = relayedOf(config, inputs, context);
-			const laidOut = taskOf(task, relayed, extras.attached);
+			const attachments = digests(extras.sources);
+			const tasks = tasksOf(
+				{
+					prompt: textInput(inputs, "prompt"),
+					relayed: relayedOf(config, inputs, context),
+					attached: extras.attached,
+					given: Object.entries(attachments).filter(
+						([name]) => !extras.own.has(name),
+					),
+				},
+				setup.encore,
+				{
+					job: seated.job,
+					verdict: config.verdict,
+					heard:
+						setup.encore !== undefined &&
+						heardIn(store.root, context.concert, session.id, instance),
+					handed: typeof inputs[SESSION_PORT] === "string",
+				},
+			);
 			const now: Turn = {
-				task: taskOf(task, relayed, []),
-				attachments: digests(extras.sources),
+				task: tasks.kept,
+				attachments,
 				commit: lane.head(),
 				reply: sha256Hex(reply(told).join("\n\n")),
 			};
+			const opened = () =>
+				tasks.chat
+					? chatTurn(session, now, {
+							asked: tasks.chat,
+							lane,
+							reads: read,
+							start: setup.encore?.start,
+							own: extras.own,
+						})
+					: continuation(session, now, tasks.sent, {
+							lane,
+							declaresOutputs: outputs.length > 0,
+						});
 			const opening = continues
-				? await continuation(session, now, laidOut, {
-						lane,
-						declaresOutputs: outputs.length > 0,
-					})
-				: { message: laidOut, readOnly: [] };
+				? await opened()
+				: { message: tasks.sent, readOnly: [] };
 			const req: HarnessRequest = {
 				runtime,
 				prompt: opening.message,
@@ -993,7 +1072,7 @@ async function execute(
 						...policyOf(
 							profile,
 							policy.context,
-							laidOut,
+							tasks.whole,
 							mint,
 							context.emit,
 							guard,
@@ -1015,6 +1094,7 @@ async function execute(
 				harness.environment,
 				observed,
 			);
+			if (settled.outcome !== "failed") keptLatest(turns.session, tasks.job);
 			keepSettled(
 				live,
 				turns.session,

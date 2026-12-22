@@ -4,7 +4,6 @@ import {
 	type ApprovalNode,
 	boundOf,
 	type CodeNode,
-	canonicalJson,
 	durationText,
 	type Facts,
 	type FindNode,
@@ -49,7 +48,7 @@ import {
 	type Roots,
 } from "../host";
 import type { Inputs, LoadCode } from "../node";
-import { instanceKey, kindLookup, loadFunction, sha256Hex } from "../shared";
+import { instanceKey, kindLookup, loadFunction } from "../shared";
 import {
 	type ConcertDirs,
 	concertDirs,
@@ -197,7 +196,7 @@ type Live = {
  * @throws RangeError for a bad `concurrency` or `limits`.
  * @throws Error for a duplicate kind or unknown concert.
  * @throws Unresumable when it is running or `ok`.
- * @throws Unencorable when its chain is running or nothing changed.
+ * @throws Unencorable when its chain is running.
  */
 export async function perform(options: PerformOptions): Promise<Concert> {
 	const { concurrency, recordPath } = options;
@@ -212,8 +211,8 @@ export async function perform(options: PerformOptions): Promise<Concert> {
 		environments(options.hosts, (host) =>
 			hostSetup(host, options.config, options.roots),
 		);
-	// A new concert is recorded with its facts; a host that cannot give them fails it once recorded, so the fingerprint
-	// goes without them. A resume restarts at once, so its timeout covers the hosts.
+	// A new concert is recorded with its facts; a host that cannot give them fails it once recorded. A resume restarts at
+	// once, so its timeout covers the hosts.
 	const started = options.resume === undefined ? obtain() : undefined;
 	const facts = await started?.catch(() => undefined);
 	const record = openWriter(recordPath);
@@ -254,12 +253,6 @@ function checkLimits({ timeout, tokens }: ConcertLimits): void {
 		);
 }
 
-const fingerprintOf = (
-	ir: Ir,
-	config: Composed,
-	facts: Record<string, Facts>,
-) => sha256Hex(canonicalJson({ ir, config: config.values, facts }));
-
 const snapshotOf = (
 	{ layers }: Composed,
 	workspaceDir: string | undefined,
@@ -297,7 +290,6 @@ function enter(
 		startedAt: Date.now(),
 		...opened.origin,
 		encoreOf: encore,
-		fingerprint: facts && fingerprintOf(ir, opened.config, facts),
 		limits,
 		facts,
 		snapshot,
@@ -437,11 +429,10 @@ const namesCauses = (irVersion: string) => readsFrom(irVersion, CAUSES_MINOR);
 
 async function recordedFacts(
 	id: string,
-	{ env, record, resume, ir, config }: Opened,
+	{ env, record, resume }: Opened,
 ): Promise<Record<string, Facts>> {
 	const facts = await env();
-	if (resume !== undefined)
-		record.setFacts(id, facts, fingerprintOf(ir, config, facts));
+	if (resume !== undefined) record.setFacts(id, facts);
 	return facts;
 }
 

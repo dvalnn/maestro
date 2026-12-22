@@ -38,6 +38,7 @@ import {
 	type Command,
 	colorOf,
 	type Deps,
+	isProse,
 	isSet,
 	only,
 	parse,
@@ -51,6 +52,13 @@ import {
 } from "./command";
 import type { Overrides } from "./config";
 import {
+	type Improvement,
+	improvedConfig,
+	onOf,
+	resumedConfig,
+} from "./encore";
+import {
+	ArgumentError,
 	concertDoc,
 	EXIT,
 	encoreRefused,
@@ -68,6 +76,7 @@ import {
 } from "./output";
 import {
 	compositionHelp,
+	ENCORE_FLAGS,
 	PERFORM_FLAGS,
 	type Prepared,
 	preflight,
@@ -103,7 +112,11 @@ const RESUME_OPTIONS = {
 	},
 	detach: PERFORM_FLAGS.detach,
 } as const;
-const ENCORE_OPTIONS = { ...RECORDED_OPTIONS, ...PERFORM_FLAGS } as const;
+const ENCORE_OPTIONS = {
+	...RECORDED_OPTIONS,
+	...ENCORE_FLAGS,
+	...PERFORM_FLAGS,
+} as const;
 
 const DETACH = "--detach";
 const DETACH_NONCE = "MAESTRO_DETACH_NONCE";
@@ -229,7 +242,7 @@ type Start = {
 	prepared: Prepared;
 	resume?: string;
 	from?: Step;
-	encore?: string;
+	encore?: Improvement;
 	overrides?: Overrides;
 	tour?: string;
 	title?: string;
@@ -276,7 +289,7 @@ async function begin(
 async function encored(
 	located: Located,
 	store: Records,
-	prefix: string,
+	{ prefix, ...asked }: { prefix: string } & Omit<Improvement, "row">,
 	own: readonly string[],
 	args: readonly string[],
 ): Promise<Start> {
@@ -287,7 +300,11 @@ async function encored(
 		[targetOf(row), ...args],
 		row.params ?? {},
 	);
-	return { ...start, encore: row.id, overrides: overriding(row, own) };
+	return {
+		...start,
+		encore: { row, ...asked },
+		overrides: overriding(row, own),
+	};
 }
 
 const overriding = (row: ConcertRecord, own: readonly string[]) => ({
@@ -319,7 +336,10 @@ async function restart(
 	warnOfEdits(session, store, row, prepared, from);
 	return {
 		session,
-		prepared,
+		prepared: {
+			...prepared,
+			config: resumedConfig(session, prepared.config),
+		},
 		resume: row.id,
 		from,
 		overrides: overriding(row, own),
@@ -484,7 +504,7 @@ async function conducted(
 		concurrency: session.config.core.concurrency,
 		limits: session.config.core.limits,
 		ir: prepared.ir,
-		encore: start.encore,
+		encore: start.encore?.row.id,
 		resume: start.resume,
 		from: start.from,
 		stage: prepared.staged,
@@ -550,8 +570,25 @@ async function inStore(
 	return withLocated(deps, async (located, store) => {
 		const start = await started(located, store);
 		await warned(start);
-		return conducted(start, store, json);
+		return conducted(await improved(start, store, json), store, json);
 	});
+}
+
+async function improved(
+	start: Start,
+	store: Records,
+	json: boolean,
+): Promise<Start> {
+	const { session, prepared, encore } = start;
+	if (!encore) return start;
+	const { config, startsFrom } = await improvedConfig(
+		session,
+		store,
+		prepared,
+		encore,
+	);
+	if (startsFrom && !json) session.deps.stderr(`Starts from: ${startsFrom}`);
+	return { ...start, prepared: { ...prepared, config } };
 }
 
 export const perform: Command = {
@@ -626,35 +663,61 @@ export const resume: Command = {
 	},
 };
 
+// The guidance in `args`, whose concert stood at `at`. It may start with a dash, as a list does.
+function guided(args: readonly string[], at: number) {
+	const next = args[at];
+	if (next !== undefined && isProse(next))
+		return { words: next.trim(), flags: args.toSpliced(at, 1) };
+	const { first, lead, rest } = splitFirst(ENCORE_OPTIONS, args);
+	// Behind a param's flag, a word may be that flag's value, so it is not taken for the guidance.
+	const known = Object.keys(peek(ENCORE_OPTIONS, lead)).every((name) =>
+		Object.hasOwn(ENCORE_OPTIONS, name),
+	);
+	return { words: known ? first?.trim() : undefined, flags: rest };
+}
+
 export const encore: Command = {
-	usage: "encore <concert> [flags]  (alias: e)",
-	arguments: [["<concert>", "A concert, as 'maestro ls' lists it"]],
+	usage: "encore <concert> <guidance> [flags]  (alias: e)",
+	arguments: [
+		["<concert>", "A concert, as 'maestro ls' lists it"],
+		[
+			"<guidance>",
+			"What to improve, in one quoted argument right after the concert: its agents go on from the earlier result with it",
+		],
+	],
 	examples: [
 		[
-			"Perform a concert's composition again as a new concert",
-			"maestro encore 7f3c2a",
+			"Improve a concert's result, as a new concert",
+			'maestro encore 7f3c2a "Simpler, and drop the new flag."',
 		],
 		[
-			"Change one of its params",
-			'maestro encore 7f3c2a --request "Add a --quiet flag"',
+			"Take the guidance from a file, and change one of its params",
+			'maestro encore 7f3c2a "$(cat notes.md)" --request "Add a --quiet flag"',
 		],
 		[
-			"Set a config value with -c over the concert's recorded config",
-			"maestro encore 7f3c2a -c concurrency=2",
+			"Start from the current commit, without the earlier change",
+			'maestro encore 7f3c2a "Try it with a table instead." --on base',
 		],
 	],
 	options: ENCORE_OPTIONS,
 	async execute(args, deps) {
-		const { first, rest } = splitFirst(ENCORE_OPTIONS, args);
+		const { first, lead, rest } = splitFirst(ENCORE_OPTIONS, args);
 		const prefix = only(
 			first === undefined ? [] : [first],
 			"concert",
 			NAME_CONCERT,
 		);
-		const early = peek(ENCORE_OPTIONS, rest);
+		const { words, flags } = guided(rest, lead.length);
+		if (!words)
+			throw new ArgumentError(
+				"needs guidance",
+				"Say what to improve, or start over with 'maestro perform <composition>'",
+			);
+		const early = peek(ENCORE_OPTIONS, flags);
+		const asked = { prefix, words, on: onOf(textOf(early, "on")) };
 		if (isSet(early, "detach")) return detach(deps, "encore", args, early);
 		return inStore(deps, isSet(early, "json"), (located, store) =>
-			encored(located, store, prefix, textsOf(early, "config"), rest),
+			encored(located, store, asked, textsOf(early, "config"), flags),
 		);
 	},
 };

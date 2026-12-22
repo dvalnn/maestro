@@ -19,7 +19,7 @@ The rule is:
 | The operator wants to                          | Command         | Concert | Carried over                       |
 | ---------------------------------------------- | --------------- | ------- | ---------------------------------- |
 | Finish this work, after fixing what stopped it | `resume`        | Same    | Each result the stop did not touch |
-| Improve finished work                          | `encore`        | New     | Each agent's session               |
+| Improve finished work                          | `encore`        | New     | Each agent's session, and the code |
 | Start other work from a result                 | Fork, not built | New     | The results the command names      |
 
 Limits of a resume:
@@ -53,5 +53,4 @@ Limits of a resume:
 ## Consequences
 
 - An edited file or code node no longer runs again by itself on a resume. ADR 0008 and ADR 0011 relied on that.
-- The rule for encore is decided here and built after the one for resume. Until then an encore also runs without
-  guidance, as [architecture: Resume and encore](../architecture.md#resume-and-encore) describes.
+- An encore with nothing to ask is refused. To do the work again as it was, perform the composition anew.

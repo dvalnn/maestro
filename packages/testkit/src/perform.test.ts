@@ -4239,7 +4239,7 @@ describe("an encore", () => {
 		]);
 	});
 
-	test("is refused while its concert is live, or when IR, config and host facts all match it, and records nothing; another IR alone is not", async () => {
+	test("is refused while its concert is live, and records nothing; once settled it performs, with nothing changed too", async () => {
 		const started = Promise.withResolvers<void>();
 		const base = await options(
 			{
@@ -4257,30 +4257,21 @@ describe("an encore", () => {
 		).rejects.toThrow(carries(live.id, String(process.pid)));
 		await live.cancel();
 		await live.done;
-		await expect(
-			start({ ...base, ir: looped, encore: live.id }),
-		).rejects.toThrow(live.id);
 		expect(readerIn(base.dir).ids()).toEqual([live.id]);
 		const done = { outcome: "ok" as const, outputs: { more: false } };
-		const moved = {
+		const settles = {
 			...base,
 			hosts: [
 				{
-					...fakeHost({ steps: { "m/l/t": () => done, t: () => done } }),
-					environment: () => ({ revision: "b" }),
+					...fakeHost({ steps: { "m/l/t": () => done } }),
+					environment: () => ({ revision: "a" }),
 				},
 			],
 		};
-		const encore = await start({ ...moved, ir: looped, encore: live.id });
+		const encore = await start({ ...settles, ir: looped, encore: live.id });
 		expect(await encore.done).toMatchObject({ outcome: "ok" });
-		await expect(
-			start({ ...moved, ir: looped, encore: encore.id }),
-		).rejects.toMatchObject({
-			message: `concert '${encore.id}' was performed from the same IR, config and host facts\nChange one of them`,
-		});
-		const other = graph([task("t")], [], "t");
-		const reshaped = await start({ ...moved, ir: other, encore: encore.id });
-		expect(await reshaped.done).toMatchObject({ outcome: "ok" });
+		const again = await start({ ...settles, ir: looped, encore: encore.id });
+		expect(await again.done).toMatchObject({ outcome: "ok" });
 	});
 });
 

@@ -15,6 +15,7 @@ const HOST_MODULES = new Set([
 	"cli/src/hosts.ts",
 	"cli/src/agent.ts",
 	"cli/src/changeset.ts",
+	"cli/src/encore.ts",
 ]);
 // Host modules, and `cli`'s own tests and fixtures, which use a host's words to drive it.
 const exempt = (file: string) =>

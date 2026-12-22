@@ -114,7 +114,7 @@ async function showConcert(
 	const { values, positionals } = parse(
 		CONCERT_OPTIONS,
 		args,
-		"See 'maestro compose --help'; 'maestro encore <id>' performs a concert with new params",
+		"See 'maestro compose --help'; 'maestro encore <id> <guidance>' improves a concert's result, with new params if you give any",
 	);
 	if (positionals[0] !== undefined) throw compositionRefused(positionals[0]);
 	return withLocated(deps, async (located, store) => {

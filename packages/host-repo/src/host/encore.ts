@@ -1,6 +1,15 @@
-import type { HostInstance } from "@maestro/core/host";
-import { parseExpansion } from "@maestro/ir";
-import { findSession, type Latest, latestOf, type Session } from "./store";
+import type { HostInstance, HostSetup } from "@maestro/core/host";
+import { type Ir, isPlainObject, parseExpansion } from "@maestro/ir";
+import { type Carried, type Clash, revisionOf } from "../lane/index";
+import { repoSetup, requireTarget } from "./config";
+import { baseOf, seedOf } from "./lane-input";
+import {
+	findSession,
+	type Latest,
+	latestOf,
+	openTarget,
+	type Session,
+} from "./store";
 import { hasTurn } from "./turn";
 
 // The group kind whose iterations an encore's instance matches by the last one, not by its own key.
@@ -32,7 +41,7 @@ export function counterpartSession(
 	encore: string,
 	instance: HostInstance,
 	runtime: { harness: string; profile: string },
-): { session: Session } | { fresh: string } {
+): { session: Session; job?: string } | { fresh: string } {
 	const keys = keysOf(instance);
 	const [found] = latestOf(root, encore)
 		.filter((latest) => matches(latest, instance, keys))
@@ -50,5 +59,58 @@ export function counterpartSession(
 		};
 	if (!hasTurn(session))
 		return { fresh: `session ${session.id} has no settled turn to continue` };
-	return { session };
+	return { session, job: found.job };
+}
+
+/** Whether another instance of `concert` took session `id` up, so that session was told an encore's guidance. */
+export const heardIn = (
+	root: string,
+	concert: string,
+	id: string,
+	instance: HostInstance,
+) =>
+	latestOf(root, concert).some(
+		(l) =>
+			l.session === id &&
+			!(
+				l.node === instance.node.id &&
+				l.keys.join("\0") === keysOf(instance).join("\0")
+			),
+	);
+
+/** Whether a node of `ir` cuts a fresh lane at the target's base or seed: the lanes an encore starts elsewhere. */
+export const cutsFresh = ({ nodes }: Ir) =>
+	nodes.some((node) => {
+		const config = "config" in node ? node.config : undefined;
+		const lane = isPlainObject(config) ? config.lane : undefined;
+		return (
+			isPlainObject(lane) && lane.mode === "fresh" && lane.base === undefined
+		);
+	});
+
+/** The commit such a lane starts at, or `undefined` for a base that names none. */
+export async function targetCommit(
+	setup: HostSetup,
+): Promise<string | undefined> {
+	const repo = repoSetup(setup);
+	const target = requireTarget(repo);
+	const seed = seedOf(repo);
+	return seed
+		? openTarget(repo.store, target.repo).lanes.seed(seed)
+		: ((await revisionOf(target.repo, baseOf(repo))) ?? undefined);
+}
+
+/**
+ * Where an encore starts: the work of the lane version `version`, on the target's base or seed as it is now, or on the
+ * base it was made on when `moved` is false. Touches no lane.
+ */
+export function carriedStart(
+	setup: HostSetup,
+	version: string,
+	moved: boolean,
+): Promise<Carried | Clash> {
+	const repo = repoSetup(setup);
+	const { lanes } = openTarget(repo.store, requireTarget(repo).repo);
+	const onto = moved ? (seedOf(repo) ?? baseOf(repo)) : undefined;
+	return lanes.carry(version, onto);
 }

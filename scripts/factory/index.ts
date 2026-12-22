@@ -1109,7 +1109,7 @@ async function startBuild(
 	tick.say(`building #${issue.number}: concert ${id}`);
 }
 
-// maestro refuses an encore with nothing changed, so a fresh slice runs instead (factory.md, Rules, Build: Encore).
+// With no change to tell an encore of, a fresh slice runs instead (factory.md, Rules, Build: Encore).
 async function performOf(
 	tick: Tick,
 	{ issue, comments, data }: Entry,

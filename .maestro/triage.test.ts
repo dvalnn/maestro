@@ -596,7 +596,11 @@ test("an encore records the triager's current backlog snapshot", async () => {
 		"# Backlog\n\n- first snapshot\n",
 	);
 	writeFileSync(snapshot, "# Backlog\n\n- second snapshot\n");
-	const encore = await call(["encore", firstConcert.id, "--json"], data, env);
+	const encore = await call(
+		["encore", firstConcert.id, "Read it anew", "--json"],
+		data,
+		env,
+	);
 	expect(encore.code).toBe(0);
 	const nextConcert = JSON.parse(encore.out);
 	expect(nextConcert.status).toBe("ok");
@@ -660,6 +664,7 @@ test("an encore rereads the sightings file recorded by its first triage", async 
 		[
 			"encore",
 			firstConcert.id,
+			"Read it anew",
 			"--issue",
 			"#1 Greet by name\n\nKeep the greeting plain.",
 			"--json",

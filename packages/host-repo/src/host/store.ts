@@ -92,7 +92,13 @@ const PARTIALS = "partials";
 // Per concert: each agent instance's latest session, after any handoff, one file per instance id. `prune` frees it with its concert.
 const LATEST = "latest";
 
-export type Latest = { node: string; keys: string[]; session: string };
+export type Latest = {
+	node: string;
+	keys: string[];
+	session: string;
+	/** Digest of the prompt, relayed text and graph attachments it last answered; absent until it has, or when it failed. */
+	job?: string;
+};
 
 const latestDir = (root: string, concert: string) =>
 	join(root, LATEST, encodeURIComponent(concert));
@@ -116,7 +122,8 @@ const isLatest = (v: unknown): v is Latest =>
 	typeof v.node === "string" &&
 	typeof v.session === "string" &&
 	Array.isArray(v.keys) &&
-	v.keys.every((k) => typeof k === "string");
+	v.keys.every((k) => typeof k === "string") &&
+	(v.job === undefined || typeof v.job === "string");
 
 export function latestOf(root: string, concert: string): Latest[] {
 	const dir = latestDir(root, concert);

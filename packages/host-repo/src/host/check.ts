@@ -18,8 +18,8 @@ import {
 	LANE_PORT,
 	listed,
 	namedCheck,
-	repoSetup,
 	requireTarget,
+	setupIn,
 	type Target,
 } from "./config";
 import { lanePorts, sandboxed, withLane } from "./lane-input";
@@ -90,7 +90,7 @@ async function execute(
 	context: HostContext,
 	live: Live,
 ): Promise<HostNodeResult> {
-	const setup = repoSetup(context.setup);
+	const setup = setupIn(context);
 	const config = checkConfig(instance.node.config);
 	const target = requireTarget(setup);
 	const checks = checksOf(config, target);

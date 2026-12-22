@@ -39,7 +39,7 @@
 	"docs/agents/bench.md": 2,
 	"docs/agents/factory.md": 25,
 	"docs/agents/issue-tracker.md": 3,
-	"docs/architecture.md": 14,
+	"docs/architecture.md": 12,
 	"docs/requirements.md": 6,
 	"docs/rulings.md": 13,
 	"docs/sdk-spec.md": 15,
@@ -78,5 +78,5 @@
 	"skills/maestro/profiles.md": 5,
 	"skills/maestro/prompts.md": 3,
 	"skills/maestro/records.md": 2,
-	"skills/maestro/recover.md": 2
+	"skills/maestro/recover.md": 1
 }

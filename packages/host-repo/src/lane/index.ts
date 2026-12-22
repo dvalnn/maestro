@@ -1,7 +1,9 @@
 export {
 	type ApplyStrategy,
 	bytesOnDisk,
+	type Carried,
 	type Changeset,
+	type Clash,
 	DEFAULT_BASE,
 	gitDirOf,
 	type Lane,
@@ -12,5 +14,6 @@ export {
 	type Seed,
 	type Sparse,
 	type Standing,
+	type Start,
 	type Version,
 } from "./lanes";

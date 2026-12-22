@@ -1106,7 +1106,7 @@ describe("profiles", () => {
 		const resumed = await w.call(["resume", id, "--json"], outside);
 		expect(resumed.code).toBe(0);
 		const encore = await w.call(
-			["encore", id, "-c", "concurrency=2", "--json"],
+			["encore", id, "Improve it", "-c", "concurrency=2", "--json"],
 			outside,
 		);
 		expect(encore.code).toBe(0);
@@ -1924,7 +1924,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		for (const args of [
 			["compose", "--concert", legacy],
 			["resume", legacy],
-			["encore", legacy],
+			["encore", legacy, "Improve it"],
 		]) {
 			const refused = await w.call(args, { env: GIT_ENV });
 			expect(refused.code).not.toBe(0);

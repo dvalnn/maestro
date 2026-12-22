@@ -106,8 +106,21 @@ export const PERFORM_FLAGS = {
 	},
 } as const satisfies Options;
 
+export const ENCORE_FLAGS = {
+	on: {
+		type: "string",
+		arg: "base|result",
+		desc: "Start from the current commit without the earlier change, or from the earlier code on its old base (default: the earlier change on the current commit)",
+	},
+} as const satisfies Options;
+
 // No param may take one of these flags, whichever command reads the composition, so it is valid for all or none.
-const RESERVED: Options = { ...COMMON, ...COMPOSE_FLAGS, ...PERFORM_FLAGS };
+const RESERVED: Options = {
+	...COMMON,
+	...COMPOSE_FLAGS,
+	...PERFORM_FLAGS,
+	...ENCORE_FLAGS,
+};
 
 export type Reading = {
 	verb: string;
@@ -248,8 +261,8 @@ function paramsOf(
 	);
 	if (reading.recorded && positionals.length)
 		throw usageError(
-			"encore takes no composition: it performs its concert's own",
-			"Drop the composition, or perform it with 'maestro perform'",
+			`encore takes a concert and its guidance, and nothing after them, got '${positionals[0]}'`,
+			"Quote the guidance as one argument",
 		);
 	const given = {
 		...reading.recorded,

@@ -6,7 +6,7 @@ Commands:
   compose     (c)    Build a composition and check it, without performing it
   perform     (p)    Perform a composition as a concert
   resume      (r)    Resume a failed or rejected concert
-  encore      (e)    Perform a concert's composition again as a new concert
+  encore      (e)    Improve a concert's result with guidance, as a new concert
   ls                 List concerts, or the node instances of one
   wait        (wt)   Wait for a concert to settle or hold at an approval
   watch       (w)    Show a concert's node instances live until it settles
@@ -138,26 +138,31 @@ Common flags: -c/--config, --color, --debug, -h/--help (see 'maestro --help')
 
 ## maestro encore --help
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-Perform a concert's composition again as a new concert
+Improve a concert's result with guidance, as a new concert
 
-Usage: maestro encore <concert> [flags]  (alias: e)
+Usage: maestro encore <concert> <guidance> [flags]  (alias: e)
 
 Arguments:
-  <concert>  A concert, as 'maestro ls' lists it
+  <concert>   A concert, as 'maestro ls' lists it
+  <guidance>  What to improve, in one quoted argument right after the concert: its agents go on from
+              the earlier result with it
 
 Flags:
-      --json          Print one JSON document on stdout
-      --tour <slug>   Put the concert on this tour (default: MAESTRO_TOUR)
-      --title <text>  Give the concert a title
-      --detach        Run the concert in the background: print its id once it starts, then exit
+      --json              Print one JSON document on stdout
+      --on <base|result>  Start from the current commit without the earlier change, or from the
+                          earlier code on its old base (default: the earlier change on the current
+                          commit)
+      --tour <slug>       Put the concert on this tour (default: MAESTRO_TOUR)
+      --title <text>      Give the concert a title
+      --detach            Run the concert in the background: print its id once it starts, then exit
 
 Examples:
-  # Perform a concert's composition again as a new concert
-  maestro encore 7f3c2a
-  # Change one of its params
-  maestro encore 7f3c2a --request "Add a --quiet flag"
-  # Set a config value with -c over the concert's recorded config
-  maestro encore 7f3c2a -c concurrency=2
+  # Improve a concert's result, as a new concert
+  maestro encore 7f3c2a "Simpler, and drop the new flag."
+  # Take the guidance from a file, and change one of its params
+  maestro encore 7f3c2a "$(cat notes.md)" --request "Add a --quiet flag"
+  # Start from the current commit, without the earlier change
+  maestro encore 7f3c2a "Try it with a table instead." --on base
 
 Common flags: -c/--config, --color, --debug, -h/--help (see 'maestro --help')
 
@@ -465,9 +470,10 @@ Commands:
                      concert
   resume      (r)    Resume a failed or
                      rejected concert
-  encore      (e)    Perform a concert's
-                     composition again
-                     as a new concert
+  encore      (e)    Improve a concert's
+                     result with
+                     guidance, as a new
+                     concert
   ls                 List concerts, or
                      the node instances
                      of one

@@ -476,7 +476,7 @@ describe("a concert in another process", () => {
 		expect(await w.call(["resume", id])).toEqual({
 			code: 1,
 			out: "",
-			err: `error: concert ${id} finished ok, so it has nothing to resume\n  Perform its composition again with 'maestro encore ${id}', or as a new concert with 'maestro perform <composition>'`,
+			err: `error: concert ${id} finished ok, so it has nothing to resume\n  Improve its result with 'maestro encore ${id} "<guidance>"', or perform its composition anew with 'maestro perform <composition>'`,
 		});
 	}, 30_000);
 });
@@ -621,7 +621,7 @@ describe("resume", () => {
 			from: "b",
 		});
 		const encore = await modeOf([
-			...["encore", id, "--name", "y"],
+			...["encore", id, "Improve it", "--name", "y"],
 			...["-c", "mode.keep=encore", "-c", "mode.added=true"],
 		]);
 		expect(encore.mode).toEqual({
@@ -630,7 +630,13 @@ describe("resume", () => {
 			from: "b",
 			added: true,
 		});
-		const kept = await modeOf(["encore", id, "-c", "mode.from=again"]);
+		const kept = await modeOf([
+			"encore",
+			id,
+			"Improve it",
+			"-c",
+			"mode.from=again",
+		]);
 		expect(kept.mode).toEqual({ source: "a", keep: "attempt", from: "again" });
 		const configured = (concert: string) =>
 			w.call(["config", concert, "--json"], outside);
@@ -896,7 +902,7 @@ export const work = composition("work", { examples: [{}] }, () => {
 		named(refused.err);
 		for (const args of [
 			["resume", id],
-			["encore", id, "-c", "concurrency=2"],
+			["encore", id, "Improve it", "-c", "concurrency=2"],
 		]) {
 			const document = await w.call([...args, "--json"], current);
 			expect(document.code).not.toBe(0);
@@ -1014,46 +1020,32 @@ describe("encore", () => {
 		expect(settled).toBeGreaterThanOrEqual(0);
 		grown = 500;
 		expect(await diskOf()).toBe(settled);
-		await w.call(["encore", first, "--name", "y"], { hosts: [host] });
+		await w.call(["encore", first, "Improve it", "--name", "y"], {
+			hosts: [host],
+		});
 		expect(await diskOf()).toBe(settled + 500);
 	});
 
-	test("performs a concert's composition again, linked to it, its params kept unless a flag overrides one, refusing one that changes nothing", async () => {
+	test("performs a concert's composition again, linked to it, its params kept unless a flag overrides one, refusing a word behind its guidance", async () => {
 		const w = await world();
 		const encore = (...args: string[]) =>
 			w.call(["encore", ...args], { hosts: [hostOf()] });
 		const first = idOf(
 			await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
 		);
-		expect(await encore(first)).toEqual({
-			code: 1,
-			out: "",
-			err: `error: nothing changed since concert ${first}: its params, config and target revision are the same\n  Change a param, the config or the target`,
-		});
-		const flaky = idOf(
-			await w.call(["perform", "demo.greet", "--name", "z"], {
-				hosts: [
-					fakeHost({
-						steps: { first: [{ outcome: "failed", reason: "flaky" }] },
-					}),
-				],
-			}),
-		);
-		expect((await encore(flaky)).err).toEndWith(
-			`\n  Change a param, the config or the target, or resume it with 'maestro resume ${flaky}'`,
-		);
-		expect(await encore(first, "demo.greet")).toMatchObject({
+		expect(await encore(first, "Improve", "it")).toMatchObject({
 			code: 2,
 			err: expect.stringContaining(
-				"encore takes no composition: it performs its concert's own",
+				"encore takes a concert and its guidance, and nothing after them, got 'it'",
 			),
 		});
-		const renamed = idOf(await encore(first, "--name", "y"));
-		const chained = idOf(await encore("-c", "concurrency=2", renamed));
-		expect((await encore(chained)).err).toStartWith(
-			`error: nothing changed since concert ${chained}`,
+		const renamed = idOf(await encore(first, "Improve it", "--name", "y"));
+		const chained = idOf(
+			await encore("-c", "concurrency=2", renamed, "Improve it"),
 		);
-		const stacked = idOf(await encore(chained, "-c", "concurrency=3"));
+		const stacked = idOf(
+			await encore(chained, "Improve it", "-c", "concurrency=3"),
+		);
 		const recorded = async (id: string) => {
 			const { encoreOf } = json(await w.call(["ls", id, "--json"]));
 			const configured = await w.call(["config", id, "--json"]);
@@ -1143,7 +1135,7 @@ describe("kill", () => {
 });
 
 describe("a file param", () => {
-	test("a recorded file param keeps its value and base across folders and refuses an unchanged encore", async () => {
+	test("a recorded file param keeps its value and base across folders, in an encore too", async () => {
 		const w = await world();
 		const source = await demoSource(
 			(
@@ -1177,17 +1169,13 @@ export const doc = composition("doc", { pack: "demo", examples: [{}], params: { 
 			hosts: [],
 			env: { XDG_CONFIG_HOME: moved },
 		};
-		const unchanged = await w.call(["encore", id, "--json"], elsewhere);
-		expect(unchanged.code).toBe(1);
-		expect(json(unchanged).ok).toBe(false);
-		expect(json(await w.call(["ls", "--json"], elsewhere))).toHaveLength(1);
 		expect(
 			configValues(await w.call(["config", id, "--json"], elsewhere))[
 				"demo.doc.doc"
 			],
 		).toBe("note.md");
 		const encore = await w.call(
-			["encore", id, "--round", "1", "--json"],
+			["encore", id, "Improve it", "--round", "1", "--json"],
 			elsewhere,
 		);
 		expect(encore.code).toBe(0);
@@ -1264,7 +1252,7 @@ export const docs = composition("docs", {
 			await Bun.write(join(outside, "first.md"), "outside first");
 			await Bun.write(join(outside, "second.md"), "outside second");
 			const encore = await w.call(
-				["encore", json(performed).id, "--round", "1", "--json"],
+				["encore", json(performed).id, "Improve it", "--round", "1", "--json"],
 				{ cwd: outside, hosts: [] },
 			);
 			expect(encore.code).toBe(0);
@@ -1306,7 +1294,10 @@ export const docs = composition("docs", {
 			out: "text       v1|v2",
 			err: expect.stringContaining("\n  kept from before the edit: read\n"),
 		});
-		const encore = await w.call(["encore", id, "--json"], elsewhere);
+		const encore = await w.call(
+			["encore", id, "Improve it", "--json"],
+			elsewhere,
+		);
 		expect(json(encore)).toMatchObject({ outputs: { text: "v2|v2" } });
 	});
 

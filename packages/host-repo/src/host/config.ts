@@ -1,5 +1,5 @@
 import { expandHome, type KeyPath } from "@maestro/core/config";
-import type { HostSetup } from "@maestro/core/host";
+import type { HostContext, HostSetup } from "@maestro/core/host";
 import {
 	CORE_TYPES,
 	DURATION_EXAMPLE,
@@ -10,7 +10,7 @@ import {
 	violations,
 } from "@maestro/ir";
 import type { Output } from "../harness/index";
-import type { ApplyStrategy, Sparse } from "../lane/index";
+import type { ApplyStrategy, Carried, Sparse } from "../lane/index";
 import {
 	PROFILE_NAME,
 	PROFILE_PATHS,
@@ -36,6 +36,9 @@ export const CHANGESET_PORT = "changeset";
 export const LEGACY_ROLE = "role";
 /** The config namespace profiles replace, which `validate` refuses by name. */
 export const ROLES = "roles";
+
+/** The config key an encore records its guidance and starting code under. Outside an encore the host ignores it. */
+export const ENCORE = "encore";
 
 /** The `target.seed` that takes the checkout's uncommitted work. */
 export const WORKING_COPY = "working-copy";
@@ -149,6 +152,20 @@ export const HOST_CONFIG = {
 		type: "object",
 		additionalProperties: false,
 		properties: { readOnly: PATHS, path: PATHS },
+	},
+	[ENCORE]: {
+		type: "object",
+		additionalProperties: false,
+		properties: {
+			guidance: { type: "array", items: NAME, minItems: 1 },
+			rejected: NAME,
+			start: {
+				type: "object",
+				required: ["commit", "base", "result", "was"],
+				additionalProperties: false,
+				properties: { commit: NAME, base: NAME, result: NAME, was: NAME },
+			},
+		},
 	},
 	[PROFILES]: PROFILES_CONFIG,
 	[SEATS]: SEATS_CONFIG,
@@ -394,9 +411,19 @@ export type Target = {
 	sparse?: Sparse;
 };
 
+export type EncoreSetup = {
+	/** Oldest first: those of the encores before this one, then its own. */
+	guidance: string[];
+	/** The reason the encored concert was rejected with. */
+	rejected?: string;
+	/** Where its fresh lanes start; the target's base or seed when absent. */
+	start?: Carried;
+};
+
 export type RepoSetup = {
 	store: string;
 	target?: Target;
+	encore?: EncoreSetup;
 	/** The sandbox's read-only host paths: `sandbox.readOnly`, then the `sandbox.path` directories. */
 	readOnly: string[];
 	/** The PATH of every sandboxed process: the `sandbox.path` directories in order, then the system's. */
@@ -481,11 +508,17 @@ export function repoSetup(setup: HostSetup): RepoSetup {
 	return {
 		store: setup.store,
 		target: targetOf(namespace<RawSetup["target"]>("target")),
+		encore: namespace<EncoreSetup>(ENCORE),
 		readOnly: [...readOnly, ...path],
 		path: [...path, SYSTEM_PATH].join(":"),
 		sandbox: { readOnly, path },
 	};
 }
+
+export const setupIn = ({ setup, encore }: HostContext): RepoSetup => {
+	const read = repoSetup(setup);
+	return encore === undefined ? { ...read, encore: undefined } : read;
+};
 
 export const isLegacyAgent = (config: unknown) =>
 	typeof config === "object" &&

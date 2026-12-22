@@ -73,12 +73,11 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // row. Literals stay readable through the IR and `art`.
 // `workspace` is '' outside any workspace, and `module_dir` is '' when the concert has none. `reason` is set on every
 // non-ok outcome. `result_node` is NULL while a concert is running, and after one that failed before any node ran.
-// `key` is read by nothing: a row from an older maestro may hold a resume key. `stale` marks an instance row left by an
+// `key` and `fingerprint` are read by nothing: a row from an older maestro may hold them. `stale` marks an instance row left by an
 // earlier attempt, which a resume performs again. `earlier_metrics` holds the metrics of the attempts a resume
 // replaced, which still count as spend. A concert's `profile` holds the names of the presets it was performed with (a
 // JSON list, or one bare name in a row written before presets repeated), `params` its root params as given (JSON),
-// `encore_of` the concert it is an encore of, `fingerprint` the digest `begin` was given, NULL once a resume performed
-// another, and `limits` the ceiling of its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the
+// `encore_of` the concert it is an encore of, and `limits` the ceiling of its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the
 // concert holds on disk, measured when it settles, NULL until then and when a part could not be measured.
 // `snapshot` is its config snapshot (JSON): each layer's text and how it was read, NULL in a row written before
 // snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a row
@@ -336,22 +335,22 @@ export interface Records {
 		timeoutMs?: number,
 		options?: { atHold?: boolean },
 	): Promise<ConcertRecord | ApprovalRequest[] | undefined>;
+	/** The refusal for the first concert in the encore chain of `id` that is running with its process alive. */
+	chainRunning(id: string): Unencorable | undefined;
 	close(): void;
 }
 
 /** Every write throws on an unknown concert id. */
 export interface RecordWriter {
 	/**
-	 * Records a new concert as `running`, performed by this process. `fingerprint` digests what it is performed from; an
-	 * encore must not repeat it.
-	 * @throws Unencorable when the chain is running, or `encoreOf` has `fingerprint`.
+	 * Records a new concert as `running`, performed by this process.
+	 * @throws Unencorable when the chain is running.
 	 * @throws Error for an unknown `encoreOf`.
 	 */
 	begin(
 		concert: { id: string; ir: Ir; startedAt: number } & Partial<
 			ConcertOrigin & {
 				encoreOf: string;
-				fingerprint: string;
 				limits: ConcertLimits;
 				snapshot: ConfigSnapshot;
 				facts: Record<string, Facts>;
@@ -426,12 +425,7 @@ export interface RecordWriter {
 	finish(concert: string, result: ConcertResult, at: number): void;
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
-	/** Drops the concert's fingerprint when it is not `fingerprint`, as its kept instances come from another. */
-	setFacts(
-		concert: string,
-		facts: Record<string, Facts>,
-		fingerprint: string,
-	): void;
+	setFacts(concert: string, facts: Record<string, Facts>): void;
 	metrics(concert: string): Metrics;
 	/** How many concerts are running with their process alive. */
 	runningConcerts(): number;
@@ -459,7 +453,6 @@ type ConcertRow = {
 	config: string | null;
 	params: string | null;
 	encore_of: string | null;
-	fingerprint: string | null;
 	limits: string | null;
 	disk_use: number | null;
 	snapshot: string | null;
@@ -682,6 +675,7 @@ type Lookup = {
 	reaped(row: ConcertRow): boolean;
 	/** The live process pruning the concert of `row`. */
 	prunerOf(row: ConcertRow): number | undefined;
+	chainRunning: Records["chainRunning"];
 };
 
 // A settled concert's `pid` is negative from when a process claims it to prune it. Only a dead prune leaves it so.
@@ -721,11 +715,27 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 	const prunerOf = ({ pid }: ConcertRow) =>
 		pid < 0 && alive(-pid) ? -pid : undefined;
 
-	return { rowIf, rowOf, reaped, prunerOf };
+	const chainRunning = (id: string): Unencorable | undefined => {
+		const running = db
+			.query<ConcertRow, [string]>(
+				`WITH RECURSIVE up(id, parent) AS (
+					SELECT id, encore_of FROM concerts WHERE id = ?
+					UNION ALL SELECT c.id, c.encore_of FROM concerts c JOIN up ON c.id = up.parent
+				), chain(id) AS (
+					SELECT id FROM up WHERE parent IS NULL OR parent NOT IN (SELECT id FROM concerts)
+					UNION SELECT c.id FROM concerts c JOIN chain ON c.encore_of = chain.id
+				) SELECT * FROM concerts WHERE id IN (SELECT id FROM chain) AND status = 'running' ORDER BY started_at`,
+			)
+			.all(id)
+			.find((row) => !reaped(row));
+		return running && new Unencorable({ id: running.id, pid: running.pid }, id);
+	};
+
+	return { rowIf, rowOf, reaped, prunerOf, chainRunning };
 }
 
 function readerOf(db: Database, look: Lookup): Records {
-	const { rowIf, rowOf, reaped, prunerOf } = look;
+	const { rowIf, rowOf, reaped, prunerOf, chainRunning } = look;
 	const concert = (id: string) => concertOf(rowOf(id));
 	// Settles each `running` concert whose process is gone, so no query reads it as live.
 	const reapAll = () => {
@@ -763,6 +773,7 @@ function readerOf(db: Database, look: Lookup): Records {
 	};
 
 	return {
+		chainRunning,
 		find: (id) => {
 			const row = rowIf(id);
 			return row && concertOf(row);
@@ -1006,41 +1017,17 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		return { concert: concertOf(look.rowOf(id)), kept };
 	};
 
-	// The refusal for the first concert in the encore chain of `id` that is running with its process alive.
-	const chainRunning = (id: string): Unencorable | undefined => {
-		const running = db
-			.query<ConcertRow, [string]>(
-				`WITH RECURSIVE up(id, parent) AS (
-					SELECT id, encore_of FROM concerts WHERE id = ?
-					UNION ALL SELECT c.id, c.encore_of FROM concerts c JOIN up ON c.id = up.parent
-				), chain(id) AS (
-					SELECT id FROM up WHERE parent IS NULL OR parent NOT IN (SELECT id FROM concerts)
-					UNION SELECT c.id FROM concerts c JOIN chain ON c.encore_of = chain.id
-				) SELECT * FROM concerts WHERE id IN (SELECT id FROM chain) AND status = 'running' ORDER BY started_at`,
-			)
-			.all(id)
-			.find((row) => !look.reaped(row));
-		return (
-			running &&
-			new Unencorable(
-				{ id: running.id, status: running.status, pid: running.pid },
-				id,
-			)
-		);
-	};
-
 	const begin: RecordWriter["begin"] = (concert) => {
-		const { encoreOf, fingerprint } = concert;
-		const refused =
-			encoreOf === undefined
-				? undefined
-				: (chainRunning(encoreOf) ??
-					unencorable(look.rowOf(encoreOf), fingerprint));
-		if (refused) throw refused;
+		const { encoreOf } = concert;
+		if (encoreOf !== undefined) {
+			look.rowOf(encoreOf);
+			const refused = look.chainRunning(encoreOf);
+			if (refused) throw refused;
+		}
 		db.exec(
 			`INSERT INTO concerts (id, composition, pack, ir, pid, status, started_at, workspace, tour, title, module_dir,
-			file, profile, config, params, encore_of, fingerprint, limits, snapshot, facts)
-			VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			file, profile, config, params, encore_of, limits, snapshot, facts)
+			VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			beginRow(concert),
 		);
 	};
@@ -1048,12 +1035,12 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 	return {
 		begin: writing(db, begin),
 		resume: writing(db, resume),
-		setFacts: (id, facts, fingerprint) => {
+		setFacts: (id, facts) => {
 			const updated = db
-				.query<{ id: string }, [string, string, string]>(
-					"UPDATE concerts SET facts = ?, fingerprint = CASE fingerprint WHEN ? THEN fingerprint END WHERE id = ? RETURNING id",
+				.query<{ id: string }, [string, string]>(
+					"UPDATE concerts SET facts = ? WHERE id = ? RETURNING id",
 				)
-				.get(JSON.stringify(facts), fingerprint, id);
+				.get(JSON.stringify(facts), id);
 			if (!updated) throw unknownConcert(id);
 		},
 		metrics: (id) => metricsOf(db, id),
@@ -1257,26 +1244,19 @@ function heldBy(db: Database, request: Requested): Held | undefined {
 	);
 }
 
-/**
- * The refusal of an encore: a running concert in the encore chain of `of`, or the concert itself when `of` is omitted or
- * is that concert, or a concert whose fingerprint the encore repeats.
- */
+/** The refusal of an encore of `of`: a concert in its encore chain, or `of` itself, is running. */
 export class Unencorable extends Error {
 	override readonly name = "Unencorable";
-	readonly concert: { id: string; pid: number; status: ConcertStatus };
+	readonly concert: { id: string; pid: number };
 
-	constructor(concert: Unencorable["concert"], of?: string) {
-		const { id, status, pid } = concert;
+	constructor(concert: Unencorable["concert"], of: string) {
+		const { id, pid } = concert;
 		const fix = "Wait for it to settle, or kill it, then perform its encore";
 		const running =
-			of === undefined || of === id
+			of === id
 				? `concert '${id}' is still running in process ${pid}`
 				: `concert '${id}' in the encore chain of '${of}' is still running in process ${pid}`;
-		super(
-			status === "running"
-				? `${running}\n${fix}`
-				: `concert '${id}' was performed from the same IR, config and host facts\nChange one of them${status === "ok" ? "" : ", or resume it"}`,
-		);
+		super(`${running}\n${fix}`);
 		this.concert = concert;
 	}
 }
@@ -1300,7 +1280,6 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 		listColumn(concert.config),
 		json(concert.params),
 		concert.encoreOf ?? null,
-		concert.fingerprint ?? null,
 		limitsColumn(concert.limits),
 		json(concert.snapshot),
 		json(concert.facts),
@@ -1312,16 +1291,6 @@ const listColumn = (list: readonly string[] | undefined) =>
 
 const limitsColumn = (limits: ConcertLimits | undefined) =>
 	limits && Object.keys(limits).length > 0 ? JSON.stringify(limits) : null;
-
-function unencorable(
-	row: ConcertRow,
-	fingerprint: string | undefined,
-): Unencorable | undefined {
-	const { id, status, pid } = row;
-	return fingerprint !== undefined && row.fingerprint === fingerprint
-		? new Unencorable({ id, status, pid })
-		: undefined;
-}
 
 export function unresumable({
 	id,

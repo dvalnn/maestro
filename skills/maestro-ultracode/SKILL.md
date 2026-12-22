@@ -33,10 +33,9 @@ Read [the maestro skill](../maestro/SKILL.md) first: its words, exit codes, outc
 7. **Perform and follow** by [perform.md](../maestro/perform.md), steps 4 and 5, under one `--tour` per task. Done when
    the concert settles.
 8. **Read and iterate.** Read the result by [perform.md](../maestro/perform.md), step 6. A `failed` or `rejected`
-   concert whose cause you can fix (the composition, a prompt, the config): fix it, then resume, or encore with a
-   changed param, by [recover.md](../maestro/recover.md). A finished phase: write the next phase's composition, taking
-   the last concert's lane ref as a `Lane` param. Done when every work item is met, or a cause outside your reach blocks
-   it.
+   concert whose cause you can fix (the composition, a prompt, the config): fix it, then resume, or encore with what to
+   improve, by [recover.md](../maestro/recover.md). A finished phase: write the next phase's composition, taking the
+   last concert's lane ref as a `Lane` param. Done when every work item is met, or a cause outside your reach blocks it.
 9. **Report** each concert's outcome, the root cause of any not `ok`, and the final changeset by
    [changesets.md](../maestro/changesets.md). Done when the user has them; applying the changeset waits for their yes.
 

@@ -29,6 +29,7 @@ import {
 	LANE_PORT,
 	repoSetup,
 	requireTarget,
+	setupIn,
 } from "./config";
 import { artifactInput, textInput } from "./inputs";
 import {
@@ -187,7 +188,7 @@ async function executeApply(
 	context: HostContext,
 	live: Live,
 ): Promise<HostNodeResult> {
-	const setup = repoSetup(context.setup);
+	const setup = setupIn(context);
 	const config = applyConfig(instance.node.config);
 	const target = requireTarget(setup);
 	const store = openTarget(setup.store, target.repo, target.sparse);

@@ -40,6 +40,8 @@ import {
 } from "./test-support";
 import type { Tick } from "./tick";
 
+const GUIDANCE = "Address the newest instructions in the task.";
+
 const MAIN = "main-sha";
 const TREES = "/cache/maestro-factory/trees";
 const issue: Issue = {
@@ -343,9 +345,9 @@ describe("starting a concert", () => {
 			join(TREES, TREE_COMMIT, "maestro-tm"),
 			join(TREES, TREE_COMMIT, "maestro-tm"),
 		]);
-		expect(t.starts.map((a) => a.slice(0, 2))).toEqual([
-			["encore", "c0"],
-			["encore", "c1"],
+		expect(t.starts.map((a) => a.slice(0, 3))).toEqual([
+			["encore", "c0", GUIDANCE],
+			["encore", "c1", GUIDANCE],
 		]);
 		expect(t.starts.map((a) => a.slice(-2))).toEqual([
 			pinned(MAIN),
@@ -362,7 +364,14 @@ describe("starting a concert", () => {
 			const t = setup();
 			await startTriage(t.tick, issue, input);
 			expect(t.starts).toEqual([
-				["encore", "c0", ...triageFlags("--respec"), ...NAMED, ...pinned(MAIN)],
+				[
+					"encore",
+					"c0",
+					GUIDANCE,
+					...triageFlags("--respec"),
+					...NAMED,
+					...pinned(MAIN),
+				],
 			]);
 		}
 	});

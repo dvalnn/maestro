@@ -147,8 +147,18 @@ warning: composition changed since concert 7f3c2a
 
 `resume --from <step>` runs a finished step again too, and all that reads from it. The step is an instance as
 `ls <concert>` names it, such as `loop[1]/repair`, or a scope such as `loop[1]`. An unknown one is refused before the
-concert restarts. `encore` takes `--tour` and `--title`, and no composition. An agent that starts fresh says why in its
-`Fresh session` note, shown by `ls <concert>`.
+concert restarts.
+
+`encore <concert> <guidance>` takes the words for its agents as one argument, right after the concert and before any
+param's flag. It takes `--tour` and `--title`, and no composition. A line on stderr says what code it starts from, and
+`--on base|result` picks another: see
+[host-repo: Sessions across an encore](../host-repo/README.md#sessions-across-an-encore).
+
+```text
+Starts from: the result of concert 7f3c2a, on commit 81260952
+```
+
+`ls <concert>` shows the words as `Encore asked`. An agent that starts fresh says why in its `Fresh session` note there.
 
 ## Listing and watching
 

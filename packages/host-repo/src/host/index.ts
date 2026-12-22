@@ -78,9 +78,14 @@ export {
 	AGENT_KIND,
 	CHANGESET_PORT,
 	CHECK_KIND,
+	ENCORE,
+	type EncoreSetup,
 	HOST_NAME,
+	LANE_PORT,
 } from "./config";
+export { carriedStart, cutsFresh, targetCommit } from "./encore";
 export { REPORT } from "./frame";
+export { changeList } from "./lane-input";
 export { type Probed, probe, probeRequest } from "./probe";
 export { targetGitDir } from "./store";
 export { extrasFindings } from "./validate";

@@ -534,21 +534,11 @@ export const resumeRefused = ({ concert }: Unresumable) =>
 	concert.status === "running"
 		? stillRunning(concert.id, concert.pid)
 		: new CliError(
-				`concert ${concert.id} finished ok, so it has nothing to resume\nPerform its composition again with 'maestro encore ${concert.id}', or as a new concert with 'maestro perform <composition>'`,
+				`concert ${concert.id} finished ok, so it has nothing to resume\nImprove its result with 'maestro encore ${concert.id} "<guidance>"', or perform its composition anew with 'maestro perform <composition>'`,
 			);
 
-export function encoreRefused({ concert }: Unencorable): CliError {
-	const { id, status, pid } = concert;
-	if (status === "running") return stillRunning(id, pid);
-	const change = "Change a param, the config or the target";
-	return new CliError(
-		`nothing changed since concert ${id}: its params, config and target revision are the same\n${
-			status === "ok"
-				? change
-				: `${change}, or resume it with 'maestro resume ${id}'`
-		}`,
-	);
-}
+export const encoreRefused = ({ concert }: Unencorable) =>
+	stillRunning(concert.id, concert.pid);
 
 export function parseTour(source: string, text: string): string {
 	if (!isTourSlug(text))

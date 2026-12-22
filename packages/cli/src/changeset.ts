@@ -13,6 +13,7 @@ import {
 	BASE_FILE,
 	CHANGESET_PORT,
 	HOST_NAME,
+	LANE_PORT,
 	MESSAGE_FILE,
 	patchFiles,
 	targetGitDir,
@@ -267,6 +268,21 @@ function defaultChoice(store: Records, row: ConcertRecord) {
 export function changesetPointer(store: Records, row: ConcertRecord) {
 	const found = defaultChoice(store, row);
 	return found && { name: found.instance.name, path: found.ref.path };
+}
+
+/** The lane version that what `changeset apply` takes by default was made from. */
+export function earlierWork(
+	store: Records,
+	row: ConcertRecord,
+): string | undefined {
+	const found = defaultChoice(store, row);
+	if (!found) return undefined;
+	const { producer = found.instance } = found.ref;
+	const made = store
+		.instances(row.id)
+		.find((i) => instanceKey(i) === instanceKey(producer));
+	const version = made?.inputs?.[LANE_PORT];
+	return typeof version === "string" ? version : undefined;
 }
 
 function chosen(

@@ -1,0 +1,555 @@
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { repoHost } from "@maestro/host-repo";
+import {
+	type HarnessRequest,
+	type StubStep,
+	stubHarness,
+} from "@maestro/host-repo/harness";
+import { cleanup, scratch } from "./fixtures/packs";
+import { idOf, json, type Outcome, shortOf, world } from "./fixtures/world";
+
+afterEach(cleanup);
+
+const GIT_ENV = {
+	PATH: process.env.PATH ?? "/usr/bin:/bin",
+	GIT_CONFIG_NOSYSTEM: "1",
+	GIT_CONFIG_GLOBAL: "/dev/null",
+	GIT_AUTHOR_NAME: "op",
+	GIT_AUTHOR_EMAIL: "op@x",
+	GIT_COMMITTER_NAME: "op",
+	GIT_COMMITTER_EMAIL: "op@x",
+};
+
+const IMPORTS = `import { changeset, check, extend, fresh, read, seat } from "@maestro/host-repo-sdk";
+import { code, composition, Dir, loop, not, type ArtifactRef, Text } from "@maestro/sdk";
+
+export const passOn = ({ changeset }: { changeset: ArtifactRef }) => ({ changeset });
+
+`;
+
+const PACK = {
+	pair: `export const pair = composition(
+	"pair",
+	{ params: { request: Text({ default: "Add the flag" }) }, examples: [{}] },
+	({ request }) => {
+		const built = seat("builder")({ label: "build", task: request, lane: fresh() });
+		changeset(built.out.lane, { label: "patches" });
+		return seat("judge", { verdict: true })({ label: "lens", task: "Judge it", lane: read(built.out.lane) });
+	},
+);
+`,
+	// Its result is a code node that passes a changeset on.
+	passed: `export const passed = composition("passed", { examples: [{}] }, () => {
+	const { lane } = check(fresh(), { run: "sed -i s/^one$/ONE/ a.txt" }, { label: "edit" }).out;
+	return code(passOn, { in: { changeset: changeset(lane).out.changeset }, out: { changeset: Dir() } });
+});
+`,
+	// Its result is a changeset of the second change alone.
+	split: `export const split = composition("split", { examples: [{}] }, () => {
+	const first = check(fresh(), { run: "sed -i s/^one$/ONE/ a.txt" }, { label: "first" }).out.lane;
+	const second = check(extend(first), { run: "sed -i s/^two$/TWO/ a.txt" }, { label: "second" }).out.lane;
+	changeset(second, { label: "whole" });
+	const last = check(extend(second), { run: "cat a.txt" }, { label: "seen" }).out.lane;
+	return changeset(last, { since: first, label: "last" });
+});
+`,
+	pinned: `export const pinned = composition("pinned", { examples: [{}] }, () => check(fresh("main"), { run: "true" }));
+`,
+	rounds: `export const rounds = composition("rounds", { examples: [{}] }, () =>
+	loop.while((s) => not(s.ok), {
+		init: seat("judge", { verdict: true })({ label: "start", task: "Judge it", lane: fresh() }),
+		step: () => {
+			const built = seat("builder")({ label: "build", task: "Improve it", lane: fresh() });
+			return seat("judge", { verdict: true })({ label: "lens", task: "Judge it", lane: extend(built.out.lane) });
+		},
+		max: 2,
+		tolerate: "rejected",
+		label: "tries",
+	}),
+);
+`,
+	fixed: `export const fixed = composition("fixed", { examples: [{}] }, () => {
+	const { lane, session } = seat("judge")({ label: "first", task: "Build it", lane: fresh() }).out;
+	return seat("builder")({ label: "build", task: "Fix it", lane: extend(lane), session });
+});
+`,
+	looked: `export const looked = composition("looked", { examples: [{}] }, () => check(fresh(), { run: "true" }));
+`,
+};
+
+const LINES = ["one", "two", "three", "four", "five", "six", "seven"];
+const WORDS = "Simpler, and drop the new flag.";
+const section = (...asked: string[]) =>
+	[
+		"## What the operator now asks",
+		"This run improves an earlier result. On top of the task above, the operator asks:",
+		...asked,
+		"Where the two conflict, this wins. Do or judge the part that is yours.",
+	].join("\n\n");
+
+const reply = (envelope: object): StubStep => ({
+	emit: {
+		type: "text",
+		text: JSON.stringify({ report: { summary: "done" }, ...envelope }),
+	},
+});
+const swap = (from: string, to: string): StubStep => ({
+	sh: `sed -i 's/^${from}$/${to}/' /lane/a.txt`,
+});
+
+type Script = {
+	build: StubStep[] | ((prompt: string) => StubStep[]);
+	lens?: object;
+};
+
+async function improving() {
+	const w = await world();
+	const target = await scratch();
+	const git = (...args: string[]) => {
+		const p = Bun.spawnSync(["git", "-C", target, ...args], { env: GIT_ENV });
+		if (p.exitCode !== 0) throw new Error(`git ${args[0]}: ${p.stderr}`);
+		return p.stdout.toString().trim();
+	};
+	const commit = (lines: string[]) => {
+		writeFileSync(join(target, "a.txt"), `${lines.join("\n")}\n`);
+		git("add", "-A");
+		git("commit", "-q", "--allow-empty", "-m", "work");
+		return git("rev-parse", "HEAD");
+	};
+	git("init", "-q", "-b", "main");
+	const base = commit(LINES);
+	writeFileSync(
+		join(w.cwd, ".maestro/config.yaml"),
+		`target:\n  repo: ${target}\n  base: main\n`,
+	);
+	for (const name of ["builder", "judge"]) {
+		const dir = join(w.cwd, ".maestro/profiles", name);
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(
+			join(dir, "profile.yaml"),
+			"instructions: instructions.md\nruntime: { harness: stub }\ncontext: { strategy: handoff, at: 100, max: 1 }\n",
+		);
+		writeFileSync(join(dir, "instructions.md"), "terse");
+	}
+	for (const [name, body] of Object.entries(PACK))
+		writeFileSync(join(w.cwd, `${name}.ts`), IMPORTS + body);
+	let script: Script = { build: [] };
+	const sent: Record<string, string[]> = { build: [], lens: [] };
+	const starts: string[] = [];
+	const stub = stubHarness((req: HarnessRequest) => {
+		const node = (req.instance ?? "")
+			.replace(/^.*\//, "")
+			.replace("start", "lens");
+		sent[node]?.push(req.prompt);
+		if (node === "lens") return [reply(script.lens ?? { outcome: "ok" })];
+		starts.push(readFileSync(join(req.lane, "a.txt"), "utf8"));
+		const steps =
+			typeof script.build === "function"
+				? script.build(req.prompt)
+				: script.build;
+		return [...steps, reply({})];
+	});
+	const hosts = [repoHost({ harnesses: [stub] })];
+	const call = (args: string[]) => w.call(args, { hosts, env: GIT_ENV });
+	const run = async (args: string[], next: Script): Promise<Outcome> => {
+		script = next;
+		return call(args);
+	};
+	const performed = async (next: Script, name: keyof typeof PACK = "pair") => {
+		const done = await run(["perform", join(w.cwd, `${name}.ts`)], next);
+		expect(idOf(done), done.err).not.toBe("");
+		return idOf(done);
+	};
+	const encored = (id: string, args: string[], next: Script = { build: [] }) =>
+		run(["encore", id, ...args], next);
+	const patch = async (id: string, ...args: string[]) =>
+		(await call(["cs", "show", id, ...args])).out
+			.split("\n")
+			.filter((l) => /^[+-](?![+-])/.test(l));
+	const last = (node: "build" | "lens") => sent[node]?.at(-1);
+	return {
+		dataHome: w.env.XDG_DATA_HOME,
+		base,
+		call,
+		commit,
+		encored,
+		last,
+		patch,
+		performed,
+		sent,
+		starts,
+	};
+}
+
+const lines = (over: Record<string, string>) => LINES.map((l) => over[l] ?? l);
+const text = (over: Record<string, string>) => `${lines(over).join("\n")}\n`;
+const short = (commit: string) => commit.slice(0, 8);
+
+describe("an encore with guidance", () => {
+	test("sends the builder the words alone and the lens its task with them, on the earlier code", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const encore = await w.encored(id, [WORDS], {
+			build: [swap("seven", "SEVEN")],
+		});
+		expect(encore.code).toBe(0);
+		expect(encore.err).toContain(
+			`Starts from: the result of concert ${shortOf(id)}, on commit ${short(w.base)}\n`,
+		);
+		expect(w.last("build")).toBe(WORDS);
+		expect(w.last("lens")).toEndWith(
+			`# Task\n\nJudge it\n\n${section(`> ${WORDS}`)}`,
+		);
+		expect(w.starts.at(-1)).toBe(text({ one: "ONE" }));
+		expect(await w.patch(idOf(encore))).toEqual([
+			"-one",
+			"+ONE",
+			"-seven",
+			"+SEVEN",
+		]);
+		const listed = await w.call(["ls", idOf(encore)]);
+		expect(listed.out).toContain(`Encore asked: ${WORDS}`);
+	});
+
+	test("carries the earlier change onto a moved target, and tells the builder what moved", async () => {
+		const w = await improving();
+		const id = await w.performed({
+			build: [swap("one", "ONE")],
+			lens: { outcome: "rejected", report: { summary: "too long" } },
+		});
+		const moved = w.commit(lines({ seven: "7" }));
+		const encore = await w.encored(id, [WORDS]);
+		expect(encore.code).toBe(0);
+		expect(w.last("build")).toBe(
+			`${WORDS}\n\n---\nSince your last turn:\n- The run was rejected: too long.\n- Your change now sits on a newer base: was \`${w.base}\`, now \`${moved}\`. \`git diff ${w.base} ${moved}\` shows what moved under it.`,
+		);
+		expect(w.last("lens")).toEndWith(
+			section(`> ${WORDS}`, "The run was rejected: too long."),
+		);
+		expect(w.starts.at(-1)).toBe(text({ one: "ONE", seven: "7" }));
+		expect(await w.patch(idOf(encore))).toEqual(["-one", "+ONE"]);
+	});
+
+	test("starts from the current commit when that holds the earlier change, so its changeset holds the new part alone", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		w.commit(lines({ one: "ONE", four: "4" }));
+		const encore = await w.encored(id, [WORDS], {
+			build: [swap("seven", "SEVEN")],
+		});
+		expect(encore.code).toBe(0);
+		expect(w.starts.at(-1)).toBe(text({ one: "ONE", four: "4" }));
+		expect(await w.patch(idOf(encore))).toEqual(["-seven", "+SEVEN"]);
+	});
+
+	test("stops before any spend when the target changed the same lines, and --on picks a side", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const moved = w.commit(lines({ one: "uno" }));
+		const before = w.starts.length;
+		const clash = await w.encored(id, [WORDS]);
+		expect(clash).toEqual({
+			code: 1,
+			out: "",
+			err: `error: the earlier change and commit ${short(moved)} both edit the same lines of a.txt\n  Pass --on base to start from that commit, or --on result to start from the earlier code`,
+		});
+		expect(json(await w.encored(id, [WORDS, "--json"]))).toMatchObject({
+			ok: false,
+			diagnostics: [{ severity: "error" }],
+		});
+		expect(w.starts).toHaveLength(before);
+		expect(json(await w.call(["ls", "--json"]))).toHaveLength(1);
+
+		const onBase = await w.encored(id, [WORDS, "--on", "base"]);
+		expect(onBase.err).toContain(
+			`Starts from: commit ${short(moved)}, without the earlier change\n`,
+		);
+		expect(w.last("build")).toBe(
+			`${WORDS}\n\n---\nYour last change is not laid in for you: the working copy is at \`${moved}\`.`,
+		);
+		expect(w.starts.at(-1)).toBe(text({ one: "uno" }));
+
+		const onResult = await w.encored(id, [WORDS, "--on", "result"], {
+			build: [swap("seven", "SEVEN")],
+		});
+		expect(onResult.err).toContain(
+			`Starts from: the result of concert ${shortOf(id)}, on its base ${short(w.base)}\n`,
+		);
+		expect(w.starts.at(-1)).toBe(text({ one: "ONE" }));
+		expect(await w.patch(idOf(onResult))).toEqual([
+			"-one",
+			"+ONE",
+			"-seven",
+			"+SEVEN",
+		]);
+	});
+
+	test("a target.base typed on the encore starts exactly there, and refuses --on result", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const typed = ["-c", `target.base=${w.base}`];
+		const encore = await w.encored(id, [WORDS, ...typed], {
+			build: [swap("two", "TWO")],
+		});
+		expect(encore.err).toContain(
+			`Starts from: commit ${short(w.base)}, without the earlier change\n`,
+		);
+		expect(w.starts.at(-1)).toBe(text({}));
+		// Recorded by the earlier concert, not typed on this encore.
+		await w.encored(idOf(encore), [WORDS]);
+		expect(w.starts.at(-1)).toBe(text({ two: "TWO" }));
+		const both = await w.encored(id, [WORDS, ...typed, "--on", "result"]);
+		expect(both).toMatchObject({
+			code: 2,
+			err: expect.stringContaining("--on result and -c target.base"),
+		});
+	});
+
+	test("gives an agent whose task changed its task and the words", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] });
+		await w.encored(id, [WORDS, "--request", "Add --quiet"]);
+		expect(w.last("build")).toEndWith(
+			`# Task\n\nAdd --quiet\n\n${section(`> ${WORDS}`)}`,
+		);
+	});
+
+	test("adds the words of each encore up for an agent that has not had them, and gives the others the last", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const second = idOf(await w.encored(id, ["First ask"]));
+		const failing = { build: [], lens: {} };
+		const failed = await w.encored(second, ["Second ask"], failing);
+		expect(failed.code).toBe(1);
+		expect(w.last("build")).toBe("Second ask");
+		await w.encored(idOf(failed), ["Third ask"]);
+		expect(w.last("build")).toBe("Third ask");
+		expect(w.last("lens")).toEndWith(
+			section("> First ask", "> Second ask", "> Third ask"),
+		);
+	});
+
+	test("a resume of it still gives the words to an agent that had not finished", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const stopped = await w.encored(id, [WORDS], { build: [], lens: {} });
+		expect(stopped.code).toBe(1);
+		const sent = w.sent.lens?.length;
+		const resumed = await w.call(["resume", idOf(stopped)]);
+		expect(resumed.code).toBe(1);
+		expect(w.sent.lens?.length).toBeGreaterThan(sent ?? 0);
+		expect(w.sent.lens?.[sent ?? 0]).toEndWith(section(`> ${WORDS}`));
+	});
+
+	test("goes on from the result before an encore that failed, with its words and the rejection", async () => {
+		const w = await improving();
+		const id = await w.performed({
+			build: [swap("one", "ONE")],
+			lens: { outcome: "rejected", report: { summary: "too long" } },
+		});
+		const failed = await w.encored(id, ["First ask"], {
+			build: [{ emit: { type: "fault", reason: "quota" } }],
+		});
+		expect(failed.code).toBe(1);
+		const encore = await w.encored(idOf(failed), ["Second ask"]);
+		expect(encore.err).toContain(
+			`Starts from: the result of concert ${shortOf(id)}, on commit ${short(w.base)}\n`,
+		);
+		expect(w.starts.at(-1)).toBe(text({ one: "ONE" }));
+		expect(w.last("lens")).toEndWith(
+			section("> First ask", "> Second ask", "The run was rejected: too long."),
+		);
+	});
+
+	test("does not look past an encore on the base, nor repeat a rejection its result answered", async () => {
+		const w = await improving();
+		const id = await w.performed({
+			build: [swap("one", "ONE")],
+			lens: { outcome: "rejected", report: { summary: "too long" } },
+		});
+		const quota = { build: [{ emit: { type: "fault", reason: "quota" } }] };
+		const onBase = await w.encored(id, [WORDS, "--on", "base"], quota);
+		await w.encored(idOf(onBase), [WORDS]);
+		expect(w.starts.at(-1)).toBe(text({}));
+
+		const answered = await w.encored(id, [WORDS], { build: [], lens: {} });
+		await w.encored(idOf(answered), ["Second ask"]);
+		expect(w.last("build")).toBe("Second ask");
+	});
+
+	test("is refused when the concert whose result it would start from was pruned, but for --on base", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const failed = idOf(
+			await w.encored(id, [WORDS], {
+				build: [{ emit: { type: "fault", reason: "quota" } }],
+			}),
+		);
+		expect((await w.call(["prune", id, "--yes"])).code).toBe(0);
+		expect(await w.encored(failed, [WORDS])).toMatchObject({
+			code: 1,
+			err: expect.stringContaining("was pruned\n  Pass --on base"),
+		});
+		expect((await w.encored(failed, [WORDS, "--on", "base"])).code).toBe(0);
+	});
+
+	test("starts from all the work of the lane when its changeset holds the last part", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "split");
+		w.commit(lines({ seven: "7" }));
+		const encore = await w.encored(id, [WORDS]);
+		expect(encore).toMatchObject({ code: 0 });
+		expect(await w.patch(idOf(encore), "--node", "whole")).toEqual([
+			"-one",
+			"-two",
+			"+ONE",
+			"+TWO",
+		]);
+	});
+
+	test("refuses --on when no lane starts at the target's base", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "pinned");
+		expect(await w.encored(id, [WORDS, "--on", "result"])).toMatchObject({
+			code: 2,
+			err: expect.stringContaining("--on has nothing to pick"),
+		});
+		expect((await w.encored(id, [WORDS])).err).not.toContain("Starts from");
+	});
+
+	test("a resume of it that types target.base starts there", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const failed = await w.encored(id, [WORDS], {
+			build: [{ emit: { type: "fault", reason: "quota" } }],
+		});
+		w.commit(lines({ seven: "7" }));
+		await w.call(["resume", idOf(failed), "-c", "target.base=main"]);
+		expect(w.last("build")).toContain(WORDS);
+		expect(w.starts.at(-1)).toBe(text({ seven: "7" }));
+	});
+
+	test("is refused as still running before the code it would start from is looked at", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		w.commit(lines({ one: "uno" }));
+		const db = new Database(join(w.dataHome, "maestro/record.db"));
+		db.run("UPDATE concerts SET status = 'running', pid = ?", [process.pid]);
+		db.close();
+		expect(await w.encored(id, [WORDS])).toMatchObject({
+			code: 1,
+			err: expect.stringContaining("still running"),
+		});
+	});
+
+	test("records words said twice in a row once", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] });
+		const again = idOf(await w.encored(id, [WORDS], { build: [], lens: {} }));
+		await w.encored(again, [WORDS]);
+		expect(w.last("lens")).toEndWith(section(`> ${WORDS}`));
+	});
+
+	test("takes guidance that starts with a dash", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] });
+		const list = "- drop the flag\n- generic";
+		expect((await w.encored(id, [list, "--on", "base"])).code).toBe(0);
+		expect(w.last("build")).toBe(list);
+		const refused = await w.encored(id, [list, "--json", "--on", "main"]);
+		expect(json(refused)).toMatchObject({ ok: false });
+	});
+
+	test("gives a later iteration in the same session its task again, not the words alone", async () => {
+		const w = await improving();
+		const lens = { outcome: "rejected", report: { summary: "no" } };
+		const id = await w.performed({ build: [], lens }, "rounds");
+		const before = w.sent.build?.length ?? 0;
+		await w.encored(id, [WORDS], { build: [], lens });
+		const [first, second] = w.sent.build?.slice(before) ?? [];
+		expect(first).toStartWith(`${WORDS}\n\n---\nThe run was rejected`);
+		expect(second).toContain(
+			`# Task\n\nImprove it\n\n${section(`> ${WORDS}`, "The run was rejected: no.")}`,
+		);
+	});
+
+	test("leaves the words out for an agent in the session of one that had them, and hands them to its successor", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "fixed");
+		const before = w.sent.build?.length ?? 0;
+		const encore = await w.encored(id, [WORDS], {
+			build: (prompt) => {
+				if (prompt.startsWith("# Handoff")) return [];
+				return prompt.includes("# Task")
+					? [{ emit: { type: "context", used: 150 } }, { hang: true }]
+					: [{ write: "/session/handoff.md", content: "half done\n" }];
+			},
+		});
+		expect(encore.code).toBe(0);
+		const [task, , successor] = w.sent.build?.slice(before) ?? [];
+		expect(task).toEndWith("# Task\n\nFix it");
+		expect(successor).toContain(`Fix it\n\n${section(`> ${WORDS}`)}`);
+	});
+
+	test("hands its agent on with the whole task, though the agent was told the words alone", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const encore = await w.encored(id, [WORDS], {
+			build: (prompt) => {
+				if (prompt === WORDS)
+					return [{ emit: { type: "context", used: 150 } }, { hang: true }];
+				return prompt.startsWith("# Handoff")
+					? []
+					: [{ write: "/session/handoff.md", content: "half done\n" }];
+			},
+		});
+		expect(encore.code).toBe(0);
+		const [words, , successor] = w.sent.build?.slice(1) ?? [];
+		expect(words).toBe(WORDS);
+		expect(successor).toStartWith("# Handoff");
+		expect(successor).toContain(`Add the flag\n\n${section(`> ${WORDS}`)}`);
+	});
+
+	test("starts from the changeset a code node passed on as the result", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "passed");
+		const encore = await w.encored(id, [WORDS]);
+		expect(encore.err).toContain(
+			`Starts from: the result of concert ${shortOf(id)}, on commit ${short(w.base)}\n`,
+		);
+	});
+
+	test("starts from the current commit after a concert that made no changeset, and refuses --on result", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "looked");
+		const encore = await w.encored(id, [WORDS]);
+		expect(encore.err).toContain(
+			`Starts from: commit ${short(w.base)}, as concert ${shortOf(id)} made no changeset\n`,
+		);
+		expect(await w.encored(id, [WORDS, "--on", "result"])).toMatchObject({
+			code: 1,
+			err: expect.stringContaining("so it has no earlier code to start from"),
+		});
+		expect(await w.encored(id, [WORDS, "--on", "main"])).toMatchObject({
+			code: 2,
+			err: expect.stringContaining("--on takes base or result, not 'main'"),
+		});
+	});
+
+	test.each([
+		["none", []],
+		["a blank one", [" "]],
+		["a param's value alone", ["--request", "Add --quiet"]],
+	])("is refused, given %s", async (_, args) => {
+		const w = await improving();
+		const id = await w.performed({ build: [] });
+		expect(await w.encored(id, args)).toEqual({
+			code: 2,
+			out: "",
+			err: "error: maestro encore needs guidance\nUsage: maestro encore <concert> <guidance>\n  Say what to improve, or start over with 'maestro perform <composition>', or see 'maestro encore --help' for examples",
+		});
+	});
+});

@@ -16,8 +16,10 @@ import { validator, violations } from "@maestro/ir";
 import type { Lane, Standing } from "../lane/index";
 import { attachmentPath } from "../profile/index";
 import type { Bind } from "../sandbox/index";
+import type { EncoreSetup } from "./config";
 import { previousPath } from "./frame";
 import type { Session } from "./store";
+import { type Asked, rejection } from "./task";
 
 // Under a session's home; names the directory of its attachments' copies.
 const TURN_FILE = "turn.json";
@@ -111,7 +113,7 @@ function attachmentsSince(session: Session, last: Kept, now: Turn) {
 	for (const name of Object.keys(last.attachments))
 		if (!Object.hasOwn(now.attachments, name))
 			parts.push(`\`${attachmentPath(name)}\` dropped`);
-	return { line: parts.join("; ") || "unchanged", readOnly };
+	return { line: parts.join("; "), readOnly };
 }
 
 export type RunFacts = {
@@ -129,8 +131,10 @@ function workingCopy(last: Turn, now: Turn, run: RunFacts, standing: Standing) {
 	const gone = checkedOut
 		? ", and a file outside it, such as an ignored one, is gone"
 		: "";
-	if (standing === "apart")
-		return `${moved}, on another history that does not hold your last commit; \`git diff ${base} ${now.commit}\` shows what changed${gone}`;
+	if (standing === "apart") {
+		const from = base === now.commit ? last.commit : base;
+		return `${moved}, on another history that does not hold your last commit; \`git diff ${from} ${now.commit}\` shows what changed${gone}`;
+	}
 	return `${moved}; \`git diff ${last.commit} ${now.commit}\` shows what changed${gone}`;
 }
 
@@ -145,7 +149,7 @@ export async function continuation(
 	const attachments = attachmentsSince(session, last, now);
 	const lines = [
 		`- Task: ${last.task === now.task ? "unchanged" : "changed, the new text below"}.`,
-		`- Attachments: ${attachments.line}.`,
+		`- Attachments: ${attachments.line || "unchanged"}.`,
 		`- Working copy: ${workingCopy(last, now, run, standing)}.`,
 		...(run.declaresOutputs ? ["- Outbox: empty; write each file whole."] : []),
 		"- /tmp: empty; scratch files there are gone.",
@@ -156,6 +160,81 @@ export async function continuation(
 			"\n\n",
 		),
 		readOnly: attachments.readOnly,
+	};
+}
+
+export type ChatFacts = {
+	asked: Asked;
+	lane: Pick<Lane, "base" | "standing">;
+	reads: boolean;
+	start?: EncoreSetup["start"];
+	/** Its profile's attachments. The graph's are unchanged, or this would be no chat turn. */
+	own: ReadonlySet<string>;
+};
+
+const picked = (from: Record<string, string>, names: ReadonlySet<string>) =>
+	Object.fromEntries(Object.entries(from).filter(([name]) => names.has(name)));
+
+async function carriedOver(last: Turn, { lane, start }: ChatFacts) {
+	if (!start || start.was === start.base || lane.base !== start.base)
+		return false;
+	const ends = await Promise.all([
+		lane.standing(start.commit),
+		lane.standing(last.commit, start.result),
+	]);
+	return ends.every((standing) => standing === "holds");
+}
+
+async function chatCopy(last: Turn, now: Turn, run: ChatFacts) {
+	if (last.commit === now.commit) return [];
+	if (await carriedOver(last, run)) {
+		const { was, base } = run.start as NonNullable<ChatFacts["start"]>;
+		return [
+			`Your change now sits on a newer base: was \`${was}\`, now \`${base}\`. \`git diff ${was} ${base}\` shows what moved under it.`,
+		];
+	}
+	const holds = (await run.lane.standing(last.commit)) === "holds";
+	if (!holds && !run.reads)
+		return [
+			`Your last change is not laid in for you: the working copy is at \`${now.commit}\`.`,
+		];
+	return [
+		`The working copy was at \`${last.commit}\`, now at \`${now.commit}\`. \`git diff ${last.commit} ${now.commit}\` shows what changed.`,
+	];
+}
+
+/** The message of an agent an encore continues on an unchanged job: the operator's words, then only what they lack. */
+export async function chatTurn(
+	session: Session,
+	now: Turn,
+	run: ChatFacts,
+): Promise<{ message: string; readOnly: Bind[] }> {
+	const last = lastTurn(session);
+	const { guidance, rejected } = run.asked;
+	const { line, readOnly } = attachmentsSince(
+		session,
+		{ ...last, attachments: picked(last.attachments, run.own) },
+		{ ...now, attachments: picked(now.attachments, run.own) },
+	);
+	const notes = [
+		...(rejected === undefined ? [] : [rejection(rejected)]),
+		...(line ? [`Attachments: ${line}.`] : []),
+		...(await chatCopy(last, now, run)),
+		...(last.reply === now.reply
+			? []
+			: [
+					"Your last reply used another format. Use the one under `## Reply` in your instructions.",
+				]),
+	];
+	const listed = ["Since your last turn:", ...notes.map((n) => `- ${n}`)];
+	return {
+		message: [
+			...guidance,
+			...(notes.length
+				? [`---\n${(notes.length > 1 ? listed : notes).join("\n")}`]
+				: []),
+		].join("\n\n"),
+		readOnly,
 	};
 }
 

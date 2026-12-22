@@ -51,6 +51,7 @@ import {
 	textOf,
 	type Values,
 } from "./command";
+import { guidanceOf } from "./encore";
 import {
 	actorFieldsOf,
 	actorOf,
@@ -98,6 +99,7 @@ import {
 	instancesInOrder,
 	isMaestro,
 	type Located,
+	openRecorded,
 	type Stored,
 	withStore,
 } from "./session";
@@ -720,6 +722,10 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 		]),
 		`Full values: ${jsonAgain("ls", chosen === undefined ? [short] : [short, chosen])}`,
 	);
+	const asked =
+		row.encoreOf === undefined || chosen !== undefined
+			? undefined
+			: guidanceOf(openRecorded(session, store, row).composed).at(-1);
 	const noted = instances.map((i) => ({
 		name: i.name,
 		notes: stepRow(i, row.ir, hostText).notes ?? {},
@@ -729,9 +735,20 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 			? `${jsonAgain("ls", [short])} | jq ${shellArg(".instances[].notes")}`
 			: `${jsonAgain("ls", [short, chosen])} | jq .notes`;
 	const notes = notesLines(noted, command, color, columns);
-	session.deps.stdout([text, ...notes].join("\n"));
+	session.deps.stdout(
+		[
+			text,
+			...(asked === undefined ? [] : [askedLine(asked, color, columns)]),
+			...notes,
+		].join("\n"),
+	);
 	return EXIT.ok;
 }
+
+const askedLine = (words: string, color: boolean, columns: number) => {
+	const line = `Encore asked: ${flat(words)}`;
+	return hintLine(columns === 0 ? line : cutTo(line, columns), color);
+};
 
 const WAIT_OPTIONS = {
 	...RECORDED,

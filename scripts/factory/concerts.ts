@@ -227,9 +227,12 @@ async function treeOf(tick: Tick, run: Run) {
 	return tick.landing.tree(commit, root, keep);
 }
 
+// What changed is in the params, which hold the whole text for an agent that starts anew.
+const GUIDANCE = "Address the newest instructions in the task.";
+
 function launch(tick: Tick, run: Run, dir: string) {
 	const head = run.encore
-		? ["encore", run.encore]
+		? ["encore", run.encore, GUIDANCE]
 		: ["perform", join(dir, ".maestro", run.kind.file)];
 	// An encore runs under its concert's recorded config, presets included, and takes no --preset (ADR 0019).
 	const presets = run.encore ? [] : [...run.presets, ...tick.presets];

@@ -22,21 +22,27 @@ concert's recorded config with its own `-c` on top, which the concert keeps, and
 
 ## Encore
 
-`maestro encore <id>` performs the composition again as a new linked concert, each agent continuing its counterpart's
-session and told what changed, with its param flags (the encore's own override them), under the concert's recorded
-config with the encore's own `-c` on top. It takes no `--preset`: a new preset or seat is a new perform. Every node runs
-again on fresh lanes.
+`maestro encore <id> "<guidance>"` improves a finished concert's result as a new linked concert. The guidance says what
+to improve, in one quoted argument. Each agent continues its counterpart's session and is told the words. Its param
+flags and `-c` go on top of the concert's recorded ones. It takes no `--preset`: a new preset or seat is a new perform.
+Every node runs again.
 
+- Its lanes start from the earlier result, on the target's base as it is now; `Starts from:` on stderr names both. Its
+  changeset holds the earlier change and the new one, or the new part alone once the earlier one is on the base.
+- When the base changed the same lines, it is refused before any agent runs. `--on base` starts from the base without
+  the earlier change, `--on result` from the earlier code on its old base.
+- A `-c target.base=<rev>` on the encore starts exactly there.
 - The session continued is the same node's at the same keys, a loop's last iteration, unless its seat says
   `encore: false` or it takes a `session`.
 - An agent whose counterpart's session is gone or on another harness starts fresh, saying why in its `Fresh session`
   note in `ls <id>`.
-- An encore matching the concert's params, config, target revision and seed is refused: resume instead.
+- With nothing to improve, perform the composition anew. A `failed` concert goes on with `resume`.
 
 ## Continue a cut-off build
 
 Use this when an agent stopped on a token cap or a timeout. Resume and encore do not fit: resume reruns the agent
-without its partial work, and encore starts every lane fresh. The recipe makes the lane's own work the new base.
+without its partial work, and encore starts from the last finished changeset. The recipe makes the lane's own work the
+new base.
 
 - Take the work with `maestro cs show <id> --node <instance> --partial`, then apply it to a checkout with
   `maestro cs apply <id> --node <instance> --partial`. Apply on the user's yes, as `changesets.md` says.

@@ -340,6 +340,25 @@ async function overrideLayers(
 	return [...layers, ...config.map((arg) => overrideLayer(arg, base, paths))];
 }
 
+/** `composed` with `value` at `key` over every layer, for a snapshot to keep: `by` names what set it. */
+export const withValue = (
+	{ layers }: Composed,
+	hosts: readonly Host[],
+	{ key, value, by }: { key: string; value: unknown; by: string },
+) =>
+	layered(
+		[
+			...layers,
+			parseLayer(`${key}: !replace ${JSON.stringify(value)}\n`, {
+				layer: "flag",
+				flag: by,
+				key,
+				base: "/",
+			}),
+		],
+		deferredKeys(hosts),
+	);
+
 export const baseOf = (cwd: string, source: Source | undefined): string =>
 	source?.base ?? resolve(cwd);
 

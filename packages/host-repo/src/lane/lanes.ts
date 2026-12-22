@@ -55,10 +55,10 @@ export interface Lane {
 	/** The commit the working copy stands on: the one it was opened at, or the one `seal` recorded. */
 	head(): string;
 	/**
-	 * How the working copy's commit stands to `commit`: `holds` it (it is that commit or a descendant), `held` by it
+	 * How the working copy's commit, or `of`, stands to `commit`: `holds` it (it is that commit or a descendant), `held` by it
 	 * (it is an ancestor of `commit`), or `apart` when neither holds the other.
 	 */
-	standing(commit: string): Promise<Standing>;
+	standing(commit: string, of?: string): Promise<Standing>;
 	/** The lane-relative files `seal` would record a change to, as written: git never quotes them. */
 	changes(): Promise<string[]>;
 	/**
@@ -80,13 +80,32 @@ export interface Lane {
 	renew(): void;
 }
 
+/** Where a fresh lane starts that is not cut at its base: `commit` descends from `base`. */
+export type Start = { kind: "start"; commit: string; base: string };
+
+/** `result` is the version's own commit and `was` the one its work followed; `commit` holds that work on `base`. */
+export type Carried = {
+	commit: string;
+	base: string;
+	result: string;
+	was: string;
+};
+
+/** The files `base` and the work both changed on the same lines. */
+export type Clash = { base: string; conflicts: string[] };
+
 /**
  * Every `at` is the node instance whose lane it opens. A claim belongs to its instance: opening `at` again takes back
  * whatever an earlier run of `at` left, its lane and its version.
  */
 export interface Lanes {
-	/** A new lane cut from a commit of the target, or from a seed taken now. */
-	fresh(from: string | Seed, at: Version): Promise<Lane>;
+	/** A new lane cut from a commit of the target, from a seed taken now, or at a `Start`. */
+	fresh(from: string | Seed | Start, at: Version): Promise<Lane>;
+	/**
+	 * The work of `v` on its lane chain's base, merged onto `onto`. Touches no lane. `v`'s own commit when `onto` is that
+	 * base, or is left out; and `onto` alone when that already holds the work.
+	 */
+	carry(v: Version, onto?: string | Seed): Promise<Carried | Clash>;
 	/**
 	 * The commit a fresh lane from `seed` would be cut from now: one per content and base, and the base when unchanged.
 	 * @throws on a patch that does not apply, or an untracked nested repository.
@@ -187,6 +206,8 @@ const NO_COMMON_ANCESTOR = 1;
 
 // `git merge-base --is-ancestor` exits 1 when the first commit is not an ancestor of the second.
 const NOT_ANCESTOR = 1;
+// `git merge-tree` exits 1 when the merge has conflicts.
+const CONFLICTED = 1;
 
 // What the host keeps of a lane's git directory and copies into each one it makes: its index, its config with
 // the commit identity, and the sparse set.
@@ -342,6 +363,7 @@ type Names = Record<string, (args: unknown[]) => string>;
 
 const LANES_NAMES: Names = {
 	fresh: ([, at]) => `open a fresh lane for ${at}`,
+	carry: ([v]) => `carry the work of ${v} over`,
 	seed: () => "take the seed",
 	fork: ([v, at]) => `fork the lane of ${v} for ${at}`,
 	read: ([v, at]) => `read the lane of ${v} for ${at}`,
@@ -700,17 +722,17 @@ export function openLanes(options: LanesOptions): Lanes {
 				seed.kind === "patch"
 					? await patchedTree(seed, base, index)
 					: await workingCopyTree(base, index);
-			return await seedCommit(tree, base);
+			return await commitOn(base, tree, "seed");
 		} finally {
 			removeTree(scratch);
 		}
 	}
 
-	async function seedCommit(tree: string, base: string) {
+	async function commitOn(base: string, tree: string, message: string) {
 		if (tree === (await value(G("rev-parse", `${base}^{tree}`)))) return base;
 		// The base's own date, so the commit id depends on nothing but the content and the base.
 		const date = await value(G("log", "-1", "--format=@%ct +0000", base));
-		return value(G("commit-tree", tree, "-p", base, "-m", "seed"), {
+		return value(G("commit-tree", tree, "-p", base, "-m", message), {
 			GIT_AUTHOR_DATE: date,
 			GIT_COMMITTER_DATE: date,
 		});
@@ -952,9 +974,9 @@ export function openLanes(options: LanesOptions): Lanes {
 				checkedOut,
 				base,
 				head: () => current,
-				standing: async (commit) => {
-					if (await isAncestor(commit, current)) return "holds";
-					return (await isAncestor(current, commit)) ? "held" : "apart";
+				standing: async (commit, of = current) => {
+					if (await isAncestor(commit, of)) return "holds";
+					return (await isAncestor(of, commit)) ? "held" : "apart";
 				},
 				changes: async () => (await staged()).changed.map((e) => e.path),
 				async seal() {
@@ -1068,16 +1090,44 @@ export function openLanes(options: LanesOptions): Lanes {
 		return open(at, commit, base, false);
 	}
 
+	const cutAt = (from: string | Seed) =>
+		typeof from === "string" ? importBase(from) : takeSeed(from);
+
+	async function merged(since: string, onto: string, commit: string) {
+		const { out, err, code } = await spawnGit(
+			G(
+				"merge-tree",
+				"--write-tree",
+				"--no-messages",
+				"--name-only",
+				"-z",
+				`--merge-base=${since}`,
+				onto,
+				commit,
+			),
+		);
+		if (code !== 0 && code !== CONFLICTED) throw new Error(err.trim());
+		const [tree = "", ...conflicts] = nulSplit(out);
+		return { tree, conflicts };
+	}
+
 	return guarded<Lanes>(
 		{
 			async fresh(from, at) {
 				parse(at);
-				const sha =
-					typeof from === "string"
-						? await importBase(from)
-						: await takeSeed(from);
-				await checkout(at, sha);
-				return checkedOutLane(at, sha, sha);
+				if (typeof from === "object" && from.kind === "start")
+					return checkedOutAt(at, from.commit, from.base);
+				const sha = await cutAt(from);
+				return checkedOutAt(at, sha, sha);
+			},
+			async carry(v, onto) {
+				const { commit, base: was } = await resolve(v);
+				const base = onto === undefined ? was : await cutAt(onto);
+				const from = { base, result: commit, was };
+				if (base === was) return { commit, ...from };
+				const { tree, conflicts } = await merged(was, base, commit);
+				if (conflicts.length) return { base, conflicts };
+				return { commit: await commitOn(base, tree, "encore"), ...from };
 			},
 			seed: takeSeed,
 			fork: forkLane,

@@ -288,15 +288,17 @@ too, unless it is the concert's result. So a finished review is not paid for twi
   instances hold. A host that fails it fails the concert.
 - A concert whose process is still alive cannot be resumed.
 
-**Encore** (`encore <concert>`) starts a new concert, its row recording `encoreOf`, that performs the earlier concert's
-composition again. Every instance runs again and nothing is reused, and a resumed encore stays one.
+**Encore** (`encore <concert> <guidance>`) starts a new concert, its row recording `encoreOf`, that improves the earlier
+concert's result. It performs that concert's composition again: every instance runs again and nothing is reused. A
+resumed encore stays one.
 
+- Guidance: the words for its agents. An encore without them is refused, a changed param or config value alone included.
+  The config snapshot keeps them, under the key of the host that reads them.
 - Params and config: the earlier concert's recorded flags and snapshot, the encore's own flags and `-c` on top. An
   encore takes no `--preset`; a new preset or seat is a new `perform`.
-- Refusal: each concert records a **fingerprint**, a digest of its IR, its config values and the host facts (the target
-  revision, the seed's commit when config sets one, and a digest of the profiles). An encore is refused before it is
-  recorded when its fingerprint equals its concert's, or while its concert or another in its encore chain is running. A
-  resume of anything else than the concert was performed from drops the concert's fingerprint.
+- Refusal: an encore is refused before it is recorded while its concert or another in its encore chain is running.
+- Hosts: a host tells its agents the words, and may start their work from the earlier result. The repo host does both:
+  [host-repo: Sessions across an encore](../packages/host-repo/README.md#sessions-across-an-encore).
 - Hosts: core passes `HostContext.encore` to each host instance and reads nothing of it.
 
 Refs: CORE-09, ADR 0008, `rulings.md` "Resume".
@@ -413,8 +415,8 @@ Refs: CORE-14, NFR-05, ADR 0009.
 
 The **record store** is local and embedded: SQLite in WAL mode through `bun:sqlite`. Concerts may run concurrently with
 no coordination beyond lane isolation. It holds concerts (the IR, the performing process, config snapshot, params,
-fingerprint, `limits` and host facts), node instances (outcomes, reasons, metrics, artifact references), events and the
-latest approval request of each approval instance. The tables are in `packages/core/src/perform/record.ts`.
+`limits` and host facts), node instances (outcomes, reasons, metrics, artifact references), events and the latest
+approval request of each approval instance. The tables are in `packages/core/src/perform/record.ts`.
 
 - **Stale rows.** A resume marks **stale** each instance row it does not keep. The ones it keeps are not marked, and one
   it replaces stops being stale. The metrics of a replaced attempt still count towards the concert's.
