@@ -1,4 +1,4 @@
-// The views of a change's shape a tool draws on base and head, for the PR's Target (factory.md, PRs).
+// The views of a change a tool draws on base and head, for the PR's Target and Health (factory.md, PRs).
 
 /** A package's exports that a change adds and removes, by name; a type-only one reads `type <name>`. */
 export type ExportDelta = {
@@ -73,3 +73,62 @@ export function exportDelta(
 		removed: before.filter((n) => !after.includes(n)),
 	};
 }
+
+/** A check the change turns off, at its line on the change's side. */
+export type Suppression = { path: string; line: number; kind: string };
+
+const SUPPRESSION =
+	/\/[/*]\s*(biome-ignore(?:-all|-start)?(?!-end)(?: [\w/]+)?|@ts-expect-error|@ts-ignore|@ts-nocheck)/;
+const FILE = /^diff --git a\/.* b\/(.*)$/m;
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)/;
+
+// The hunk lines of one file's diff, each at its line on the change's side; a removed line takes the next one's.
+function hunkLines(file: string) {
+	const path = FILE.exec(file)?.[1] ?? "";
+	const lines: { path: string; line: number; text: string }[] = [];
+	let line = -1;
+	for (const text of file.split("\n")) {
+		const hunk = HUNK.exec(text)?.[1];
+		if (hunk) line = Number(hunk);
+		else if (line >= 0 && !text.startsWith("\\")) {
+			lines.push({ path, line, text });
+			if (!text.startsWith("-")) line++;
+		}
+	}
+	return lines;
+}
+
+/** The suppressions a git diff adds and removes; a removed one is at the line that follows it. */
+export function suppressionsOf(diff: string) {
+	const lines = diff.split(/^(?=diff --git )/m).flatMap(hunkLines);
+	const found = (sign: string) =>
+		lines.flatMap(({ path, line, text }): Suppression[] => {
+			const kind = text.startsWith(sign) && SUPPRESSION.exec(text)?.[1];
+			return kind ? [{ path, line, kind }] : [];
+		});
+	return { added: found("+"), removed: found("-") };
+}
+
+/** The baselines a change may only shrink, each with how it counts what it holds. */
+export const BASELINES = [
+	{
+		name: "Plain English baseline",
+		path: "scripts/plain-english-baseline.json",
+		count: (data: unknown) =>
+			Object.values(data as Record<string, number>).reduce((a, n) => a + n, 0),
+	},
+	{
+		name: "doc comment exceptions",
+		path: "scripts/doc-comments-exceptions.json",
+		count: (data: unknown) => (data as unknown[]).length,
+	},
+] as const;
+
+/** The checks a change turns off and on, and each baseline's count on base and head; a count is absent with its file. */
+export type Health = ReturnType<typeof suppressionsOf> & {
+	baselines: { name: string; before?: number; after?: number }[];
+};
+
+/** What a baseline holds in `text`, its file's JSON. */
+export const countOf = (baseline: (typeof BASELINES)[number], text?: string) =>
+	text === undefined ? undefined : baseline.count(JSON.parse(text));

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { FIGURES as PLANNED } from "../../.maestro/triage/schemas";
 import type { Guards } from "../guards";
+import type { Health } from "../shape";
 import {
 	askOf,
 	batchBody,
@@ -1074,6 +1075,46 @@ test("a PR body holds the spec's target against the views the tick drew: one lin
 	expect(target([])).toContain("**Target:** not checked.");
 	// A spec that states no target, as one from before it, takes no line.
 	expect(target(undefined, ["b.ts"], [])).not.toContain("Target");
+});
+
+test("a PR body's Health line lists each suppression added outside tests, and a baseline that grew is the owner's call", () => {
+	const health = (h: Health) =>
+		pullBody({
+			issue: 5,
+			spend: [SPENT],
+			risk: "low",
+			result: result("ready-for-agent", { spec }),
+			pr: "## Summary\n\nx",
+			health: h,
+		});
+	const plain = { name: "Plain English baseline", before: 9, after: 9 };
+	expect(health({ added: [], removed: [], baselines: [plain] })).toContain(
+		"**Risk:** low\n\n**Health:** no suppression added; baselines unchanged.\n\n",
+	);
+	expect(
+		health({
+			added: [
+				{ path: "a.ts", line: 3, kind: "@ts-expect-error" },
+				{ path: "a.test.ts", line: 4, kind: "@ts-ignore" },
+			],
+			removed: [
+				{ path: "b.ts", line: 1, kind: "@ts-ignore" },
+				{ path: "b.test.ts", line: 1, kind: "@ts-ignore" },
+			],
+			baselines: [{ ...plain, after: 7 }],
+		}),
+	).toContain(
+		"**Health:** 1 suppression added, the owner's call; 1 removed; Plain English baseline 9 → 7.\n- `a.ts:3` `@ts-expect-error`\n\n",
+	);
+	expect(
+		health({
+			added: [],
+			removed: [],
+			baselines: [{ name: "doc comment exceptions", after: 1 }],
+		}),
+	).toContain(
+		"**Health:** no suppression added; doc comment exceptions none → 1, the owner's call.",
+	);
 });
 
 const PROPOSAL = {

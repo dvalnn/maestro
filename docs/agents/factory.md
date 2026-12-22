@@ -371,6 +371,9 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Target.** A spec's Target is checked against the landed commit and its parent. The files must stay under Touches,
   and each touched package's `src/index.ts` must export what it lists (`scripts/shape.ts`). The body says the views
   held, or tables those that differ for the owner. A build that recorded no touched files is not checked.
+- **Health.** Every PR's body says what the change did to the checks' reach, from its diff and the two files it reads
+  (`scripts/shape.ts`). It lists each suppression added outside tests, counts those removed there, and gives each
+  shrink-only baseline that moved. An added suppression or a grown baseline is the owner's call.
 - **Opened head.** A PR the tick opens must show the commit it pushed, since CI passes an `opened` event the tour
   manager sent unchecked. When a hand push made the head differ, the tick drafts the PR, arms nothing and halts.
 

@@ -1931,12 +1931,15 @@ describe("a build", () => {
 	const NOTICE =
 		"Draft: 1 finding remains upheld after the last fix round; see Findings.";
 
-	test("draws the exports a spec's target states from the landed commit and its parent, for the PR's Target", async () => {
+	test("draws the Target's exports and the Health's baselines from the landed commit and its parent", async () => {
 		const landing = fakeLanding();
 		const index = "packs/p/src/index.ts";
+		const baseline = "scripts/plain-english-baseline.json";
 		Object.assign(landing.sources, {
 			[`abc123-:${index}`]: "export { a };",
 			[`abc123:${index}`]: "export { a, b };",
+			[`abc123-:${baseline}`]: '{"a.md": 3}',
+			[`abc123:${baseline}`]: '{"a.md": 2}',
 		});
 		const t = setup(
 			[
@@ -1964,6 +1967,7 @@ describe("a build", () => {
 		expect(t.opened[0]?.body).toContain(
 			"| Exports of `packs/p` | + `c` | + `b` |",
 		);
+		expect(t.opened[0]?.body).toContain("Plain English baseline 3 → 2.");
 	});
 
 	test("lands an ok slice in a fresh workspace and opens its draft PR, unarmed, with its notice first, the plan held against the change and its review's record, then gives its upheld findings to the attempt left", async () => {
@@ -2034,6 +2038,8 @@ describe("a build", () => {
 				"**Asked:** Greet by name",
 				"",
 				"**Risk:** low",
+				"",
+				"**Health:** no suppression added; baselines unchanged.",
 				"",
 				"<details><summary>Findings: 1 upheld</summary>",
 				"",

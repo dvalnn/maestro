@@ -11,7 +11,16 @@ import {
 } from "../../.maestro/forge";
 import { isJson } from "../../.maestro/json";
 import type { Guards, Test } from "../guards";
-import { type ExportDelta, exportDelta, indexOf, packagesOf } from "../shape";
+import {
+	BASELINES,
+	countOf,
+	type ExportDelta,
+	exportDelta,
+	type Health,
+	indexOf,
+	packagesOf,
+	suppressionsOf,
+} from "../shape";
 import { isPublish, isSlice, startLandingCheck, tourOf } from "./concerts";
 import { halt } from "./halt";
 import type { Concert, Report, Spend } from "./maestro";
@@ -454,8 +463,7 @@ function pullText(
 	data: Data,
 	report: Report,
 	spend: readonly Spend[],
-	diff?: string,
-	exports?: readonly ExportDelta[],
+	views: { diff?: string; exports?: readonly ExportDelta[]; health?: Health },
 ) {
 	const result = data.result;
 	if (!result?.spec) throw new Error(`#${issue.number} holds no spec`);
@@ -473,8 +481,7 @@ function pullText(
 		guards: report.guards ? guardsOf(report.guards) : undefined,
 		proof: report.proof ? proofOf(report.proof) : undefined,
 		title: issue.title,
-		diff,
-		exports,
+		...views,
 	};
 	return {
 		title: result.spec.subject,
@@ -951,6 +958,16 @@ const exportsView = (tick: Tick, commit: string, touched: readonly string[]) =>
 		),
 	);
 
+// Each shrink-only baseline's count on the commit's parent and on the commit.
+const baselinesView = (tick: Tick, commit: string) =>
+	Promise.all(
+		BASELINES.map(async (b) => ({
+			name: b.name,
+			before: countOf(b, await tick.landing.source(`${commit}-`, b.path)),
+			after: countOf(b, await tick.landing.source(commit, b.path)),
+		})),
+	);
+
 async function pullOfBuild(
 	tick: Tick,
 	entry: Entry,
@@ -962,21 +979,18 @@ async function pullOfBuild(
 		tourOf(tick.milestone, issue.number),
 		"all",
 	);
-	const diff = isTiny(data, report)
-		? await tick.landing.diff(commit)
-		: undefined;
-	const exports =
-		data.result?.spec?.exports && report.touched
-			? await exportsView(tick, commit, report.touched)
-			: undefined;
-	const text = pullText(
-		issue,
-		data,
-		report,
-		await spendOf(tick, tour),
-		diff,
-		exports,
-	);
+	const diff = await tick.landing.diff(commit);
+	const text = pullText(issue, data, report, await spendOf(tick, tour), {
+		diff: isTiny(data, report) ? diff : undefined,
+		exports:
+			data.result?.spec?.exports && report.touched
+				? await exportsView(tick, commit, report.touched)
+				: undefined,
+		health: {
+			...suppressionsOf(diff),
+			baselines: await baselinesView(tick, commit),
+		},
+	});
 	const split = await splitOf(tick, issue);
 	const head = branchOf(split?.epic ?? issue.number);
 	const pull = await inWorkspace(

@@ -13,7 +13,7 @@ import {
 } from "../../.maestro/triage/schemas";
 import { childBody, withoutByHand } from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
-import type { ExportDelta } from "../shape";
+import type { ExportDelta, Health } from "../shape";
 import type { Reviewer, Spend } from "./maestro";
 import { fenced } from "./text";
 import {
@@ -893,6 +893,7 @@ export type Landed = {
 	guards?: Guards;
 	/** The exports view of the landed commit against its base, for the Target; absent when it was not read. */
 	exports?: readonly ExportDelta[];
+	health?: Health;
 	proof?: Proof;
 	moved?: readonly Moved[];
 	touched?: readonly string[];
@@ -1005,6 +1006,33 @@ function fileRows(touches: readonly string[], touched: readonly string[]) {
 				],
 			]
 		: [];
+}
+
+// (factory.md, Rules, Landing and PRs: PRs). A test's suppressions are the tester's, as Touches leaves tests out.
+function healthLines({ health }: Landed) {
+	if (!health) return [];
+	const added = health.added.filter((s) => !isTest(s.path));
+	const removed = health.removed.filter((s) => !isTest(s.path));
+	const call = ", the owner's call";
+	const moved = health.baselines.flatMap(({ name, before, after }) =>
+		before === after
+			? []
+			: [
+					`${name} ${before ?? "none"} → ${after ?? "none"}${(after ?? 0) > (before ?? 0) ? call : ""}`,
+				],
+	);
+	const facts = [
+		added.length
+			? `${added.length} ${added.length === 1 ? "suppression" : "suppressions"} added${call}`
+			: "no suppression added",
+		...(removed.length ? [`${removed.length} removed`] : []),
+		...(moved.length ? moved : ["baselines unchanged"]),
+	];
+	return [
+		`**Health:** ${facts.join("; ")}.`,
+		...added.map((s) => `- \`${s.path}:${s.line}\` \`${s.kind}\``),
+		"",
+	];
 }
 
 function targetLines({ result, touched, exports }: Landed) {
@@ -1413,6 +1441,7 @@ function writtenBody(landed: Landed, { text, placed }: Placed) {
 		...(placed.has(TESTS_KEY) ? [] : testsLine(landed)),
 		...dangerLine(landed, merge),
 		...targetLines(landed),
+		...healthLines(landed),
 		...leftOver(landed, placed),
 		...proofRecord(landed),
 		...testsRecord(landed),
