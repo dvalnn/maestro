@@ -5,8 +5,8 @@ parallel := if env("TEST_WORKERS", "") != "" { "--parallel=" + env("TEST_WORKERS
 default:
     @just --list
 
-# format, fix lints, typecheck, test, in that order
-check: fmt lint types test
+# check for conflict markers, then format, fix lints, typecheck, test, in that order
+check: markers fmt lint types test
 
 # run check, then fail if it changed a tracked file or added an untracked one
 ci: check
@@ -15,9 +15,14 @@ ci: check
 # apply Biome's safe lint fixes and import sorting without formatting, lower the Plain English baseline, then check the domain words, stacked or misplaced doc comments, over-long comments, prompt imports and Plain English limits,
 # that no echo of a variable is left in a #!/bin/sh script (print it with printf '%s\n'),
 # that docs/rulings.md links every ADR in docs/adr,
-# and that no git conflict marker of a merge onto main is left in (factory.md, Rules, Build: Encore)
+# and that no conflict marker is left in (`markers`)
 lint:
     scripts/lint.sh
+
+# `check` runs this before `fmt`, which would rewrite a marker in Markdown; a merge onto main leaves them (factory.md, Rules, Build: Encore)
+# fail on a conflict marker of git or jj
+markers:
+    scripts/markers.sh
 
 # typecheck
 types:

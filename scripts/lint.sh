@@ -9,10 +9,9 @@ bun scripts/prompt-imports.ts
 bun scripts/plain-english.ts --update
 bun scripts/plain-english.ts
 
+scripts/markers.sh
+
 # `set -e` ignores a negated pipeline, so each of these checks fails by an explicit exit.
-if grep -rnIE --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.jj '^(<{7,}|>{7,}) [0-9a-f]{40}' .; then
-  exit 1
-fi
 
 for f in docs/adr/[0-9]*.md; do
   b=$(basename "$f")

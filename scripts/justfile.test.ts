@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+	chmodSync,
 	copyFileSync,
 	cpSync,
 	existsSync,
@@ -479,3 +480,53 @@ test("just lint-sites reports Biome's failure and exits non-zero when the .grit 
 	expect(ran.exitCode).not.toBe(0);
 	expect(ran.stderr).toContain("Failed to compile the Grit plugin");
 }, 30_000);
+
+// Built by repetition, so that no line of this file is one the marker check flags.
+const marker = (char: string, rest = "") => `${char.repeat(7)}${rest}`;
+
+test("just markers fails on each conflict marker git or jj leaves, naming its path, line and text", () => {
+	const lines = [
+		marker("<", " HEAD"),
+		marker(">", " 1a2b3c4 (subject)"),
+		marker("<", " conflict 1 of 1"),
+		marker("%", " diff from: abc"),
+		marker("+", " contents of side #2"),
+		marker(">", " conflict 1 of 1 ends"),
+		marker(">"),
+		`${"> ".repeat(6)}> conflict 1 of 1 ends`,
+	];
+	const repo = makeLintRepo({ "notes.md": `${lines.join("\n")}\n` });
+	const ran = Bun.spawnSync(["just", "markers"], { cwd: repo });
+	const stderr = ran.stderr.toString();
+	expect(ran.exitCode).not.toBe(0);
+	expect(
+		lines.filter(
+			(line, i) => !stderr.includes(`./notes.md:${i + 1}:${line}\n`),
+		),
+	).toEqual([]);
+	expect(stderr).toContain("resolve the conflict");
+});
+
+test("just markers passes a tree that names a marker only inside a line or underlines a heading", () => {
+	const repo = makeLintRepo({
+		"notes.md": `Title\n${marker("=")}\n\nThe ${marker("<", " ")}line opens it.\n`,
+	});
+	const ran = Bun.spawnSync(["just", "markers"], { cwd: repo });
+	expect(ran.exitCode).toBe(0);
+});
+
+test("just check fails on a conflict marker before it rewrites any file", () => {
+	const text = `- item\n${marker("<", " conflict 1 of 1")}\n`;
+	const repo = makeLintRepo({ "notes.md": text });
+	const ran = Bun.spawnSync(["just", "check"], { cwd: repo });
+	expect(ran.exitCode).not.toBe(0);
+	expect(readFileSync(join(repo, "notes.md"), "utf8")).toBe(text);
+}, 30_000);
+
+test("just markers fails when it cannot read a file, naming it", () => {
+	const repo = makeLintRepo({ "hidden.txt": `${marker("<", " HEAD")}\n` });
+	chmodSync(join(repo, "hidden.txt"), 0o000);
+	const ran = Bun.spawnSync(["just", "markers"], { cwd: repo });
+	expect(ran.exitCode).not.toBe(0);
+	expect(ran.stderr.toString()).toContain("./hidden.txt");
+});
