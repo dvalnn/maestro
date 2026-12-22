@@ -95,10 +95,10 @@ export type Check =
 	| { status: "failed"; reason: string };
 
 export type Maestro = {
-	/** Includes the tours under `tour`, newest first. `limit` defaults to the tick's window. */
+	/** Includes the tours under `tour`, newest first. `limit` defaults to the tick's window; a rule that needs every concert passes `"all"`. */
 	concerts(
 		tour: string,
-		limit?: number,
+		limit?: number | "all",
 		kind?: { pack: string; composition: string },
 	): Promise<Concert[]>;
 	/** Every running concert on every tour, with no `base`. */
@@ -470,8 +470,7 @@ export function maestro(bin = "maestro"): Maestro {
 				"ls",
 				"--tour",
 				tour,
-				"--limit",
-				`${limit}`,
+				...(limit === "all" ? ["--all"] : ["--limit", `${limit}`]),
 				...(kind ? ["--composition", `${kind.pack}.${kind.composition}`] : []),
 			]);
 			const list = listOf(rows);

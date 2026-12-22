@@ -955,9 +955,9 @@ async function pullOfBuild(
 	report: Report,
 ) {
 	const { issue, data } = entry;
-	// The ticket's own tour, since the tick's window may no longer hold the slices of a long one.
 	const tour = await tick.maestro.concerts(
 		tourOf(tick.milestone, issue.number),
+		"all",
 	);
 	const diff = isTiny(data, report)
 		? await tick.landing.diff(commit)

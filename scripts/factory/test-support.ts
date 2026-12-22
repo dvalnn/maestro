@@ -261,7 +261,7 @@ export function fakeMaestro(
 						(!kind ||
 							(c.pack === kind.pack && c.composition === kind.composition)),
 				)
-				.slice(0, limit),
+				.slice(0, limit === "all" ? undefined : limit),
 		running: async () => concerts.filter((c) => c.status === "running"),
 		check: async (id) => {
 			checks.push(id);

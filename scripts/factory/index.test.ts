@@ -2289,10 +2289,13 @@ describe("a build", () => {
 		},
 	);
 
-	test("rewrites the body of the open PR when an encore lands, with a spend row for each slice concert", async () => {
+	test("rewrites the body of the open PR when an encore lands, with a spend row for each slice concert of a long tour", async () => {
+		const between = Array.from({ length: 20 }, (_, i) =>
+			triageConcert(`t${i}`, 6),
+		);
 		const t = setup(
 			[specced(6, "in-progress", { slice: "s2", encore: "s1" })],
-			[sliceConcert("s2", 6), sliceConcert("s1", 6)],
+			[sliceConcert("s2", 6), ...between, sliceConcert("s1", 6)],
 			{ s2: { status: "ok", outputs: {} } },
 		);
 		await t.run();
@@ -4387,7 +4390,7 @@ const args = process.argv.slice(2);
 const value = (flag) => args[args.indexOf(flag) + 1];
 const tour = value("--tour");
 const composition = args.includes("--composition") ? value("--composition") : undefined;
-const limit = Number(value("--limit"));
+const limit = args.includes("--all") ? undefined : Number(value("--limit"));
 const rows = ${JSON.stringify(concerts)};
 console.log(JSON.stringify(rows.filter((c) => (c.tour === tour || c.tour?.startsWith(tour + ".")) && (!composition || c.pack + "." + c.composition === composition)).slice(0, limit)));
 `,
@@ -5982,19 +5985,21 @@ describe("a stack review", () => {
 		t.reports.r1 = FINDINGS;
 		const listed = t.maestro.concerts;
 		// The tick's snapshot holds the newest concerts only; the epic's own tour holds the earlier fix.
-		// Maestro keeps the concerts of `kind` before it applies `limit`; 100 newer reviews sit in front of the fix.
 		const tourOfEpic = [
-			...Array.from({ length: 100 }, (_, i) => reviewConcert(`rv${i}`, "ok")),
+			reviewConcert("rv0"),
+			...Array.from({ length: 100 }, (_, i) => sliceConcert(`f${i + 1}`, 9)),
 			sliceConcert("f0", 9),
 		];
 		t.maestro.concerts = async (tour, limit, kind) =>
 			tour === `${MILESTONE}.i9`
 				? tourOfEpic
 						.filter((c) => !kind || c.pack === kind.pack)
-						.slice(0, limit)
+						.slice(0, limit === "all" ? undefined : limit)
 				: listed(tour, limit, kind);
 		await t.run();
-		expect(dataAt(t.find(9)).stackFix?.routed).toContain("f0");
+		const routed = dataAt(t.find(9)).stackFix?.routed;
+		expect(routed).toContain("f0");
+		expect(routed).not.toContain("rv0");
 	});
 
 	test("a recorded stack fix start with no concert on the tour pushes nothing, and files the findings once its attempts are spent", async () => {
@@ -7196,7 +7201,7 @@ describe("masterclass", () => {
 		expect(text).not.toContain("## r39 ");
 	});
 
-	test("reads the factory runs the 200 concerts hold", async () => {
+	test("reads every factory run when there are fewer than 30", async () => {
 		const all = runs(30, 15);
 		const t = setup(
 			[],

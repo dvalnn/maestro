@@ -1409,12 +1409,11 @@ async function startFix(tick: Tick, entry: Entry, head: string) {
 	);
 	const findings = findingsText(await tick.maestro.report(data.findings));
 	const state = stateOf(issue) ?? "in-progress";
-	// The slices on the epic's own tour are earlier fixes, so recovery never takes one for this fix. Only slices are read:
-	// the snapshot holds just the newest concerts, and reviews would push a fix out.
+	// The slices on the epic's own tour are earlier fixes, so recovery never takes one for this fix.
 	const earlier = (
 		await tick.maestro.concerts(
 			tourOf(tick.milestone, issue.number),
-			100,
+			"all",
 			SLICE,
 		)
 	).map((c) => c.id);

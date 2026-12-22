@@ -18,7 +18,6 @@ const MASTERCLASS_EVERY = 10;
 const MASTERCLASS_OVERDUE = 2 * MASTERCLASS_EVERY;
 // The newest factory runs a masterclass reads, or every run past the watermark when more.
 const MASTERCLASS_READS = 30;
-const MASTERCLASS_WINDOW = 200;
 
 function isFactoryRun(c: Concert, milestone: string) {
 	const prefix = `${milestone}.i`;
@@ -169,14 +168,8 @@ function sinceWatermark(
 	return runs.length >= due ? runs : undefined;
 }
 
-async function listAll(tick: Tick, tour: string) {
-	let limit = MASTERCLASS_WINDOW;
-	for (;;) {
-		const listed = await tick.maestro.concerts(tour, limit);
-		if (listed.length < limit) return listed;
-		limit *= 2;
-	}
-}
+const listAll = (tick: Tick, tour: string) =>
+	tick.maestro.concerts(tour, "all");
 
 const listHandRuns = async (tick: Tick, listed: readonly Concert[]) =>
 	handRuns(
