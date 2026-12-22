@@ -21,8 +21,9 @@ fixture; reuse a test's setup rather than copy it.
 
 ## Seams
 
-- Write down the seams under test before the first test: the ones the spec names. Each test sits at one of them, so the
-  effort lands on their critical paths and complex logic rather than on every edge case.
+- Before the first test, list the seams under test in a scratch file under `/tmp`, never in the code: the ones the spec
+  names. Each test sits at one of them, so the effort lands on their critical paths and complex logic rather than on
+  every edge case.
 - Drive the behaviour through the seam and observe it through the same seam: create a user, then read it back through
   the interface, rather than querying the store behind it.
 

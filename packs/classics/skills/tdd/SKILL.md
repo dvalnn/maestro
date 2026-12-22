@@ -19,9 +19,9 @@ project's domain language, and respect ADRs in the area you're touching.
 A **seam** is the public boundary you test at: the interface where you observe behavior without reaching inside. Tests
 live at seams, never against internals.
 
-**Test only at seams the spec or the tester's map names.** Before writing any test, write down the seams under test. No
-test goes at a seam neither names. You can't test everything, so naming the seams up front is how testing effort lands
-on the critical paths and complex logic instead of every edge case.
+**Test only at seams the spec or the tester's map names.** List them first, in a scratch file under `/tmp`, never in the
+code. No test goes at a seam neither names. You can't test everything, so naming the seams up front is how testing
+effort lands on the critical paths and complex logic instead of every edge case.
 
 When the shape of that interface is itself in question (how deep the module is, where the seam belongs, what the
 interface should expose), read [`codebase-design`](../codebase-design/SKILL.md) for the vocabulary. It is the shared
