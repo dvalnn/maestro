@@ -2,7 +2,7 @@
 status: accepted
 ---
 
-# Lanes live in a maestro-owned store, and each lane gets a small read-only git directory
+# Lanes live in a maestro-owned store, and each lane gets a small git directory
 
 Each lane root holds one bare git repository owned by maestro, the store. A base is copied into it with
 `git fetch <target> <sha>`, so the target is only read, by `rev-parse` and `upload-pack`. A version is a commit in the

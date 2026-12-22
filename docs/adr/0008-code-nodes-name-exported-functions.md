@@ -50,8 +50,8 @@ loader's form is `sha256:` and the hex SHA-256 of:
 - a pack: its entry file's bytes, the whole bundle. `module` is the entry's path relative to the pack directory.
 - a bare composition file: the file bundled in memory, its SDK import mapped to the engine's. `module` is the file's
   name. The bundle also exports the namespace of each relative script module the file bundles, under its path relative
-  to the file with each `.` written as `%2E`. A function the file does not export is named through one, as
-  `lib/util%2Ets.tally`, and among several such names the first in sorted order wins.
+  to the file. In that path each `%` is written as `%25`, then each `.` as `%2E`. A function the file does not export is
+  named through one, as `lib/util%2Ets.tally`, and among several such names the first in sorted order wins.
 - an IR file: the module file's bytes. `module` is relative to the IR file's directory.
 
 The loader imports the bytes it hashed, so what runs is what the hash names. A pack entry or IR-file module that imports

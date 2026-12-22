@@ -298,8 +298,12 @@ export interface Records {
 	setTour(concert: string, tour: string | undefined): void;
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
-	/** @throws Error when the concert is running. */
-	remove(concert: string): void;
+	/**
+	 * Calls `first` before the record goes, while no other process can resume the concert. The record stays when it
+	 * throws.
+	 * @throws Error when the concert is running.
+	 */
+	remove(concert: string, first?: () => void): void;
 	/** A concert's node instances, in the order they started or settled without starting, read as one snapshot. */
 	instances(concert: string): InstanceRecord[];
 	enrichments(concerts: readonly string[]): EnrichedInstance[];
@@ -760,12 +764,13 @@ function readerOf(db: Database, look: Lookup): Records {
 			db.exec("UPDATE concerts SET tour = ? WHERE id = ?", [tour ?? null, id]);
 		},
 		setDiskUse: (id, use) => setDiskUse(db, id, use),
-		remove: writing(db, (id: string) => {
+		remove: writing(db, (id: string, first?: () => void) => {
 			const row = rowOf(id);
 			if (row.status === "running")
 				throw new Error(
 					`concert '${id}' is still running in process ${row.pid}, so it cannot be removed. Wait for it to settle, or kill it, then remove it`,
 				);
+			first?.();
 			for (const table of CONCERT_TABLES)
 				db.exec(`DELETE FROM ${table} WHERE concert = ?`, [id]);
 			db.exec("DELETE FROM concerts WHERE id = ?", [id]);

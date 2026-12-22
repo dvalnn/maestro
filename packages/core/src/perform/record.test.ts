@@ -433,9 +433,23 @@ test("removing a concert deletes its rows, and a running concert is refused", as
 			4,
 		);
 	}
-	expect(() => reader.remove("gone")).toThrow("gone");
+	let locked: boolean | undefined;
+	const first = () => {
+		const other = new Database(path);
+		try {
+			other.exec("BEGIN IMMEDIATE");
+			locked = false;
+		} catch {
+			locked = true;
+		} finally {
+			other.close();
+		}
+	};
+	expect(() => reader.remove("gone", first)).toThrow("gone");
+	expect(locked).toBeUndefined();
 	record.finish("gone", { outcome: "failed", reason: "x" }, 5);
-	reader.remove("gone");
+	reader.remove("gone", first);
+	expect(locked).toBe(true);
 	expect(reader.find("gone")).toBeUndefined();
 	const db = new Database(path);
 	const rows = (table: string, concert: string) =>

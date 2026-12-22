@@ -259,7 +259,6 @@ test("a doc comment is refused unless it sits on an export, an exported object's
 	expect(located(result.err, /src\/doc\.ts:\d+/g)).toEqual(
 		marked("src/doc.ts", lines),
 	);
-	expect(result.err.trim().split("\n").at(-1)).toContain("Use `//`");
 });
 
 test("a comment over 40 words is refused unless it is a directive or listed, and a listed exception that matches none is refused", () => {

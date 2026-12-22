@@ -1,4 +1,4 @@
-import { rm } from "node:fs/promises";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Host, HostSetup } from "@maestro/core/host";
 import {
@@ -252,43 +252,39 @@ const running = (row: ConcertRecord): Failure => ({
 	fix: true,
 });
 
-// Another prune may have removed the record, and a resume may have started the concert.
-function forgotten({ store }: Stored, concert: string): Failure | undefined {
-	try {
-		store.remove(concert);
-	} catch (error) {
-		const left = store.find(concert);
-		if (left?.status === "running") return running(left);
-		if (left) throw error;
-	}
-	return undefined;
-}
-
 async function pruneOne(
 	stored: Stored,
 	concert: string,
 ): Promise<Failure | undefined> {
 	const { session, store } = stored;
 	const row = store.find(concert);
-	if (row?.status === "running") return running(row);
-	if (row) {
-		const kept = await released(stored, row, RELEASE);
-		if (kept) return { id: concert, ...kept };
-		const now = store.find(concert);
-		if (now?.status === "running") return running(now);
-	}
+	if (!row) return undefined;
+	if (row.status === "running") return running(row);
+	const kept = await released(stored, row, RELEASE);
+	if (kept) return { id: concert, ...kept };
 	const dir = join(session.files.concerts, concert);
+	let undeleted: Failure | undefined;
 	try {
-		await rm(dir, { recursive: true, force: true });
+		store.remove(concert, () => {
+			try {
+				rmSync(dir, { recursive: true, force: true });
+			} catch (error) {
+				undeleted = {
+					id: concert,
+					reason: `cannot delete its directory ${dir}: ${messageOf(error)}`,
+					fix: true,
+				};
+				throw error;
+			}
+		});
 	} catch (error) {
-		return {
-			id: concert,
-			reason: `cannot delete its directory ${dir}: ${messageOf(error)}`,
-			fix: true,
-		};
+		if (undeleted) return undeleted;
+		// Another prune may have removed the record, and a resume may have started the concert.
+		const left = store.find(concert);
+		if (left?.status === "running") return running(left);
+		if (left) throw error;
 	}
-	// Last, so a concert whose files stay is still listed and can be pruned again.
-	return row && forgotten(stored, concert);
+	return undefined;
 }
 
 async function confirmed(

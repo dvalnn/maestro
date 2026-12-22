@@ -5821,6 +5821,13 @@ describe("prune", () => {
 				idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
 			const [a, b] = [await perform(), await perform()];
 			unmeasured(w, a, b);
+			const file = join(
+				w.env.XDG_DATA_HOME,
+				"maestro/concerts",
+				a,
+				"artifacts/a.txt",
+			);
+			await Bun.write(file, "x");
 			flipped = a;
 			const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
 				hosts: [host],
@@ -5833,6 +5840,7 @@ describe("prune", () => {
 					{ id: a, reason: `it is running in process ${process.pid}` },
 				],
 			});
+			expect(await Bun.file(file).exists()).toBe(true);
 		},
 	);
 
