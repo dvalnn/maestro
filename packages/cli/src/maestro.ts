@@ -9,7 +9,7 @@ import { builtinHosts } from "./hosts";
 import { EXIT } from "./output";
 import { startPager } from "./pager";
 import { fullScreen } from "./screen";
-import { selfOf } from "./session";
+import { selfCommandOf } from "./session";
 
 const STDIN_FD = 0;
 // Synchronous writes: `process.exit` drops what an async write to a slow pipe has not yet flushed.
@@ -89,6 +89,6 @@ process.exit(
 					})
 				: undefined,
 		startPager,
-		self: selfOf(),
+		selfCommand: selfCommandOf(),
 	}),
 );

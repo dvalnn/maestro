@@ -95,17 +95,16 @@ export const styled = (style: Style, text: string) =>
 		: isGrey(style)
 			? `${style.open}${text}${style.close}`
 			: styleText(style, text, { validateStream: false });
-// `whole` styles the whole line, `noted` its note too.
-type Look = { style: Style; whole?: boolean; noted?: boolean };
+type Look = { style: Style; styleLine?: boolean; styleNote?: boolean };
 
 const LOOK: Readonly<Record<Shown, Look>> = {
-	pending: { style: "dim", whole: true },
-	[UNSTARTED]: { style: "dim", whole: true },
+	pending: { style: "dim", styleLine: true },
+	[UNSTARTED]: { style: "dim", styleLine: true },
 	running: { style: "cyan" },
 	ok: { style: "green" },
-	rejected: { style: "yellow", noted: true },
-	failed: { style: "red", noted: true },
-	skipped: { style: "dim", whole: true },
+	rejected: { style: "yellow", styleNote: true },
+	failed: { style: "red", styleNote: true },
+	skipped: { style: "dim", styleLine: true },
 };
 const RULE = "─";
 type Metrics = Readonly<Record<string, number>>;
@@ -316,7 +315,7 @@ function widthsOf(rows: readonly Texted[]): Widths {
 
 function noteStyleOf(shown: Shown): Style | undefined {
 	const look = LOOK[shown];
-	if (look.noted) return look.style;
+	if (look.styleNote) return look.style;
 	return shown === "running" ? "dim" : undefined;
 }
 
@@ -335,7 +334,7 @@ function rowSegs(row: Row, t: Texts, w: Widths): Seg[] {
 		...agent,
 		[t.note, noteStyleOf(row.shown)],
 	];
-	return look.whole ? segs.map(([text]) => [text, look.style]) : segs;
+	return look.styleLine ? segs.map(([text]) => [text, look.style]) : segs;
 }
 
 const hiddenSegs = (depth: number, states: readonly Shown[]): Seg[] => [
@@ -656,7 +655,7 @@ function detailSegs(row: Texted | undefined): Seg[][] {
 				"bold",
 			],
 		],
-		[[INDENT], [t.note, look.noted ? look.style : "dim"]],
+		[[INDENT], [t.note, look.styleNote ? look.style : "dim"]],
 	];
 }
 

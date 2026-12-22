@@ -123,7 +123,7 @@ if (args.includes("--detach")) {
 	const errFd = merged ? 1 : 2;
 	const code = await main(args.filter((arg) => arg !== "--merged"), {
 		hosts: [], cwd: process.cwd(), env: process.env,
-		self: [process.execPath, import.meta.path],
+		selfCommand: [process.execPath, import.meta.path],
 		stdout: (line) => writeSync(1, line + "\\n"),
 		stdoutBytes: (bytes) => writeSync(1, bytes),
 		stderr: (line) => writeSync(errFd, line + "\\n"),
@@ -210,8 +210,10 @@ describe("a concert in another process", () => {
 
 	test("a detached start prints the real id and passes a pre-flight warning holding a concert fake line through whole on stderr", async () => {
 		const w = await world();
-		const self = [process.execPath, await warningDetach()];
-		const started = await w.call(["perform", ...GREET, "--detach"], { self });
+		const selfCommand = [process.execPath, await warningDetach()];
+		const started = await w.call(["perform", ...GREET, "--detach"], {
+			selfCommand,
+		});
 		expect(started.code).toBe(0);
 		expect(started.out).toMatch(/^[0-9a-f-]{36}$/);
 		expect(started.out).not.toBe("fake");
@@ -244,7 +246,7 @@ describe("a concert in another process", () => {
 		expect(result.err).toEqual(REFUSAL_ERR);
 		expect(result.out).toEqual(REFUSAL_OUT);
 		const called = await w.callRaw(["perform", "refuse", "--detach"], {
-			self: [process.execPath, script],
+			selfCommand: [process.execPath, script],
 		});
 		expect(called.code).toBe(7);
 		expect(called.errBytes).toEqual(REFUSAL_ERR);
@@ -256,7 +258,7 @@ describe("a concert in another process", () => {
 		const terminal = {
 			terminal: () => ({ columns: 80, rows: 24 }),
 			stderrTerminal: () => ({ columns: 80 }),
-			self: [process.execPath, script],
+			selfCommand: [process.execPath, script],
 		};
 		const shown = async (...args: string[]) => {
 			const run = await w.callRaw([...args, "--detach", "--color"], terminal);
@@ -294,8 +296,10 @@ describe("a concert in another process", () => {
 
 	test("--detach prints the id of a concert it leaves running in its own session, or its document under --json, for perform and resume, and passes a refusal through", async () => {
 		const w = await world();
-		const self = [process.execPath, await hanging()];
-		const started = await w.call(["perform", ...GREET, "--detach"], { self });
+		const selfCommand = [process.execPath, await hanging()];
+		const started = await w.call(["perform", ...GREET, "--detach"], {
+			selfCommand,
+		});
 		expect(started.code).toBe(0);
 		const id = started.out;
 		expect(json(await w.call(["ls", id, "--json"])).status).toBe("running");
@@ -308,14 +312,16 @@ describe("a concert in another process", () => {
 		expect(sessionOf(pid)).toBe(pid);
 		expect((await w.call(["kill", id])).code).toBe(0);
 		const resumed = await w.call(["resume", id, "--detach", "--json"], {
-			self,
+			selfCommand,
 		});
 		expect([resumed.code, json(resumed)]).toEqual([
 			0,
 			{ id, status: "running" },
 		]);
 		expect((await w.call(["kill", id])).code).toBe(0);
-		expect(await w.call(["perform", "nope.ts", "--detach"], { self })).toEqual({
+		expect(
+			await w.call(["perform", "nope.ts", "--detach"], { selfCommand }),
+		).toEqual({
 			code: 2,
 			out: "",
 			err: "error: no such file: nope.ts\n  Check the path",
@@ -324,18 +330,20 @@ describe("a concert in another process", () => {
 
 	test("--detach hints the short id on a terminal, and nothing piped or under --json", async () => {
 		const w = await world();
-		const self = [process.execPath, await hanging()];
+		const selfCommand = [process.execPath, await hanging()];
 		const stderrTerminal = () => ({ columns: 80 });
 		const shown = await w.call(["perform", ...GREET, "--detach"], {
-			self,
+			selfCommand,
 			stderrTerminal,
 		});
 		const id = shown.out;
 		expect(shown.err).toContain(`Follow it: maestro watch ${shortOf(id)}`);
 		expect(id).toHaveLength(id.trim().length);
-		const piped = await w.call(["perform", ...GREET, "--detach"], { self });
+		const piped = await w.call(["perform", ...GREET, "--detach"], {
+			selfCommand,
+		});
 		const doc = await w.call(["perform", ...GREET, "--detach", "--json"], {
-			self,
+			selfCommand,
 			stderrTerminal,
 		});
 		expect(piped.err).not.toContain("Follow it");
@@ -346,8 +354,10 @@ describe("a concert in another process", () => {
 
 	test("ls <concert> --json gives a running step its run time so far and no settledAt", async () => {
 		const w = await world();
-		const self = [process.execPath, await hanging()];
-		const id = (await w.call(["perform", ...GREET, "--detach"], { self })).out;
+		const selfCommand = [process.execPath, await hanging()];
+		const id = (
+			await w.call(["perform", ...GREET, "--detach"], { selfCommand })
+		).out;
 		type Row = { node: string; startedAt: number; elapsedMs: number };
 		const running = async () =>
 			(json(await w.call(["ls", id, "--json"])).instances as Row[]).find(

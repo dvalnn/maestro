@@ -52,7 +52,7 @@ export async function world() {
 				err.push(Buffer.from(`${line}\n`));
 				shown.push(`${line}\n`);
 			},
-			self: [process.execPath, MAESTRO],
+			selfCommand: [process.execPath, MAESTRO],
 			...over,
 			env: { ...env, ...over.env },
 		});

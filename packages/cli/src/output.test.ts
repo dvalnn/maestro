@@ -20,7 +20,7 @@ const jsonDeps: Deps = {
 	stdoutBytes: () => {},
 	stderrBytes: () => {},
 	stderr: () => {},
-	self: [],
+	selfCommand: [],
 };
 const jsonValue = { outputs: { text: "first\nsecond", count: 2 }, ok: true };
 

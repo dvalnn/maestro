@@ -62,7 +62,7 @@ export function isMaestro(pid: number, self = process.execPath): boolean {
 	}
 }
 
-export const selfOf = (
+export const selfCommandOf = (
 	executable = process.execPath,
 	script = process.argv[1],
 ): string[] =>

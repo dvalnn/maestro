@@ -121,7 +121,11 @@ async function detached(
 	const out = join(dir, "out");
 	const err = join(dir, "err");
 	try {
-		const argv = [...deps.self, command, ...args.filter((a) => a !== DETACH)];
+		const argv = [
+			...deps.selfCommand,
+			command,
+			...args.filter((a) => a !== DETACH),
+		];
 		const nonce = crypto.randomUUID();
 		// Only the parent knows the nonce, so no pre-flight output can pass for the announcement.
 		const announced = new RegExp(`^${nonce} concert (\\S+)\n`, "m");

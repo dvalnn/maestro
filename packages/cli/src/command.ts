@@ -37,8 +37,7 @@ export type Deps = {
 	startPager?(command: string, env: Readonly<Record<string, string>>): Pager;
 	/** Absent unless stdin and stdout are both terminals. */
 	screen?: Screen;
-	/** The command that runs this program, executable first, to run it again. */
-	self: readonly string[];
+	selfCommand: readonly string[];
 };
 
 export type Pager = {
