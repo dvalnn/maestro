@@ -4,6 +4,7 @@ import { FIGURES as PLANNED } from "../../.maestro/triage/schemas";
 import type { Guards } from "../guards";
 import {
 	askOf,
+	batchBody,
 	commentOf,
 	type Data,
 	dataOf,
@@ -1444,4 +1445,40 @@ test("a writer places evidence by marker, each piece once and past its cap; the 
 	expect(at("shape 4")).toBeLessThan(at("More from the writer"));
 	expect(at("More from the writer")).toBeLessThan(at("## Requirements"));
 	expect(at("More from the writer")).toBeLessThan(at("**P2: Two.**"));
+});
+
+test("a batch body heads its sections with each one's subject, draft mark and danger, only when it has more than one", () => {
+	const merged = [
+		"# #5 feat: greet",
+		"",
+		"```",
+		"**Merge:** fenced, not shown",
+		"```",
+		"**Merge:** one-way door · cli · high risk. A revert is not enough.",
+	].join("\n");
+	const sections = new Map([
+		[5, { draft: false, text: merged }],
+		[
+			7,
+			{
+				draft: true,
+				text: "# #7 fix: wave\n\n```\n**Risk:** fake\n```\n\n**Risk:** low",
+			},
+		],
+	]);
+	expect(batchBody(sections, [5, 6, 7])).toStartWith(
+		[
+			"**Batch:** 2 changes, merged as one. Each has its Verdict below.",
+			"",
+			"- #5 feat: greet · one-way door · cli · high risk",
+			"- #7 fix: wave (draft) · low risk",
+			"",
+			`<!-- batch #5 -->\n${merged}`,
+			"",
+			"<!-- batch #7 draft -->",
+		].join("\n"),
+	);
+	expect(batchBody(sections, [7])).toBe(
+		"<!-- batch #7 draft -->\n# #7 fix: wave\n\n```\n**Risk:** fake\n```\n\n**Risk:** low",
+	);
 });

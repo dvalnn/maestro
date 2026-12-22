@@ -5228,7 +5228,7 @@ describe("a split's children", () => {
 		await t.published(7);
 		const body = t.pulls.find((p) => p.number === 31)?.body ?? "";
 		expect(body).toStartWith(
-			"<!-- batch #5 -->\n# #5 x\n\nOLD5 Closes #5\n\n<!-- batch #7 -->\n# #7 feat: greet by name\n\n",
+			"**Batch:** 2 changes, merged as one. Each has its Verdict below.\n\n- #5 x\n- #7 feat: greet by name · low risk\n\n<!-- batch #5 -->\n# #5 x\n\nOLD5 Closes #5\n\n<!-- batch #7 -->\n# #7 feat: greet by name\n\n",
 		);
 		expect(body).not.toContain("OLD7");
 		expect(t.writes).toContain(`rewrite #31: Greet in steps`);

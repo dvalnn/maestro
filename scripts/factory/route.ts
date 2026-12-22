@@ -1373,20 +1373,47 @@ export function childSectionsOf(body: string) {
 	return sections;
 }
 
+function headLine(n: number, { text, draft }: ChildSection) {
+	const lines = text.split("\n");
+	const subject = (lines[0] ?? "").replace(/^# #\d+ /, "");
+	const merge = lines[shownMerge(lines)]
+		?.match(MERGE)?.[1]
+		?.slice("**Merge:** ".length);
+	// The tick's Risk line follows all of the writer's text, which may hold one of its own.
+	const risk = lines
+		.findLast((l) => l.startsWith("**Risk:** "))
+		?.slice("**Risk:** ".length);
+	const danger = merge ?? (risk && `${risk} risk`);
+	return `- #${n} ${subject}${draft ? " (draft)" : ""}${danger ? ` · ${danger}` : ""}`;
+}
+
+/** The PR body of a batch: a head listing its sections, when it has more than one, then each section in filed order. */
 export const batchBody = (
 	sections: ReadonlyMap<number, ChildSection>,
 	filed: readonly number[],
-) =>
-	filed
-		.flatMap((n) => {
-			const section = sections.get(n);
-			return section
-				? [
-						`<!-- batch #${n}${section.draft ? " draft" : ""} -->\n${section.text}`,
-					]
-				: [];
-		})
-		.join("\n\n");
+) => {
+	const shown = filed.flatMap((n) => {
+		const section = sections.get(n);
+		return section ? [[n, section] as const] : [];
+	});
+	const head =
+		shown.length > 1
+			? [
+					[
+						`**Batch:** ${shown.length} changes, merged as one. Each has its Verdict below.`,
+						"",
+						...shown.map(([n, section]) => headLine(n, section)),
+					].join("\n"),
+				]
+			: [];
+	return [
+		...head,
+		...shown.map(
+			([n, { draft, text }]) =>
+				`<!-- batch #${n}${draft ? " draft" : ""} -->\n${text}`,
+		),
+	].join("\n\n");
+};
 
 /** `picture` is the URL the forge serves it at, or why the forge refused it. */
 export type Moved = {

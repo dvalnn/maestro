@@ -364,10 +364,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   title as Asked, and the diff in full.
 - **PRs.** When its publish settles, ok or not, the tick pushes the landed commit as `maestro-tm/i<n>` and opens or
   rewrites the PR, then moves the ticket to `in-review`. A split's children share one batch PR on `maestro-tm/i<epic>`,
-  one commit per child, a section per child under a `<!-- batch #N -->` marker. A PR is a draft, titled with the `WIP: `
-  prefix, when the review left findings upheld, no lens delivered a review, or the change edits `docs/rulings.md` or
-  `docs/adr/`; a draft is never armed. The body is `pullBody` in `route.ts` and the writer prompt
-  `.maestro/publish/prompts/writer.md`.
+  one commit per child, a section per child under a `<!-- batch #N -->` marker. With two sections or more, a head lists
+  each one's subject, door and risk above them. A PR is a draft, titled with the `WIP: ` prefix, when the review left
+  findings upheld, no lens delivered a review, or the change edits `docs/rulings.md` or `docs/adr/`; a draft is never
+  armed. The body is `pullBody` in `route.ts` and the writer prompt `.maestro/publish/prompts/writer.md`.
 - **Opened head.** A PR the tick opens must show the commit it pushed, since CI passes an `opened` event the tour
   manager sent unchecked. When a hand push made the head differ, the tick drafts the PR, arms nothing and halts.
 
