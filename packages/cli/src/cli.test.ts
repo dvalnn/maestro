@@ -5800,47 +5800,81 @@ describe("prune", () => {
 		expect(await prune("--composition", "demo.greet")).toEqual([ok]);
 	});
 
-	test.each(["usage", "release"])(
-		"a concert that starts running during its %s stays, and the rest are pruned",
-		async (phase) => {
+	test("a concert that starts running while it is measured stays untouched, and the rest are pruned", async () => {
+		const w = await world();
+		const db = join(w.env.XDG_DATA_HOME, "maestro/record.db");
+		let flipped: string | undefined;
+		const freed = new Set<string>();
+		const host = hostOf(ECHO, {
+			usage: (id: string) => {
+				if (id !== flipped) return 0;
+				const database = new Database(db);
+				database.exec("UPDATE concerts SET status = 'running' WHERE id = ?", [
+					id,
+				]);
+				database.close();
+				return 0;
+			},
+			release: (id: string) => void freed.add(id),
+		});
+		const perform = async () =>
+			idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
+		const [a, b] = [await perform(), await perform()];
+		unmeasured(w, a, b);
+		const file = join(
+			w.env.XDG_DATA_HOME,
+			"maestro/concerts",
+			a,
+			"artifacts/a.txt",
+		);
+		await Bun.write(file, "x");
+		flipped = a;
+		const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
+			hosts: [host],
+		});
+		expect(pruned.code).toBe(1);
+		expect(json(pruned)).toEqual({
+			pruned: [b],
+			freed: 0,
+			failures: [{ id: a, reason: `it is running in process ${process.pid}` }],
+		});
+		expect([...freed]).toEqual([b]);
+		expect(await Bun.file(file).exists()).toBe(true);
+	});
+
+	test.each([
+		["release", [], [], 2],
+		["dropWork", ["--work"], ["failed"], 0],
+	])(
+		"during a prune's %s its concert keeps its status and takes no resume and no other prune",
+		async (phase, flags: string[], left: string[], resumed: number) => {
 			const w = await world();
-			const db = join(w.env.XDG_DATA_HOME, "maestro/record.db");
-			let flipped: string | undefined;
-			const host = hostOf(ECHO, {
-				[phase]: (id: string) => {
-					if (id !== flipped) return 0;
-					const database = new Database(db);
-					database.exec("UPDATE concerts SET status = 'running' WHERE id = ?", [
-						id,
-					]);
-					database.close();
-					return 0;
+			const hosts = [hostOf()];
+			const statuses = async () =>
+				json(await w.call(["ls", "--json"])).map(
+					({ status }: { status: string }) => status,
+				);
+			const during: unknown[] = [];
+			const id = idOf(
+				await w.call(["perform", ...GREET], {
+					hosts: [hostOf({ outcome: "failed", reason: "x" })],
+				}),
+			);
+			const pruning = hostOf(ECHO, {
+				[phase]: async () => {
+					during.push(
+						(await w.call(["resume", id], { hosts })).code,
+						(await w.call(["prune", id, "--yes"], { hosts })).code,
+						await statuses(),
+					);
 				},
 			});
-			const perform = async () =>
-				idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
-			const [a, b] = [await perform(), await perform()];
-			unmeasured(w, a, b);
-			const file = join(
-				w.env.XDG_DATA_HOME,
-				"maestro/concerts",
-				a,
-				"artifacts/a.txt",
-			);
-			await Bun.write(file, "x");
-			flipped = a;
-			const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
-				hosts: [host],
-			});
-			expect(pruned.code).toBe(1);
-			expect(json(pruned)).toEqual({
-				pruned: [b],
-				freed: 0,
-				failures: [
-					{ id: a, reason: `it is running in process ${process.pid}` },
-				],
-			});
-			expect(await Bun.file(file).exists()).toBe(true);
+			expect(
+				await w.call(["prune", ...flags, id, "--yes"], { hosts: [pruning] }),
+			).toMatchObject({ code: 0, out: id });
+			expect(during).toEqual([1, 1, ["failed"]]);
+			expect(await statuses()).toEqual(left);
+			expect((await w.call(["resume", id], { hosts })).code).toBe(resumed);
 		},
 	);
 
@@ -5875,19 +5909,61 @@ describe("prune", () => {
 		},
 	);
 
-	test("a concert another prune removes during its release counts as pruned, and the rest are pruned", async () => {
+	test.each(["resume", "prune"])(
+		"a %s by an older maestro during a prune's release leaves the rest to be pruned",
+		async (by) => {
+			const w = await world();
+			const db = join(w.env.XDG_DATA_HOME, "maestro/record.db");
+			const perform = async () =>
+				idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
+			const [a, b] = [await perform(), await perform()];
+			const host = hostOf(ECHO, {
+				release: (id: string) => {
+					if (id !== a) return;
+					if (by === "prune") {
+						const record = openRecord(db);
+						record.remove(id);
+						record.close();
+						return;
+					}
+					const older = new Database(db);
+					older.run(
+						"UPDATE concerts SET status = 'running', pid = ? WHERE id = ?",
+						[process.pid, id],
+					);
+					older.close();
+				},
+			});
+			const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
+				hosts: [host],
+			});
+			const kept = {
+				id: a,
+				reason: `it is running in process ${process.pid}`,
+			};
+			expect(json(pruned)).toMatchObject(
+				by === "prune"
+					? { pruned: [a, b], failures: [] }
+					: { pruned: [b], failures: [kept] },
+			);
+		},
+	);
+
+	test("a concert another prune removes while it is measured counts as pruned, and the rest are pruned", async () => {
 		const w = await world();
 		let raced: string | undefined;
 		const host = hostOf(ECHO, {
-			release: async (id: string) => {
-				if (id !== raced) return;
+			usage: async (id: string) => {
+				if (id !== raced) return 0;
 				raced = undefined;
 				await w.call(["prune", id, "--yes"], { hosts: [hostOf()] });
+				return 0;
 			},
 		});
 		const perform = async () =>
 			idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
 		const [a, b] = [await perform(), await perform()];
+		unmeasured(w, a, b);
 		raced = a;
 		const pruned = await w.call(["prune", a, b, "--yes", "--json"], {
 			hosts: [host],

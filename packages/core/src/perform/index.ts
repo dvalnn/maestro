@@ -20,6 +20,7 @@ export {
 	type Records,
 	type Ruling,
 	Unencorable,
+	Unprunable,
 	Unresumable,
 	Unrulable,
 	unresumable,

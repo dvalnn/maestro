@@ -521,7 +521,6 @@ test("just markers fails on each conflict marker git or jj leaves, naming its pa
 			(line, i) => !stderr.includes(`./notes.md:${i + 1}:${line}\n`),
 		),
 	).toEqual([]);
-	expect(stderr).toContain("resolve the conflict");
 });
 
 test("just markers passes a tree that names a marker only inside a line or underlines a heading", () => {

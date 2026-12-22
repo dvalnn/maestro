@@ -12,10 +12,13 @@ import { stagedRef } from "./artifacts";
 import { perform } from "./perform";
 import {
 	CONCERT_FINISHED,
+	type ConcertRecord,
+	type ConcertResult,
 	openRecord,
 	openWriter,
 	PROCESS_EXITED,
 	Unencorable,
+	Unprunable,
 	Unrulable,
 	unrulable,
 } from "./record";
@@ -433,23 +436,9 @@ test("removing a concert deletes its rows, and a running concert is refused", as
 			4,
 		);
 	}
-	let locked: boolean | undefined;
-	const first = () => {
-		const other = new Database(path);
-		try {
-			other.exec("BEGIN IMMEDIATE");
-			locked = false;
-		} catch {
-			locked = true;
-		} finally {
-			other.close();
-		}
-	};
-	expect(() => reader.remove("gone", first)).toThrow("gone");
-	expect(locked).toBeUndefined();
+	expect(() => reader.remove("gone")).toThrow("gone");
 	record.finish("gone", { outcome: "failed", reason: "x" }, 5);
-	reader.remove("gone", first);
-	expect(locked).toBe(true);
+	reader.remove("gone");
 	expect(reader.find("gone")).toBeUndefined();
 	const db = new Database(path);
 	const rows = (table: string, concert: string) =>
@@ -463,6 +452,90 @@ test("removing a concert deletes its rows, and a running concert is refused", as
 	db.close();
 	record.close();
 	reader.close();
+});
+
+test("a prune refuses a resume and another prune of its concert, lets other writes through, and changes no status", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	const ir = await fixtureIr();
+	const body = () => Promise.resolve("done");
+	writer.begin({ id: "c", ir, startedAt: 1 });
+	expect(reader.pruning("c", body)).rejects.toBeInstanceOf(Unprunable);
+	writer.finish("c", { outcome: "failed", reason: "x" }, 2);
+	const settled = reader.find("c");
+	const during = await reader.pruning("c", async (row) => {
+		expect(row).toEqual(settled as ConcertRecord);
+		expect(reader.find("c")).toEqual(row);
+		expect(() => writer.resume({ id: "c", ir })).toThrow("c");
+		expect(reader.pruning("c", body)).rejects.toMatchObject({
+			concert: { id: "c", status: "failed", pid: process.pid },
+		});
+		const other = new Database(path);
+		other.exec("BEGIN IMMEDIATE");
+		other.close();
+		return "done";
+	});
+	expect(during).toBe("done");
+	const failing = () => Promise.reject(new Error("boom"));
+	expect(reader.pruning("c", failing)).rejects.toThrow("boom");
+	expect(writer.resume({ id: "c", ir }).concert.status).toBe("running");
+	expect(await reader.pruning("none", body)).toBeUndefined();
+	reader.close();
+	writer.close();
+});
+
+test("a prune leaves alone the pid of an older maestro that resumed its concert", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	writer.begin({ id: "c", ir: await fixtureIr(), startedAt: 1 });
+	writer.finish("c", { outcome: "failed", reason: "x" }, 2);
+	const db = new Database(path);
+	await reader.pruning("c", async () => {
+		db.exec("UPDATE concerts SET status = 'running', pid = ?", [process.ppid]);
+	});
+	expect(reader.find("c")).toMatchObject({
+		status: "running",
+		pid: process.ppid,
+	});
+	db.close();
+	reader.close();
+	writer.close();
+});
+
+test("a concert whose prune died keeps its status, and can be pruned or resumed", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const ir = await fixtureIr();
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	const died = async (id: string, result: ConcertResult) => {
+		writer.begin({ id, ir, startedAt: 1 });
+		writer.finish(id, result, 2);
+		const failure = await inProcess(
+			path,
+			`const { openRecord } = await import(${JSON.stringify(join(import.meta.dir, "record.ts"))});
+			await openRecord(${JSON.stringify(path)}).pruning("${id}", async () => process.exit(0));`,
+		);
+		expect(failure).toBe("");
+		expect(reader.find(id)?.status).toBe(result.outcome);
+	};
+	await died("a", { ...A, outcome: "ok", outputs: {} });
+	await reader.pruning("a", async () => reader.remove("a"));
+	expect(reader.find("a")).toBeUndefined();
+	await died("b", { outcome: "failed", reason: "x" });
+	await reader.pruning("b", async () => {});
+	const db = new Database(path);
+	expect(
+		db.query<{ pid: number }, []>("SELECT pid FROM concerts").get()?.pid,
+	).toBeGreaterThan(0);
+	db.close();
+	expect(writer.resume({ id: "b", ir }).concert.status).toBe("running");
+	reader.close();
+	writer.close();
 });
 
 test("a ruling is refused, naming the instance, once it is no longer held, and a resume drops the request before the approval asks again", async () => {

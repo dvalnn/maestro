@@ -401,6 +401,9 @@ latest approval request of each approval instance. The tables are in `packages/c
 - **Dead process.** A concert whose process is gone while still `running` settles `failed`, by whichever reader finds
   it, so `wait` ends and resume can continue. Only `kill` checks that a live process is maestro, so a pid another
   program reused keeps the concert `running` until `kill` settles it.
+- **Pruning.** A process that prunes a settled concert first claims it: its own pid, negated, replaces the row's. While
+  that process lives, a resume and another prune of the concert are refused. The files go with no lock on the record
+  held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its pid.
 - **Metrics** are named additive numbers per node instance. The engine sums each name per concert and attaches no
   meaning to a name, except the token total `limits.tokens` bounds.
 - **Token total.** `tokensOf` in `@maestro/ir` weighs each token metric by its price relative to fresh input (the

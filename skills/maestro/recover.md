@@ -57,6 +57,9 @@ filter. When it cannot measure all of a concert, its sizes read `at least` and `
 It keeps a concert whose config snapshot is missing, unreadable or no longer composes. It releases what the hosts hold
 under that config, so it cannot prune the concert without it.
 
+A `resume` of a concert that a prune is deleting is refused until the prune ends. If a prune was stopped midway, prune
+the concert again rather than resume it: some of its files are gone.
+
 `maestro prune --work` takes the same selection and flags, and deletes only the lane working copies that an older
 concert still holds. The concert, its artifacts, sessions and lane versions stay, and `cs show` still prints its
 changeset. It measures each concert afresh and reports what it freed. When it cannot measure all of a pruned concert,

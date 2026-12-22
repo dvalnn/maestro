@@ -339,6 +339,10 @@ and the exit is 1.
 concert whose snapshot is missing, unreadable or no longer composes stays, and prune says why. Without `--before` there
 is no age cutoff, and `--status running` is refused. `prune --all` takes no concert ids or filters.
 
+While `prune` deletes a concert, with `--work` too, the concert keeps its status in `ls`. A `resume` of it is refused
+until the prune ends, and another prune keeps it and exits 1. A concert whose prune was stopped midway stays listed with
+its status. Prune it again to delete the rest.
+
 `prune --work` takes the same selection and flags. It deletes only what each host can make again, such as the lane
 working copies an older concert still holds. The concert, its artifacts, sessions and lane versions stay. It measures
 each concert afresh, never reading the size the record keeps, and records the size after, or none when a part cannot be

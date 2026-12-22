@@ -299,11 +299,16 @@ export interface Records {
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
 	/**
-	 * Calls `first` before the record goes, while no other process can resume the concert. The record stays when it
-	 * throws.
-	 * @throws Error when the concert is running.
+	 * Calls `body` with a settled concert that no process can resume or prune until it ends. Other writes go on.
+	 * @returns `undefined` when there is no such concert.
+	 * @throws Unprunable when it is running, or another prune has it.
 	 */
-	remove(concert: string, first?: () => void): void;
+	pruning<T>(
+		concert: string,
+		body: (concert: ConcertRecord) => Promise<T>,
+	): Promise<T | undefined>;
+	/** @throws Error when the concert is running. */
+	remove(concert: string): void;
 	/** A concert's node instances, in the order they started or settled without starting, read as one snapshot. */
 	instances(concert: string): InstanceRecord[];
 	enrichments(concerts: readonly string[]): EnrichedInstance[];
@@ -665,7 +670,12 @@ type Lookup = {
 	rowOf(id: string): ConcertRow;
 	/** Whether `row` was `running` with its process gone: it is now settled, or a resume has taken it over since `row` was read. */
 	reaped(row: ConcertRow): boolean;
+	/** The live process pruning the concert of `row`. */
+	prunerOf(row: ConcertRow): number | undefined;
 };
+
+// A settled concert's `pid` is negative from when a process claims it to prune it. Only a dead prune leaves it so.
+const performerOf = (row: ConcertRow) => Math.abs(row.pid);
 
 function lookupOf(db: Database, alive: Alive): Lookup {
 	const reap = writing(db, ({ id, pid }: ConcertRow) => {
@@ -698,11 +708,14 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 		return row;
 	};
 
-	return { rowIf, rowOf, reaped };
+	const prunerOf = ({ pid }: ConcertRow) =>
+		pid < 0 && alive(-pid) ? -pid : undefined;
+
+	return { rowIf, rowOf, reaped, prunerOf };
 }
 
 function readerOf(db: Database, look: Lookup): Records {
-	const { rowIf, rowOf, reaped } = look;
+	const { rowIf, rowOf, reaped, prunerOf } = look;
 	const concert = (id: string) => concertOf(rowOf(id));
 	// Settles each `running` concert whose process is gone, so no query reads it as live.
 	const reapAll = () => {
@@ -711,6 +724,16 @@ function readerOf(db: Database, look: Lookup): Records {
 			.all())
 			reaped(row);
 	};
+
+	const claim = writing(db, (id: string) => {
+		const row = rowIf(id);
+		if (!row) return undefined;
+		const { status } = row;
+		const pid = status === "running" ? row.pid : prunerOf(row);
+		if (pid !== undefined) throw new Unprunable({ id, status, pid });
+		db.exec("UPDATE concerts SET pid = ? WHERE id = ?", [-process.pid, id]);
+		return row;
+	});
 
 	const openApprovals = (id?: string) => {
 		reapAll();
@@ -764,13 +787,26 @@ function readerOf(db: Database, look: Lookup): Records {
 			db.exec("UPDATE concerts SET tour = ? WHERE id = ?", [tour ?? null, id]);
 		},
 		setDiskUse: (id, use) => setDiskUse(db, id, use),
-		remove: writing(db, (id: string, first?: () => void) => {
+		async pruning(id, body) {
+			const row = claim(id);
+			if (!row) return undefined;
+			try {
+				return await body(concertOf(row));
+			} finally {
+				// A maestro older than the claim may have resumed the concert and written its own pid.
+				db.exec("UPDATE concerts SET pid = ? WHERE id = ? AND pid = ?", [
+					performerOf(row),
+					id,
+					-process.pid,
+				]);
+			}
+		},
+		remove: writing(db, (id: string) => {
 			const row = rowOf(id);
 			if (row.status === "running")
 				throw new Error(
 					`concert '${id}' is still running in process ${row.pid}, so it cannot be removed. Wait for it to settle, or kill it, then remove it`,
 				);
-			first?.();
 			for (const table of CONCERT_TABLES)
 				db.exec(`DELETE FROM ${table} WHERE concert = ?`, [id]);
 			db.exec("DELETE FROM concerts WHERE id = ?", [id]);
@@ -915,8 +951,14 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 	};
 
 	const restart = writing(db, (id: string, ir: Ir, limits?: ConcertLimits) => {
-		const refused = unresumable(concertOf(look.rowOf(id)));
+		const row = look.rowOf(id);
+		const refused = unresumable(concertOf(row));
 		if (refused) throw refused;
+		const pruner = look.prunerOf(row);
+		if (pruner !== undefined)
+			throw new Error(
+				`concert '${id}' is being pruned by process ${pruner}\nWait for the prune to end, then resume the concert if it is still listed`,
+			);
 		db.exec(
 			`UPDATE concerts SET ir = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, facts = NULL, limits = ? WHERE id = ?`,
@@ -1113,6 +1155,20 @@ export class Unresumable extends Error {
 	}
 }
 
+/** The refusal to prune a concert that is still running, or that the live process `pid` is pruning. */
+export class Unprunable extends Error {
+	override readonly name = "Unprunable";
+	readonly concert: { id: string; status: ConcertStatus; pid: number };
+
+	constructor(concert: Unprunable["concert"]) {
+		const { id, status, pid } = concert;
+		super(
+			`concert '${id}' is ${status === "running" ? "still running in" : "being pruned by"} process ${pid}`,
+		);
+		this.concert = concert;
+	}
+}
+
 /** The refusal of a ruling, naming the concert's status (ADR 0021). */
 export class Unrulable extends Error {
 	override readonly name = "Unrulable";
@@ -1263,7 +1319,7 @@ function concertOf(row: ConcertRow): ConcertRecord {
 		composition: row.composition,
 		pack: row.pack,
 		ir: JSON.parse(row.ir),
-		pid: row.pid,
+		pid: performerOf(row),
 		status: row.status,
 		startedAt: row.started_at,
 		workspace: row.workspace,

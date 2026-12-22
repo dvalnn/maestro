@@ -1,4 +1,4 @@
-import { rmSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Host, HostSetup } from "@maestro/core/host";
 import {
@@ -7,6 +7,7 @@ import {
 	type DiskUse,
 	diskUseOf,
 	type Unmeasured,
+	Unprunable,
 } from "@maestro/core/perform";
 import { DURATION_EXAMPLE, messageOf } from "@maestro/ir";
 import { duration, stateWord } from "@maestro/render-text/live";
@@ -246,46 +247,46 @@ async function released(
 	return undefined;
 }
 
-const running = (row: ConcertRecord): Failure => ({
-	id: row.id,
-	reason: `it is running in process ${row.pid}`,
-	fix: true,
-});
-
-async function pruneOne(
-	stored: Stored,
-	concert: string,
-): Promise<Failure | undefined> {
-	const { session, store } = stored;
-	const row = store.find(concert);
-	if (!row) return undefined;
-	if (row.status === "running") return running(row);
-	const kept = await released(stored, row, RELEASE);
-	if (kept) return { id: concert, ...kept };
-	const dir = join(session.files.concerts, concert);
-	let undeleted: Failure | undefined;
+// `undefined` when another prune has removed the concert.
+async function claimed<T>(
+	{ store }: Stored,
+	id: string,
+	body: (row: ConcertRecord) => Promise<T>,
+): Promise<T | Failure | undefined> {
 	try {
-		store.remove(concert, () => {
-			try {
-				rmSync(dir, { recursive: true, force: true });
-			} catch (error) {
-				undeleted = {
-					id: concert,
-					reason: `cannot delete its directory ${dir}: ${messageOf(error)}`,
-					fix: true,
-				};
-				throw error;
-			}
-		});
+		return await store.pruning(id, body);
 	} catch (error) {
-		if (undeleted) return undeleted;
-		// Another prune may have removed the record, and a resume may have started the concert.
-		const left = store.find(concert);
-		if (left?.status === "running") return running(left);
-		if (left) throw error;
+		// A maestro older than the claim may resume or prune the concert while `body` runs.
+		const refused = error instanceof Unprunable;
+		const left = refused ? error.concert : store.find(id);
+		if (!left) return undefined;
+		const { status, pid } = left;
+		if (status === "running")
+			return { id, reason: `it is running in process ${pid}`, fix: true };
+		if (refused)
+			return { id, reason: `process ${pid} is pruning it`, fix: true };
+		throw error;
 	}
-	return undefined;
 }
+
+const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
+	claimed(stored, id, async (row) => {
+		const kept = await released(stored, row, RELEASE);
+		if (kept) return { id, ...kept };
+		const dir = join(stored.session.files.concerts, id);
+		try {
+			await rm(dir, { recursive: true, force: true });
+		} catch (error) {
+			return {
+				id,
+				reason: `cannot delete its directory ${dir}: ${messageOf(error)}`,
+				fix: true,
+			};
+		}
+		// Last, so a concert whose files stay is still listed and can be pruned again.
+		stored.store.remove(id);
+		return undefined;
+	});
 
 async function confirmed(
 	session: Located,
@@ -457,13 +458,14 @@ async function prunedWhole(stored: Stored, concerts: readonly ConcertRecord[]) {
 
 async function leanOne(
 	stored: Stored,
-	{ concert, size }: Sized,
+	{ concert: { id }, size }: Sized,
 ): Promise<Freed | Failure> {
-	const row = stored.store.find(concert.id) ?? concert;
-	if (row.status === "running") return running(row);
-	const kept = await released(stored, row, DROP);
-	if (kept) return { id: row.id, ...kept };
-	return freedBetween(size, await remeasured(stored, row));
+	const done = await claimed(stored, id, async (row) => {
+		const kept = await released(stored, row, DROP);
+		if (kept) return { id, ...kept };
+		return freedBetween(size, await remeasured(stored, row));
+	});
+	return done ?? { freed: size };
 }
 
 async function prunedWork(stored: Stored, concerts: readonly ConcertRecord[]) {

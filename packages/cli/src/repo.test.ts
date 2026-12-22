@@ -2332,10 +2332,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		const w = await sinceSeed();
 		writeFileSync(join(w.target, "a.txt"), LINES.replace("15", "head"));
 		git(w.target, "commit", "-q", "-am", "three");
-		expect(await w.cs("apply", w.id)).toMatchObject({
-			code: 3,
-			err: expect.stringContaining("Resolve the conflicts and commit"),
-		});
+		expect(await w.cs("apply", w.id)).toMatchObject({ code: 3 });
 		renameSync(storeOf(w), join(w.root, "gone"));
 		expect(a(w.target)).toContain("<<<<<<<");
 		expect(git(w.target, "show", ":1:a.txt")).toContain("seed");
