@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type {
+	ConcertEvent,
 	Context,
 	Diagnostic,
 	Enrichment,
@@ -129,6 +130,27 @@ export interface NodeKind {
 	cancel(instance: HostInstance): Promise<void>;
 }
 
+type RunningInstance = {
+	concert: string;
+	/** As `HostInstance.id`. */
+	id: string;
+	/** Those of its current attempt, the `running` event first. */
+	events: readonly [ConcertEvent, ...ConcertEvent[]];
+};
+
+type RunningRead = {
+	/** What the attempt has spent so far, under the names its settled `metrics` will have. */
+	usage?: Metrics;
+	/** Limits in force on the attempt; an unset one is left out. */
+	limits?: { timeoutMs?: number; tokens?: number };
+	/** The latest call, when it was made `count` times in a row, two or more, worded as `HostText.progress` does. */
+	repeats?: { count: number; text: string };
+	/** Fields of the host's own for the instance's row. A key the row already names is left out. */
+	fields?: Readonly<Record<string, unknown>>;
+	/** The host's own fields as one plain line. */
+	text?: string;
+};
+
 /**
  * A plugin that gives core node kinds beyond its own (CORE-13). Core never inspects its types, and the contract is
  * `@maestro/core/host`, `@maestro/core/node` and `@maestro/ir`, nothing else.
@@ -174,6 +196,11 @@ export interface Host {
 	 * earlier attempt is stale by then. A throw fails the concert with the error as its reason.
 	 */
 	resume?(concert: string, setup: HostSetup): Awaitable<void>;
+	/**
+	 * What `ls <concert>` shows of a running instance beyond the record. Called for every one, of any kind, so a host can
+	 * give its own fields as `null`. It only reads, and a host catches its own failure.
+	 */
+	running?(instance: RunningInstance, setup: HostSetup): Awaitable<RunningRead>;
 	readonly resources?: HostResources;
 	/** How the host's records read as text, for hosts that say more than the generic line. */
 	readonly text?: HostText;

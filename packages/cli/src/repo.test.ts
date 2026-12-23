@@ -18,70 +18,25 @@ import { stripVTControlCharacters } from "node:util";
 import type { Host } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
 import { repoHost } from "@maestro/host-repo";
-import { stubHarness } from "@maestro/host-repo/harness";
+import { type Harness, stubHarness } from "@maestro/host-repo/harness";
 import { canonicalJson, parseIr } from "@maestro/ir";
 import { transcript } from "@maestro/transcript";
 import { cleanup, FIXTURES, scratch } from "./fixtures/packs";
-import { configValues, idOf, json, shortOf, world } from "./fixtures/world";
-import { builtinHosts } from "./hosts";
+import {
+	GIT_ENV,
+	gitIn,
+	performKept,
+	profileIn,
+	repoWorld,
+	SMOKE_RUNTIME,
+	toyTarget,
+} from "./fixtures/repo-world";
+import { configValues, idOf, json, shortOf } from "./fixtures/world";
 import { diffColored } from "./output";
 
 afterEach(cleanup);
 
 const REPO = join(FIXTURES, "repo");
-
-const GIT_ENV = {
-	PATH: process.env.PATH ?? "/usr/bin:/bin",
-	GIT_CONFIG_NOSYSTEM: "1",
-	GIT_CONFIG_GLOBAL: "/dev/null",
-	GIT_AUTHOR_NAME: "op",
-	GIT_AUTHOR_EMAIL: "op@x",
-	GIT_COMMITTER_NAME: "op",
-	GIT_COMMITTER_EMAIL: "op@x",
-};
-
-async function toyTarget(): Promise<string> {
-	const target = await scratch();
-	for (const args of [
-		["init", "-q", "-b", "main"],
-		["commit", "-q", "--allow-empty", "-m", "one"],
-	]) {
-		const p = Bun.spawnSync(["git", ...args], { cwd: target, env: GIT_ENV });
-		if (p.exitCode !== 0) throw new Error(`git ${args[0]}: ${p.stderr}`);
-	}
-	return target;
-}
-
-function profileIn(
-	cwd: string,
-	name: string,
-	yaml: string,
-	files: Record<string, string> = {},
-) {
-	const dir = join(cwd, ".maestro/profiles", name);
-	mkdirSync(dir, { recursive: true });
-	for (const [path, text] of Object.entries({ "profile.yaml": yaml, ...files }))
-		writeFileSync(join(dir, path), text);
-}
-
-const SMOKE_RUNTIME = (harness: string, model = "none") =>
-	`profiles:\n  smoke:\n    runtime:\n      harness: ${harness}\n      model: ${model}\n`;
-
-async function repoWorld(extra = "", env: Record<string, string> = {}) {
-	const w = await world();
-	const target = await toyTarget();
-	writeFileSync(
-		join(w.cwd, ".maestro/config.yaml"),
-		`target:\n  repo: ${target}\n  base: main\n${extra}`,
-	);
-	profileIn(w.cwd, "smoke", "instructions: instructions.md\n", {
-		"instructions.md": "terse",
-	});
-	const stubbed = builtinHosts({ ...process.env, ...env });
-	const call = (args: string[], over: Parameters<typeof w.call>[1] = {}) =>
-		w.call(args, { hosts: stubbed, ...over });
-	return { ...w, call, target };
-}
 
 test("ls carries the performed checkout facts without a readable snapshot and omits them for an older concert", async () => {
 	const w = await repoWorld();
@@ -491,6 +446,229 @@ export const typed = composition("typed", { examples: [{}] }, () => {
 	expect(
 		(await w.call(["art", "show", id, "agent", "staged/outputs.yaml"])).out,
 	).toBe("map:\n  tier: small");
+});
+
+test("ls shows current-attempt spend, activity and lane changes before an agent settles", async () => {
+	const limits = "    limits: { timeout: 1m, tokens: 250 }\n";
+	const w = await repoWorld(SMOKE_RUNTIME("stub", "listing-model") + limits);
+	const file = join(await scratch(), "draft.ts");
+	await Bun.write(
+		file,
+		`import { changeset, fresh, seat } from "@maestro/host-repo-sdk";
+import { composition } from "@maestro/sdk";
+export const draft = composition("draft", { examples: [{}] }, () =>
+	changeset(seat("smoke")({ label: "build", task: "edit", lane: fresh() }).out.lane),
+);
+`,
+	);
+	const failed = await w.call(["perform", file], {
+		hosts: [
+			repoHost({
+				harnesses: [
+					stubHarness([
+						{ emit: { type: "usage", tokens_in: 100 } },
+						{
+							emit: {
+								type: "tool",
+								name: "bash",
+								input: { command: "earlier-attempt" },
+							},
+						},
+						{ emit: { type: "fault", reason: "try again" } },
+					]),
+				],
+			}),
+		],
+	});
+	expect(failed.code).toBe(1);
+	const id = idOf(failed);
+	const stub = stubHarness([
+		{ write: "draft.txt", content: "first\nsecond\n" },
+		// The text is also the stub's final reply.
+		{
+			emit: {
+				type: "text",
+				text: '{"report":{"summary":"checking the draft"}}',
+			},
+		},
+		{
+			emit: {
+				type: "tool",
+				id: "one",
+				name: "bash",
+				input: { command: "just test" },
+			},
+		},
+		{ emit: { type: "tool_result", id: "one", bytes: 42 } },
+		{
+			emit: {
+				type: "tool",
+				id: "two",
+				name: "bash",
+				input: { command: "just test" },
+			},
+		},
+		{ emit: { type: "usage", tokens_in: 12, tokens_out: 3 } },
+		{ emit: { type: "context", used: 120 } },
+	]);
+	const { harness, ready, release } = beforeSettlement(stub);
+	const host = repoHost({ harnesses: [harness] });
+	const call = (args: string[]) => w.call(args, { hosts: [host] });
+	const resumed = call(["resume", id]);
+	try {
+		expect(await Promise.race([ready.then(() => "running"), resumed])).toBe(
+			"running",
+		);
+		const listed = await call(["ls", id, "--json"]);
+		expect(listed.code).toBe(0);
+		const rows = json(listed).instances.filter(
+			(i: { name: string; status: string }) =>
+				i.name === "build" && i.status === "running",
+		);
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({
+			status: "running",
+			harness: "stub",
+			model: "listing-model",
+			tokens: 27,
+			limits: { timeoutMs: 60_000, tokens: 250 },
+			last: {
+				at: expect.any(Number),
+				kind: "tool",
+				text: 'bash {"command":"just test"}',
+			},
+			repeats: { count: 2, text: 'bash {"command":"just test"}' },
+			lane: { files: 1, added: 2, removed: 0 },
+		});
+	} finally {
+		release();
+		await resumed;
+	}
+	expect((await resumed).code).toBe(0);
+	const settled = json(await call(["ls", id, "--json"])).instances.find(
+		(i: { name: string }) => i.name === "build",
+	);
+	expect(settled.status).toBe("ok");
+	const patch = await call(["changeset", "show", id]);
+	expect(patch.code).toBe(0);
+	expect(patch.out).toContain("+first\n+second");
+	for (const key of ["limits", "last", "repeats", "lane"])
+		expect(settled).not.toHaveProperty(key);
+	expect((await call(["ls", id])).out).not.toContain("\nRunning\n");
+});
+
+function beforeSettlement(stub: Harness) {
+	const ready = Promise.withResolvers<string>();
+	const release = Promise.withResolvers<void>();
+	const harness: Harness = {
+		...stub,
+		run(req) {
+			const run = stub.run(req);
+			async function* events() {
+				for await (const event of run.events) {
+					if (event.kind === "settled") {
+						ready.resolve(req.lane);
+						await release.promise;
+					}
+					yield event;
+				}
+			}
+			return { ...run, events: events() };
+		},
+	};
+	return { harness, ready: ready.promise, release: release.resolve };
+}
+
+test("ls counts changed nested repositories without running their config or staging the lane", async () => {
+	const w = await repoWorld(SMOKE_RUNTIME("stub"));
+	const source = await toyTarget();
+	for (const name of ["same", "moved", "gone"])
+		gitIn(w.target, "clone", "-q", source, name);
+	await Bun.write(join(w.target, "tracked.txt"), "before\nkeep\n");
+	await Bun.write(
+		join(w.target, ".gitmodules"),
+		'[submodule "moved"]\n\tpath = moved\n\turl = ./moved\n\tignore = all\n',
+	);
+	gitIn(w.target, "add", "same", "moved", "gone", "tracked.txt", ".gitmodules");
+	gitIn(w.target, "commit", "-qm", "tracked work");
+	const live = beforeSettlement(stubHarness([]));
+	const host = repoHost({ harnesses: [live.harness] });
+	const call = (args: string[]) => w.call(args, { hosts: [host] });
+	const performing = call(["perform", join(REPO, "failing.ts")]);
+	try {
+		const dir = await Promise.race([live.ready, performing.then(() => "")]);
+		expect(dir).not.toBe("");
+		const [concert] = json(await call(["ls", "--json"]));
+		const read = async () => {
+			const result = await call(["ls", concert.id, "--json"]);
+			expect(result.code).toBe(0);
+			return json(result).instances.find(
+				(row: { name: string }) => row.name === "build",
+			);
+		};
+		const marker = join(w.root, "nested-command-ran");
+		for (const name of ["same", "moved", "new"]) {
+			rmSync(join(dir, name), { recursive: true, force: true });
+			gitIn(dir, "clone", "-q", source, name);
+		}
+		gitIn(join(dir, "moved"), "commit", "-qm", "move", "--allow-empty");
+		for (const name of ["same", "new"])
+			gitIn(join(dir, name), "config", "core.fsmonitor", `touch '${marker}'`);
+		rmSync(join(dir, "gone"), { recursive: true, force: true });
+		await Bun.write(join(dir, "tracked.txt"), "after\nkeep\nextra\n");
+		const staged = gitIn(dir, "ls-files", "--stage");
+		const row = await read();
+		expect(existsSync(marker)).toBe(false);
+		expect(gitIn(dir, "ls-files", "--stage")).toBe(staged);
+		expect(readFileSync(join(dir, "tracked.txt"), "utf8")).toBe(
+			"after\nkeep\nextra\n",
+		);
+		expect(row).toMatchObject({
+			limits: {},
+			repeats: null,
+			lane: { files: 4, added: 2, removed: 1 },
+		});
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		try {
+			db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", [
+				"[",
+				concert.id,
+			]);
+		} finally {
+			db.close();
+		}
+		expect(await read()).toHaveProperty("lane", {
+			files: 4,
+			added: 2,
+			removed: 1,
+		});
+		const away = `${dir}.away`;
+		renameSync(dir, away);
+		try {
+			expect(await read()).toHaveProperty("lane", null);
+		} finally {
+			renameSync(away, dir);
+		}
+	} finally {
+		live.release();
+		await performing;
+	}
+});
+
+test("watch records profile limits on the agent start event", async () => {
+	const w = await repoWorld(
+		`${SMOKE_RUNTIME("stub")}    limits: { timeout: 2m, tokens: 900 }\n`,
+	);
+	const done = await w.call(["perform", join(REPO, "failing.ts")]);
+	expect(done.code).toBe(0);
+	const watched = await w.call(["watch", idOf(done), "--events", "--json"]);
+	expect(watched.code).toBe(0);
+	const events = watched.out.split("\n").map((line) => JSON.parse(line));
+	const started = events.find((e) => e.event?.kind === "agent");
+	expect(started?.event).toHaveProperty("limits", {
+		timeoutMs: 120_000,
+		tokens: 900,
+	});
 });
 
 function stringLeaves(value: unknown): string[] {
@@ -1435,17 +1613,11 @@ function seedDroppedInstance(dataHome: string, id: string) {
 }
 
 describe("changeset", () => {
-	const git = (repo: string, ...args: string[]) => {
-		const p = Bun.spawnSync(["git", "-C", repo, ...args], { env: GIT_ENV });
-		if (p.exitCode !== 0) throw new Error(`git ${args[0]}: ${p.stderr}`);
-		return p.stdout.toString().trim();
-	};
-
 	async function edited(file = "edit.ts", base = "one\n", seeded?: string) {
 		const w = await repoWorld();
 		writeFileSync(join(w.target, "a.txt"), base);
-		git(w.target, "add", "a.txt");
-		git(w.target, "commit", "-q", "-m", "two");
+		gitIn(w.target, "add", "a.txt");
+		gitIn(w.target, "commit", "-q", "-m", "two");
 		if (seeded !== undefined) writeFileSync(join(w.target, "a.txt"), seeded);
 		const seed =
 			seeded === undefined
@@ -1644,7 +1816,7 @@ export const ${name} = composition("${name}", { examples: [{}] }, () => {
 		expect(applied.code).toBe(0);
 		expect(applied.err).toContain(`(node ${name}, concert ok)`);
 		expect(a(w.target)).toBe("nested\n");
-		expect(git(w.target, "diff", "--cached", "--name-only")).toBe("a.txt");
+		expect(gitIn(w.target, "diff", "--cached", "--name-only")).toBe("a.txt");
 	});
 
 	test("a dropped instance is unknown to changeset --node", async () => {
@@ -1824,7 +1996,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		);
 		const expected = (await w.cs("show", id)).out;
 		const clone = join(await scratch(), "clone");
-		git(w.target, "clone", "-q", w.target, clone);
+		gitIn(w.target, "clone", "-q", w.target, clone);
 		writeFileSync(
 			join(w.cwd, ".maestro/config.yaml"),
 			`target: { repo: ${clone} }\n`,
@@ -1851,7 +2023,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(a(w.target)).toBe("one\n");
 		expect((await w.call(["cs", "apply", id], outside)).code).toBe(0);
 		expect(a(w.target)).toBe("edited\n");
-		expect(git(w.target, "diff", "--cached", "--name-only")).toBe("a.txt");
+		expect(gitIn(w.target, "diff", "--cached", "--name-only")).toBe("a.txt");
 		expect(a(clone)).toBe("one\n");
 	});
 
@@ -1961,7 +2133,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			expect(refused.err.split(/[\s'"`,:;.()]+/)).toContain("-C");
 		}
 		const clone = join(await scratch(), "clone");
-		git(w.target, "clone", "-q", w.target, clone);
+		gitIn(w.target, "clone", "-q", w.target, clone);
 		rmSync(w.target, { recursive: true });
 		await Bun.write(
 			join(w.env.XDG_CONFIG_HOME, "maestro/config.yaml"),
@@ -1975,7 +2147,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			(await w.call(["cs", "apply", legacy, "-C", clone], outside)).code,
 		).toBe(0);
 		expect(a(clone)).toBe("edited\n");
-		expect(git(clone, "diff", "--cached", "--name-only")).toBe("a.txt");
+		expect(gitIn(clone, "diff", "--cached", "--name-only")).toBe("a.txt");
 	});
 
 	test("show prints the diff byte for byte, so a patch ending on a blank context line applies", async () => {
@@ -1985,7 +2157,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(shown.out.endsWith("+edited\n ")).toBe(true);
 		const patch = join(w.root, "shown.patch");
 		writeFileSync(patch, `${shown.out}\n`);
-		git(w.target, "apply", "--check", patch);
+		gitIn(w.target, "apply", "--check", patch);
 		expect(a(w.target)).toBe("one\n\n");
 	});
 
@@ -1999,7 +2171,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			err: expect.stringMatching(/\(node \S+, concert ok\) on base \w+ two$/),
 		});
 		expect(a(w.target)).toBe("one\n");
-		expect(git(w.target, "status", "--porcelain")).toBe("");
+		expect(gitIn(w.target, "status", "--porcelain")).toBe("");
 		expect((await w.cs("show", w.id, "--stat")).out).toContain("a.txt | 2");
 		expect((await w.cs("show", w.id, "--summary")).out).toMatch(
 			/^tour {3}-\ntitle {2}-\nM\ta\.txt$/,
@@ -2062,7 +2234,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		const piped = await w.call(args, { env: GIT_ENV });
 		const shown = await w.call(args, { env: GIT_ENV, stderrTerminal });
 		const short = shortOf(w.id);
-		const base = git(w.target, "rev-parse", "--short", "HEAD");
+		const base = gitIn(w.target, "rev-parse", "--short", "HEAD");
 		expect(piped.code).toBe(0);
 		expect(shown.code).toBe(0);
 		expect(shown.err).toStartWith(
@@ -2143,26 +2315,26 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			code: 1,
 			err: expect.stringContaining("Drop --commit"),
 		});
-		expect(git(bare.target, "diff", "--cached", "--name-only")).toBe("");
+		expect(gitIn(bare.target, "diff", "--cached", "--name-only")).toBe("");
 		expect(a(bare.target)).toBe("one\n");
 
 		const w = await edited("message.ts");
 		expect((await w.cs("show", w.id)).out).toMatch(
 			/^Edit a\.txt\n\nIt now says edited\.\n/,
 		);
-		const head = git(w.target, "rev-parse", "HEAD");
+		const head = gitIn(w.target, "rev-parse", "HEAD");
 		expect(await w.cs("apply", w.id, "--commit", "--color")).toMatchObject({
 			code: 0,
 			err: expect.stringContaining(
 				"\u001b[32mok\u001b[39m) and committed it as",
 			),
 		});
-		expect(git(w.target, "rev-list", "--count", `${head}..HEAD`)).toBe("1");
-		expect(git(w.target, "log", "-1", "--format=%B")).toBe(
+		expect(gitIn(w.target, "rev-list", "--count", `${head}..HEAD`)).toBe("1");
+		expect(gitIn(w.target, "log", "-1", "--format=%B")).toBe(
 			"Edit a.txt\n\nIt now says edited.",
 		);
-		expect(git(w.target, "log", "-1", "--format=%an")).toBe("op");
-		expect(git(w.target, "status", "--porcelain")).toBe("");
+		expect(gitIn(w.target, "log", "-1", "--format=%an")).toBe("op");
+		expect(gitIn(w.target, "status", "--porcelain")).toBe("");
 		expect(a(w.target)).toBe("edited\n");
 	});
 
@@ -2176,7 +2348,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 				/^applied \S+ \(node \S+, concert ok\) on \w+, staged\nNext: commit it, or 'maestro cs drop'$/,
 			),
 		});
-		expect(git(w.target, "diff", "--cached", "--name-only")).toBe("a.txt");
+		expect(gitIn(w.target, "diff", "--cached", "--name-only")).toBe("a.txt");
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 1,
 			err: `error: ${w.target} has uncommitted changes\n  Commit or stash them first`,
@@ -2202,7 +2374,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 	test("a patch that conflicts with HEAD exits 3 and leaves the markers", async () => {
 		const w = await edited();
 		writeFileSync(join(w.target, "a.txt"), "other\n");
-		git(w.target, "commit", "-q", "-am", "three");
+		gitIn(w.target, "commit", "-q", "-am", "three");
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 3,
 			err: expect.stringContaining("Resolve the conflicts and commit"),
@@ -2213,13 +2385,13 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 	test("-C works in another checkout, and refuses one whose base neither it nor the store holds", async () => {
 		const w = await edited();
 		const clone = join(await scratch(), "clone:two");
-		git(w.target, "clone", "-q", w.target, clone);
+		gitIn(w.target, "clone", "-q", w.target, clone);
 		expect(await w.cs("apply", w.id, "-C", clone)).toMatchObject({ code: 0 });
-		expect(git(clone, "diff", "--cached", "--name-only")).toBe("a.txt");
-		expect(git(w.target, "status", "--porcelain")).toBe("");
+		expect(gitIn(clone, "diff", "--cached", "--name-only")).toBe("a.txt");
+		expect(gitIn(w.target, "status", "--porcelain")).toBe("");
 
 		const other = join(await scratch(), "other");
-		git(w.target, "init", "-q", other);
+		gitIn(w.target, "init", "-q", other);
 		const { out } = await w.cs("show", w.id);
 		expect(await w.cs("show", w.id, "-C", other)).toMatchObject({
 			code: 0,
@@ -2252,7 +2424,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			code: 0,
 			out,
 		});
-		const base = git(w.target, "rev-parse", "HEAD");
+		const base = gitIn(w.target, "rev-parse", "HEAD");
 		for (const action of ["show", "apply"])
 			expect(await w.cs(action, w.id, "-C", other)).toMatchObject({
 				code: 1,
@@ -2296,9 +2468,9 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			code: 1,
 			err: expect.stringContaining("seeded work"),
 		});
-		expect(git(w.target, "diff", "--cached")).toBe("");
+		expect(gitIn(w.target, "diff", "--cached")).toBe("");
 		expect(a(w.target)).toBe(seeded);
-		git(w.target, "commit", "-q", "-am", "seeded");
+		gitIn(w.target, "commit", "-q", "-am", "seeded");
 		expect(await w.cs("apply", w.id)).toMatchObject({ code: 0 });
 	});
 
@@ -2314,7 +2486,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 
 	test("a changeset whose base only the store holds is shown and counted, and the checkout stays as it was", async () => {
 		const w = await sinceSeed();
-		git(w.target, "config", "core.splitIndex", "true");
+		gitIn(w.target, "config", "core.splitIndex", "true");
 		const before = gitFiles(w.target);
 		const { code, out } = await w.cs("show", w.id);
 		expect(code).toBe(0);
@@ -2342,41 +2514,41 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			join(absolute, "0002.patch"),
 			`diff --git a/sub b/sub\nnew file mode 160000\nindex 0000000..${sub}\n--- /dev/null\n+++ b/sub\n@@ -0,0 +1 @@\n+Subproject commit ${sub}\n`,
 		);
-		const refs = git(w.target, "for-each-ref");
+		const refs = gitIn(w.target, "for-each-ref");
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 0,
 			out: expect.stringContaining("a.txt"),
 		});
-		const staged = git(w.target, "status", "--porcelain");
+		const staged = gitIn(w.target, "status", "--porcelain");
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 1,
 			err: expect.not.stringContaining("seeded"),
 		});
-		expect(git(w.target, "status", "--porcelain")).toBe(staged);
+		expect(gitIn(w.target, "status", "--porcelain")).toBe(staged);
 		renameSync(storeOf(w), join(w.root, "gone"));
 		expect(a(w.target)).toBe(LINES.replace("15", "agent"));
-		expect(git(w.target, "status", "--porcelain")).toBe(
+		expect(gitIn(w.target, "status", "--porcelain")).toBe(
 			"M  a.txt\nA  link\nA  new.txt\nA  sub",
 		);
-		expect(git(w.target, "diff", "--cached")).toContain("+agent");
-		expect(git(w.target, "for-each-ref")).toBe(refs);
+		expect(gitIn(w.target, "diff", "--cached")).toContain("+agent");
+		expect(gitIn(w.target, "for-each-ref")).toBe(refs);
 		expect(existsSync(join(w.target, ".git/FETCH_HEAD"))).toBe(false);
-		git(w.target, "commit", "-q", "-m", "applied");
-		expect(git(w.target, "show", "HEAD:new.txt")).toBe("new");
-		git(w.target, "fsck", "--full", "--strict");
+		gitIn(w.target, "commit", "-q", "-m", "applied");
+		expect(gitIn(w.target, "show", "HEAD:new.txt")).toBe("new");
+		gitIn(w.target, "fsck", "--full", "--strict");
 	});
 
 	test("a conflict on a base only the store holds leaves all three versions in the checkout", async () => {
 		const w = await sinceSeed();
 		writeFileSync(join(w.target, "a.txt"), LINES.replace("15", "head"));
-		git(w.target, "commit", "-q", "-am", "three");
+		gitIn(w.target, "commit", "-q", "-am", "three");
 		expect(await w.cs("apply", w.id)).toMatchObject({ code: 3 });
 		renameSync(storeOf(w), join(w.root, "gone"));
 		expect(a(w.target)).toContain("<<<<<<<");
-		expect(git(w.target, "show", ":1:a.txt")).toContain("seed");
-		expect(git(w.target, "show", ":2:a.txt")).toContain("head");
-		expect(git(w.target, "show", ":3:a.txt")).toContain("agent");
-		git(w.target, "commit", "-q", "-am", "resolved");
+		expect(gitIn(w.target, "show", ":1:a.txt")).toContain("seed");
+		expect(gitIn(w.target, "show", ":2:a.txt")).toContain("head");
+		expect(gitIn(w.target, "show", ":3:a.txt")).toContain("agent");
+		gitIn(w.target, "commit", "-q", "-am", "resolved");
 	});
 
 	test("changeset takes the result's changeset, else the last ok one with a warning, and refuses an empty one", async () => {
@@ -2394,6 +2566,67 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			/^warning: concert \S+ is rejected; this is keptSet's changeset, not a delivered result$/m,
 		);
 	});
+
+	test("kill gives a rejected concert's changeset with changes, and not a later empty one or a file at a port of that name", async () => {
+		const w = await repoWorld();
+		const file = join(await scratch(), "emptied.ts");
+		await Bun.write(
+			file,
+			`import { changeset, check, fresh, read } from "@maestro/host-repo-sdk";
+import { code, composition, File } from "@maestro/sdk";
+export async function noted(_: { logs: string }, ctx: { scratch: string }) {
+	const path = ctx.scratch + "/changes.md";
+	await Bun.write(path, "# Changes");
+	return { changeset: path };
+}
+export const emptied = composition("emptied", { examples: [{}] }, () => {
+	const kept = check(fresh(), { run: "echo kept > new.txt" }, { label: "kept" });
+	changeset(kept.out.lane, { label: "keptSet" });
+	const none = check(fresh(), { run: ["sleep 0.5", "true"] }, { label: "none" });
+	changeset(none.out.lane, { label: "emptySet" });
+	code(noted, { in: { logs: none.out.logs }, out: { changeset: File() } });
+	return check(read(none.out.lane), { run: ["sleep 0.5", "false"] }, { label: "late" });
+});
+`,
+		);
+		const rejected = await w.call(["perform", file]);
+		expect(rejected).toMatchObject({ code: 3 });
+		const id = idOf(rejected);
+		const { changeset, instances } = json(await w.call(["ls", id, "--json"]));
+		expect(changeset.name).not.toBe("keptSet");
+		expect(instances).toContainEqual(
+			expect.objectContaining({ name: "noted", status: "ok" }),
+		);
+		expect(json(await w.call(["kill", id, "--json"])).kept).toEqual({
+			partials: [],
+			changeset: { name: "keptSet", path: expect.any(String) },
+		});
+	});
+});
+
+test("kill keeps the partial and nonempty changeset, and changeset show gives both", async () => {
+	const w = await repoWorld(SMOKE_RUNTIME("stub"));
+	const { id, changeset, stop } = await performKept(w, Date.now());
+	try {
+		const stopped = await w.call(["kill", id]);
+		expect(stopped.code).toBe(0);
+		for (const options of [
+			["--node", "build", "--partial"],
+			["--node", changeset.name],
+		]) {
+			expect((await w.call(["changeset", "show", id, ...options])).code).toBe(
+				0,
+			);
+		}
+		const again = await w.call(["kill", id, "--json"]);
+		expect(again.code).toBe(0);
+		expect(json(again)).toHaveProperty("kept", {
+			partials: ["build"],
+			changeset,
+		});
+	} finally {
+		await stop();
+	}
 });
 
 describe("changeset --partial", () => {

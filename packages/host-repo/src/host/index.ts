@@ -6,7 +6,12 @@ import {
 	hostSetup,
 	type Roots,
 } from "@maestro/core/host";
-import { type Ir, indexGraph } from "@maestro/ir";
+import {
+	type HostEvent,
+	type Ir,
+	indexGraph,
+	isPlainObject,
+} from "@maestro/ir";
 import type { Harness, Runtime } from "../harness/index";
 import { revisionOf, type Seed } from "../lane/index";
 import {
@@ -17,7 +22,7 @@ import {
 	seatKey,
 	type Unsettled,
 } from "../profile/index";
-import { agentKind, agentPrompt } from "./agent";
+import { AGENT_EVENT, addMetrics, agentKind, agentPrompt } from "./agent";
 import { applyKind, changesetKind, commitsKind } from "./apply";
 import { checkKind } from "./check";
 import {
@@ -35,6 +40,7 @@ import {
 } from "./config";
 import { baseOf, seedOf } from "./lane-input";
 import {
+	changedLane,
 	concertUsage,
 	dropWork,
 	openTarget,
@@ -90,6 +96,9 @@ export { type Probed, probe, probeRequest } from "./probe";
 export { targetGitDir } from "./store";
 export { extrasFindings } from "./validate";
 export { keepWindow, windowOf } from "./windows";
+
+const TOOL_EVENT = "tool";
+const SPENDING: ReadonlySet<unknown> = new Set(["usage", "context"]);
 
 const LANE_REF = /^[^.]+\.[^\s]+$/;
 
@@ -175,6 +184,66 @@ async function seedFact({ store }: HostSetup, { repo }: Target, seed: Seed) {
 	}
 }
 
+const numberOf = (value: unknown) =>
+	typeof value === "number" ? value : undefined;
+
+const metricsOf = ({ metrics }: HostEvent) =>
+	Object.fromEntries(
+		Object.entries(metrics ?? {}).map(([name, count]) => [
+			name,
+			numberOf(count) ?? 0,
+		]),
+	);
+
+function spentIn(events: readonly HostEvent[]) {
+	const spent = {};
+	// A `context` event carries the metrics of the `usage` event it was paired with.
+	for (const event of events.filter((e) => SPENDING.has(e.kind)))
+		addMetrics(spent, metricsOf(event));
+	return spent;
+}
+
+const limitsOf = ({ limits }: HostEvent) =>
+	isPlainObject(limits)
+		? { timeoutMs: numberOf(limits.timeoutMs), tokens: numberOf(limits.tokens) }
+		: {};
+
+function repeatsOf(events: readonly HostEvent[]) {
+	const calls = events.filter((e) => e.kind === TOOL_EVENT);
+	const latest = calls.at(-1);
+	const text = latest && repoText.progress?.(latest)?.detail;
+	const other = calls.findLastIndex(
+		(c) => c.name !== latest?.name || !Bun.deepEquals(c.input, latest?.input),
+	);
+	const count = calls.length - 1 - other;
+	return text !== undefined && count > 1 ? { count, text } : undefined;
+}
+
+type LaneChange = Awaited<ReturnType<typeof changedLane>>;
+
+const changeText = ({ files, added, removed }: NonNullable<LaneChange>) =>
+	`lane  ${files} ${files === 1 ? "file" : "files"}  +${added} \u2212${removed}`;
+
+const running: NonNullable<Host["running"]> = async (
+	{ concert, id, events },
+	{ store },
+) => {
+	const progress = events.flatMap((e) =>
+		e.type === "progress" ? [e.event] : [],
+	);
+	const agent = progress.findLast((e) => e.kind === AGENT_EVENT) ?? {};
+	const lane = await changedLane(store, `${concert}.${id}`, events[0].at).catch(
+		() => undefined,
+	);
+	return {
+		usage: spentIn(progress),
+		limits: limitsOf(agent),
+		repeats: repeatsOf(progress),
+		fields: { ...repoText.actorFields?.(agent), lane: lane ?? null },
+		text: lane && changeText(lane),
+	};
+};
+
 /** The repo host (see `packages/host-repo/README.md`): agent and check nodes in lanes cut from a target repository. */
 export function repoHost({ harnesses }: RepoHostOptions): Host {
 	return {
@@ -223,6 +292,7 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 			};
 		},
 		text: repoText,
+		running,
 		// A resume reruns what stale instances extended; a reused extender keeps its own sealed version.
 		resume: (concert, setup) => releaseExtensions(setup.store, concert),
 		resources: {

@@ -14,7 +14,9 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
+import { isPlainObject } from "@maestro/ir";
 import type { Bind } from "../sandbox/index";
 
 /**
@@ -92,6 +94,9 @@ export type Carried = {
 	was: string;
 };
 
+// A binary file or a nested repository counts as a file with no lines.
+type Changed = { files: number; added: number; removed: number };
+
 /** The files `base` and the work both changed on the same lines. */
 export type Clash = { base: string; conflicts: string[] };
 
@@ -119,7 +124,7 @@ export interface Lanes {
 	): Promise<Version[]>;
 	/** A new lane holding `v`'s content. Any number of times, from any concert (lane refs, D-27). */
 	fork(v: Version, at: Version): Promise<Lane>;
-	/** `fork` for a node that only reads; the two differ in what a failure calls it. */
+	/** `fork` for a node that only reads: `changed` counts nothing in it, and a failure calls it a read. */
 	read(v: Version, at: Version): Promise<Lane>;
 	/**
 	 * Continues `v`'s working copy in place (ignored files kept) as instance `at`'s lane, or checks out its sealed content.
@@ -140,6 +145,11 @@ export interface Lanes {
 	 * @throws when `since` is not an ancestor of `v`.
 	 */
 	changeset(v: Version, since?: Version): Promise<Changeset>;
+	/**
+	 * What `at`'s working copy holds beyond the commit it last opened at, read without touching the lane. Undefined when it
+	 * was not opened for writing since `since`, in epoch ms.
+	 */
+	changed(at: Version, since: number): Promise<Changed | undefined>;
 	/** Lane bytes on disk for a concert: its working copies and their git directories. The shared store is not counted. */
 	diskUse(concert: string): Promise<number>;
 	/**
@@ -224,6 +234,21 @@ const HOST_FILES = [
 	"info/sparse-checkout",
 ];
 
+// Beside them in `host`, for a lane a node can write: the commit it was opened at, and when.
+const OPENED_FILE = "opened.json";
+
+type Opened = { commit: string; at: number };
+
+const isOpened = (v: unknown): v is Opened =>
+	isPlainObject(v) && typeof v.commit === "string" && typeof v.at === "number";
+
+function openedIn(host: string): Opened | undefined {
+	const file = join(host, OPENED_FILE);
+	if (!existsSync(file)) return undefined;
+	const record: unknown = JSON.parse(readFileSync(file, "utf8"));
+	return isOpened(record) ? record : undefined;
+}
+
 // Removes `path` whole, even where a sandbox took a directory's permissions away; the host owns every file in a lane.
 function removeTree(path: string) {
 	try {
@@ -245,6 +270,14 @@ const copyPresent = (from: string, to: string, files: string[]) => {
 	for (const f of files)
 		if (existsSync(join(from, f))) copyFileSync(join(from, f), join(to, f));
 };
+
+// The time is read first, since another process can replace the index.
+function copyTimed(index: string, to: string) {
+	const { atime, mtimeMs } = statSync(index);
+	copyFileSync(index, to);
+	// git rereads a file no older than its index, so a later time on the copy would hide an edit.
+	utimesSync(to, atime, Math.floor(mtimeMs) / 1000);
+}
 
 const EXTENSION_REF = /^refs\/maestro\/[^/]+\/[^/]+\/extended(-by\/[^/]+)?$/;
 
@@ -379,6 +412,7 @@ const LANES_NAMES: Names = {
 		`release the lane extensions of concert ${concert}`,
 	commits: ([, , at]) => `record the target commits as ${at}`,
 	changeset: ([v]) => `read the changeset of ${v}`,
+	changed: ([at]) => `count the changes of lane ${at}`,
 	diskUse: ([concert]) => `measure the disk use of concert ${concert}`,
 	drop: ([concert]) => `drop the lane directories of concert ${concert}`,
 	prune: ([concert]) => `prune concert ${concert}`,
@@ -588,11 +622,7 @@ export function openLanes(options: LanesOptions): Lanes {
 			],
 			env,
 		);
-		if (!existsSync(from)) return;
-		const { atime, mtimeMs } = statSync(from);
-		copyFileSync(from, to);
-		// git rereads a file no older than its index, so a later time on the copy would hide an edit.
-		utimesSync(to, atime, Math.floor(mtimeMs) / 1000);
+		if (existsSync(from)) copyTimed(from, to);
 	}
 
 	async function refuseNested(checkout: IndexGit) {
@@ -1072,6 +1102,43 @@ export function openLanes(options: LanesOptions): Lanes {
 		return checkedOutAt(at, commit, base);
 	}
 
+	async function writable(at: Version, opening: Promise<Lane>) {
+		const lane = await opening;
+		const opened: Opened = { commit: lane.head(), at: Date.now() };
+		writeFileSync(join(paths(at).host, OPENED_FILE), JSON.stringify(opened));
+		return lane;
+	}
+
+	// Stages as `seal` does, but on a copy of the index and into an object directory, both thrown away.
+	async function changedSince(at: Version, commit: string) {
+		const { dir, host } = paths(at);
+		const scratch = mkdtempSync(join(tmpdir(), "maestro-changed-"));
+		try {
+			const index = join(scratch, "index");
+			copyTimed(join(host, "index"), index);
+			const reading: LaneGit = {
+				dir,
+				at,
+				// `-C`, since git takes paths from its own directory, which can be inside the lane.
+				wt: ["-C", dir, ...G(`--work-tree=${dir}`)],
+				idx: {
+					GIT_INDEX_FILE: index,
+					GIT_OBJECT_DIRECTORY: scratch,
+					// Quoted, its path may hold a `:`.
+					GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(
+						join(store, "objects"),
+					),
+				},
+			};
+			const nested = await untrackedRepositories(reading);
+			await stage(reading, nested);
+			const { files, added, removed } = await stagedSince(reading, commit);
+			return { files: files + nested.length, added, removed };
+		} finally {
+			removeTree(scratch);
+		}
+	}
+
 	async function moveIn(v: Version, at: Version, commit: string, base: string) {
 		const to = (await claim(at)).home;
 		try {
@@ -1109,9 +1176,9 @@ export function openLanes(options: LanesOptions): Lanes {
 			async fresh(from, at) {
 				parse(at);
 				if (typeof from === "object" && from.kind === "start")
-					return checkedOutAt(at, from.commit, from.base);
+					return writable(at, checkedOutAt(at, from.commit, from.base));
 				const sha = await cutAt(from);
-				return checkedOutAt(at, sha, sha);
+				return writable(at, checkedOutAt(at, sha, sha));
 			},
 			async carry(v, onto) {
 				const { commit, base: was } = await resolve(v);
@@ -1134,7 +1201,7 @@ export function openLanes(options: LanesOptions): Lanes {
 				}
 				return found;
 			},
-			fork: forkLane,
+			fork: (v, at) => writable(at, forkLane(v, at)),
 			read: forkLane,
 			async extend(v, at) {
 				if (parse(v).concert !== parse(at).concert)
@@ -1144,16 +1211,19 @@ export function openLanes(options: LanesOptions): Lanes {
 				const { commit, base } = await resolve(v);
 				const r = refs(v);
 				if (await exists(r.extendedBy(at)))
-					return checkedOutAt(at, commit, base);
+					return writable(at, checkedOutAt(at, commit, base));
 				const held = [r.extended, r.extendedBy(at)];
 				await createOnce(
 					held.map((ref) => `create ${ref} ${commit}`),
 					`version ${v} is already extended`,
 				);
 				try {
-					return existsSync(paths(v).home)
-						? await moveIn(v, at, commit, base)
-						: await checkedOutAt(at, commit, base);
+					return await writable(
+						at,
+						existsSync(paths(v).home)
+							? moveIn(v, at, commit, base)
+							: checkedOutAt(at, commit, base),
+					);
 				} catch (e) {
 					await deleteRefs(held);
 					throw e;
@@ -1184,6 +1254,12 @@ export function openLanes(options: LanesOptions): Lanes {
 					G("format-patch", "--stdout", "--no-signature", `${base}..${commit}`),
 				);
 				return { base, patches: splitMbox(mbox) };
+			},
+			async changed(at, since) {
+				const opened = openedIn(paths(at).host);
+				return opened && opened.at >= since
+					? changedSince(at, opened.commit)
+					: undefined;
 			},
 			diskUse,
 			drop,
@@ -1241,6 +1317,47 @@ const diffEntries = (fields: string[]): DiffEntry[] =>
 			.split(" ");
 		return [{ oldMode, mode, oldSha, sha, status, path: fields[i + 1] ?? "" }];
 	});
+
+// The latin1 paths, without the `/` git ends a nested repository's with.
+async function untrackedRepositories({ wt, idx }: IndexGit) {
+	const args = [...wt, "ls-files", "-o", "--exclude-standard", "-z"];
+	return nulSplit(await git(args, idx, undefined, "latin1"))
+		.filter((path) => path.endsWith("/"))
+		.map((path) => path.slice(0, -1));
+}
+
+// `-` for a binary file.
+const linesOf = (count: string | undefined) =>
+	count === "-" ? 0 : Number(count);
+
+async function stagedSince(
+	{ wt, idx }: IndexGit,
+	commit: string,
+): Promise<Changed> {
+	const args = ["diff-index", "--cached", "--no-renames", "--raw", "--numstat"];
+	// The lane's own `.gitmodules` can tell git to leave a submodule out.
+	const shown = [...args, "--ignore-submodules=none", "-z", commit];
+	const fields = nulSplit(
+		await git([...wt, ...shown], idx, undefined, "latin1"),
+	);
+	// Every raw entry, two fields each, then every `<added>\t<removed>\t<path>`.
+	const counts = fields.findIndex((f, i) => i % 2 === 0 && !f.startsWith(":"));
+	const entries = diffEntries(fields.slice(0, Math.max(counts, 0)));
+	const links = new Set(
+		entries
+			.filter((e) => e.mode === GITLINK || e.oldMode === GITLINK)
+			.map((e) => e.path),
+	);
+	let added = 0;
+	let removed = 0;
+	for (const field of fields.slice(entries.length * 2)) {
+		const [plus, minus, ...path] = field.split("\t");
+		if (links.has(path.join("\t"))) continue;
+		added += linesOf(plus);
+		removed += linesOf(minus);
+	}
+	return { files: entries.length, added, removed };
+}
 
 // A gitlink's path goes to git and back as latin1, a character for each byte, so that a name which is not UTF-8 is still
 // the one git excludes.
@@ -1301,13 +1418,13 @@ function beyondSymlink(dir: string, path: string) {
 	return false;
 }
 
-// Stages every file with a working copy's change. With sparse checkout on, git takes a file the sparse set leaves out as
+// Stages every changed file but those `apart`. With sparse checkout on, git takes a file the sparse set leaves out as
 // changed when it is present, and still leaves out one that is absent.
-async function stage({ dir, wt, idx }: LaneGit) {
+async function stage({ dir, wt, idx }: LaneGit, apart: string[] = []) {
 	const l = { wt: [...wt, "-c", "core.sparseCheckout=true"], idx };
 	// git refuses to be given a path beyond a symlink, and `add` drops that entry itself.
 	const links = (await gitlinks(l)).filter((path) => !beyondSymlink(dir, path));
-	await addExcept(l, links);
+	await addExcept(l, [...links, ...apart]);
 	await recordLinks(l, links);
 }
 

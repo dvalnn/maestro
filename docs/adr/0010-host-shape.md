@@ -38,13 +38,20 @@ The shape is:
 - **`param` stays flat and optional.** It reads one of the host's types from text and has no partner member.
 - **`resume` stays flat and optional.** Core calls it once as a concert resumes, before any instance runs. There a host
   frees what the earlier attempt's stale instances hold. It has no partner member.
+- **`running` stays flat and optional.** The CLI calls it for each running instance that `ls <concert>` lists, with the
+  events of its current attempt. It gives the usage so far, the limits, a repeated call and the host's own fields with a
+  line of text for them.
+  - The CLI passes the host's own fields on unread, so a host's domain words stay out of core and the CLI.
+  - It gets every running instance, of any kind, so a host can give its own field as `null`. A host catches its own
+    failure, since the CLI cannot name a field it does not know.
+  - The CLI calls it also when the concert's snapshot no longer composes. A host then has its store, not its config.
 - **`paths` is optional and lists the `config` keys that hold file paths**, namespace first, `*` matching any one key,
   which the CLI anchors to the workspace root, or to the user file's directory for a value in the user file.
 - **`deferred` is optional and lists the `config` keys whose base arrives later**, such as `profiles.*`, whose base is a
   profile's `profile.yaml`. The first merge leaves a merge tag there that finds nothing beneath pending. The composed
   config keeps its layers, and core's `layeredOver` merges a setup's layers again over that subtree with the base as the
   lowest layer, when the host asks, so every merge tag acts on the base as on any layer.
-- **A setup goes to `validate`, `environment`, `resume`, `resources.release`, `resources.usage` and
+- **A setup goes to `validate`, `environment`, `resume`, `running`, `resources.release`, `resources.usage` and
   `resources.dropWork`**, and to `execute` through `HostContext.setup`. It holds the values of the config namespaces the
   host owns, as compose checked them, their sources and the layers they merged from, each cut to those namespaces, the
   part of them the preset and `-c` layers set (`commandLine`, at its key paths), and its store,

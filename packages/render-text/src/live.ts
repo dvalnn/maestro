@@ -49,6 +49,11 @@ export type InstanceState = NodeInstance & {
 	 */
 	latest?: string;
 	agent?: string;
+	/**
+	 * The last events of its current attempt, its start included, oldest first and worded as `eventLine` does, a
+	 * `NOT_LATEST` word's aside.
+	 */
+	recent: readonly { at: number; kind: string; text: string }[];
 	first: number;
 };
 
@@ -156,10 +161,25 @@ function genericLine(event: HostEvent): string {
 // The words of the progress lines that follow a tool call and never stand as an instance's latest line.
 const NOT_LATEST: ReadonlySet<string> = new Set(["result", "usage", "context"]);
 
+const RECENT = 3;
+
+function recentOf(
+	prior: InstanceState["recent"],
+	event: Annotated,
+): InstanceState["recent"] {
+	const [word, detail] = wordOf(event);
+	if (event.type === "progress" && event.wording && NOT_LATEST.has(word))
+		return prior;
+	const shown = { at: event.at, kind: flat(word), text: firstLine(detail) };
+	return event.type === "running" ? [shown] : [...prior, shown].slice(-RECENT);
+}
+
+type Folded = Omit<InstanceState, "recent">;
+
 function progressed(
-	base: InstanceState,
+	base: Folded,
 	event: Annotated & { type: "progress" },
-): InstanceState {
+): Folded {
 	const named =
 		event.actor === undefined ? base : { ...base, agent: event.actor };
 	if (event.actor !== undefined && event.wording === undefined) return named;
@@ -171,11 +191,11 @@ function progressed(
 }
 
 function folded(
-	prior: InstanceState | undefined,
+	prior: Folded | undefined,
 	event: Annotated,
-): InstanceState | undefined {
+): Folded | undefined {
 	const { node, expansion, seq, at } = event;
-	const base = prior ?? {
+	const base: Folded = prior ?? {
 		node,
 		expansion,
 		state: "running",
@@ -213,8 +233,13 @@ function folded(
 export function seen(prior: Seen, events: readonly Annotated[]): Seen {
 	const next = new Map(prior);
 	for (const event of events) {
-		const state = folded(next.get(keyOf(event)), event);
-		if (state) next.set(keyOf(event), state);
+		const before = next.get(keyOf(event));
+		const state = folded(before, event);
+		if (state)
+			next.set(keyOf(event), {
+				...state,
+				recent: recentOf(before?.recent ?? [], event),
+			});
 	}
 	return next;
 }

@@ -1278,6 +1278,74 @@ describe("what the host seals", () => {
 	});
 });
 
+describe("changed", () => {
+	const NONE = { files: 0, added: 0, removed: 0 };
+
+	test("counts a lane from the commit it was last opened at, extended lanes too, and no lane opened to read or before the time given", async () => {
+		const target = toyTarget();
+		const lanes = openLanes({ target, root: tmp("root") });
+		const commit = git(target, "rev-parse", "main");
+		const base = git(target, "rev-parse", "main~1");
+		const a = await lanes.fresh("main", "c1.a");
+		expect(await lanes.changed("c1.a", 0)).toEqual(NONE);
+		await lanes.fresh({ kind: "start", commit, base }, "c1.s");
+		expect(await lanes.changed("c1.s", 0)).toEqual(NONE);
+		writeFileSync(join(a.dir, "a.txt"), "a2\nmore\n");
+		await a.seal();
+		await lanes.read("c1.a", "c1.r");
+		const fork = await lanes.fork("c1.a", "c1.f");
+		writeFileSync(join(fork.dir, "f.txt"), "f\n");
+		const b = await lanes.extend("c1.a", "c1.b");
+		expect(await lanes.changed("c1.b", 0)).toEqual(NONE);
+		rmSync(join(b.dir, "a.txt"));
+
+		expect(await lanes.changed("c1.b", 0)).toEqual({
+			files: 1,
+			added: 0,
+			removed: 2,
+		});
+		expect(await lanes.changed("c1.f", 0)).toEqual({
+			files: 1,
+			added: 1,
+			removed: 0,
+		});
+		expect(await lanes.changed("c1.r", 0)).toBeUndefined();
+		expect(await lanes.changed("c1.b", Date.now() + 60_000)).toBeUndefined();
+		await lanes.extend("c1.a", "c1.b");
+		expect(await lanes.changed("c1.b", 0)).toEqual(NONE);
+	});
+
+	test("counts a binary file and a new repository with no commit as files with no lines, leaves an ignored file out, and adds nothing to the store", async () => {
+		const root = tmp("root");
+		const lanes = openLanes({ target: toyTarget(), root });
+		const lane = await lanes.fresh("main", "c1.a");
+		writeFileSync(join(lane.dir, "big.bin"), new Uint8Array(64));
+		writeFileSync(join(lane.dir, ".gitignore"), "skipped\n");
+		writeFileSync(join(lane.dir, "skipped"), "x\n");
+		git(lane.dir, "init", "-q", "made");
+		writeFileSync(join(lane.dir, "made", "loose.txt"), "x\n");
+		const stored = () => readdirSync(root, { recursive: true }).sort();
+		const before = stored();
+
+		expect(await lanes.changed("c1.a", 0)).toEqual({
+			files: 3,
+			added: 1,
+			removed: 0,
+		});
+		expect(stored()).toEqual(before);
+
+		git(join(lane.dir, "made"), "add", "loose.txt");
+		git(join(lane.dir, "made"), "commit", "-qm", "loose");
+		// This stages it in the host's index, so git no longer lists it as untracked.
+		await lane.changes();
+		expect(await lanes.changed("c1.a", 0)).toEqual({
+			files: 3,
+			added: 1,
+			removed: 0,
+		});
+	});
+});
+
 describe("prune and disk use", () => {
 	test.each([
 		["loose refs", []],

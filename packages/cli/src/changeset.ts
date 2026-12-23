@@ -22,6 +22,7 @@ import { type Ir, isPlainObject } from "@maestro/ir";
 import {
 	type Changes,
 	hintLine,
+	shellArg,
 	shortIds,
 	stateWord,
 } from "@maestro/render-text/live";
@@ -243,8 +244,9 @@ function named(
 	return { instance, dir: join(artifacts, ref.path) };
 }
 
-// Only instances `maestro ls` lists are considered; ties settle in record order.
-function defaultChoice(store: Records, row: ConcertRecord) {
+// The changesets `maestro changeset show` can take, the one it takes by default first. Only instances `maestro ls` lists
+// are considered; ties settle in record order.
+function choices(store: Records, row: ConcertRecord) {
 	const result = store.result(row.id);
 	const listed = new Map(
 		instancesInOrder(store, row).map((i) => [instanceKey(i), i]),
@@ -255,19 +257,86 @@ function defaultChoice(store: Records, row: ConcertRecord) {
 			const found = listed.get(instanceKey(i));
 			return found ? [found] : [];
 		})
-		.filter((i) => i.status === "ok" && changesetOf(row.ir, i))
-		.sort((a, b) => (a.settledAt ?? 0) - (b.settledAt ?? 0));
-	const instance =
-		ok.find(
-			(i) => i.node === result?.node && i.expansion === result?.expansion,
-		) ?? ok.at(-1);
-	const ref = instance && changesetOf(row.ir, instance);
-	return instance && ref ? { instance, ref } : undefined;
+		.filter((i) => i.status === "ok")
+		.flatMap((instance) => {
+			const ref = changesetOf(row.ir, instance);
+			return ref ? [{ instance, ref }] : [];
+		})
+		.sort((a, b) => (a.instance.settledAt ?? 0) - (b.instance.settledAt ?? 0))
+		.reverse();
+	const isResult = ({ instance: i }: (typeof ok)[number]) =>
+		i.node === result?.node && i.expansion === result?.expansion;
+	return [...ok.filter(isResult), ...ok.filter((c) => !isResult(c))];
 }
+
+const defaultChoice = (store: Records, row: ConcertRecord) =>
+	choices(store, row)[0];
+
+type Choice = ReturnType<typeof choices>[number];
+
+const pointerOf = ({ instance, ref }: Choice) => ({
+	name: instance.name,
+	path: ref.path,
+});
 
 export function changesetPointer(store: Records, row: ConcertRecord) {
 	const found = defaultChoice(store, row);
-	return found && { name: found.instance.name, path: found.ref.path };
+	return found && pointerOf(found);
+}
+
+async function firstWithChanges(
+	candidates: readonly Choice[],
+	artifacts: string,
+	short: string,
+) {
+	for (const choice of candidates) {
+		// Any node can have a port of this name, so what it holds need not be a changeset.
+		const read = await readChangeset(
+			join(artifacts, choice.ref.path),
+			short,
+		).catch(() => undefined);
+		if (read) return pointerOf(choice);
+	}
+	return undefined;
+}
+
+export async function keptOf(
+	{ session, store }: Pick<Stored, "session" | "store">,
+	row: ConcertRecord,
+	short: string,
+) {
+	const artifacts = artifactsOf(session, row.id);
+	const partials = instancesInOrder(store, row)
+		.filter((i) => partialOf(i) !== undefined)
+		.map((i) => i.name);
+	const changeset = await firstWithChanges(
+		choices(store, row),
+		artifacts,
+		short,
+	);
+	return { partials, changeset };
+}
+
+export function keptLines(
+	{ partials, changeset }: Awaited<ReturnType<typeof keptOf>>,
+	short: string,
+): string[] {
+	const show = (name: string) =>
+		`maestro changeset show ${short} --node ${shellArg(name)}`;
+	const kept = [
+		...partials.map(
+			(name) => `Partial work of ${name}: ${show(name)} --partial`,
+		),
+		...(changeset
+			? [`Changeset of ${changeset.name}: ${show(changeset.name)}`]
+			: []),
+	];
+	return [
+		...(kept.length
+			? kept
+			: ["It holds no partial work and no changeset with changes"]),
+		`Go on from its settled steps and their sealed lane versions: maestro resume ${short}`,
+	];
 }
 
 /** The lane version that what `changeset apply` takes by default was made from. */

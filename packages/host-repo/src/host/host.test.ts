@@ -20,6 +20,7 @@ import type { Host } from "@maestro/core/host";
 import type { Inputs, LoadCode } from "@maestro/core/node";
 import { concertDirs, openRecord, perform } from "@maestro/core/perform";
 import {
+	type HostEvent,
 	IR_VERSION,
 	type Ir,
 	type IrEdge,
@@ -31,7 +32,7 @@ import {
 import { carrying } from "@maestro/ir/fixtures/matchers";
 import { until } from "@maestro/transcript";
 import { type HarnessRequest, OUTBOX, type StubStep } from "../harness/index";
-import { patchFiles } from "./index";
+import { patchFiles, repoHost } from "./index";
 import { openSession, openTarget } from "./store";
 import {
 	APPROVED,
@@ -2933,6 +2934,57 @@ test("a commits version reads, forks and makes a changeset, and keeps its commit
 	const pinned = await changed(config, target, `${id}.commits`);
 	expect(pinned).toContain("b.txt");
 	expect(pinned).not.toContain("c.txt");
+});
+
+test("the read of a running instance sums its usage and context spend, gives the limits recorded, and counts one call back to a different one", async () => {
+	const tool = (command: string, name = "bash") => ({
+		kind: "tool",
+		name,
+		input: { command },
+	});
+	const read = (...events: HostEvent[]) =>
+		repoHost({ harnesses: [] }).running?.(
+			{
+				concert: "c1",
+				id: "build",
+				events: [
+					{ seq: 1, at: 0, node: "build", expansion: "", type: "running" },
+					...events.map((event, i) => ({
+						seq: i + 2,
+						at: 0,
+						node: "build",
+						expansion: "",
+						type: "progress" as const,
+						event,
+					})),
+				],
+			},
+			setupOf(configOf(tmp("target"))),
+		);
+	const usage = { kind: "usage", metrics: { tokens_in: 10, tokens_out: 2 } };
+	const context = { ...usage, kind: "context", used: 50 };
+
+	expect(
+		await read(
+			{ kind: "agent", harness: "stub", limits: { tokens: 9 } },
+			tool("b", "powershell"),
+			tool("b"),
+			usage,
+			tool("b"),
+			context,
+			{ kind: "text", text: "hm" },
+			tool("b"),
+		),
+	).toMatchObject({
+		usage: { tokens_in: 20, tokens_out: 4 },
+		limits: { timeoutMs: undefined, tokens: 9 },
+		repeats: { count: 3, text: 'bash {"command":"b"}' },
+		fields: { harness: "stub", lane: null },
+	});
+	expect(await read(tool("b"), tool("b"), tool("a"))).toMatchObject({
+		limits: {},
+		repeats: undefined,
+	});
 });
 
 describe("target.seed", () => {

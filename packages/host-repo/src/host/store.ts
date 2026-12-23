@@ -81,7 +81,7 @@ const targetRoots = (store: string) =>
 				.map((name) => join(store, name))
 		: [];
 
-// The target is read only to cut a fresh lane, which neither usage, drop nor release does.
+// The target is read only to cut a fresh lane, which neither a read, usage, drop nor release does.
 const lanesAt = (root: string) => openLanes({ target: root, root });
 
 const sessionsDir = (root: string) => join(root, SESSIONS);
@@ -269,6 +269,15 @@ export async function concertUsage(
 		for (const p of concertFiles(root, concert)) bytes += bytesOnDisk(p);
 	}
 	return bytes;
+}
+
+/** What the running instance's lane holds beyond where it opened; undefined when it opened none for writing since `since`. */
+export async function changedLane(store: string, at: Version, since: number) {
+	for (const root of targetRoots(store)) {
+		const changed = await lanesAt(root).changed(at, since);
+		if (changed) return changed;
+	}
+	return undefined;
 }
 
 /** Keeps its versions and sessions. */

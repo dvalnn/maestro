@@ -22,6 +22,7 @@ import {
 	DURATION_EXAMPLE,
 	type Ir,
 	indexGraph,
+	isGroup,
 	MS_PER_UNIT,
 	tokensOf,
 } from "@maestro/ir";
@@ -39,7 +40,7 @@ import {
 	wrapText,
 } from "@maestro/render-text/live";
 import { portedArtifacts } from "./artifact";
-import { changesetPointer, changesOf } from "./changeset";
+import { changesetPointer, changesOf, keptLines, keptOf } from "./changeset";
 import {
 	COMMON,
 	type Command,
@@ -59,6 +60,8 @@ import {
 } from "./command";
 import { guidanceOf } from "./encore";
 import {
+	type Activity,
+	activityOf,
 	actorFieldsOf,
 	actorOf,
 	detailsOf,
@@ -104,7 +107,9 @@ import {
 	isMaestro,
 	type Located,
 	openRecorded,
+	readInOrder,
 	type Stored,
+	setupsOf,
 	withStore,
 } from "./session";
 
@@ -169,9 +174,17 @@ const listRow = (
 	concert: ConcertRecord,
 	short: string,
 	notes: Record<string, number>,
+	held: ApprovalRequest | undefined,
 ) => ({
 	...rowColumns(concert),
 	short,
+	held: held
+		? {
+				instance: indexGraph(concert.ir).instanceName(held),
+				prompt: held.prompt,
+				askedAt: held.askedAt,
+			}
+		: null,
 	tokens: tokensOf(store.metrics(concert.id)),
 	notes,
 	reason: concert.reason ?? null,
@@ -312,7 +325,7 @@ export const ls: Command = {
 		],
 		[
 			"<instance>",
-			"One of the concert's instances, as 'maestro ls <concert>' lists it, or a unique ending of its name; its row and notes alone, and with --json its contents in full",
+			"One of the concert's instances, as 'maestro ls <concert>' lists it, or a unique ending of its name; its row, its activity while it runs and its notes alone, and with --json its contents in full",
 		],
 	],
 	options: LS_OPTIONS,
@@ -323,7 +336,10 @@ export const ls: Command = {
 			"maestro ls --tour epic",
 		],
 		["One concert's node instances", "maestro ls 7f3c2a"],
-		["One instance's row and notes", "maestro ls 7f3c2a build"],
+		[
+			"One instance's row, activity while it runs and notes",
+			"maestro ls 7f3c2a build",
+		],
 	],
 	help: reportHelp,
 	execute: (args, deps) =>
@@ -397,8 +413,17 @@ function listed(stored: Stored, query: ConcertFilter) {
 	if (concerts.length === 0) return none(stored, isFiltered(query));
 	const short = shortIds(store.ids());
 	const counts = notesCounted(stored, concerts);
+	const requests = store.openApprovals();
+	// Oldest first, as `openApprovals` gives them.
+	const heldBy = (c: ConcertRecord) => requests.find((r) => r.concert === c.id);
 	const rows = concerts.map((c) =>
-		listRow(store, c, short.label(c.id, false), counts.get(c.id) ?? {}),
+		listRow(
+			store,
+			c,
+			short.label(c.id, false),
+			counts.get(c.id) ?? {},
+			heldBy(c),
+		),
 	);
 	const text = fittedTable(
 		[
@@ -442,9 +467,24 @@ function listed(stored: Stored, query: ConcertFilter) {
 		!json && session.deps.terminal && limit !== undefined && older
 			? `\n${olderHint(values, limit, color)}`
 			: "";
-	session.deps.stdout(json ? jsonOf(rows, session.deps) : shown + more);
+	if (json) {
+		session.deps.stdout(jsonOf(rows, session.deps));
+		return EXIT.ok;
+	}
+	const drawing = { short, color, columns, now: Date.now() };
+	const heads = concerts.flatMap((c) => {
+		const request = heldBy(c);
+		return request ? requestHead(c, request, drawing) : [];
+	});
+	const held = heads.length
+		? ["", paint("bold", "Held", color), ...heads, ...rulingHint(marked, color)]
+		: [];
+	session.deps.stdout([shown + more, ...held].join("\n"));
 	return EXIT.ok;
 }
+
+const rulingHint = (marked: boolean, color: boolean) =>
+	marked ? [hintLine("Every open approval: maestro approval", color)] : [];
 
 function fullListing(
 	values: Values,
@@ -550,7 +590,10 @@ function olderHint(values: Values, limit: number, color: boolean) {
 	);
 }
 
-type Step = ReturnType<typeof instancesInOrder>[number];
+type Step = ReturnType<typeof instancesInOrder>[number] & {
+	/** Set while it runs. */
+	activity?: Activity;
+};
 
 const RESERVED_KEYS: ReadonlySet<string> = new Set([
 	"name",
@@ -570,6 +613,9 @@ const RESERVED_KEYS: ReadonlySet<string> = new Set([
 	"outputs",
 	"inputs",
 	"artifacts",
+	"limits",
+	"last",
+	"repeats",
 	// JSON serialization calls a `toJSON` function, which would replace the whole document.
 	"toJSON",
 ]);
@@ -591,7 +637,10 @@ function stepRow(i: Step, ir: Ir, hostText: TextLookup) {
 		i.startedAt === undefined
 			? undefined
 			: elapsedOf({ startedAt: i.startedAt, settledAt: i.settledAt });
-	const actorFields = unreserved(actorFieldsOf(i.enrichment, i.node, hostText));
+	const { activity } = i;
+	const ownFields = unreserved(
+		activity ? activity.fields : actorFieldsOf(i.enrichment, i.node, hostText),
+	);
 	return {
 		name: i.name,
 		node: i.node,
@@ -602,8 +651,11 @@ function stepRow(i: Step, ir: Ir, hostText: TextLookup) {
 		settledAt: i.settledAt,
 		elapsedMs,
 		tokens: tokensOf(i.metrics),
+		limits: activity?.limits,
+		last: activity?.recent.at(-1),
+		repeats: activity?.repeats,
 		reason: i.reason,
-		...actorFields,
+		...ownFields,
 		kind: ir.nodes.find((n) => n.id === i.node)?.kind,
 		notes: Object.keys(notes).length > 0 ? notes : undefined,
 	};
@@ -662,8 +714,9 @@ function concertListing(
 	const short = shortIds(store.ids()).label(row.id, false);
 	const notes = notesCounted(stored, [row]).get(row.id) ?? {};
 	const changeset = changesetPointer(store, row);
+	const [held] = store.openApprovals(row.id);
 	return {
-		...listRow(store, row, short, notes),
+		...listRow(store, row, short, notes, held),
 		changeset,
 		metrics: store.metrics(row.id),
 		instances: steps.map((i) => stepRow(i, row.ir, hostText)),
@@ -676,15 +729,16 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 	const color = colorOf(session.deps, values).out;
 	const row = concertOf(store, prefix);
 	const hostText = hostTextOf(session.deps.hosts, row.ir);
-	const every = instancesInOrder(store, row);
+	const read = readInOrder(store, row);
 	const chosen =
 		which === undefined
 			? undefined
 			: resolveInstanceName(
 					which,
-					every.map((i) => i.name),
+					read.instances.map((i) => i.name),
 					row.id,
 				);
+	const every = await withActivity(stored, row, read, chosen);
 	if (json) {
 		const step = every.find((i) => i.name === chosen);
 		session.deps.stdout(
@@ -709,7 +763,10 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 				i.name,
 				stateWord(i.status, color),
 				staleCell(i),
-				agentText(actorOf(i.enrichment, i.node, hostText), i.metrics),
+				agentText(
+					i.activity?.agent ?? actorOf(i.enrichment, i.node, hostText),
+					i.metrics,
+				),
 				i.reason ?? "",
 			]),
 		],
@@ -737,10 +794,112 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 		[
 			text,
 			...(asked === undefined ? [] : [askedLine(asked, color, columns)]),
+			...runningLines(row, instances, short, color, columns),
 			...notes,
 		].join("\n"),
 	);
 	return EXIT.ok;
+}
+
+async function withActivity(
+	{ session, store }: Stored,
+	row: ConcertRecord,
+	{ instances, events }: ReturnType<typeof readInOrder>,
+	chosen: string | undefined,
+): Promise<Step[]> {
+	const runs = (i: Step) =>
+		i.status === "running" && (chosen === undefined || i.name === chosen);
+	if (!instances.some(runs)) return instances;
+	const { hosts } = session.deps;
+	const asked = {
+		concert: row.id,
+		events,
+		hosts,
+		hostText: hostTextOf(hosts, row.ir),
+		setupOf: await setupsOf(session, openRecorded(session, store, row)),
+	};
+	return Promise.all(
+		instances.map(async (i) => {
+			if (!runs(i)) return i;
+			const activity = await activityOf(i, asked);
+			return { ...i, metrics: activity.usage, activity };
+		}),
+	);
+}
+
+const ofLimit = (value: string, limit: string | undefined) =>
+	limit === undefined ? value : `${value} of ${limit}`;
+
+function spentText({ metrics }: Step, { tokens }: Activity["limits"]) {
+	const spent = tokensOf(metrics);
+	if (spent === 0 && tokens === undefined) return [];
+	return [
+		`${ofLimit(compact(spent), tokens === undefined ? undefined : compact(tokens))} tok`,
+	];
+}
+
+function activityBlock(i: Step, activity: Activity) {
+	const now = Date.now();
+	const { limits, repeats, lines, recent } = activity;
+	const time = duration(now - (i.startedAt ?? now));
+	const head = [
+		flat(i.name),
+		ofLimit(
+			time,
+			limits.timeoutMs === undefined ? undefined : duration(limits.timeoutMs),
+		),
+		...spentText(i, limits),
+	].join("  ");
+	const said = [
+		...lines,
+		...(repeats ? [`repeated ${repeats.count} times  ${repeats.text}`] : []),
+	];
+	return {
+		head,
+		said: said.map((line) => `${PROMPT_INDENT}${flat(line)}`),
+		events: recent.map(({ at, kind, text }) => [
+			`${PROMPT_INDENT}${duration(now - at, 0)} ago`,
+			kind,
+			text,
+		]),
+	};
+}
+
+function runningLines(
+	{ ir }: ConcertRecord,
+	instances: readonly Step[],
+	short: string,
+	color: boolean,
+	columns: number,
+): string[] {
+	const groups = new Set(ir.nodes.filter(isGroup).map((n) => n.id));
+	const blocks = instances.flatMap((i) =>
+		i.activity && !groups.has(i.node) ? [activityBlock(i, i.activity)] : [],
+	);
+	if (blocks.length === 0) return [];
+	let cut = false;
+	const fit = (line: string) => {
+		const kept = columns > 0 ? cutTo(line, columns) : line;
+		cut ||= kept !== line;
+		return kept;
+	};
+	const lines = blocks.flatMap(({ head, said, events }) => {
+		const laid = laidOut(
+			events,
+			false,
+			giving(columns, [{ column: 2, floor: 5 }]),
+		);
+		cut ||= laid.cut;
+		return [head, ...said.map(fit), ...laid.text.split("\n")];
+	});
+	return [
+		"",
+		paint("bold", "Running", color),
+		...lines,
+		...(cut
+			? [hintLine(`Full events: maestro watch ${short} --events`, color)]
+			: []),
+	];
 }
 
 const askedLine = (words: string, color: boolean, columns: number) => {
@@ -903,14 +1062,36 @@ function signal(pid: number) {
 	}
 }
 
-async function killed({ session, store, json }: Stored, prefix: string) {
+async function printKept(
+	{ session, store, values, json }: Stored,
+	id: string,
+	wasRunning: boolean,
+) {
 	const { deps } = session;
-	const { id, status, pid } = concertOf(store, prefix);
-	if (status !== "running") {
-		deps.stderr(`concert ${id} already settled ${status}`);
-		if (json) deps.stdout(jsonOf(resultDoc(id, store.result(id)), deps));
-		return EXIT.ok;
+	const row = concertOf(store, id);
+	const short = shortIds(store.ids()).label(id, false);
+	const kept = await keptOf({ session, store }, row, short);
+	// A concert can still settle ok between the read and the signal, and then nothing was stopped.
+	const stopped = wasRunning && row.status !== "ok";
+	if (!json || !stopped)
+		deps.stderr(
+			stopped
+				? `concert ${id} stopped`
+				: `concert ${id} already settled ${row.status}`,
+		);
+	if (json)
+		deps.stdout(jsonOf({ ...resultDoc(id, store.result(id)), kept }, deps));
+	else if (row.status !== "ok") {
+		const { err } = colorOf(deps, values);
+		for (const line of keptLines(kept, short)) deps.stderr(hintLine(line, err));
 	}
+	return EXIT.ok;
+}
+
+async function killed(stored: Stored, prefix: string) {
+	const { session, store } = stored;
+	const { id, status, pid } = concertOf(store, prefix);
+	if (status !== "running") return printKept(stored, id, false);
 	if (!isMaestro(pid)) {
 		reap(session, id);
 		throw new CliError(
@@ -922,9 +1103,7 @@ async function killed({ session, store, json }: Stored, prefix: string) {
 		throw new CliError(
 			`concert ${id} did not settle within ${KILL_GRACE_S}s of stopping process ${pid}\nCheck on it with 'maestro wait ${id} --timeout 1m'`,
 		);
-	if (json) deps.stdout(jsonOf(resultDoc(id, store.result(id)), deps));
-	else deps.stderr(`concert ${id} stopped`);
-	return EXIT.ok;
+	return printKept(stored, id, true);
 }
 
 export const kill: Command = {
@@ -1120,12 +1299,11 @@ function answerBlock(type: AnswerType | undefined, color: boolean): string[] {
 			];
 }
 
-function requestBlock(
+function requestHead(
 	row: ConcertRecord,
 	request: ApprovalRequest,
-	drawing: Drawing,
-) {
-	const { short, color, columns, now } = drawing;
+	{ short, color, columns, now }: Omit<Drawing, "pathOf">,
+): string[] {
 	const head = [
 		short.label(request.concert, color),
 		indexGraph(row.ir).instanceName(request),
@@ -1137,12 +1315,19 @@ function requestBlock(
 		.map(flat)
 		.flatMap((line) => (room > 0 ? wrapText(line, room) : [line]))
 		.map((line) => `${PROMPT_INDENT}${line}`.trimEnd());
+	return [head, ...prompt];
+}
+
+function requestBlock(
+	row: ConcertRecord,
+	request: ApprovalRequest,
+	drawing: Drawing,
+) {
 	const { rows, cut } = inputRows(row, request, drawing);
 	const lines = [
-		head,
-		...prompt,
+		...requestHead(row, request, drawing),
 		...(rows.length ? [table(rows)] : []),
-		...answerBlock(request.answerType, color),
+		...answerBlock(request.answerType, drawing.color),
 	];
 	return { text: lines.join("\n"), cut };
 }

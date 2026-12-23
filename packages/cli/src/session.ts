@@ -217,14 +217,19 @@ export function concertOf(store: Records, prefix: string): ConcertRecord {
 }
 
 // A stale instance the graph no longer places, after a resume with an IR that dropped its node, is left out.
-export function instancesInOrder(store: Records, row: ConcertRecord) {
+export function readInOrder(store: Records, row: ConcertRecord) {
 	const graph = indexGraph(row.ir);
-	return inGraphOrder(
-		row.ir,
-		store.instances(row.id),
-		seen(new Map(), store.events(row.id)),
-	).map((i) => ({ ...i, name: graph.instanceName(i) }));
+	const recorded = store.instances(row.id);
+	// Read after the instances, so the events hold the start of each one that runs.
+	const events = store.events(row.id);
+	const instances = inGraphOrder(row.ir, recorded, seen(new Map(), events)).map(
+		(i) => ({ ...i, name: graph.instanceName(i) }),
+	);
+	return { instances, events };
 }
+
+export const instancesInOrder = (store: Records, row: ConcertRecord) =>
+	readInOrder(store, row).instances;
 
 export const concertsOf = (store: Records, prefixes: readonly string[]) => [
 	...new Map(

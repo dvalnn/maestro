@@ -175,7 +175,8 @@ Usage: maestro ls [<concert> [<instance>]] [flags]
 Arguments:
   <concert>   A concert, as 'maestro ls' lists it; without it, the concerts are listed
   <instance>  One of the concert's instances, as 'maestro ls <concert>' lists it, or a unique ending
-              of its name; its row and notes alone, and with --json its contents in full
+              of its name; its row, its activity while it runs and its notes alone, and with --json
+              its contents in full
 
 Flags:
       --json                     Print one JSON document on stdout
@@ -196,7 +197,7 @@ Examples:
   maestro ls --tour epic
   # One concert's node instances
   maestro ls 7f3c2a
-  # One instance's row and notes
+  # One instance's row, activity while it runs and notes
   maestro ls 7f3c2a build
 
 Common flags: --color, --debug, -h/--help (see 'maestro --help')
@@ -722,7 +723,8 @@ Usage: maestro ls [<concert> [<instance>]] [flags]
 Arguments:
   <concert>   A concert, as 'maestro ls' lists it; without it, the concerts are listed
   <instance>  One of the concert's instances, as 'maestro ls <concert>' lists it, or a unique ending
-              of its name; its row and notes alone, and with --json its contents in full
+              of its name; its row, its activity while it runs and its notes alone, and with --json
+              its contents in full
 
 Flags:
       --json                     Print one JSON document on stdout
@@ -748,7 +750,7 @@ Examples:
   maestro ls --tour epic
   # One concert's node instances
   maestro ls 7f3c2a
-  # One instance's row and notes
+  # One instance's row, activity while it runs and notes
   maestro ls 7f3c2a build
 
 Common flags: --color, --debug, -h/--help (see 'maestro --help')

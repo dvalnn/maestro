@@ -1,6 +1,12 @@
-import type { TextLookup } from "@maestro/core/perform";
+import { instanceKey } from "@maestro/core";
+import type { Host, HostSetup, Metrics } from "@maestro/core/host";
+import type { InstanceRecord, TextLookup } from "@maestro/core/perform";
 import type { ConcertEvent, Enrichment, Ir } from "@maestro/ir";
-import type { Annotated } from "@maestro/render-text/live";
+import {
+	type Annotated,
+	type InstanceState,
+	seen,
+} from "@maestro/render-text/live";
 import { withArtifactPaths } from "./output";
 
 export function annotated(
@@ -67,4 +73,63 @@ export function valuesOf(
 	if (kept.length === 0) return undefined;
 	const out = ir.nodes.find((n) => n.id === node)?.out ?? {};
 	return withArtifactPaths(out, Object.fromEntries(kept));
+}
+
+/** What a running instance's current attempt has done so far. */
+export type Activity = {
+	usage: Metrics;
+	limits: { timeoutMs?: number; tokens?: number };
+	repeats: { count: number; text: string } | null;
+	fields: Record<string, unknown>;
+	/** The hosts' own fields, a plain line each. */
+	lines: string[];
+	agent?: string;
+	recent: InstanceState["recent"];
+};
+
+type Running = InstanceRecord & { name: string };
+
+function attemptOf(events: readonly ConcertEvent[], instance: Running) {
+	const key = instanceKey(instance);
+	const own = events.filter((e) => instanceKey(e) === key);
+	const [first, ...rest] = own.slice(
+		own.findLastIndex((e) => e.type === "running"),
+	);
+	if (first?.type !== "running")
+		throw new Error(`the record holds no start of '${instance.name}'`);
+	return [first, ...rest] as const;
+}
+
+type Asked = {
+	concert: string;
+	events: readonly ConcertEvent[];
+	hosts: readonly Host[];
+	hostText: TextLookup;
+	setupOf: (host: Host) => HostSetup;
+};
+
+export async function activityOf(
+	instance: Running,
+	{ concert, events, hosts, hostText, setupOf }: Asked,
+): Promise<Activity> {
+	const attempt = attemptOf(events, instance);
+	const [state] = seen(new Map(), annotated(attempt, hostText)).values();
+	const reads = await Promise.all(
+		hosts.map((host) =>
+			host.running?.(
+				{ concert, id: instance.name, events: attempt },
+				setupOf(host),
+			),
+		),
+	);
+	const given = reads.filter((read) => read !== undefined);
+	return {
+		usage: given.find((read) => read.usage)?.usage ?? {},
+		limits: given.find((read) => read.limits)?.limits ?? {},
+		repeats: given.find((read) => read.repeats)?.repeats ?? null,
+		fields: Object.assign({}, ...given.map((read) => read.fields)),
+		lines: given.flatMap((read) => read.text ?? []),
+		agent: state?.agent,
+		recent: state?.recent ?? [],
+	};
 }

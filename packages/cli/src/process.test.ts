@@ -420,6 +420,7 @@ describe("a concert in another process", () => {
 			id,
 			status: "failed",
 			reason: "the concert was cancelled",
+			kept: { partials: [] },
 		});
 		expect(await child.exited).toBe(143);
 		expect(await w.call(["wait", id])).toMatchObject({
@@ -429,10 +430,7 @@ describe("a concert in another process", () => {
 				closingOf(id, "failed", ["reason", "the concert was cancelled"]),
 			),
 		});
-		expect(await w.call(["kill", id])).toMatchObject({
-			code: 0,
-			err: `concert ${id} already settled failed`,
-		});
+		expect((await w.call(["kill", id])).code).toBe(0);
 
 		await packOf(
 			join(await demoSource((t) => t.replace('"v1"', '"v2"')), "index.ts"),

@@ -88,6 +88,7 @@ tokens: number
 [].diskUse: number
 [].elapsedMs: number
 [].facts.fake: {}
+[].held: null
 [].id: string
 [].notes: {}
 [].pack: string
@@ -108,6 +109,7 @@ composition: string
 diskUse: number
 elapsedMs: number
 facts.fake: {}
+held: null
 id: string
 instances[].elapsedMs: number
 instances[].expansion: string
@@ -154,6 +156,7 @@ composition: string
 diskUse: number
 elapsedMs: number
 facts.fake: {}
+held: null
 id: string
 instances[].elapsedMs: number
 instances[].expansion: string
@@ -232,3 +235,132 @@ pruned[]: string
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 failures: []
 pruned[]: string
+
+## the shape of maestro ls <concert> --json of a running concert
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+composition: string
+elapsedMs: number
+facts.fake: {}
+held: null
+id: string
+instances[].elapsedMs: number
+instances[].expansion: string
+instances[].files: number
+instances[].kind: string
+instances[].last.at: number
+instances[].last.kind: string
+instances[].last.text: string
+instances[].limits.timeoutMs: number
+instances[].limits.tokens: number
+instances[].name: string
+instances[].node: string
+instances[].repeats.count: number
+instances[].repeats.text: string
+instances[].settledAt: number
+instances[].stale: boolean
+instances[].startedAt: number
+instances[].status: string
+instances[].tokens: number
+metrics: {}
+notes: {}
+pack: string
+pending[].after: string
+pending[].id: string
+pending[].kind: string
+reason: null
+resultNode: null
+short: string
+startedAt: number
+status: string
+tokens: number
+workspace: string
+
+## maestro ls <concert> of a running concert
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance         status   stale  agent  reason
+first            running
+helpers_exclaim  ok
+
+Running
+first  1m34s of 45m00s  18.1k of 150.0k tok
+  files  12 changed
+  repeated 3 times  bash {"command":"just test"}
+  1m34s ago  running
+  34s ago    text     Reading the failing test
+  4s ago     tool     bash {"command":"just test packages/cli/src/cli.test.ts"}
+
+## maestro ls <concert> of a running concert with no limits, 50 columns
+─────────────────────────────────────────────────┐
+instance         status   stale  agent  reason
+first            running
+helpers_exclaim  ok
+
+Running
+first  1m34s  18.1k tok
+  files  12 changed
+  repeated 3 times  bash {"command":"just test"}
+  1m34s ago  running
+  34s ago    text     Reading the failing test
+  4s ago     tool     bash {"command":"just test …
+Full events: maestro watch rrsrssxk --events
+
+## maestro kill <concert> of a failed concert that kept no work
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-73be-85a0-a093bd8d72a8 already settled failed
+It holds no partial work and no changeset with changes
+Go on from its settled steps and their sealed lane versions: maestro resume upzpzqwo
+
+## maestro ls, one concert held at an approval
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+id        status   time    title  tour  workspace  composition      tokens  disk
+opxpxlyt  running  12m00s  -      -     ws         approve.approve  -       -
+upzpzqwo  failed   0.0s    -      -     ws         demo.greet       -       0 B
+rrsrssxk  ok       1m34s   -      -     ws         demo.greet       -       0 B
+
+Held
+opxpxlyt  fan[eu]/publish  asked 12m00s ago
+  Publish v9.9.9 to the forge?
+Every open approval: maestro approval
+
+## maestro ls <concert> of a running loop, whose groups have no block of their own
+───────────────────────────────────────────────────────────────────────────────┐
+instance                    status   stale  agent  reason
+init                        ok
+rounds                      running
+rounds[0]/fan               running
+rounds[0]/fan[lens]/worker  running
+
+Running
+rounds[0]/fan[lens]/worker  5.0s
+  5s ago  running
+
+## maestro ls <concert> of a running agent
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance   status   stale  agent                  reason
+edit       ok
+changeset  ok
+build      running         stub · none  1.2k tok
+
+Running
+build  1m34s of 45m00s  1.2k of 20.0k tok
+  lane  1 file  +2 −1
+  repeated 2 times  bash {"command":"just test"}
+  1m34s ago  agent  stub · none
+  1m34s ago  tool   bash {"command":"just test"}
+  1m34s ago  tool   bash {"command":"just test"}
+
+## maestro kill <concert> of a running concert that kept work
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-7abc-8def-0123456789ab stopped
+Partial work of build: maestro changeset show mlkzyxwv --node build --partial
+Changeset of changeset: maestro changeset show mlkzyxwv --node changeset
+Go on from its settled steps and their sealed lane versions: maestro resume mlkzyxwv
+
+## the shape of maestro kill <concert> --json of a concert that kept work
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+id: string
+kept.changeset.name: string
+kept.changeset.path: string
+kept.partials[]: string
+reason: string
+status: string

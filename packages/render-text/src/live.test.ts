@@ -396,6 +396,30 @@ describe("frame", () => {
 			expect(noted({ wording: { word, detail } })).toBe("tool");
 	});
 
+	test("keeps the last three events of an instance's current attempt, never a result, usage or context line", () => {
+		const step = (at: number, body: EventBody) =>
+			["best", "", at, body] as [string, string, number, EventBody];
+		const events = eventsOf([
+			step(0, { type: "running" }),
+			step(10, { type: "log", line: "before\nthe rest" }),
+			step(20, { type: "progress", event: { kind: "text", text: "one" } }),
+			step(30, { type: "progress", event: { kind: "result", text: "42" } }),
+			step(40, { type: "progress", event: { kind: "text", text: "two" } }),
+			step(50, { type: "running" }),
+		]).map((e) =>
+			e.seq === 4 ? { ...e, wording: { word: "result", detail: "42" } } : e,
+		);
+		const recent = (count: number) =>
+			[...seen(new Map(), events.slice(0, count)).values()][0]?.recent;
+		expect(recent(1)).toEqual([{ at: START, kind: "running", text: "" }]);
+		expect(recent(5)).toEqual([
+			{ at: START + 10, kind: "log", text: "before …" },
+			{ at: START + 20, kind: "text", text: "one" },
+			{ at: START + 40, kind: "text", text: "two" },
+		]);
+		expect(recent(6)).toEqual([{ at: START + 50, kind: "running", text: "" }]);
+	});
+
 	test("names the latest failed instance as `last`, and nothing yet before one", () => {
 		const panel = (s: number, status: View["concert"]["status"]) =>
 			frame(

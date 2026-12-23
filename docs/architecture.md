@@ -162,6 +162,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `bounds(node)`        | Core, at compose, per node of the host's kinds.                         | Named counts per instance.            |
 | `environment(s)`      | Core, at perform start, once per concert.                               | Facts for code nodes' `env`.          |
 | `resume?(concert, s)` | Core, as a concert resumes, after `environment`, before any instance.   | Nothing; a throw fails the concert.   |
+| `running?(i, s)`      | CLI, for `ls <concert>`, per running instance.[^running]                | Usage, limits, repeats, own fields.   |
 | `param?(type, text)`  | CLI: reads a param of one of the host's `types`.                        | A value, or diagnostics.              |
 | `resources?.release`  | CLI, for `prune`, on a settled concert.                                 | Nothing.                              |
 | `resources?.usage`    | Core, as a concert settles, and its encore's; CLI, for `prune` if none. | Bytes on disk.                        |
@@ -172,6 +173,10 @@ below and records what they return, never inspecting a host's types or rules (AD
 [^validate]:
     It sees the whole graph, where host rules live: the lane extension rule, the profile and checks a node names, bind
     validity.
+
+[^running]:
+    It gets the events of the current attempt and only reads. The CLI passes the host's own fields on unread, except a
+    name the row already has.
 
 `HostSetup`, `HostContext` and the naming rule are in the `Host` TSDoc.
 
@@ -452,6 +457,8 @@ approval request of each approval instance. The tables are in `packages/core/src
 - **Events** are append-only, keyed by node id and expansion path. They are the single source for `watch` and renderers.
   A `settled` event is stored without its enrichment, which a reader takes from the instance row. The event of an
   attempt a resume replaced has none, unless it was recorded before schema version 12.
+- **A running instance** has no metrics in its row until it settles. `ls <concert>` takes its spend and activity from
+  the events of its current attempt.
 - **Scratch.** An instance's scratch directory is removed when it settles, except a failed code node's, which is kept
   and logged. What lasts is in artifacts, lanes and events.
 - **Rulings.** One write rules on a request, and the first ruling wins. It refuses a request that was ruled, replaced

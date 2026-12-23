@@ -232,7 +232,7 @@ type End = { envelope: Envelope } | { failure: string; handedIn?: HandedIn };
 
 type Turns = { metrics: Metrics; session: Session } & End;
 
-function addMetrics(sum: Metrics, add: Metrics) {
+export function addMetrics(sum: Metrics, add: Metrics) {
 	for (const [k, v] of Object.entries(add)) sum[k] = (sum[k] ?? 0) + v;
 }
 
@@ -619,6 +619,9 @@ type Staging = Seated & {
 	staged: string;
 	outbox: string;
 };
+
+/** The kind of the event that says who runs an instance, and under which limits. */
+export const AGENT_EVENT = "agent";
 
 const runtimeOf = ({ harness, model, thinking }: Runtime) => ({
 	harness,
@@ -1033,7 +1036,12 @@ async function execute(
 			};
 			mkdirSync(staging.staged);
 			mkdirSync(staging.outbox);
-			context.emit({ kind: "agent", ...runtimeOf(runtime) });
+			const { timeout: timeoutMs, tokens } = profile.fields.limits;
+			context.emit({
+				kind: AGENT_EVENT,
+				...runtimeOf(runtime),
+				limits: { timeoutMs, tokens },
+			});
 			const named = agentChecks(config, setup);
 			const extras = extrasOf(
 				staging,

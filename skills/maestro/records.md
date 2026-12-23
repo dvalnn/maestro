@@ -6,8 +6,8 @@ How to read what a concert left: its instances, their outputs and artifacts, and
 
 `maestro ls <id>` lists the concert's node instances in graph order: instance, status, `stale`, reason.
 
-- `maestro ls <id> <instance>` lists one instance alone: name it as `ls <id>` does, or by a unique ending of whole
-  segments, such as `repair`.
+- `maestro ls <id> <instance>` lists one instance alone, with its activity while it runs: name it as `ls <id>` does, or
+  by a unique ending of whole segments, such as `repair`.
 - An instance name shows its place: `loop[0]/repair` is a loop's first repair, `parMap[risk]/skeptic` the skeptic of
   item `risk`.
 - `stale` marks a row an earlier attempt of a resumed concert left, neither kept nor replaced.
@@ -15,6 +15,11 @@ How to read what a concert left: its instances, their outputs and artifacts, and
 - `ls <id> --json` gives the concert's row, `metrics` and `instances`, one row per instance. A row holds its `name`,
   `status`, `stale`, timings, `tokens`, `reason` and `notes`. An agent's adds `harness`, `model`, `thinking` and
   `profile`.
+- Under the table, `ls <id>` shows each running agent's time and tokens against its limits, and what its lane changed.
+  It also shows a repeated call and the last three events. Read it before you kill a concert.
+- In `--json` a running row holds these as `tokens`, `limits`, `lane`, `repeats` and `last`, its latest event. They go
+  when it settles, except `tokens`. The concert's own `tokens` leaves a running agent's spend out.
+- `ls --json` gives `held` on each row: the oldest open approval as `{instance, prompt, askedAt}`, or `null`.
 - `ls <id> <instance> --json` gives one instance in full. It adds `metrics`, `report`, `outputs`, `inputs` and
   `artifacts` to its row. An agent's adds `session` and its `environment` faults. `outputs` are an agent's reply fields,
   also in its `staged/outputs.yaml`, or a code node's values. `inputs` are the values a leaf was fed on its wired ports;

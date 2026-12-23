@@ -98,8 +98,18 @@ document compact even on a terminal. A concert stopped by Ctrl-C (130) or SIGTER
 cancels the concert and waits for it to settle; a second kills the process at once.
 
 `kill` stops a running concert and gives up waiting for it to settle after 10 seconds. `kill` of a settled concert exits
-0 and says `concert <id> already settled <status>` on stderr; `--json` prints the concert's result document, as it does
-for one just stopped.
+0 and says `concert <id> already settled <status>` on stderr.
+
+After either, `kill` names the work a `failed` or `rejected` concert kept, each with the command that shows it:
+
+- the partial work of each instance that `changeset show --partial` can read;
+- the changeset with changes that `changeset show` would pick first, with empty ones skipped;
+- that it holds neither, when so;
+- `maestro resume`, which goes on from the settled steps and their sealed lane versions.
+
+`kill --json` prints the concert's result document plus `kept: {partials, changeset}`, whatever the status. `partials`
+lists the instance names, `[]` when there are none. `changeset` is `{name, path}`, left out when no changeset has
+changes.
 
 ### The closing block
 
@@ -177,13 +187,21 @@ Starts from: the result of concert 7f3c2a, on commit 81260952
 ### Listing
 
 `ls <concert>` lists every node instance in graph order: subcompositions, groups and loop rounds nest, and one node's
-expansions keep their start order. `ls <concert> <instance>` lists that instance alone, its row and notes; a name that
-matches none, or several, is a usage error. On a terminal, when the `ls` limit leaves older concerts out, a dim line
-names the command that shows more; piped output never has it.
+expansions keep their start order. `ls <concert> <instance>` lists that instance alone: its row, its `Running` section
+while it runs, and its notes; a name that matches none, or several, is a usage error. On a terminal, when the `ls` limit
+leaves older concerts out, a dim line names the command that shows more; piped output never has it.
 
 - **Spend.** An agent instance's column reads `<harness> · <model> · <effort>  <total> tok`, the model without its
   provider, the effort only when the profile sets `thinking`. The total is the instance's weighted token total, as
   [architecture: Record and events](../../docs/architecture.md#10-record-and-events) sets out.
+- **Running instances.** Under its table, `ls <concert>` has a `Running` section for the leaf instances that run now:
+  - It shows the elapsed time and the tokens of the current attempt, each beside its limit where the profile sets one.
+  - It shows what the host adds, such as the lane's changed files and lines.
+  - It shows a tool call made twice or more in a row, with its count.
+  - It shows the last three events and the age of each. Tool results, usage and context lines are left out.
+  - A value can pass its limit, as [host-repo: Limits](../host-repo/README.md#limits) explains.
+- **Held concerts.** Under its table, `ls` has a `Held` section. It shows the instance, the prompt and the age of the
+  oldest open approval of each listed concert.
 - **Concert list.** `disk` is the size the record holds, measured as the concert settled, and `-` for a running concert
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
 - **Notes.** `ls` marks a concert whose instances have notes with `•` after its status. Under its table, `ls <concert>`
@@ -192,15 +210,17 @@ names the command that shows more; piped output never has it.
   the concerts `ls` lists. A line holds the concert's short id, the instance and the entry, as compact JSON when it is
   no string. It takes no `<concert>`; `ls <concert> <instance> --json` reads one instance's report.
 
-In `--json` documents a field with no value is left out, except `reason` and `resultNode`, which are `null` then:
+In `--json` documents a field with no value is left out, except `reason`, `resultNode`, `held`, `repeats` and `lane`,
+which are `null` then:
 
 - `ls --json` rows hold what places a concert and tells how it fared: `id`, `short`, `status`, `pack`, `composition`,
   `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `tokens`, `diskUse`, `facts`, `notes`
-  (a count by heading), `reason` and `resultNode`. A row composes no snapshot, so a concert whose snapshot is unreadable
-  is still listed.
+  (a count by heading), `held`, `reason` and `resultNode`. A row composes no snapshot, so a concert whose snapshot is
+  unreadable is still listed.
 - `reason` and `resultNode` are the concert's own verdict, as the last line of `watch --json` gives them: the reason it
   settled `failed` or `rejected` and the node whose result settled it. Both are `null` while it runs and when it settled
   `ok`; `resultNode` is also `null` when the concert had no result node. A step row keeps its own `reason`.
+- `held` is the oldest open approval of the concert, as `{instance, prompt, askedAt}`. It is `null` when none is open.
 - `facts` is on `ls --json` rows and in `ls <concert> --json`. It holds what each host gave the concert's latest attempt
   at its start, by host name. A new concert has it from its first row. A resumed concert has none until its hosts give
   the new attempt's, so a poller never reads the earlier attempt's. It is also left out for a concert recorded before
@@ -216,6 +236,15 @@ In `--json` documents a field with no value is left out, except `reason` and `re
   `settledAt`, `elapsedMs`, `tokens` and `reason`. The `name` is what `ls <concert> <instance>` accepts. An agent's row
   adds `harness`, `model`, `thinking` and `profile`, the profile's name. A row with notes adds `notes`, its entries by
   heading.
+- The row of a running instance also has these fields, which go when it settles:
+  - `tokens` counts the current attempt so far. The concert's own `tokens` leaves that spend out until the instance
+    settles.
+  - `limits` is `{timeoutMs, tokens}`, without a limit that is not set or was not recorded.
+  - `last` is the latest event that `watch` would show, as `{at, kind, text}`. It is the start, of kind `running` with
+    empty text, before any other event.
+  - `repeats` is `{count, text}` when the latest tool calls are the same call made twice or more in a row, else `null`.
+  - The host adds its own fields. The repo host's `lane` is `{files, added, removed}` since the lane opened. It is
+    `null` when the instance has no lane it can write or the lane cannot be read.
 - `ls <concert> <instance> --json` is that instance's step row plus its contents, each once. A stale instance leaves out
   `report`, `outputs` and the host's additions (an agent's `session` and `environment`). They are an earlier attempt's.
   Its `inputs` and `artifacts` stay: the paths of what it left.

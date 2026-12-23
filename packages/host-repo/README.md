@@ -393,6 +393,20 @@ earlier run left, its sealed version included. Before any instance runs, a resum
 earlier attempt holds, so a version stays extended at most once per attempt. Sealed versions stay, so a reused extender
 keeps its output. An extend of a version whose working copy is gone checks the version out from its sealed commit.
 
+### Counting a running lane
+
+`ls <concert>` shows how many files and lines a running agent's lane has changed since it opened. The host records the
+commit a lane it can write opened at, and a resume records it again.
+
+The read stages the working copy into a copy of the host's index and an object directory, and then deletes both. So it
+changes neither the lane nor the version sealed from it. It runs no command, filter or hook that a nested repository
+names.
+
+- A new file counts with its lines, unless git ignores it.
+- A binary file counts as a file with no lines. So does a nested repository that is new, removed or at another commit.
+- Uncommitted edits inside a nested repository do not count.
+- A lane that an older maestro opened has no recorded commit, so it has no count.
+
 ### Seeds
 
 `target.seed` cuts each fresh lane that names no `base` from content that no commit of the target holds. A commits node
@@ -546,6 +560,12 @@ Before it ends, the agent gets one last turn in the same session, which asks for
   of its `Settled`. Those of an agent with a lane it may change never pass on (ADR 0012).
 - A reply that is not valid, or is `blocked`, changes nothing.
 - An agent that was cancelled, that crashed or that compacted past its `max` gets no last turn.
+
+The agent's start event, of kind `agent`, records the limits in force as `limits: {timeoutMs, tokens}`, without one that
+is not set. `ls <concert>` shows them beside what the agent has spent. That value can pass the limit, for two reasons:
+
+- The last turn spends time and tokens on top.
+- The elapsed time of the instance also counts `target.prepare`, which the timeout does not.
 
 [^weighted]:
     Each kind of token weighed by its relative price, as

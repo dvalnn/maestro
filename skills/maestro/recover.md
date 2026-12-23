@@ -59,6 +59,10 @@ new base.
 cancelled"). A concert whose `perform` process died settles `failed` ("process exited") when the record is next read.
 Either resumes. A concert that already settled exits 0 and says so on stderr.
 
+Run `maestro ls <id>` first: it shows each running agent's spend, last events and lane changes. After the stop, `kill`
+names each instance with partial work and the changeset with changes, with the command that shows each. It gives the
+same account for a concert already `failed` or `rejected`. `--json` has it as `kept`, `{partials, changeset}`.
+
 ## Prune and tours
 
 `maestro prune` deletes concerts with their records and lanes. It selects by id, by the filters in `prune --help`, or

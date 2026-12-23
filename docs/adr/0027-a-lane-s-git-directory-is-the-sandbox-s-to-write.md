@@ -24,6 +24,9 @@ The rule is:
   No line's git writes then mislead the next. It removes the old one, following no link in it, and takes back a
   directory a sandbox locked. Then it writes `HEAD`, the alternates and the files `host` keeps. `git status` in a fresh
   lane shows only the changes since the lane's commit. A sparse lane shows none for the files it leaves out.
+- **A read of a running lane reopens nothing.** `ls <concert>` counts a lane's changes while its agent works, so it must
+  not remake the git directory. It stages as a seal does, with a copy of the host's index and an object directory it
+  deletes. It counts against the commit the lane opened at, which `host` also holds, in `opened.json`.
 - **`target.sparse` is still set by git on the lane's git directory**, once, at checkout, before any sandbox has run
   there. The host keeps what that wrote in `host`: `index`, `config`, `config.worktree` and `info/sparse-checkout`. A
   file the sparse set leaves out is sealed once it is present in the working copy; an absent one is no deletion.

@@ -19,6 +19,7 @@ import {
 	packOf,
 	scratch,
 } from "./fixtures/packs";
+import { performKept, repoWorld, SMOKE_RUNTIME } from "./fixtures/repo-world";
 import {
 	closingOf,
 	configValues,
@@ -89,6 +90,7 @@ const LIST_ROW = [
 	"notes",
 	"reason",
 	"resultNode",
+	"held",
 ];
 
 function unmeasured(w: Awaited<ReturnType<typeof world>>, ...ids: string[]) {
@@ -1466,6 +1468,180 @@ function shapeOf(value: unknown, path = ""): string[] {
 			: [`${path}: ${value === null ? "null" : typeof value}`];
 	const empty = Array.isArray(value) ? "[]" : "{}";
 	return lines.length ? [...new Set(lines)].sort() : [`${path}: ${empty}`];
+}
+
+const APPROVE = join(FIXTURES, "approve.ts");
+const GO = "Apply the migration\u001b[31m to staging?\r";
+
+async function holding(
+	w: Awaited<ReturnType<typeof world>>,
+	flags: string[] = [],
+) {
+	const performing = w.call(["perform", APPROVE, ...flags], { hosts: [] });
+	let open: { concert: string }[] = [];
+	await until(async () => {
+		open = json(await w.call(["approval", "--json"]));
+		return open.length >= 2;
+	}, 5000);
+	expect(open).toHaveLength(2);
+	return { id: open[0]?.concert ?? "", performing };
+}
+
+async function release(w: Awaited<ReturnType<typeof world>>, id: string) {
+	await w.call(["approval", id, "ok", "--instance", "go"]);
+	await w.call(["approval", id, "ok"]);
+}
+
+const RUNNING_READ = {
+	usage: { tokens_in: 8_100, tokens_out: 2_000 },
+	limits: { timeoutMs: 45 * 60_000, tokens: 150_000 },
+	repeats: { count: 3, text: 'bash {"command":"just test"}' },
+	fields: { files: 12 },
+	text: "files  12 changed",
+};
+
+const terminals = (columns: number) => {
+	const terminal = () => ({ columns, rows: 40 });
+	return { terminal, stderrTerminal: terminal };
+};
+
+async function judgedSections(): Promise<Section[]> {
+	const w = await world();
+	const env = { HOME: w.root, PAGER: "" };
+	return fixed(async (run) => {
+		const live = await held(w, ["perform", ...GREET], {
+			block: false,
+			beforeHold: (ctx) => {
+				run.at(60_000);
+				ctx.emit({ kind: "text", text: "Reading the failing test" });
+				run.at(90_000);
+				ctx.emit({
+					kind: "tool",
+					text: `bash ${JSON.stringify({ command: "just test packages/cli/src/cli.test.ts" })}`,
+				});
+			},
+		});
+		let read: object = RUNNING_READ;
+		const hosts = [{ ...live.host, running: () => read }];
+		run.at(94_000);
+		const shown = async (name: string, columns: number, ...args: string[]) => {
+			const over = { hosts, env, ...terminals(columns) };
+			const result = await w.call(args, over);
+			expect(result.code).toBe(0);
+			return { name, columns, shown: result.out || result.err };
+		};
+		const [{ id }] = json(await w.call(["ls", "--json"], { hosts }));
+		const running = json(await w.call(["ls", id, "--json"], { hosts }));
+		const runningShape = shapeOf(running).join("\n");
+		const sections = [
+			{
+				name: "the shape of maestro ls <concert> --json of a running concert",
+				columns: 100,
+				shown: runningShape,
+			},
+			await shown("maestro ls <concert> of a running concert", 100, "ls", id),
+		];
+		read = { ...RUNNING_READ, limits: {} };
+		sections.push(
+			await shown(
+				"maestro ls <concert> of a running concert with no limits, 50 columns",
+				50,
+				"ls",
+				id,
+			),
+		);
+		live.finish();
+		await live.running;
+		const failing = [hostOf({ outcome: "failed", reason: "flaky" })];
+		const failed = idOf(
+			await w.call(["perform", ...GREET], { hosts: failing }),
+		);
+		sections.push(
+			await shown(
+				"maestro kill <concert> of a failed concert that kept no work",
+				100,
+				"kill",
+				failed,
+			),
+		);
+		const approving = await holding(w);
+		run.at(12 * 60_000 + 94_000);
+		sections.push(
+			await shown("maestro ls, one concert held at an approval", 100, "ls"),
+		);
+		await release(w, approving.id);
+		await approving.performing;
+		return sections;
+	});
+}
+
+async function loopSection(): Promise<Section> {
+	const w = await world();
+	const started = Promise.withResolvers<void>();
+	const step = Promise.withResolvers<typeof ECHO>();
+	const worker = () => {
+		started.resolve();
+		return step.promise;
+	};
+	const hosts = [
+		fakeHost({ steps: { init: [ECHO], "rounds/fan/worker": worker } }),
+	];
+	return fixed(async (run) => {
+		// Members that run together start in no fixed order, and `ls` lists them as they started.
+		const oneAtATime = ["-c", "concurrency=1"];
+		const args = ["perform", join(FIXTURES, "loop-fan.ts"), ...oneAtATime];
+		const performing = w.call(args, { hosts });
+		await Promise.race([started.promise, performing]);
+		run.at(5_000);
+		const [{ id }] = json(await w.call(["ls", "--json"], { hosts }));
+		const env = { PAGER: "" };
+		const over = { hosts, env, ...terminals(80) };
+		const { out } = await w.call(["ls", id], over);
+		step.resolve(ECHO);
+		await performing;
+		return {
+			name: "maestro ls <concert> of a running loop, whose groups have no block of their own",
+			columns: 80,
+			shown: out,
+		};
+	});
+}
+
+async function keptSections(): Promise<Section[]> {
+	const w = await repoWorld(
+		`${SMOKE_RUNTIME("stub")}    limits: { timeout: 45m, tokens: 20000 }\n`,
+	);
+	return fixed(async (run) => {
+		run.at(94_000);
+		const { id, stop } = await performKept(w, START);
+		const env = { HOME: w.root, PAGER: "" };
+		const shown = async (name: string, ...args: string[]) => {
+			const over = { env, ...terminals(100) };
+			const { code, out, err } = await w.call(args, over);
+			expect(code).toBe(0);
+			return { name, columns: 100, shown: out || err };
+		};
+		try {
+			const sections = [
+				await shown("maestro ls <concert> of a running agent", "ls", id),
+				await shown(
+					"maestro kill <concert> of a running concert that kept work",
+					"kill",
+					id,
+				),
+			];
+			const killed = json(await w.call(["kill", id, "--json"]));
+			const killedShape = shapeOf(killed).join("\n");
+			sections.push({
+				name: "the shape of maestro kill <concert> --json of a concert that kept work",
+				columns: 100,
+				shown: killedShape,
+			});
+			return sections;
+		} finally {
+			await stop();
+		}
+	});
 }
 
 async function reportsOf(w: Awaited<ReturnType<typeof world>>) {
@@ -3070,6 +3246,9 @@ describe("usage errors", () => {
 					),
 				).join("\n"),
 			},
+			...(await judgedSections()),
+			await loopSection(),
+			...(await keptSections()),
 		]);
 	});
 
@@ -4576,6 +4755,56 @@ export const differingReasons = composition(
 		expect(detail.err).toBe("");
 	});
 
+	test("ls JSON gives a running group a row and drops the reserved fields a host gives", async () => {
+		const w = await world();
+		const step = Promise.withResolvers<typeof ECHO>();
+		const started = Promise.withResolvers<void>();
+		const base = fakeHost({
+			steps: {
+				init: [ECHO],
+				"rounds/fan/worker": () => {
+					started.resolve();
+					return step.promise;
+				},
+			},
+		});
+		const reserved = { limits: "host", last: "host", repeats: "host" };
+		const host: Host = {
+			...base,
+			running: ({ id }) => ({
+				fields: { ...reserved, own: id },
+				...(id.endsWith("[lens]/worker") && { usage: { tokens_out: 3 } }),
+			}),
+		};
+		const performing = w.call(["perform", join(FIXTURES, "loop-fan.ts")], {
+			hosts: [host],
+		});
+		await Promise.race([started.promise, performing]);
+		const [{ id }] = json(await w.call(["ls", "--json"], { hosts: [host] }));
+		const listed = await w.call(["ls", id, "--json"], { hosts: [host] });
+		step.resolve(ECHO);
+		await performing;
+
+		expect(listed.code).toBe(0);
+		const running = json(listed).instances.filter(
+			(i: { status: string }) => i.status === "running",
+		);
+		const row = (name: string, tokens: number) => ({
+			name,
+			tokens,
+			limits: {},
+			last: { at: expect.any(Number), kind: "running", text: "" },
+			repeats: null,
+			own: name,
+		});
+		expect(running).toMatchObject([
+			row("rounds", 0),
+			row("rounds[0]/fan", 0),
+			row("rounds[0]/fan[lens]/worker", 15),
+			row("rounds[0]/fan[risk]/worker", 0),
+		]);
+	});
+
 	test("ls JSON drops actor fields reserved for either instance document even when absent", async () => {
 		const { w, host, id } = await loopFanConcert();
 		const actor: Host = {
@@ -4600,6 +4829,9 @@ export const differingReasons = composition(
 					outputs: "host",
 					inputs: "host",
 					artifacts: "host",
+					limits: "host",
+					last: "host",
+					repeats: "host",
 				}),
 			},
 		};
@@ -4626,6 +4858,9 @@ export const differingReasons = composition(
 			"outputs",
 			"inputs",
 			"artifacts",
+			"limits",
+			"last",
+			"repeats",
 		])
 			expect(init).not.toHaveProperty(key);
 		const detail = await w.call(["ls", id, "init", "--json"], {
@@ -6957,28 +7192,6 @@ describe("exit codes and error states", () => {
 });
 
 describe("approval", () => {
-	const APPROVE = join(FIXTURES, "approve.ts");
-	const GO = "Apply the migration\u001b[31m to staging?\r";
-
-	async function holding(
-		w: Awaited<ReturnType<typeof world>>,
-		flags: string[] = [],
-	) {
-		const performing = w.call(["perform", APPROVE, ...flags], { hosts: [] });
-		let open: { concert: string }[] = [];
-		await until(async () => {
-			open = json(await w.call(["approval", "--json"]));
-			return open.length >= 2;
-		}, 5000);
-		expect(open).toHaveLength(2);
-		return { id: open[0]?.concert ?? "", performing };
-	}
-
-	async function release(w: Awaited<ReturnType<typeof world>>, id: string) {
-		await w.call(["approval", id, "ok", "--instance", "go"]);
-		await w.call(["approval", id, "ok"]);
-	}
-
 	const OPTIONS = [
 		"-wide",
 		"-deliberately-long-option-for-an-operator-who-needs-the-full-option",
@@ -7028,8 +7241,8 @@ describe("approval", () => {
 		}
 	});
 
-	test("approval --json and wait --json list the open typed approval with its prompt and answer type", async () => {
-		const { wait, first, close } = await choosing();
+	test("approval --json, wait --json and ls --json give the open typed approval with its prompt filled in", async () => {
+		const { w, wait, first, close } = await choosing();
 		try {
 			const request = {
 				instance: "fan[eu]/pick",
@@ -7039,6 +7252,11 @@ describe("approval", () => {
 			expect(await first()).toMatchObject(request);
 			expect(json(await wait("--json"))).toMatchObject({
 				approvals: [request],
+			});
+			const [{ held }] = json(await w.call(["ls", "--json"]));
+			expect(held).toMatchObject({
+				instance: request.instance,
+				prompt: request.prompt,
 			});
 		} finally {
 			await close();
@@ -7114,6 +7332,40 @@ describe("approval", () => {
 			]);
 			await release(w, id);
 			expect((await performing).code).toBe(0);
+		});
+	});
+
+	test("ls identifies the oldest open approval and clears it after the rulings", async () => {
+		const w = await world();
+		await fixed(async () => {
+			const { id, performing } = await holding(w);
+			const askedAt = START - 8000;
+			const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			try {
+				db.run(
+					"UPDATE approvals SET asked_at = ? WHERE concert = ? AND node = ?",
+					[askedAt, id, "go"],
+				);
+				const listed = async () => {
+					const result = await w.call(["ls", "--json"]);
+					expect(result.code).toBe(0);
+					return json(result).find((row: { id: string }) => row.id === id);
+				};
+				expect(await listed()).toHaveProperty("held", {
+					instance: "go",
+					prompt: GO,
+					askedAt,
+				});
+			} finally {
+				db.close();
+				await release(w, id);
+				await performing;
+			}
+			expect((await performing).code).toBe(0);
+			const settled = await w.call(["ls", "--json"]);
+			expect(settled.code).toBe(0);
+			const row = json(settled).find((row: { id: string }) => row.id === id);
+			expect(row).toHaveProperty("held", null);
 		});
 	});
 
