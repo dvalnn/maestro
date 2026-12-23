@@ -2520,6 +2520,51 @@ const upstreamDesignApproval = () =>
 		{ listDesigns },
 	);
 
+test.each<[string, Ir, string, object, object, Ruling]>([
+	["inputs", approvalGraph(), "draft", { text: "v1" }, { text: "v2" }, OK],
+	[
+		"upstream options",
+		upstreamDesignApproval(),
+		"listDesigns",
+		{ options: ["plain", "bold"] },
+		{ options: ["bold", "wide"] },
+		bold,
+	],
+])(
+	"a ruling on old %s is refused once a resume asks on new ones",
+	async (_, ir, maker, old, now, ruling) => {
+		const asked: ApprovalRequest[] = [];
+		const publish = () => ({});
+		const { dir, concert, record } = await play(ir, {
+			code: { [maker]: () => old, publish },
+			rule: (request) => {
+				asked.push(request);
+				// A concert that ended ok has nothing to resume.
+				return { outcome: "rejected", reason: "not yet" };
+			},
+		});
+		const resumed = await start({
+			ir,
+			dir,
+			resume: concert,
+			from: { node: maker, keys: [] },
+			hosts: [],
+			loadCode: loader({ [maker]: () => now, publish }),
+			concurrency: 1,
+			approvalPollMs: APPROVAL_POLL_MS,
+		});
+		try {
+			await until(() => record.openApprovals(concert).length > 0);
+			const [first] = asked;
+			expect(
+				thrownBy(() => first && record.rule(first, ruling)),
+			).toBeInstanceOf(Unrulable);
+		} finally {
+			await resumed.cancel();
+		}
+	},
+);
+
 test("empty, repeated and untypable upstream options fail the approval without asking", async () => {
 	for (const options of [
 		[],

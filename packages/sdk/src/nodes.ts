@@ -191,14 +191,15 @@ type ApprovalOptions = Common & {
  * An approval node (ADR 0021): the concert holds until an operator rules on `prompt`, where each `{name}` shows that
  * input. With `answer`, `ok` carries the operator's answer to `out.answer`.
  */
+export function approval(
+	prompt: string,
+	opts?: ApprovalOptions & { answer?: undefined },
+): Result<NoOutputs>;
+// Last, as TypeScript words a mismatch by the last overload: a wrong `answer` is then named as such.
 export function approval<const A extends Answer>(
 	prompt: string,
 	opts: ApprovalOptions & { answer: A },
 ): Result<{ answer: Type<AnswerOf<A>> }>;
-export function approval(
-	prompt: string,
-	opts?: ApprovalOptions,
-): Result<NoOutputs>;
 export function approval(
 	prompt: string,
 	opts: ApprovalOptions & { answer?: Answer } = {},

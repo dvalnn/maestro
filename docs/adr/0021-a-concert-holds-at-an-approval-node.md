@@ -55,8 +55,9 @@ The engine gives a code node none of them, so each author would write all four b
   perform. It would need its own config, harness and exit code. A held process costs nothing.
 - **The options read from the schema of the `answer` port.** Rejected: the IR treats a port's schema as opaque. An
   option list that a node makes has no place there. The answer type is a field of its own.
-- **Lists of records as options, and answers of other types.** Rejected: an operator types the answer. A composition
-  that needs a number parses the text.
+- **Lists of records as options.** Deferred: a list of texts covers the cases so far. Records can be added in a later IR
+  minor without breaking this shape.
+- **Answers of other types.** Rejected: an operator types the answer. A composition that needs a number parses the text.
 
 ## Consequences
 
