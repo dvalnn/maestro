@@ -240,7 +240,10 @@ function concertSessions(root: string, concert: string): string[] {
 	const pointers = legacyPointers(dir, concert);
 	const named = new Set(pointers.map((p) => readFileSync(p, "utf8")));
 	const own = (name: string) => {
-		if (decodeURIComponent(name).startsWith(`${concert}.`)) return true;
+		const id = decodeURIComponent(name);
+		if (id.startsWith(`${concert}.`)) return true;
+		// Only an older store's home is named by no concert. Reading every record would open each session in the store.
+		if (id.includes(".")) return false;
 		const meta = recordAt(join(dir, name));
 		return isPlainObject(meta) ? meta.concert === concert : named.has(name);
 	};

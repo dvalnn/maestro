@@ -6,6 +6,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
+	readFileSync,
 	renameSync,
 	rmdirSync,
 	rmSync,
@@ -869,8 +870,18 @@ export function openLanes(options: LanesOptions): Lanes {
 		return from;
 	}
 
+	// Saves a prune one git process per store. Loose refs first: git writes `packed-refs` before it deletes the loose refs
+	// it packed. Only git reads a reftable.
+	const mayHoldRefs = (prefix: string) => {
+		if (existsSync(join(store, prefix))) return true;
+		if (existsSync(join(store, "reftable"))) return true;
+		const packed = join(store, "packed-refs");
+		return (
+			existsSync(packed) && readFileSync(packed, "utf8").includes(` ${prefix}`)
+		);
+	};
 	const refsUnder = async (prefix: string) =>
-		existsSync(store)
+		mayHoldRefs(prefix)
 			? (await value(G("for-each-ref", "--format=%(refname)", prefix)))
 					.split("\n")
 					.filter(Boolean)

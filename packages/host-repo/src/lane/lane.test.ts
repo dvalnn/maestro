@@ -20,7 +20,7 @@ import { dirname, join, relative } from "node:path";
 import { commitTo } from "../host/test-support";
 import { bubblewrap } from "../sandbox/index";
 import { type Changeset, type Lane, openLanes } from "./index";
-import { describeFailure } from "./lanes";
+import { describeFailure, gitDirOf } from "./lanes";
 
 const dirs: string[] = [];
 const tmp = (name: string) => {
@@ -1207,28 +1207,38 @@ describe("what the host seals", () => {
 });
 
 describe("prune and disk use", () => {
-	test("prune removes a concert's lanes and versions and reports the space freed; other concerts keep theirs", async () => {
-		const target = toyTarget();
-		const lanes = openLanes({ target, root: tmp("root") });
-		const a = await lanes.fresh("main", "c1.a");
-		writeFileSync(join(a.dir, "big.bin"), new Uint8Array(256 * 1024).fill(7));
-		await a.seal();
-		const b = await lanes.fork("c1.a", "c2.b");
-		writeFileSync(join(b.dir, "b.txt"), "b\n");
-		await b.seal();
+	test.each([
+		["loose refs", []],
+		["packed refs", ["pack-refs", "--all"]],
+		["a reftable", ["refs", "migrate", "--ref-format=reftable"]],
+	])(
+		"prune removes a concert's lanes and versions from %s and reports the space freed; other concerts keep theirs",
+		async (_, stored) => {
+			const target = toyTarget();
+			const root = tmp("root");
+			const lanes = openLanes({ target, root });
+			const a = await lanes.fresh("main", "c1.a");
+			writeFileSync(join(a.dir, "big.bin"), new Uint8Array(256 * 1024).fill(7));
+			await a.seal();
+			const b = await lanes.fork("c1.a", "c2.b");
+			writeFileSync(join(b.dir, "b.txt"), "b\n");
+			await b.seal();
 
-		const used = await lanes.diskUse("c1");
-		expect(used).toBeGreaterThan(256 * 1024);
-		expect(await lanes.prune("c1")).toBe(used);
+			if (stored.length > 0) git(gitDirOf(root), ...stored);
 
-		expect(existsSync(a.dir)).toBe(false);
-		expect(await lanes.diskUse("c1")).toBe(0);
-		await expect(lanes.fork("c1.a", "c2.x")).rejects.toThrow(/unknown/);
-		expect(await lanes.prune("c1")).toBe(0);
-		// The later concert's lane and changeset survive, including what it forked from the pruned one.
-		expect(existsSync(b.dir)).toBe(true);
-		const cs = await lanes.changeset("c2.b");
-		const applied = applyToBase(target, cs.base, cs.patches);
-		expect(readFileSync(join(applied, "big.bin")).length).toBe(256 * 1024);
-	});
+			const used = await lanes.diskUse("c1");
+			expect(used).toBeGreaterThan(256 * 1024);
+			expect(await lanes.prune("c1")).toBe(used);
+
+			expect(existsSync(a.dir)).toBe(false);
+			expect(await lanes.diskUse("c1")).toBe(0);
+			await expect(lanes.fork("c1.a", "c2.x")).rejects.toThrow(/unknown/);
+			expect(await lanes.prune("c1")).toBe(0);
+			// The later concert's lane and changeset survive, including what it forked from the pruned one.
+			expect(existsSync(b.dir)).toBe(true);
+			const cs = await lanes.changeset("c2.b");
+			const applied = applyToBase(target, cs.base, cs.patches);
+			expect(readFileSync(join(applied, "big.bin")).length).toBe(256 * 1024);
+		},
+	);
 });
