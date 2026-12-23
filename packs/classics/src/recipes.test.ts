@@ -109,21 +109,21 @@ describe("recipes", () => {
 			"clean, the strong seat never runs",
 			{},
 			"skipped",
-			"cheap/tiered_review/upheld",
+			"cheap/tiered_review/tally",
 		],
 		[
 			"the cheap fix clears the findings, the strong seat never runs",
 			raised("cheap/tiered_review/lens/lens"),
 			"skipped",
-			"cheap/fixes[0]/tiered_review/upheld",
+			"cheap/fixes[0]/tiered_review/tally",
 		],
-		["upheld, the strong seat fixes", stillUpheld, "ok", "again/upheld"],
+		["upheld, the strong seat fixes", stillUpheld, "ok", "again/tally"],
 	])(
 		"fix_ladder: %s, and the strong seat's review with it",
 		async (_, scripted, strong, finalTally) => {
 			const ran = await performed("fix_ladder", "fixLadder", scripted);
 			expect(ran.code).toBe(0);
-			for (const node of ["strong", "strong_gate/check", "again/upheld"])
+			for (const node of ["strong", "strong_gate/check", "again/tally"])
 				expect(rows(ran.ls, node)[0]).toMatch(
 					new RegExp(`^${node} +${strong}`),
 				);
@@ -150,7 +150,7 @@ describe("recipes", () => {
 		});
 		const source = await recipeStep(
 			ran.id,
-			status === "failed" ? "strong" : "again/upheld",
+			status === "failed" ? "strong" : "again/tally",
 		);
 		// Read the reason before any asymmetric matcher, which bun writes back into the object it matches.
 		const reason = field(source, "reason");
@@ -197,13 +197,13 @@ describe("recipes", () => {
 		);
 		const cheap = await recipeStep(
 			ran.id,
-			"cheap/fixes[0]/tiered_review/upheld",
+			"cheap/fixes[0]/tiered_review/tally",
 		);
 		expect(cheap).toMatchObject({
 			status: "rejected",
 			outputs: { excused: [excused] },
 		});
-		const strong = await recipeStep(ran.id, "again/upheld");
+		const strong = await recipeStep(ran.id, "again/tally");
 		expect(strong).toMatchObject({ outputs: { excused: [excused] } });
 		for (const seat of [
 			"again/lenses[correctness]/lens",
@@ -238,7 +238,7 @@ describe("recipes", () => {
 
 	test("fix_ladder: owner-only findings stop the ladder and are named in its rejection", async () => {
 		const ran = await performed("fix_ladder", "fixLadder", ownerFindings);
-		for (const node of ["strong", "strong_gate/check", "again/upheld"]) {
+		for (const node of ["strong", "strong_gate/check", "again/tally"]) {
 			expect(rows(ran.ls, node)[0]).toMatch(new RegExp(`^${node} +skipped\\b`));
 		}
 		expect(ran.code).toBe(3);
@@ -263,7 +263,7 @@ describe("recipes", () => {
 			);
 		}
 		expect(ran.code).toBe(3);
-		const tally = await maestro(["ls", ran.id, "again/upheld", "--json"]);
+		const tally = await maestro(["ls", ran.id, "again/tally", "--json"]);
 		expect(tally.code).toBe(0);
 		expect(JSON.parse(tally.out).outputs).toMatchObject({
 			owner: expect.arrayContaining([
@@ -292,7 +292,7 @@ describe("recipes", () => {
 				declines: [],
 			},
 		});
-		const tally = await recipeStep(ran.id, "again/upheld");
+		const tally = await recipeStep(ran.id, "again/tally");
 		const reason = field(tally, "reason");
 		expect(reason).toContain("correctness/R3-F1");
 		expect(field(tally, "status")).toBe("rejected");
@@ -301,12 +301,12 @@ describe("recipes", () => {
 		expect(field(JSON.parse(result.out), "reason")).toBe(reason);
 		const shownRows = ran.ls
 			.split("\n")
-			.filter((l, i) => i === 0 || /\/upheld /.test(l));
+			.filter((l, i) => i === 0 || /\/tally /.test(l));
 		await transcript(
 			new URL("./transcripts/fix-ladder-reasons.txt", import.meta.url),
 			[
 				{
-					name: "piped maestro ls of a fix_ladder concert, the rows of each round's upheld node",
+					name: "piped maestro ls of a fix_ladder concert, the rows of each round's tally",
 					columns: Math.max(...shownRows.map((l) => l.length)) + 1,
 					shown: shownRows.join("\n"),
 				},
@@ -328,13 +328,13 @@ describe("recipes", () => {
 			"both lens seats",
 			["a", "b"],
 			3,
-			/^upheld +rejected .*no lens that counts delivered a review/m,
+			/^tally +rejected .*no lens that counts delivered a review/m,
 		],
-		["lens seat a", ["a"], 0, /^upheld +ok/m],
-		["lens seat b", ["b"], 0, /^upheld +ok/m],
+		["lens seat a", ["a"], 0, /^tally +ok/m],
+		["lens seat b", ["b"], 0, /^tally +ok/m],
 	])(
 		"lens_fusion: %s failing, the tally counts what the other delivered",
-		async (_, failing, code, upheld) => {
+		async (_, failing, code, tallied) => {
 			const ran = await performed(
 				"lens_fusion",
 				"lensFusion",
@@ -349,7 +349,7 @@ describe("recipes", () => {
 				),
 			);
 			expect(ran.code).toBe(code);
-			expect(ran.ls).toMatch(upheld);
+			expect(ran.ls).toMatch(tallied);
 		},
 	);
 
@@ -406,7 +406,7 @@ describe("recipes", () => {
 		});
 		expect(ran.code).toBe(3);
 		expect(ran.ls).toMatch(
-			/^upheld +rejected .*no lens that counts delivered a review/m,
+			/^tally +rejected .*no lens that counts delivered a review/m,
 		);
 	});
 

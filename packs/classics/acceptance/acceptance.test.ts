@@ -485,7 +485,7 @@ test("a review relays the findings its skeptics upheld to its consolidator, and 
 		dir,
 	});
 	await run.close();
-	expect(run.result).toMatchObject({ outcome: "ok", node: "panel/upheld" });
+	expect(run.result).toMatchObject({ outcome: "ok", node: "panel/tally" });
 	expect(run.result).toMatchObject({ outputs: { upheld: [] } });
 	const [lensTask] = lensTasks;
 	for (const text of [CHECKLISTS.correctness, CHECKLIST])

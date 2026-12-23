@@ -119,7 +119,7 @@ const board = composition("board", {
 			return ["", "fixes/"].flatMap((round) => {
 				const selector = nodes.find(
 					(n) =>
-						field(n, "id") === `fix_until_clean/${round}tiered_review/tieredOf`,
+						field(n, "id") === `fix_until_clean/${round}tiered_review/tier`,
 				);
 				const lead = field(field(selector, "literals"), "leads");
 				return ["behaviour", "standards"].map((half) =>
@@ -213,10 +213,10 @@ const board = composition("board", {
 			expect(feeding(seat, "patches")).toMatchObject([
 				{ node: "fix_until_clean/fixes/tiered_review/fix-patches" },
 			]);
-		expect(feeding("tieredOf", "changeset")).toMatchObject([
+		expect(feeding("tier", "changeset")).toMatchObject([
 			{ node: "fix_until_clean/fixes/tiered_review/patches" },
 		]);
-		expect(feeding("heldOf", "earlierRound")).toMatchObject([
+		expect(feeding("findings", "earlierRound")).toMatchObject([
 			{ node: "fix_until_clean/fixes", port: "round" },
 		]);
 	});

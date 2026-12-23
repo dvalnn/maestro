@@ -1,6 +1,6 @@
-## piped maestro ls of a fix_ladder concert, the rows of each round's upheld node
+## piped maestro ls of a fix_ladder concert, the rows of each round's tally
 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 instance                                          status    stale  agent        reason
-cheap/tiered_review/upheld                        rejected                      1 upheld: lens/F1
-cheap/fixes[0]/tiered_review/upheld               rejected                      1 upheld: lens/R2-F1
-again/upheld                                      rejected                      1 upheld (1 new on fix): correctness/R3-F1
+cheap/tiered_review/tally                         rejected                      1 upheld: lens/F1
+cheap/fixes[0]/tiered_review/tally                rejected                      1 upheld: lens/R2-F1
+again/tally                                       rejected                      1 upheld (1 new on fix): correctness/R3-F1

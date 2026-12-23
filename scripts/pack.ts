@@ -14,6 +14,8 @@ const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const ENTRY = "index.js";
 const SOURCE = "src/index.ts";
+// A pack whose main export leaves out functions its code nodes run exports them here, for the loader to name.
+const OWN_ENTRY = "src/pack.ts";
 const README = "README.md";
 const PACKAGE = "package.json";
 const SHIPPED_DIRS = ["profiles", "skills"];
@@ -38,10 +40,11 @@ async function versionOf(root: string): Promise<string> {
 }
 
 async function bundleOf(root: string): Promise<Blob> {
+	const source = existsSync(join(root, OWN_ENTRY)) ? OWN_ENTRY : SOURCE;
 	const entry = join(root, GLUE_FILE);
 	const built = await Bun.build({
 		entrypoints: [entry],
-		files: { [entry]: glue(`./${SOURCE}`) },
+		files: { [entry]: glue(`./${source}`) },
 		target: "bun",
 		format: "esm",
 		// Without whitespace, Bun writes each source path as a comment, and the bundle would follow the checkout's path.
@@ -53,7 +56,7 @@ async function bundleOf(root: string): Promise<Blob> {
 	const file = built.logs.find((l) => l.position)?.position?.file;
 	return fail(
 		bundlerMessage(built.logs) || "the bundler wrote nothing",
-		`Check ${file ?? join(root, SOURCE)}`,
+		`Check ${file ?? join(root, source)}`,
 	);
 }
 

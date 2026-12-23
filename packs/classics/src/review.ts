@@ -17,7 +17,14 @@ import {
 	use,
 } from "@maestro/sdk";
 import { sectionOf } from "./code";
-import { challenged, earlierOf, requestOf, reviewReads, tally } from "./moves";
+import {
+	challenged,
+	earlierOf,
+	type Reads,
+	requestOf,
+	reviewReads,
+	tally,
+} from "./moves";
 import { fill, task } from "./prompt";
 import AGENT_DOC from "./prompts/_agent-doc.md" with { type: "text" };
 import CORRECTNESS from "./prompts/_correctness.md" with { type: "text" };
@@ -162,6 +169,99 @@ export const LENSES = TASKS.lens;
 const LENS_NAMES = ["correctness", "spec", "tests"] as const;
 type LensName = (typeof LENS_NAMES)[number];
 
+type Named = Record<string, string>;
+
+const ruledBy = (lenses: Named, checklists: Named): Named =>
+	Object.fromEntries(
+		Object.keys(lenses).flatMap((name) =>
+			Object.hasOwn(checklists, name)
+				? [[name, checklists[name] as string]]
+				: [],
+		),
+	);
+
+const tasksOf = (
+	lenses: Named,
+	ruled: Named,
+	told: Parameters<typeof lensLead>[1],
+): Named =>
+	Object.fromEntries(
+		Object.entries(lenses).map(([name, role]) => {
+			const own =
+				ruled[name] === undefined ? role : lensTask(role, ruled[name]);
+			return [name, lensLead(own, told)];
+		}),
+	);
+
+function checklistsUnderNames(ruled: Named) {
+	const sections = Object.entries(ruled).map(([name, text]) =>
+		sectionOf(name, text.replaceAll(/^### /gm, "#### ")),
+	);
+	return sections.length ? literal(sections.join("\n\n"), Text()) : undefined;
+}
+
+function settlesOf({
+	consolidator,
+	session,
+	checklist,
+}: {
+	consolidator?: string;
+	session?: Ref<string>;
+	checklist?: Ref<string>;
+}) {
+	if (consolidator !== undefined) return { consolidator, session, checklist };
+	if (session) return { session };
+	throw new BuildError({
+		code: "CFG.param",
+		message: "classics.panel needs a session or consolidate",
+		hint: "Feed the session port, or leave the consolidate param true",
+	});
+}
+
+function memberOf(
+	{ change, attached, relay, common, earlier }: Reads,
+	{
+		tasks,
+		checks,
+		skeptics,
+		grounds,
+		ruled,
+	}: {
+		tasks: Named;
+		checks: string[];
+		skeptics: boolean;
+		grounds?: string;
+		ruled: Named;
+	},
+) {
+	const checklists = Object.fromEntries(
+		Object.keys(tasks).map((name) => [name, ruled[name] ?? NO_CHECKLIST]),
+	);
+	const anyRuled = Object.keys(ruled).length > 0;
+	return (name: Ref<string>) => {
+		const found = lens({
+			label: "lens",
+			task: lookup(tasks, name, { label: "task" }),
+			lane: read(change),
+			checks,
+			relay,
+			attachments: attached,
+		});
+		if (!skeptics) return found;
+		return challenged(found, {
+			lens: name,
+			earlierRound: earlier?.round,
+			change,
+			attached,
+			grounds,
+			relay: common,
+			checklist: anyRuled
+				? lookup(checklists, name, { label: "checklist" })
+				: undefined,
+		});
+	};
+}
+
 /**
  * Rejects while a finding is upheld or `owed`, or when no lens delivered a review. Throws when it has neither a
  * `session` to carry nor a consolidator's.
@@ -244,58 +344,15 @@ export const panel = composition(
 		},
 	) => {
 		const ground = grounds || undefined;
-		const ruled = Object.fromEntries(
-			Object.keys(lenses).flatMap((name) =>
-				Object.hasOwn(checklists, name)
-					? [[name, checklists[name] as string]]
-					: [],
-			),
-		);
-		const tasks = Object.fromEntries(
-			Object.entries(lenses).map(([name, role]) => [
-				name,
-				lensLead(
-					ruled[name] === undefined ? role : lensTask(role, ruled[name]),
-					{
-						earlier: earlier !== undefined,
-						gated,
-					},
-				),
-			]),
-		);
-		const anyRuled = Object.keys(ruled).length > 0;
-		const consolidated = anyRuled
-			? literal(
-					Object.entries(ruled)
-						.map(
-							([name, text]) =>
-								`### ${name}\n\n${text.replaceAll(/^### /gm, "#### ")}`,
-						)
-						.join("\n\n"),
-					Text(),
-				)
-			: undefined;
-		const checklistOf = Object.fromEntries(
-			Object.keys(lenses).map((name) => [name, ruled[name] ?? NO_CHECKLIST]),
-		);
-		const items = names ?? Object.keys(lenses);
-		const settles = consolidate
-			? {
-					consolidator: TASKS.consolidator(
-						skeptics,
-						ground,
-						earlier !== undefined,
-					),
-					session,
-					checklist: consolidated,
-				}
-			: session && { session };
-		if (!settles)
-			throw new BuildError({
-				code: "CFG.param",
-				message: "classics.panel needs a session or consolidate",
-				hint: "Feed the session port, or leave the consolidate param true",
-			});
+		const again = earlier !== undefined;
+		const ruled = ruledBy(lenses, checklists);
+		const settles = settlesOf({
+			consolidator: consolidate
+				? TASKS.consolidator(skeptics, ground, again)
+				: undefined,
+			session,
+			checklist: checklistsUnderNames(ruled),
+		});
 		const reads = reviewReads({
 			change,
 			spec,
@@ -303,46 +360,22 @@ export const panel = composition(
 			brief,
 			sightings,
 		});
-		const { attached, relay, common } = reads;
-		const lensesOf = iter.parMap(
-			items,
-			(name) => {
-				const found = lens({
-					label: "lens",
-					task: lookup(tasks, name),
-					lane: read(change),
-					checks: gated ? [] : checks,
-					relay,
-					attachments: attached,
-				});
-				if (!skeptics) return found;
-				return challenged(found, {
-					lens: name,
-					earlierRound,
-					change,
-					attached,
-					grounds: ground,
-					relay: common,
-					checklist: anyRuled
-						? lookup(checklistOf, name, { label: "checklists" })
-						: undefined,
-				});
-			},
-			{
-				onError: "continue",
-				label: "lenses",
-				...(names && { max: Object.keys(lenses).length }),
-			},
-		);
+		const items = names ?? Object.keys(lenses);
+		const member = memberOf(reads, {
+			tasks: tasksOf(lenses, ruled, { earlier: again, gated }),
+			checks: gated ? [] : checks,
+			skeptics,
+			grounds: ground,
+			ruled,
+		});
+		const { results } = iter.parMap(items, member, {
+			onError: "continue",
+			label: "lenses",
+			...(names && { max: Object.keys(lenses).length }),
+		}).out;
 		return tally(
 			reads,
-			{
-				lenses: {
-					results: lensesOf.out.results,
-					names: items,
-					known: Object.keys(lenses),
-				},
-			},
+			{ lenses: { results, names: items, known: Object.keys(lenses) } },
 			settles,
 		);
 	},

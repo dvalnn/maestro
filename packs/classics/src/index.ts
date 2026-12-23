@@ -1,23 +1,7 @@
 /// <reference path="./md.d.ts" />
 export { buildThenReview } from "./build-then-review";
 export { targetChecks } from "./check";
-export {
-	answerOf,
-	briefOf,
-	concertOf,
-	copyMarkdown,
-	gateOf,
-	heldOf,
-	passedOf,
-	proposalsOf,
-	resultOf,
-	ruledOf,
-	settle,
-	specOf,
-	tallyOf,
-	tieredOf,
-	toMarkdown,
-} from "./code";
+export { briefOf, settle, toMarkdown } from "./code";
 export { fixUntilClean, fixUntilCleanWith, maxFixes } from "./fix-until-clean";
 export {
 	KINDS,

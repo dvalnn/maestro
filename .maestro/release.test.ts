@@ -167,7 +167,7 @@ test.each([
 });
 
 test.each([
-	["review", "review", { node: "panel/upheld", port: "review" }],
+	["review", "review", { node: "panel/tally", port: "review" }],
 	["publish", "notes", { node: "notes_check", port: "notes" }],
 	["publish", "review", { node: "review", port: "review" }],
 	["publish", "changeset", { node: "bump", port: "changeset" }],
@@ -411,7 +411,7 @@ test("a stub dry run of a pre-release holds at the approval despite an upheld fi
 			"utf8",
 		);
 	expect(artifact(String(result?.notes))).toBe(NOTES);
-	expect(instances.find((i) => i.node === "panel/upheld")?.status).toBe(
+	expect(instances.find((i) => i.node === "panel/tally")?.status).toBe(
 		"rejected",
 	);
 	expect(artifact(String(result?.review))).toContain("a drifts from b");

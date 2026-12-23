@@ -14,8 +14,8 @@ import {
 	type Type,
 	use,
 } from "@maestro/sdk";
-import { matchesAny, type Section, tieredOf } from "./code";
-import { earlierOf, requestOf, reviewReads, tally } from "./moves";
+import { type Limits, matchesAny, type Section, tieredOf } from "./code";
+import { earlierOf, type Reads, requestOf, reviewReads, tally } from "./moves";
 import { task } from "./prompt";
 import CHECKLIST from "./prompts/checklist.md" with { type: "text" };
 import TIERED from "./prompts/tiered.md" with { type: "text" };
@@ -105,6 +105,78 @@ const SEAT_LISTS = Object.fromEntries(
 	SEATS.map((seat) => [seat, List(Text())]),
 ) as Record<SeatKey, Type<string[]>>;
 
+function requireRising({ tiny, small, medium, large }: Limits) {
+	if (tiny < small && small < medium && medium < large) return;
+	throw new BuildError({
+		code: "CFG.param",
+		message: `classics.tiered_review.tiny, small, medium and large must rise, got ${tiny}, ${small}, ${medium} and ${large}`,
+		hint: "Set classics.tiered_review.tiny below small, small below medium and medium below large",
+	});
+}
+
+const tierFor = (
+	{ wholePatches }: Reads,
+	rules: Omit<Parameters<typeof tieredOf>[0], "changeset">,
+) =>
+	code(tieredOf, {
+		in: { changeset: wholePatches, ...rules },
+		out: {
+			lines: Int(),
+			tier: Enum(TIERS),
+			consolidators: List(Text()),
+			sections: List(Text()),
+			behaviour: Text(),
+			standards: Text(),
+			checklist: Text(),
+			...SEAT_LISTS,
+		},
+		label: "tier",
+	}).out;
+
+const LENS_SEATS = {
+	lens,
+	lensStandards,
+	deepLens,
+	deepLensStandards,
+	topLens,
+	topLensStandards,
+	crossLens,
+} satisfies Record<SeatKey, typeof lens>;
+
+// Each seat's lens runs once or not at all: the selector lists a seat's own name when it sits, and nothing when not.
+function seated(
+	{ change, relay, attached }: Reads,
+	selected: ReturnType<typeof tierFor>,
+	checks: string[],
+) {
+	const group = (key: SeatKey) => {
+		const { name, half } = SEAT_TIERS[key];
+		const lenses = iter.parMap(
+			selected[key],
+			() =>
+				LENS_SEATS[key]({
+					label: "lens",
+					task: selected[half],
+					lane: read(change),
+					checks,
+					relay,
+					attachments: attached,
+				}),
+			{ max: 1, onError: "continue", label: name },
+		);
+		return {
+			results: lenses.out.results,
+			names: selected[key],
+			// Only a behaviour lens delivering makes the review delivered.
+			counts: half === "behaviour",
+		};
+	};
+	return Object.fromEntries(SEATS.map((key) => [key, group(key)])) as Record<
+		SeatKey,
+		ReturnType<typeof group>
+	>;
+}
+
 /** Rejects while a finding is upheld or held for the owner, or when no behaviour lens delivered a review: a standards lens's findings count, its delivering does not. Throws `CFG.param` unless `tiny` < `small` < `medium` < `large`. */
 export const tieredReview = composition(
 	"tiered_review",
@@ -126,16 +198,23 @@ export const tieredReview = composition(
 			output: Optional(Dir()),
 		},
 		params: {
-			tiny: atLeastOne(20, "The most changed lines of a tiny change"),
-			small: atLeastOne(200, "The most changed lines of a small change"),
+			tiny: atLeastOne(
+				20,
+				"The most changed lines of a tiny change, below small",
+			),
+			small: atLeastOne(
+				200,
+				"The most changed lines of a small change, above tiny and below medium",
+			),
 			medium: Int({
 				default: 800,
-				description: "The most changed lines of a medium change",
+				description:
+					"The most changed lines of a medium change, above small and below large",
 			}),
 			large: Int({
 				default: 2000,
 				description:
-					"The most changed lines of a large change; a bigger one is xlarge",
+					"The most changed lines of a large change, above medium; a bigger one is xlarge",
 			}),
 			ignore: List(Text(), {
 				default: IGNORE,
@@ -201,12 +280,7 @@ export const tieredReview = composition(
 			output,
 		},
 	) => {
-		if (!(tiny < small && small < medium && medium < large))
-			throw new BuildError({
-				code: "CFG.param",
-				message: `classics.tiered_review.tiny, small, medium and large must rise, got ${tiny}, ${small}, ${medium} and ${large}`,
-				hint: "Set classics.tiered_review.tiny below small, small below medium and medium below large",
-			});
+		requireRising({ tiny, small, medium, large });
 		// A review with no gate has no output to show, so its seats are told of none.
 		const shown = evidence.length ? output : undefined;
 		const named = shown ? evidence : [];
@@ -225,7 +299,6 @@ export const tieredReview = composition(
 			since,
 			evidence: shown,
 		});
-		const { attached, relay } = reads;
 		const lead = lensLead(TIERED, {
 			earlier: earlier !== undefined,
 			since: since !== undefined,
@@ -233,80 +306,31 @@ export const tieredReview = composition(
 			ran,
 			evidence: named,
 		});
-		const selected = code(tieredOf, {
-			in: {
-				changeset: reads.wholePatches,
-				ignore,
-				tiny,
-				small,
-				medium,
-				large,
-				floor,
-				sections: tests ? SECTIONS : UNTESTED,
-				leads: { behaviour: lead, standards: task(lead, STANDARDS) },
-				close: grounds ? task(CHECKLIST, grounds) : CHECKLIST,
-			},
-			out: {
-				lines: Int(),
-				tier: Enum(TIERS),
-				consolidators: List(Text()),
-				sections: List(Text()),
-				behaviour: Text(),
-				standards: Text(),
-				checklist: Text(),
-				...SEAT_LISTS,
-			},
+		const selected = tierFor(reads, {
+			ignore,
+			tiny,
+			small,
+			medium,
+			large,
+			floor,
+			sections: tests ? SECTIONS : UNTESTED,
+			leads: { behaviour: lead, standards: task(lead, STANDARDS) },
+			close: grounds ? task(CHECKLIST, grounds) : CHECKLIST,
 		});
-		// The selector gives a seat a list of its own name when it sits and an empty one when not, so the lens runs once or not
-		// at all.
-		const seat = (key: SeatKey, call: typeof lens) => {
-			const { name, half } = SEAT_TIERS[key];
-			const lenses = iter.parMap(
-				selected.out[key],
-				() =>
-					call({
-						label: "lens",
-						task: selected.out[half],
-						lane: read(change),
-						checks: gated ? [] : checks,
-						relay,
-						attachments: attached,
-					}),
-				{ max: 1, onError: "continue", label: name },
-			);
-			return {
-				results: lenses.out.results,
-				names: selected.out[key],
-				// Only a behaviour lens delivering makes the review delivered.
-				counts: half === "behaviour",
-			};
-		};
-		const first = seat("lens", lens);
-		return tally(
-			reads,
-			{
-				lens: first,
-				lensStandards: seat("lensStandards", lensStandards),
-				deepLens: seat("deepLens", deepLens),
-				deepLensStandards: seat("deepLensStandards", deepLensStandards),
-				topLens: seat("topLens", topLens),
-				topLensStandards: seat("topLensStandards", topLensStandards),
-				crossLens: seat("crossLens", crossLens),
-			},
-			{
-				consolidator: TASKS.consolidator(
-					false,
-					grounds || undefined,
-					earlier !== undefined,
-					named,
-				),
-				session,
-				checklist: selected.out.checklist,
-				consolidators: selected.out.consolidators,
-				lensed: first.results,
-				tier: selected.out.tier,
-			},
-		);
+		const groups = seated(reads, selected, gated ? [] : checks);
+		return tally(reads, groups, {
+			consolidator: TASKS.consolidator(
+				false,
+				grounds || undefined,
+				earlier !== undefined,
+				named,
+			),
+			session,
+			checklist: selected.checklist,
+			consolidators: selected.consolidators,
+			lensed: groups.lens.results,
+			tier: selected.tier,
+		});
 	},
 );
 

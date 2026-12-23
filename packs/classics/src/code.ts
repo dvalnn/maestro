@@ -356,26 +356,33 @@ function heldIn(
 	return { held, unreviewed, delivered, sightings };
 }
 
-/** Each group `g` brings its members as `gResults`, their lens names in the same order as `gNames`, and optionally the names allowed as `gKnown`. Groups in `uncounted` add nothing to `delivered`; their findings still count. */
+/** A group of lenses, as fixed when the graph is built. */
+export type LensGroup = {
+	name: string;
+	/** The lens names allowed; any, when absent. */
+	known?: string[];
+	/** Whether its members add to `delivered`; their findings count either way. */
+	counts: boolean;
+};
+
+/** Each group `g` brings its members as `gResults` and their lens names, in the same order, as `gNames`. Throws on a lens name the group does not allow, and on a skeptic's ruling that matches no finding. */
 export function heldOf(inputs: {
 	earlierRound?: number;
-	groups: string[];
-	uncounted?: string[];
+	groups: LensGroup[];
 	[results: `${string}Results`]: Settled<Member>[];
 	[names: `${string}Names`]: string[];
-	[known: `${string}Known`]: string[];
 }): HeldIn {
-	const per = inputs.groups.map((g) => ({
-		group: g,
+	const per = inputs.groups.map(({ name, known, counts }) => ({
+		counts,
 		...heldIn(
-			inputs[`${g}Results`] ?? [],
-			inputs[`${g}Names`] ?? [],
+			inputs[`${name}Results`] ?? [],
+			inputs[`${name}Names`] ?? [],
 			inputs.earlierRound,
-			inputs[`${g}Known`],
+			known,
 		),
 	}));
 	const delivered = per
-		.filter((p) => !inputs.uncounted?.includes(p.group))
+		.filter((p) => p.counts)
 		.reduce((sum, p) => sum + p.delivered, 0);
 	return {
 		held: per.flatMap((p) => p.held),
@@ -657,6 +664,13 @@ const unruledNeeds = (f: Held, reason: string) =>
 
 type Asked = { answer: Answer; finding: Held };
 
+const firstAnswersTo = (earlier: Held[], answers: Answer[]): Asked[] =>
+	answers.flatMap((answer, i) => {
+		const finding = earlier.find((f) => f.id === answer.finding);
+		const first = answers.findIndex((o) => o.finding === answer.finding) === i;
+		return finding && first ? [{ answer, finding }] : [];
+	});
+
 const ownerOf = (owed: Owed[], asked: Asked[], ruled: boolean): Owed[] => [
 	...owed,
 	...asked.flatMap(({ answer: a, finding: f }) => {
@@ -759,6 +773,44 @@ function standingOf(
 	return { stands, merged };
 }
 
+type MaybeRuled = Omit<Review, "verdict"> & { verdict?: Review["verdict"] };
+
+function tallyFrom(
+	{ verdict, ...review }: MaybeRuled,
+	{
+		lane,
+		session,
+		brief,
+		tier,
+		delivered,
+		round,
+		excused,
+	}: Omit<Tally, "upheld" | "owner" | "fixable">,
+	ctx: CodeContext,
+): Tally {
+	const { upheld, owner, declines } = review;
+	const accepted = declines
+		.filter((d) => d.accepted)
+		.map((d) => ({ finding: d.finding, why: d.why }));
+	return {
+		lane,
+		session,
+		upheld,
+		...(verdict && {
+			review: reviewOf({ ...review, verdict }, ctx),
+			verdict,
+			unchecked: uncheckedOf(verdict),
+		}),
+		...(brief && { brief }),
+		...(tier && { tier }),
+		delivered,
+		round,
+		owner,
+		excused: [...excused, ...accepted],
+		fixable: delivered === 0 || upheld.length > 0,
+	};
+}
+
 /** Rejects, with the tally as its outputs, while a finding is upheld or needs the owner, and when `delivered` is 0. Throws when two findings share a concert id, or a criterion id begins with `R<n>-`. */
 export function tallyOf(
 	{
@@ -793,13 +845,11 @@ export function tallyOf(
 		verdict,
 		round,
 	);
-	const asked = answers.flatMap((answer, i) => {
-		const finding = previous.find((f) => f.id === answer.finding);
-		const first = answers.findIndex((o) => o.finding === answer.finding) === i;
-		return finding && first ? [{ answer, finding }] : [];
-	});
-	const known = asked.map((k) => k.answer);
-	const declines = declinesOf(known, verdict);
+	const asked = firstAnswersTo(previous, answers);
+	const declines = declinesOf(
+		asked.map((k) => k.answer),
+		verdict,
+	);
 	const revived = revivedOf(declines, previous);
 	const ruledOn = verdict ? [...held, ...candidatesOf(sightings)] : held;
 	const { stands, merged } = verdict
@@ -813,32 +863,18 @@ export function tallyOf(
 	const upheld = verdict
 		? [...stands, ...unmetOf(verdict, shows, round)]
 		: stands;
-	const shown = verdict ?? (ruled && NO_CRITERIA);
-	const tally = {
-		lane,
-		session,
-		upheld,
-		...(shown && {
-			review: reviewOf(
-				{ upheld, merged, verdict: shown, shows, declines, owner },
-				ctx,
-			),
-			verdict: shown,
-			unchecked: uncheckedOf(shown),
-		}),
-		...(brief && { brief }),
-		...(tier && { tier }),
-		delivered,
-		round,
-		owner,
-		excused: [
-			...excused,
-			...declines
-				.filter((d) => d.accepted)
-				.map((d) => ({ finding: d.finding, why: d.why })),
-		],
-		fixable: delivered === 0 || upheld.length > 0,
-	};
+	const tally = tallyFrom(
+		{
+			upheld,
+			merged,
+			verdict: verdict ?? (ruled && NO_CRITERIA),
+			shows,
+			declines,
+			owner,
+		},
+		{ lane, session, brief, tier, delivered, round, excused },
+		ctx,
+	);
 	return settled(tally, owner);
 }
 
@@ -912,6 +948,40 @@ export type Section = {
 	text: string;
 };
 
+/** The most changed lines of each tier but the last. */
+export type Limits = Record<Exclude<Tier, "xlarge">, number>;
+
+const tierOf = (lines: number, limits: Limits, floor: Tier = "tiny"): Tier =>
+	TIERS.slice(TIERS.indexOf(floor)).find(
+		(t) => t !== "xlarge" && lines <= limits[t],
+	) ?? "xlarge";
+
+type Picked = { name: string; section: string };
+
+const pickedOf = (
+	sections: Record<string, Section>,
+	paths: string[],
+): Picked[] =>
+	Object.entries(sections)
+		.filter(
+			([, { globs }]) =>
+				!globs || paths.some((path) => matchesAny(globs, path)),
+		)
+		.map(([name, { text }]) => ({ name, section: sectionOf(name, text) }));
+
+const checklistOf = (lead: string, picked: Picked[], close: string) =>
+	picked.length ? task(lead, ...picked.map((p) => p.section), close) : "";
+
+const seatsOf = (tier: Tier, checklists: Record<Half, string>) =>
+	Object.fromEntries(
+		SEATS.map((seat) => {
+			const { name, tiers, half } = SEAT_TIERS[seat];
+			const sits =
+				(tiers as readonly Tier[]).includes(tier) && checklists[half] !== "";
+			return [seat, sits ? [name] : []];
+		}),
+	) as Record<SeatKey, string[]>;
+
 /**
  * A tiered review's tier, the checklist of each half and its seats, from its changeset. In tier `tiny` one lens rules on
  * both halves' picked sections and no standards seat sits.
@@ -920,21 +990,14 @@ export function tieredOf(
 	{
 		changeset,
 		ignore,
-		tiny,
-		small,
-		medium,
-		large,
 		floor,
 		sections,
 		leads,
 		close,
-	}: {
+		...limits
+	}: Limits & {
 		changeset: ArtifactRef;
 		ignore: string[];
-		tiny: number;
-		small: number;
-		medium: number;
-		large: number;
 		floor?: Tier;
 		sections: Record<Half, Record<string, Section>>;
 		leads: Record<Half, string>;
@@ -942,66 +1005,36 @@ export function tieredOf(
 	},
 	ctx: CodeContext,
 ) {
-	const counted = [...linesOf(ctx.path(changeset))]
-		.map(([path, { added, removed }]) => [path, added + removed] as const)
-		.filter(([path]) => !matchesAny(ignore, path));
-	const lines = counted.reduce((sum, [, n]) => sum + n, 0);
-	const limits = {
-		tiny,
-		small,
-		medium,
-		large,
-		xlarge: Number.POSITIVE_INFINITY,
+	const counted = [...linesOf(ctx.path(changeset))].filter(
+		([path]) => !matchesAny(ignore, path),
+	);
+	const lines = counted.reduce(
+		(sum, [, { added, removed }]) => sum + added + removed,
+		0,
+	);
+	const tier = tierOf(lines, limits, floor);
+	const paths = counted.map(([path]) => path);
+	const behaviour = pickedOf(sections.behaviour, paths);
+	const standards = pickedOf(sections.standards, paths);
+	const every = [...behaviour, ...standards];
+	const names = every.map((p) => p.name);
+	const checklist = every.map((p) => p.section).join("\n\n");
+	const checklists = {
+		// A tiny change's one lens rules on every picked section, under the lead that adds the standards.
+		behaviour:
+			tier === "tiny"
+				? checklistOf(leads.standards, every, close)
+				: checklistOf(leads.behaviour, behaviour, close),
+		standards: checklistOf(leads.standards, standards, close),
 	};
-	const tier =
-		TIERS.slice(floor ? TIERS.indexOf(floor) : 0).find(
-			(t) => lines <= limits[t],
-		) ?? "xlarge";
-	const halfOf = (half: Half) => {
-		const picked = Object.entries(sections[half]).filter(
-			([, { globs }]) =>
-				!globs || counted.some(([path]) => matchesAny(globs, path)),
-		);
-		const checklist = picked.length
-			? task(
-					leads[half],
-					...picked.map(([name, { text }]) => sectionOf(name, text)),
-					close,
-				)
-			: "";
-		return {
-			names: picked.map(([name]) => name),
-			checklist,
-			sections: picked.map(([name, { text }]) => sectionOf(name, text)),
-		};
-	};
-	const halves = {
-		behaviour: halfOf("behaviour"),
-		standards: halfOf("standards"),
-	};
-	const names = [...halves.behaviour.names, ...halves.standards.names];
-	const every = [...halves.behaviour.sections, ...halves.standards.sections];
-	// A tiny change's one lens rules on every picked section, under the lead that adds the standards.
-	if (tier === "tiny" && every.length)
-		halves.behaviour.checklist = task(leads.standards, ...every, close);
-	const seats = Object.fromEntries(
-		SEATS.map((seat) => {
-			const { name, tiers, half } = SEAT_TIERS[seat];
-			const sits =
-				(tiers as readonly Tier[]).includes(tier) &&
-				halves[half].checklist !== "";
-			return [seat, sits ? [name] : []];
-		}),
-	) as Record<SeatKey, string[]>;
 	ctx.log(`${lines} changed lines, tier ${tier}, sections ${names.join(", ")}`);
 	return {
 		lines,
 		tier,
 		sections: names,
-		behaviour: halves.behaviour.checklist,
-		standards: halves.standards.checklist,
-		checklist: every.join("\n\n"),
+		...checklists,
+		checklist,
 		consolidators: tier === "tiny" ? [] : ["consolidator"],
-		...seats,
+		...seatsOf(tier, checklists),
 	};
 }

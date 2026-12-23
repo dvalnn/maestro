@@ -91,7 +91,7 @@ export const repairUntilGreen = composition(
 				tolerate: "rejected",
 			});
 		};
-		return loop.while((s) => not(s.ok), {
+		return loop.while((s) => not(s.ok, { label: "red" }), {
 			init: verify(
 				lane,
 				{ check: "check", fix: "fix", gate: "checked" },

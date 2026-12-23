@@ -65,7 +65,8 @@ that the code changed. It keeps finished nodes: `--from <step>` runs one on the 
 ## Building on the classics
 
 `@maestro/classics` exports the classics pack's blocks in layers; the pack's `README.md` holds each one's ports, params
-and contracts. `@maestro/classics/code` exports its code-node functions alone.
+and contracts. `@maestro/classics/code` exports the functions its code nodes run. maestro finds each by name in the file
+it loads, so your entry adds `export * from "@maestro/classics/code"`, or compose refuses the block.
 
 - Entries, performed as `classics.<id>`: `buildThenRepair` (`build_then_repair`), `buildThenReview`
   (`build_then_review`), `panelReview` (`panel_review`), `reviewChange` (`review_change`), `agentTask` (`task`),
@@ -77,15 +78,16 @@ and contracts. `@maestro/classics/code` exports its code-node functions alone.
 - Moves: `challenge`, `challenged`, `inConcert`, `challengeConcerted`, `fix`, `fileOf`, `sealedBase`, `reviewReads`,
   `tally`. `sealedBase` gives a read lane the target's base, with the seed `target.seed` sets. `reviewReads` builds what
   the lenses read from the `change` and the `spec`; `tally` takes those reads, each lens group's results and how the
-  review settles. `reviewReads` makes the changeset, and `tally` the held node, which numbers the round's findings, and
-  the consolidator. `challenge` takes the lens's `lens` and `earlierRound`, then its `checklist`, and relays it to its
-  skeptic; `tally` takes the lenses' and relays them to the consolidator. `challenged` makes a lens and its skeptic one
-  member, counting the lens's sightings when the skeptic stands down.
+  review settles. `reviewReads` makes the changeset, and `tally` the `findings` step, which numbers the round's
+  findings, the consolidator and the `tally` step. `challenge` takes the lens's `lens` and `earlierRound`, then its
+  `checklist`, and relays it to its skeptic; `tally` takes the lenses' and relays them to the consolidator. `challenged`
+  makes a lens and its skeptic one member, counting the lens's sightings when the skeptic stands down.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Sighting`,
   `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Promotion`, `Masterclass`, with `KINDS`
   and `TARGET`.
-- Code-node functions: `settle`, `proposalsOf`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`,
-  `concertOf`, `ruledOf`, `passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf` and `answerOf`.
+- Code-node functions for your own nodes: `toMarkdown`, `briefOf` and `settle`. From `@maestro/classics/code` alone,
+  those its own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`,
+  `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
 - Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`,

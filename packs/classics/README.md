@@ -17,7 +17,11 @@ as `profiles.classics/<name>.runtime`.
 | Seats     | One agent role each, bound to a profile                                   |
 
 A consumer takes the layer it needs: perform an entry, `use` a pattern in its own composition, or call a move or seat
-among its own nodes. The exports are in `src/index.ts`. `@maestro/classics/code` exports the code-node functions alone.
+among its own nodes. `@maestro/classics`, in `src/index.ts`, exports what a composition is built from.
+`@maestro/classics/code` exports every function the pack's code nodes run. The loader finds such a function by name in
+the entry it loads. So a pack or composition file that uses these blocks adds `export * from "@maestro/classics/code"`,
+and the pack itself is built from `src/pack.ts`, which exports both.
+
 `linesOf` and `mailDiff` (in `src/patch.ts`) count a changeset's lines per path and give one patch mail's diff.
 
 ## Entries
@@ -75,8 +79,8 @@ checks' log and output directory in every outcome.
 `masterclass` runs its `planner` in a read lane on the target's base and leaves no changeset. It reads `--lessons`, and
 `--reports` and `--backlog` when given, each under `## <concert id> · <tour>` headings, with ` · read` ending the
 heading of a concert an earlier masterclass read. The planner merges them into `Promotion`s and drops one that the
-backlog's open work already covers. `settle` then drops a proposal that cites no unread concert, as the `Masterclass`
-contract says. A target that starts with `/` or holds `..` fails the planner's reply.
+backlog's open work already covers. The `kept` step then drops a proposal that cites no unread concert, as the
+`Masterclass` contract says. A target that starts with `/` or holds `..` fails the planner's reply.
 
 The `proposals` node writes one Markdown file per kept proposal, in the planner's order, to the `files` output. Each
 file holds the proposal's title, kind, target, body, lessons, reports, concerts and `after`. The node also outputs the
@@ -128,7 +132,7 @@ While any lens has a checklist, each skeptic reads under `## checklist` the one 
 lens rules on none. The consolidator reads each lens's checklist under its name. The consolidator of `tiered_review`
 reads the sections picked.
 
-`tiered_review` runs one `changeset` of the change through a selector, `tieredOf`, which counts the lines changed
+`tiered_review` runs one `changeset` of the change through a selector, the `tier` step, which counts the lines changed
 outside the `ignore` globs, a rename's old path counting none, and picks the tier: `tiny` up to `tiny` lines, `small` up
 to `small`, `medium` up to `medium`, `large` up to `large`, `xlarge` above; `floor` raises it. The tier seats its
 lenses, each a `parMap` of at most one: `lens` at tiny and small, `deep-lens` at medium, `top-lens` at large, `top-lens`
@@ -214,8 +218,8 @@ The skeptic, the consolidator, the review and the next fix seat see only the con
 lens finding's id equals an earlier or owed one. The tally never drops or doubles a finding for its id: it fails, naming
 the id, on a collision. It ignores an answer whose `finding` is no id of `earlier`.
 
-A skeptic's ruling on an id that is none of its lens's concert ids fails the review at its held node. The error names
-the id and the lens. It says the `lens` or `earlierRound` given to `challenge` differs from the review's.
+A skeptic's ruling on an id that is none of its lens's concert ids fails the review at its `findings` step. The error
+names the id and the lens. It says the `lens` or `earlierRound` given to `challenge` differs from the review's.
 
 Each `Owed` finding is one answered out-of-reach, in this round or an earlier one. So is a decline with no consolidator
 in the next review; its `needs` gives the finding's location, issue and the fix seat's reason. It is carried forward as
@@ -265,6 +269,17 @@ The moves are in `src/moves.ts`: `challenged` (a lens and its `challenge` as one
 take the fix seat's `answers`, the `owed` findings and the `excused` declines only inside the `earlier` round, and
 refuse them outside it.
 
+`tally` adds the `findings` step first and the tally itself last, named `tally` unless `label` renames it. With a
+`consolidator`, two steps come between them: `sightings`, which picks the sightings to pass on, and the `consolidator`
+seat. Given `consolidators`, that seat runs inside a `parMap` named `consolidate`.
+
+The `groups` of `tally` map a group name to a `Group` of lenses. The `findings` step runs `heldOf`, whose ports are:
+
+- `groups`: what is fixed when the graph is built. Each entry holds a group's `name`, the lens names it allows as
+  `known`, any when absent, and `counts`, whether its lenses add to `delivered`.
+- `<name>Results` and `<name>Names`, one pair per group: its settled lenses, and their lens names in the same order.
+- `earlierRound`: the round before this one, absent in the first.
+
 ## Contracts
 
 | Contract                   | Holds                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -286,12 +301,13 @@ refuse them outside it.
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
-Code-node values: `settle`, `proposalsOf`, `toMarkdown`, `copyMarkdown`, `specOf`, `briefOf`, `heldOf`, `concertOf`,
-`ruledOf`, `passedOf`, `tallyOf`, `tieredOf`, `gateOf`, `resultOf`, `answerOf`, `classOf`, `lensLead` and `gated`.
-`TARGET` is the pattern a proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders,
-`LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an
-integer param of at least 1. `maxRepairs` and `maxFixes` are the params of those names, for a composition built on the
-pack to reuse.
+`toMarkdown`, `briefOf` and `settle` are code-node functions for a composition's own nodes, in both exports. In
+`@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`,
+`heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`. `classOf` tells a test
+path from a source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern
+a proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's
+task, `ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1.
+`maxRepairs` and `maxFixes` are the params of those names, for a composition built on the pack to reuse.
 
 ## Seats and profiles
 

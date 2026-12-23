@@ -8,6 +8,8 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import * as classics from "@maestro/classics";
+import * as classicsCode from "@maestro/classics/code";
 import { changeset, fresh } from "@maestro/host-repo-sdk";
 import {
 	type CodeContext,
@@ -78,6 +80,58 @@ const CHECK_ENTRY = "classics.check";
 
 const ofKind = (nodes: unknown[], kind: string) =>
 	nodes.filter((node) => field(node, "kind") === kind);
+
+test("pack workers moved from the main import remain available from the code import", () => {
+	const moved = [
+		"answerOf",
+		"concertOf",
+		"copyMarkdown",
+		"gateOf",
+		"heldOf",
+		"passedOf",
+		"proposalsOf",
+		"resultOf",
+		"ruledOf",
+		"specOf",
+		"tallyOf",
+		"tieredOf",
+	];
+	const shared = ["briefOf", "settle", "toMarkdown"];
+	const main = new Map(Object.entries(classics));
+	const code = new Map(Object.entries(classicsCode));
+	expect(
+		[...moved, ...shared].filter(
+			(name) => typeof code.get(name) !== "function",
+		),
+	).toEqual([]);
+	expect(shared.filter((name) => typeof main.get(name) !== "function")).toEqual(
+		[],
+	);
+	expect(moved.filter((name) => main.has(name))).toEqual([]);
+});
+
+test("classics.masterclass lists the proposal selection as kept", async () => {
+	await stubPreset();
+	const notes = join(root, "course-notes.md");
+	await Bun.write(notes, "# Lessons\n");
+	const ran = await maestro(
+		["perform", "classics.masterclass", "--preset", "stub", "--lessons", notes],
+		{
+			MAESTRO_STUB_OUTPUTS: stagedOutputs({
+				"planner/masterclass.json": { proposals: [] },
+			}),
+		},
+	);
+	expect(ran.code).toBe(0);
+	const id = /^concert +(\S+)/m.exec(ran.err)?.[1] ?? "";
+	const listed = await maestro(["ls", id, "--json"]);
+	expect(listed.code).toBe(0);
+	const nodes = array(field(JSON.parse(listed.out), "instances")).map((row) =>
+		textField(row, "node"),
+	);
+	expect(nodes).toContain("kept");
+	expect(nodes).not.toContain("settle");
+});
 
 test("classics.masterclass plans its read-only planner with Markdown inputs", async () => {
 	await stubPreset();
@@ -421,6 +475,14 @@ describe("build_then_repair", () => {
 		]);
 		expect(code).toBe(0);
 		expect(err).toMatch(/^concert +\S+ +ok( |$)/m);
+		const id = /^concert +(\S+)/m.exec(err)?.[1] ?? "";
+		const listed = await maestro(["ls", id, "--json"]);
+		expect(listed.code).toBe(0);
+		const nodes = array(field(JSON.parse(listed.out), "instances")).map((row) =>
+			textField(row, "node"),
+		);
+		expect(nodes).toContain("repair_until_green/loop/red");
+		expect(nodes).not.toContain("repair_until_green/loop/loop_not");
 	});
 
 	test("gives the repair agent the checks configured for repair_until_green", async () => {
@@ -758,18 +820,20 @@ describe("heldOf", () => {
 	};
 	const held = (
 		groups: Record<string, Group>,
-		uncounted?: string[],
+		uncounted: string[] = [],
 		earlierRound?: number,
 	) =>
 		heldOf({
 			earlierRound,
-			groups: Object.keys(groups),
-			...(uncounted && { uncounted }),
+			groups: Object.entries(groups).map(([name, { known }]) => ({
+				name,
+				known,
+				counts: !uncounted.includes(name),
+			})),
 			...Object.fromEntries(
-				Object.entries(groups).flatMap(([g, { results, names, known }]) => [
+				Object.entries(groups).flatMap(([g, { results, names }]) => [
 					[`${g}Results`, results],
 					[`${g}Names`, names],
-					...(known ? [[`${g}Known`, known]] : []),
 				]),
 			),
 		});
@@ -1817,12 +1881,12 @@ describe("moves", () => {
 		};
 		challenge(found, { lens: "lens", change: found.out.lane, attached });
 		// A retired key that is undefined reads as absent.
-		const upheld = tally(
+		const tallied = tally(
 			reviewReads({ change: found.out.lane, spec: changes, owed: undefined }),
 			{},
 			{ session: found.out.session },
 		);
-		return fix(upheld.out, changes).out.lane;
+		return fix(tallied.out, changes).out.lane;
 	});
 	let ir: ReturnType<typeof buildIr>;
 	beforeAll(() => {
@@ -1855,16 +1919,16 @@ describe("moves", () => {
 		);
 
 	test("challenge guards the skeptic on its lens's ok and relays the lens's findings under their concert ids", () => {
-		expect(wired("lens", "ok", "lens_not", "value")).toBe(true);
-		expect(wired("lens", "findings", "concert")).toBe(true);
-		expect(wired("concert", "findings", "skeptic")).toBe(true);
+		expect(wired("lens", "ok", "has_findings", "value")).toBe(true);
+		expect(wired("lens", "findings", "numbered")).toBe(true);
+		expect(wired("numbered", "findings", "skeptic")).toBe(true);
 	});
 
 	test("fix extends the tally's lane in its session and relays what it upheld", () => {
 		const node = ir.nodes.find((n) => n.id === "fix");
 		expect(node).toMatchObject({ config: { lane: { mode: "extend" } } });
 		for (const port of ["lane", "session", "upheld"])
-			expect(wired("upheld", port, "fix")).toBe(true);
+			expect(wired("tally", port, "fix")).toBe(true);
 	});
 });
 

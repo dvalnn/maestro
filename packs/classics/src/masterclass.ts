@@ -119,13 +119,13 @@ export const masterclass = composition(
 			},
 			reply: { masterclass: Masterclass },
 		});
-		const settled = code(settle, {
+		const kept = code(settle, {
 			in: { masterclass: planned.out.masterclass, lessons, reports },
 			out: { masterclass: Masterclass },
-			label: "settle",
+			label: "kept",
 		});
 		return code(proposalsOf, {
-			in: { masterclass: settled.out.masterclass },
+			in: { masterclass: kept.out.masterclass },
 			out: { files: List(Markdown()), masterclass: Masterclass },
 			label: "proposals",
 		});

@@ -136,11 +136,11 @@ describe("panel_review", () => {
 	test("the panel holds findings without waiting directly on lens inputs", async () => {
 		const { edges } = await composeEntry(REVIEW);
 		const intoHeld = edges.filter(
-			(edge) => field(field(edge, "to"), "node") === "panel/heldOf",
+			(edge) => field(field(edge, "to"), "node") === "panel/findings",
 		);
 		const lensSources = intoHeld
 			.filter((edge) =>
-				["lensesResults", "lensesNames", "lensesKnown"].some(
+				["lensesResults", "lensesNames"].some(
 					(port) => port === field(field(edge, "to"), "port"),
 				),
 			)
@@ -153,14 +153,14 @@ describe("panel_review", () => {
 		).toEqual([]);
 	});
 
-	test("graphs the lens fan-out, the skeptic's guard and the collect into heldOf", async () => {
+	test("graphs the lens fan-out, the skeptic's guard and the collect into the findings step", async () => {
 		const { out } = await maestro(["compose", ...REVIEW, "--graph"]);
 		for (const line of [
 			'subgraph gn2["lenses"]',
 			'n2[["parMap<br/>correctness, spec, tests"]]',
-			'n12["heldOf<br/>code"]',
+			'n12["findings<br/>code heldOf"]',
 			'n2 ==>|"collect"| n12',
-			'n7["concert<br/>code concertOf"]',
+			'n7["numbered<br/>code concertOf"]',
 			'f4 -->|"findings"| j7',
 			"j7 --> n7",
 			'n8(["skeptic<br/>repo.agent"])',
@@ -231,9 +231,7 @@ describe("panel", () => {
 	test("earlier relays upheld to every lens and opens its task with again.md, and brief relays builder to every review seat", () => {
 		const bare = panelIr();
 		const table = (ir: Ir) =>
-			JSON.stringify(
-				ir.nodes.find((n) => n.id === "panel/lenses/lenses_lookup"),
-			);
+			JSON.stringify(ir.nodes.find((n) => n.id === "panel/lenses/task"));
 		const prompt = JSON.stringify(AGAIN).slice(1, -1);
 		expect(relays(bare, "panel/lenses/lens")).toEqual([]);
 		expect(table(bare)).not.toContain(prompt);
@@ -264,9 +262,7 @@ describe("panel", () => {
 
 	test("a lens with a checklist is told it by role, and its skeptic and the consolidator read it, a lens without one reads that it has none", () => {
 		const tasks = (ir: Ir) =>
-			JSON.stringify(
-				ir.nodes.find((n) => n.id === "panel/lenses/lenses_lookup"),
-			);
+			JSON.stringify(ir.nodes.find((n) => n.id === "panel/lenses/task"));
 		const ir = panelIr({ checklists: { a: "### s\n\nitem", z: "unused" } });
 		expect(tasks(ir)).toContain(
 			JSON.stringify(task("task a", "### s\n\nitem", CHECKLIST)).slice(1, -1),
@@ -277,7 +273,7 @@ describe("panel", () => {
 			"checklist",
 		]);
 		expect(
-			JSON.stringify(ir.nodes.find((n) => n.id === "panel/lenses/checklists")),
+			JSON.stringify(ir.nodes.find((n) => n.id === "panel/lenses/checklist")),
 		).toContain("This lens rules on no checklist.");
 		expect(relays(ir, "panel/consolidator")).toEqual([
 			"findings",
@@ -303,9 +299,7 @@ describe("panel", () => {
 				}
 			).config.checks ?? [];
 		const table = (ir: Ir) =>
-			JSON.stringify(
-				ir.nodes.find((n) => n.id === "panel/lenses/lenses_lookup"),
-			);
+			JSON.stringify(ir.nodes.find((n) => n.id === "panel/lenses/task"));
 		const prompt = JSON.stringify(GATED).slice(1, -1);
 		const open = panelIr({ checks: ["test"] });
 		expect(checksOf(open)).toEqual(["test"]);
@@ -320,7 +314,7 @@ describe("panel", () => {
 		expect(agents(panelIr({ skeptics: false }), "skeptic")).toEqual([]);
 		const bare = panelIr({ consolidate: false }, (session) => ({ session }));
 		expect(ids(bare)).not.toContain("panel/consolidator");
-		expect(ids(bare).at(-1)).toBe("panel/upheld");
+		expect(ids(bare).at(-1)).toBe("panel/tally");
 	});
 
 	test("the consolidator is no verdict seat and writes no file: the tally renders the review", () => {
@@ -330,12 +324,12 @@ describe("panel", () => {
 		expect(lensed).toMatchObject({ config: { verdict: true } });
 		expect(node).not.toMatchObject({ config: { verdict: true } });
 		expect(Object.keys((node as { out: object }).out)).not.toContain("review");
-		const outputs = ir.nodes.find((n) => n.id === "panel/upheld")?.out;
+		const outputs = ir.nodes.find((n) => n.id === "panel/tally")?.out;
 		expect(outputs).toHaveProperty("review");
 		expect(outputs).toHaveProperty("verdict", Verdict.schema);
 		const bare = panelIr({ consolidate: false }, (session) => ({ session }));
 		expect(
-			bare.nodes.find((n) => n.id === "panel/upheld")?.out,
+			bare.nodes.find((n) => n.id === "panel/tally")?.out,
 		).not.toHaveProperty("verdict");
 	});
 
@@ -343,10 +337,10 @@ describe("panel", () => {
 		expect(
 			sessionInto(
 				panelIr({}, (session) => ({ session })),
-				"panel/upheld",
+				"panel/tally",
 			),
 		).toEqual({ node: "b", port: "session" });
-		expect(sessionInto(panelIr(), "panel/upheld")).toEqual({
+		expect(sessionInto(panelIr(), "panel/tally")).toEqual({
 			node: "panel/consolidator",
 			port: "session",
 		});
@@ -483,7 +477,7 @@ test("a panel relays owed findings and rejects with them in its tally and review
 		"art",
 		"show",
 		ran.id,
-		"panel/upheld",
+		"panel/tally",
 		"review.md",
 	]);
 	expect(review.code).toBe(0);
@@ -496,7 +490,7 @@ test("a panel relays owed findings and rejects with them in its tally and review
 test("a panel fed a lens name it has no task for fails, naming it and the lenses it has", async () => {
 	const ran = await panelPerformed("bogus_panel", { names: `"spec", "bogus"` });
 	expect(ran.code).toBe(1);
-	expect(ran.ls).toMatch(/^panel\/heldOf +failed/m);
+	expect(ran.ls).toMatch(/^panel\/findings +failed/m);
 	expect(ran.ls).toContain("no lens named 'bogus'");
 	expect(ran.ls).toContain("correctness, spec, tests");
 });
@@ -524,7 +518,7 @@ test("a panel fed earlier findings is round 2, and its skeptic's prompt names th
 	]);
 	expect(prompt.code).toBe(0);
 	expect(prompt.out).toMatch(/^(?:- | {2})id: correctness\/R2-F1$/m);
-	const tally = await maestro(["ls", ran.id, "panel/upheld", "--json"]);
+	const tally = await maestro(["ls", ran.id, "panel/tally", "--json"]);
 	expect(tally.code).toBe(0);
 	const instance: unknown = JSON.parse(tally.out);
 	expect(field(instance, "status")).toBe("rejected");
@@ -553,7 +547,7 @@ test.each<[string, Fed]>([
 	async (port, fed) => {
 		const ran = await panelPerformed(`no_${port}_panel`, fed);
 		expect(ran.code).not.toBe(0);
-		const held = await maestro(["ls", ran.id, "panel/heldOf", "--json"]);
+		const held = await maestro(["ls", ran.id, "panel/findings", "--json"]);
 		expect(held.code).toBe(0);
 		const instance: unknown = JSON.parse(held.out);
 		expect(field(instance, "status")).toBe("ok");
@@ -637,7 +631,7 @@ describe("tiered_review", () => {
 	const STANDARDS_SEATS = SEATS.filter((name) => name.endsWith("-standards"));
 	const leads = (ir: Ir) =>
 		(
-			node(ir, "tiered_review/tieredOf") as unknown as {
+			node(ir, "tiered_review/tier") as unknown as {
 				literals: { leads: { behaviour: string; standards: string } };
 			}
 		).literals.leads;
@@ -645,7 +639,7 @@ describe("tiered_review", () => {
 	test("grounds close the checklist every lens is given, and an empty one leaves it as it was", () => {
 		const close = (ir: Ir) =>
 			(
-				node(ir, "tiered_review/tieredOf") as unknown as {
+				node(ir, "tiered_review/tier") as unknown as {
 					literals: { close: string };
 				}
 			).literals.close;
@@ -657,7 +651,7 @@ describe("tiered_review", () => {
 	test("tests false leaves the tests section out of the selector's sections, and true keeps it", () => {
 		const sectionsOf = (ir: Ir) =>
 			(
-				node(ir, "tiered_review/tieredOf") as unknown as {
+				node(ir, "tiered_review/tier") as unknown as {
 					literals: { sections: { behaviour: object } };
 				}
 			).literals.sections.behaviour;
@@ -689,10 +683,12 @@ describe("tiered_review", () => {
 		expect(behaviour).not.toContain(TIERED_STANDARDS.trim());
 		expect(
 			(
-				node(ir, "tiered_review/heldOf") as unknown as {
-					literals: { uncounted: string[] };
+				node(ir, "tiered_review/findings") as unknown as {
+					literals: { groups: { name: string; counts: boolean }[] };
 				}
-			).literals.uncounted,
+			).literals.groups
+				.filter((g) => !g.counts)
+				.map((g) => g.name),
 		).toEqual(["lensStandards", "deepLensStandards", "topLensStandards"]);
 	});
 
@@ -703,7 +699,7 @@ describe("tiered_review", () => {
 			ir.edges
 				.filter((e) => e.to.node === to && "port" in e.to && e.to.port === port)
 				.map((e) => e.from.node);
-		expect(from("tiered_review/tieredOf", "changeset")).toEqual([
+		expect(from("tiered_review/tier", "changeset")).toEqual([
 			"tiered_review/patches",
 		]);
 		const seats = SEATS.map((name) => {
@@ -723,7 +719,7 @@ describe("tiered_review", () => {
 					onError: "continue",
 				},
 				patches: ["tiered_review/patches"],
-				prompt: ["tiered_review/tieredOf"],
+				prompt: ["tiered_review/tier"],
 				profile: `classics/${name.replace(/-standards$/, "")}`,
 			})),
 		);
@@ -917,11 +913,11 @@ describe("review_change", () => {
 		const held = await performed([], outputs);
 		expect(held.code).toBe(3);
 		expect(held.ls).toMatch(
-			/^tiered_review\/upheld +rejected .*1 upheld: lens\/F1/m,
+			/^tiered_review\/tally +rejected .*1 upheld: lens\/F1/m,
 		);
 		expect(held.ls).not.toContain("consolidator");
 		const tally = JSON.parse(
-			(await maestro(["ls", held.id, "tiered_review/upheld", "--json"])).out,
+			(await maestro(["ls", held.id, "tiered_review/tally", "--json"])).out,
 		);
 		expect(tally.outputs.session).toMatch(/tiered_review\/lens\[lens\]\/lens$/);
 		expect(tally.outputs).toMatchObject({
@@ -969,7 +965,7 @@ describe("review_change", () => {
 		];
 		const clean = await performed(XLARGE, consolidatorVerdict(criteria));
 		expect(clean.code).toBe(0);
-		const instance = "tiered_review/upheld";
+		const instance = "tiered_review/tally";
 		const tally = await maestro(["ls", clean.id, instance, "--json"]);
 		expect(tally.code).toBe(0);
 		expect(JSON.parse(tally.out).outputs).toMatchObject({
@@ -1043,7 +1039,7 @@ describe("review_change", () => {
 		const ran = await performed([], outputs);
 		expect(ran.code).toBe(3);
 		expect(ran.ls).toMatch(/^tiered_review\/lens\[lens\]\/lens +failed/m);
-		expect(ran.ls).toMatch(/^tiered_review\/upheld +rejected/m);
+		expect(ran.ls).toMatch(/^tiered_review\/tally +rejected/m);
 		expect(ran.ls).toContain("no lens that counts delivered a review");
 	});
 });

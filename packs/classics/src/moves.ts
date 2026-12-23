@@ -29,6 +29,7 @@ import {
 	concertOf,
 	copyMarkdown,
 	heldOf,
+	type LensGroup,
 	type Member,
 	passedOf,
 	type Ruled,
@@ -94,7 +95,7 @@ export type Concerted = {
 	findings: Ref<ValueOf<typeof Findings>>;
 };
 
-/** Never guarded, so a skeptic it feeds stands down by its own guard, which `heldOf` counts as delivered. */
+/** Never guarded, so a skeptic it feeds stands down by its own guard, which the review counts as delivered. */
 export function inConcert(
 	found: Found,
 	{
@@ -102,14 +103,14 @@ export function inConcert(
 		earlierRound,
 	}: { lens: Ref<string> | string; earlierRound?: Ref<number> },
 ): Concerted {
-	const unsettled = not(found.ok);
-	const concert = code(concertOf, {
+	const unsettled = not(found.ok, { label: "has_findings" });
+	const numbered = code(concertOf, {
 		in: { findings: found.out.findings, lens, earlierRound },
 		out: { findings: Findings },
-		label: "concert",
+		label: "numbered",
 		tolerate: "rejected",
 	});
-	return { unsettled, findings: concert.out.findings };
+	return { unsettled, findings: numbered.out.findings };
 }
 
 type Challenge = {
@@ -342,127 +343,158 @@ type Settles =
 	  }
 	| { consolidator?: undefined; session: Ref<string> };
 
-/** The tally of a review over the `groups` of lenses built from `reads`. Without a `consolidator`, or with `consolidators` empty, every held finding stands. */
-export function tally(
-	reads: Reads & Misplaced,
-	groups: Record<string, Group>,
-	settles: Settles & {
-		label?: string;
-		/** The checklists the lenses ruled on, relayed to the consolidator only. */
-		checklist?: Ref<string>;
-		lensed?: Ref<Settled<{ session: string }>[]>;
-		tier?: Ref<Tier>;
-	},
-) {
-	refuseMisplaced("tally", reads);
-	const { change, brief, attached, common } = reads;
-	const earlier = reads.earlier?.upheld;
-	const earlierRound = reads.earlier?.round;
-	const { answers, owed, excused } = reads.earlier ?? {};
-	const { label = "upheld" } = settles;
-	const uncounted = Object.keys(groups).filter(
-		(g) => groups[g]?.counts === false,
+type TallySettles = Settles & {
+	label?: string;
+	/** The checklists the lenses ruled on, relayed to the consolidator only. */
+	checklist?: Ref<string>;
+	lensed?: Ref<Settled<{ session: string }>[]>;
+	tier?: Ref<Tier>;
+};
+
+function findingsOf(groups: Record<string, Group>, earlierRound?: Ref<number>) {
+	const entries = Object.entries(groups);
+	const fixed = entries.map(
+		([name, { known, counts = true }]): LensGroup => ({
+			name,
+			...(known && { known }),
+			counts,
+		}),
 	);
-	const groupPorts = Object.fromEntries(
-		Object.entries(groups).flatMap(([g, { results, names, known }]) => [
+	const fed = Object.fromEntries(
+		entries.flatMap(([g, { results, names }]) => [
 			[`${g}Results`, results],
 			[`${g}Names`, names],
-			...(known ? [[`${g}Known`, known]] : []),
 		]),
 	);
-	const held = code(heldOf, {
-		in: {
-			earlierRound,
-			groups: Object.keys(groups),
-			...(uncounted.length && { uncounted }),
-			...groupPorts,
-		},
+	return code(heldOf, {
+		in: { earlierRound, groups: fixed, ...fed },
 		out: {
 			held: List(Upheld),
 			unreviewed: List(Struct({ lens: Text(), reason: Text() })),
 			delivered: Int(),
 			sightings: Sightings,
 		},
+		label: "findings",
+	}).out;
+}
+
+type HeldFindings = ReturnType<typeof findingsOf>;
+
+type Consolidated = {
+	verdict?: Ref<ValueOf<typeof Verdict>>;
+	ruled?: Ref<Settled<Ruled>[]>;
+	sightings?: Ref<ValueOf<typeof Passed>[]>;
+};
+
+function tallied(
+	{ change, brief, earlier }: Reads,
+	{ held, delivered }: HeldFindings,
+	{ label = "tally", lensed, tier }: TallySettles,
+	session?: Ref<string>,
+	consolidated: Consolidated = {},
+) {
+	return code(tallyOf, {
+		in: {
+			lane: change,
+			session,
+			held,
+			...consolidated,
+			earlier: earlier?.upheld,
+			earlierRound: earlier?.round,
+			answers: earlier?.answers,
+			owed: earlier?.owed,
+			excused: earlier?.excused,
+			lensed,
+			tier,
+			brief,
+			delivered,
+		},
+		out: {
+			...Tally,
+			...((consolidated.verdict || consolidated.ruled) && {
+				review: Markdown(),
+				verdict: Verdict,
+				unchecked: Unchecked,
+			}),
+			...(brief && { brief: Brief }),
+			...(tier && { tier: Enum(TIERS) }),
+		},
+		label,
+		tolerate: "rejected",
 	});
-	const settle = (
-		session?: Ref<string>,
-		consolidated: {
-			verdict?: Ref<ValueOf<typeof Verdict>>;
-			ruled?: Ref<Settled<Ruled>[]>;
-			sightings?: Ref<ValueOf<typeof Passed>[]>;
-		} = {},
-	) =>
-		code(tallyOf, {
-			in: {
-				lane: change,
-				session,
-				held: held.out.held,
-				...consolidated,
-				earlier,
-				earlierRound,
-				answers,
-				owed,
-				excused,
-				lensed: settles.lensed,
-				tier: settles.tier,
-				brief,
-				delivered: held.out.delivered,
-			},
-			out: {
-				...Tally,
-				...((consolidated.verdict || consolidated.ruled) && {
-					review: Markdown(),
-					verdict: Verdict,
-					unchecked: Unchecked,
-				}),
-				...(brief && { brief: Brief }),
-				...(settles.tier && { tier: Enum(TIERS) }),
-			},
-			label,
-			tolerate: "rejected",
-		});
-	if (settles.consolidator === undefined) return settle(settles.session);
-	const { sightings } = code(passedOf, {
+}
+
+const passedTo = (reads: Reads, held: HeldFindings) =>
+	code(passedOf, {
 		in: {
 			changeset: reads.wholePatches,
 			before: reads.sightings,
-			held: held.out.sightings,
-			earlierRound,
+			held: held.sightings,
+			earlierRound: reads.earlier?.round,
 		},
 		out: { sightings: List(Passed) },
 		label: "sightings",
-	}).out;
-	const ruling = settles.consolidator;
+	}).out.sightings;
+
+const consolidatedBy = (
+	{ change, earlier, attached, common }: Reads,
+	{ held, unreviewed }: HeldFindings,
+	{
+		ruling,
+		sightings,
+		checklist,
+	}: {
+		ruling: string;
+		sightings: Ref<ValueOf<typeof Passed>[]>;
+		checklist?: Ref<string>;
+	},
+) =>
+	consolidator({
+		label: "consolidator",
+		task: ruling,
+		lane: read(change),
+		relay: {
+			findings: held,
+			sightings,
+			unreviewed,
+			upheld: earlier?.upheld,
+			answers: earlier?.answers,
+			owed: earlier?.owed,
+			excused: earlier?.excused,
+			...common,
+			checklist,
+		},
+		attachments: attached,
+	});
+
+/** The tally of a review over the `groups` of lenses built from `reads`. Without a `consolidator`, or with `consolidators` empty, every held finding stands. */
+export function tally(
+	reads: Reads & Misplaced,
+	groups: Record<string, Group>,
+	settles: TallySettles,
+) {
+	refuseMisplaced("tally", reads);
+	const found = findingsOf(groups, reads.earlier?.round);
+	if (settles.consolidator === undefined)
+		return tallied(reads, found, settles, settles.session);
+	const sightings = passedTo(reads, found);
+	const { consolidator: ruling, checklist } = settles;
 	const rule = () =>
-		consolidator({
-			label: "consolidator",
-			task: ruling,
-			lane: read(change),
-			relay: {
-				findings: held.out.held,
-				sightings,
-				unreviewed: held.out.unreviewed,
-				upheld: earlier,
-				answers,
-				owed,
-				excused,
-				...common,
-				checklist: settles.checklist,
-			},
-			attachments: attached,
-		});
-	if (settles.consolidators)
-		return settle(settles.session, {
-			ruled: iter.parMap(settles.consolidators, rule, {
-				max: 1,
-				onError: "stop",
-				label: "consolidate",
-			}).out.results,
+		consolidatedBy(reads, found, { ruling, sightings, checklist });
+	if (settles.consolidators) {
+		const ruled = iter.parMap(settles.consolidators, rule, {
+			max: 1,
+			onError: "stop",
+			label: "consolidate",
+		}).out.results;
+		return tallied(reads, found, settles, settles.session, {
+			ruled,
 			sightings,
 		});
-	const consolidated = rule();
-	return settle(settles.session ?? consolidated.out.session, {
-		verdict: consolidated.out.verdict,
+	}
+	const { session, verdict } = rule().out;
+	return tallied(reads, found, settles, settles.session ?? session, {
+		verdict,
 		sightings,
 	});
 }

@@ -24,7 +24,7 @@ const planOf = async () =>
 test("review composes tiered_review at floor large under --preset high, its consolidator ruling by every ground", async () => {
 	const { nodes }: { nodes: Node[] } = (await planOf()).ir;
 	const byId = (id: string) => nodes.find((n) => n.id === id);
-	expect(byId("tiered_review/tieredOf")?.literals?.floor).toBe("large");
+	expect(byId("tiered_review/tier")?.literals?.floor).toBe("large");
 	expect(
 		JSON.stringify(byId("tiered_review/consolidate/consolidator")),
 	).toContain(JSON.stringify(JUDGED).slice(1, -1));
