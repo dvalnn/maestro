@@ -28,6 +28,8 @@ export type Options = {
 	presets: string[];
 	/** Only route settled concerts and sync; start no build, triage or masterclass. */
 	routeOnly?: boolean;
+	/** How many code-slot concerts may run at once. */
+	codeSlots: number;
 	/** Where the tick keeps its snapshots and perform logs. */
 	dir: string;
 	/** Where the landing workspaces and the concerts' trees live. */

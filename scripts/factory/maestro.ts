@@ -4,7 +4,8 @@ import { linesOf } from "@maestro/classics";
 import { isJson, type Json } from "../../.maestro/json";
 import { unresolvedOf } from "./route";
 
-// The newest concerts of one kind the tick reads: a kind runs one at a time, so its newest settle is among them.
+// The newest concerts of one kind the tick reads: only as many of a kind run at once as it has slots, so its newest
+// settles are among them.
 const WINDOW = 20;
 // How much of a check's output its `tail` keeps, in characters.
 const CHECK_TAIL = 2000;

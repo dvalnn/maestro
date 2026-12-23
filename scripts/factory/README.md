@@ -35,7 +35,7 @@ its forge account. Its login, name and email come from `GET /user` and author ev
 systemd unit needs no new `Environment=`, since the keys live in the `.env`.
 
 ```sh
-bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-only]
+bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-only] [--code-slots 2]
 ```
 
 | Flag           | Does                                                                                                    |
@@ -43,6 +43,7 @@ bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-
 | `--milestone`  | The milestone whose issues it triages and builds; overrides `MAESTRO_TM_MILESTONE` for that tick        |
 | `--preset`     | A preset each triage, build and masterclass is performed with, such as `stub`; repeatable, in order[^p] |
 | `--route-only` | Routes settled concerts and syncs, then starts no build, triage or masterclass                          |
+| `--code-slots` | How many code-slot concerts, such as builds, may run at once; a whole number of at least 1, default 1   |
 
 [^p]:
     A build layers them last, after its risk's preset and its area's; a triage and a masterclass layer them after the
@@ -70,6 +71,10 @@ jj git clone --colocate <origin url> ~/.local/share/maestro-factory/repo
 
 The units run a tick every 5 minutes. Edit `PATH` and the flags in the service to suit the machine; the milestone is set
 in the `.env`, not the unit. After a change, copy the service again, then `systemctl --user daemon-reload`.
+
+The service passes `--code-slots 2`. To go back to one build at a time, remove the flag from the installed unit and run
+`systemctl --user daemon-reload`. Builds already running finish, and none starts until no code slot's concert runs. Take
+the flag out first too when going back to a commit without it: that tick refuses the flag and exits 2.
 
 ```sh
 cp scripts/factory/maestro-factory.{service,timer} ~/.config/systemd/user/

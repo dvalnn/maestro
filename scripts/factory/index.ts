@@ -18,6 +18,7 @@ import {
 import { childBody } from "../../.maestro/triage/spec-body";
 import {
 	busySlots,
+	fillsCode,
 	isPublish,
 	isSlice,
 	isStackReview,
@@ -1293,10 +1294,15 @@ async function revision(
 	};
 }
 
-// A settle force-pushes or lands a commit built on the PR's head as it stood, which would undo a revision, rebase or
-// rebuild made meanwhile.
-const inFlight = (entries: readonly Entry[], split: Split | undefined) =>
-	split !== undefined &&
+function runsCodeOn(tick: Tick, { epic, filed }: Split) {
+	const tours = [epic, ...filed].map((n) => tourOf(tick.milestone, n));
+	return tick.concerts.some(
+		(c) =>
+			c.status === "running" && fillsCode(c) && tours.includes(c.tour ?? ""),
+	);
+}
+
+const holdsSettle = (entries: readonly Entry[], split: Split) =>
 	entries.some(
 		(e) =>
 			(split.filed.includes(e.issue.number) &&
@@ -1304,6 +1310,16 @@ const inFlight = (entries: readonly Entry[], split: Split | undefined) =>
 				e.data.publish) ||
 			(e.issue.number === split.epic && e.data.stackFix?.running),
 	);
+
+// A settle force-pushes or lands a commit built on the PR's head as it stood, undoing a revision, rebase or rebuild
+// made meanwhile. With several code slots, only this holds a split back while its code runs.
+const inFlight = (
+	tick: Tick,
+	entries: readonly Entry[],
+	split: Split | undefined,
+) =>
+	split !== undefined &&
+	(runsCodeOn(tick, split) || holdsSettle(entries, split));
 
 async function revise(tick: Tick, entries: Entry[]) {
 	const reviewed = entries
@@ -1313,7 +1329,7 @@ async function revise(tick: Tick, entries: Entry[]) {
 	const pulls = await tick.forge.pulls();
 	for (const entry of reviewed) {
 		const split = await splitOf(tick, entry.issue);
-		if (inFlight(entries, split)) continue;
+		if (inFlight(tick, entries, split)) continue;
 		const perform = await revision(tick, entry, pulls, split);
 		if (!perform) continue;
 		await startBuild(tick, entry, perform, split);
@@ -1343,14 +1359,14 @@ async function stackReview(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
 		const pull = await reviewDue(tick, entry);
-		if (!pull || inFlight(entries, splitOfEpic(entry))) continue;
+		if (!pull || inFlight(tick, entries, splitOfEpic(entry))) continue;
 		await reviewEpic(tick, entry, pull.sha);
 		return false;
 	}
 	return true;
 }
 
-function awaitsFix(entry: Entry, entries: readonly Entry[]) {
+function awaitsFix(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	const { issue, data } = entry;
 	const split = splitOfEpic(entry);
 	const settled = stackReviewOf(data).kind === "settled";
@@ -1358,7 +1374,7 @@ function awaitsFix(entry: Entry, entries: readonly Entry[]) {
 		return undefined;
 	if ((data.stackFix?.attempts ?? 0) >= STACK_FIXES || data.stackFix?.filed)
 		return undefined;
-	return inFlight(entries, split) ? undefined : split;
+	return inFlight(tick, entries, split) ? undefined : split;
 }
 
 // Marks them `filed` so no tick files them again.
@@ -1389,7 +1405,7 @@ async function reviewedHead(tick: Tick, entry: Entry, split: Split) {
 async function stackFix(tick: Tick, entries: Entry[]) {
 	for (const entry of entries) {
 		if (!idle(tick, entry.issue)) continue;
-		const split = awaitsFix(entry, entries);
+		const split = awaitsFix(tick, entry, entries);
 		if (!split || !entry.data.findings) continue;
 		if (!(await tipEntry(tick, entry, entries))) {
 			await fileUnfixed(tick, entry, entry.data.findings);
@@ -1595,7 +1611,7 @@ async function held(
 	if (await buried(tick, entry.issue.number, entries, split)) return true;
 	const waiting = await waitingOn(tick, entry, entries, split);
 	if (waiting.length) await queue(tick, entry, waiting);
-	return waiting.length > 0;
+	return waiting.length > 0 || inFlight(tick, entries, split);
 }
 
 async function buried(
@@ -1606,7 +1622,7 @@ async function buried(
 ) {
 	const pull = split && pullOf(await tick.forge.pulls(), number, split);
 	if (!pull || !childSectionsOf(pull.body).has(number)) return false;
-	if (inFlight(entries, split)) return true;
+	if (inFlight(tick, entries, split)) return true;
 	if (split && tipOf(split, childSectionsOf(pull.body)) === number)
 		return false;
 	tick.say(
@@ -1785,7 +1801,7 @@ async function restackBatch(
 		if (!tried?.concert) waitsForHand(tick, pull);
 		return undefined;
 	}
-	if (busySlots(tick.concerts).code) return undefined;
+	if (busySlots(tick.concerts, tick.codeSlots).code) return undefined;
 	const { issue, data } = epic;
 	const range = await rangeOf(tick, epic, pull.sha);
 	const id = await startRange(
@@ -1811,7 +1827,7 @@ async function rebaseEntry(
 	pulls: readonly Pull[],
 ) {
 	const split = await splitOf(tick, entry.issue);
-	if (inFlight(entries, split)) return undefined;
+	if (inFlight(tick, entries, split)) return undefined;
 	const pull = await behindPull(tick, entry, pulls, split);
 	const subject = entry.data.result?.spec?.subject;
 	const { concert } = entry.data;
@@ -1908,7 +1924,7 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 			`no milestone ${options.milestone} upstream\nCreate it, or set ${MILESTONE_KEY} or --milestone to an existing one`,
 		);
 	const concerts = await listConcerts(deps.maestro, options.milestone);
-	const busy = busySlots(concerts);
+	const busy = busySlots(concerts, options.codeSlots);
 	const login = await deps.forge.login();
 	const main = await deps.forge.head(BASE);
 	await deps.landing.fetch();
@@ -1929,6 +1945,13 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 	}
 	if (options.routeOnly)
 		tick.say("route-only: routed and synced, started nothing");
+}
+
+function codeSlotsOf(flag = "1") {
+	if (/^[1-9]\d*$/.test(flag)) return Number(flag);
+	throw new Error(
+		`--code-slots takes a whole number of at least 1, got "${flag}"`,
+	);
 }
 
 /** @throws Error naming `MAESTRO_TM_MILESTONE` and its file when neither is set. */
@@ -1955,18 +1978,22 @@ if (import.meta.main) {
 		milestone?: string;
 		preset?: string[];
 		"route-only"?: boolean;
+		"code-slots"?: string;
 	};
+	let codeSlots: number;
 	try {
 		({ values } = parseArgs({
 			options: {
 				milestone: { type: "string" },
 				preset: { type: "string", multiple: true },
 				"route-only": { type: "boolean" },
+				"code-slots": { type: "string" },
 			},
 		}));
+		codeSlots = codeSlotsOf(values["code-slots"]);
 	} catch (error) {
 		console.error(
-			`${message(error)}\nusage: bun scripts/factory/index.ts [--milestone <name>] [--preset <name>]... [--route-only]`,
+			`${message(error)}\nusage: bun scripts/factory/index.ts [--milestone <name>] [--preset <name>]... [--route-only] [--code-slots <n>]`,
 		);
 		process.exit(EXIT_USAGE);
 	}
@@ -1980,6 +2007,7 @@ if (import.meta.main) {
 		options = {
 			presets: values.preset ?? [],
 			routeOnly: values["route-only"],
+			codeSlots,
 			milestone: milestoneOf(values.milestone, process.env),
 			dir: join(runtime, "maestro-factory"),
 			cache: join(

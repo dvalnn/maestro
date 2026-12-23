@@ -72,6 +72,7 @@ function setup({
 		has: (path) => files.includes(path),
 		milestone: MILESTONE,
 		milestoneId: MILESTONE_ID,
+		codeSlots: 1,
 		presets: ["stub", "xscout"],
 		dir: "/run",
 		cache: "/cache/maestro-factory",
@@ -798,11 +799,18 @@ describe("the busy slots", () => {
 		["publish", { code: false, second: true }],
 		["masterclass", { code: false, second: true }],
 	])("a running %s fills its slot", (pack, slots) => {
-		expect(busySlots([running(pack)])).toEqual(slots);
+		expect(busySlots([running(pack)], 1)).toEqual(slots);
+	});
+
+	test.each([
+		[["slice"], false],
+		[["slice", "restack"], true],
+	])("with two code slots, running %j leaves it busy: %p", (packs, code) => {
+		expect(busySlots(packs.map(running), 2).code).toBe(code);
 	});
 
 	test("a settled concert fills no slot", () => {
-		expect(busySlots([{ ...running("slice"), status: "ok" }])).toEqual({
+		expect(busySlots([{ ...running("slice"), status: "ok" }], 1)).toEqual({
 			code: false,
 			second: false,
 		});

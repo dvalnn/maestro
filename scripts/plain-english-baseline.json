@@ -37,7 +37,7 @@
 	"docs/adr/0017-structured-data-travels-in-typed-envelope-fields.md": 4,
 	"docs/adr/0018-the-graph-gives-guidance-and-the-agent-never-picks-it.md": 4,
 	"docs/agents/bench.md": 2,
-	"docs/agents/factory.md": 25,
+	"docs/agents/factory.md": 24,
 	"docs/agents/issue-tracker.md": 3,
 	"docs/architecture.md": 12,
 	"docs/requirements.md": 6,

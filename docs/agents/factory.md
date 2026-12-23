@@ -110,15 +110,15 @@ flowchart TD
    base).
 3. A merged PR closes its issue; closed dependencies free tickets; an approved split files its children; a batch PR's
    draft prefix follows what holds it.
-4. At most one PR rebased or restacked, then at most one concert started, in a free slot (Rules, Policy). `--route-only`
-   routes and syncs but does neither.
+4. At most one PR rebased or restacked, then at most one concert started, in a free slot (Rules, Policy), even with
+   several code slots free. `--route-only` routes and syncs but does neither.
 5. Labels, the spec comment, any question comment and the closing line (Forge surfaces).
 
 The first step that starts a concert ends the pick; one that starts none passes on.
 
 ```mermaid
 flowchart TD
-    P(["pick"]) --> RB["rebase or restack one PR"] --> C{"code slot free?"}
+    P(["pick"]) --> RB["rebase or restack one PR"] --> C{"a code slot free?"}
     RB -->|restack starts| S
     C -->|yes| SF{"stack fix?"}
     C -->|no| Q
@@ -237,10 +237,11 @@ what code cannot say.
   The owner merges by fast-forward: `main` takes signed commits only. A split's batch PR arms only once its stack review
   passes.
 
-- **One concert per slot.** The code slot holds a slice, its encore, a stack fix, a stack review or a restack. The
-  second holds a publish, a triage, its encore or a masterclass. A running concert holds its slot however many newer
-  ones of other kinds there are. A busy code slot skips the whole build step, stale bounces and dependency queueing
-  included. An issue whose own concert runs is neither triaged nor built.
+- **Slots.** A code slot holds a slice, its encore, a stack fix, a stack review or a restack. `--code-slots` sets how
+  many there are: one by default, two in the factory's unit. The one second slot holds a publish, a triage, its encore
+  or a masterclass. A concert holds its slot while it runs. With every code slot busy the tick skips the whole build
+  step, and an issue whose own concert runs is neither triaged nor built. Unrelated tickets may build at once on the
+  same files, so link a known clash "blocked by" (Build: Dependencies).
 - **Pick order.** Within builds and within triage, an issue the owner pinned on the forge comes first, then the rest
   oldest first; a ticket with an open dependency is skipped, a pinned one included.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
@@ -309,9 +310,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   changed: an owner's reply, a conflict with `main`, a requested review, or a failed landing check, each under its own
   heading in `--request` (`route.ts` builds them). A revision lands folded into its `revisionBase`, so a PR keeps one
   commit per ticket.
-- **Batch publish.** While a child's publish runs, the batch's other children take no review, rebase or rebuild: the
-  settle force-pushes a commit built on the PR's head as it stands, and that would undo a revision, rebase or rebuild
-  made in between. Only a batch PR's tip takes a review.
+- **Batch publish.** A settle force-pushes or lands a commit built on the batch PR's head as it stands. That would undo
+  a revision, rebase or rebuild made in between. So the batch waits while a settle is pending. That is a code-slot
+  concert on the epic's or a child's tour, or a recorded child publish or stack fix. Until then it takes no build,
+  encore, rebase, restack, stack review or stack fix. Only a batch PR's tip takes a review.
 - **Restack.** A batch PR that conflicts with `main` is restacked by one concert over the whole stack
   (`.maestro/restack.ts`); a failed restack leaves the PR for a rebase by hand, and spends no attempt. A small fix (20
   changed lines or fewer, in files the conflict markers were in) keeps a passed stack review and is posted as a comment;
@@ -322,17 +324,16 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   posts its review on the epic. `reviewHead` records the head the review covers, so a push over it runs the review
   again. A freed PR whose head moved is a draft again, and its review and findings are dropped.
 - **Stack fix.** A `rejected` review with the batch's tip open starts a stack fix, unless the PR's head is not the one
-  the review covers. It is a slice on the epic's tour, in the code slot. It is cut at the PR's head and fed the epic's
-  ask and the findings. It may touch any child's files. An ok fix lands as one new commit on the head after one landing
+  the review covers. It is a slice on the epic's tour, in a code slot. It is cut at the PR's head and fed the epic's ask
+  and the findings. It may touch any child's files. An ok fix lands as one new commit on the head after one landing
   check, and a comment on the PR names the commit and the fix's draft notice. The stack review then runs again over the
   whole range. A fix that lands as a draft keeps the PR a draft for the owner.
 - **Stack fix push.** The push holds only while the PR is still at the head the fix was cut at. A push that finds the
   head moved lands nothing, and the fix counts as one that pushed nothing.
-- **Stack fix limits.** While a fix runs, the batch's children take no encore, rebase, restack or rebuild. Each start
-  spends one of the epic's two attempts. It is recorded with its head before the slice starts, so a cut tick finds the
-  slice on the tour. A rejected fix, a fix that pushed nothing and a start with no slice each start again while an
-  attempt is left. Findings that stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and
-  the PR stays a draft.
+- **Stack fix limits.** While a fix runs, the batch waits (Batch publish). Each start spends one of the epic's two
+  attempts. It is recorded with its head before the slice starts, so a cut tick finds the slice on the tour. A rejected
+  fix, a fix that pushed nothing and a start with no slice each start again while an attempt is left. Findings that
+  stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and the PR stays a draft.
 - **Stack fix commit.** An encore of the tip that revises the recorded fix commit lands as a new commit on top. An
   encore of any other head folds into it. A rebase or restack keeps each fix commit with its own subject, and carries
   the record to the rewritten commit.

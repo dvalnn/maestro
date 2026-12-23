@@ -46,7 +46,12 @@ import {
 } from "./test-support";
 
 // Seam: the executable tick's exit, output and effects with maestro at the process boundary.
-async function tickWithVersion(output: string, exit = 0, fd = 1) {
+async function tickWithVersion(
+	output: string,
+	exit = 0,
+	fd = 1,
+	flags: string[] = [],
+) {
 	const home = mkdtempSync(join(tmpdir(), "factory-version-"));
 	try {
 		const bin = join(home, "maestro");
@@ -61,6 +66,7 @@ async function tickWithVersion(output: string, exit = 0, fd = 1) {
 				join(import.meta.dir, "index.ts"),
 				"--milestone",
 				"test",
+				...flags,
 			],
 			{
 				cwd: home,
@@ -121,6 +127,16 @@ test("a failed or unreadable maestro version stops the tick and quotes its outpu
 			expect(result.stderr).toContain(`"${output}"`);
 			expect(result.locked).toBe(false);
 		}
+	}
+});
+
+test("a --code-slots that is no whole number of at least 1 exits 2, saying what to pass", async () => {
+	for (const value of ["0", "1.5", "two", ""]) {
+		const result = await tickWithVersion("", 0, 1, [`--code-slots=${value}`]);
+		expect(result.code).toBe(2);
+		expect(result.stderr).toStartWith(
+			`--code-slots takes a whole number of at least 1, got "${value}"\nusage: `,
+		);
 	}
 });
 
@@ -257,6 +273,7 @@ function setup(
 	const options: Options = {
 		milestone,
 		presets: ["stub"],
+		codeSlots: 1,
 		dir: mkdtempSync(join(tmpdir(), "factory-")),
 		cache: "/cache/maestro-factory",
 	};
@@ -4025,6 +4042,17 @@ describe("two slots in a tick", () => {
 		expect(specAt(t.find(8))?.body).toBe(before);
 	});
 
+	test("with two code slots an unrelated ready ticket builds beside a running slice", async () => {
+		const t = setup(
+			[specced(7, "ready-for-agent"), specced(9, "in-progress")],
+			[sliceConcert("s1", 9, "running")],
+		);
+		t.options.codeSlots = 2;
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(t.starts[0]).toContain(`${MILESTONE}.i7`);
+	});
+
 	test("a running publish holds the second slot, not the code slot, and its ticket's tour", async () => {
 		const t = setup(
 			[
@@ -5149,6 +5177,120 @@ describe("a split's children", () => {
 		expect(t.writes).toContain(
 			`push rebased-sha8 as maestro-tm/i8 from ${CACHED_8}`,
 		);
+	});
+
+	// One code slot would hold each of these by itself, so only the batch guard does with two.
+	const guarded: [
+		string,
+		Data,
+		Stored[],
+		Recorded[],
+		string,
+		ReturnType<typeof review>[],
+	][] = [
+		[
+			"the tip's requested review while the next child builds",
+			{},
+			[landed(5), child(7, "in-progress", { slice: "s7" })],
+			[sliceConcert("s7", 7, "running"), sliceConcert("s5", 5)],
+			batchPull().body,
+			[review(3)],
+		],
+		[
+			"a fresh child while a restack runs",
+			{ restack: { head: "sha9", main: "sha-main", concert: "rs1" } },
+			[landed(5), child(7, "ready-for-agent")],
+			[restackConcert("rs1", "running"), sliceConcert("s5", 5)],
+			batchPull().body,
+			[],
+		],
+		[
+			"a second restack when main moved while one runs",
+			{ restack: { head: "sha9", main: "old", concert: "rs1" } },
+			[landed(5), landed(7)],
+			[restackConcert("rs1", "running"), ...tour],
+			both,
+			[],
+		],
+		[
+			"a stack review while the tip's encore runs",
+			{},
+			[
+				landed(5),
+				child(7, "in-progress", { slice: "s8", revisionBase: "sha9" }),
+			],
+			[sliceConcert("s8", 7, "running"), ...tour],
+			both,
+			[],
+		],
+		[
+			"a stack fix while the tip's encore runs",
+			{
+				stackReview: "r1",
+				concert: "r1",
+				reviewHead: "sha9",
+				findings: "r1",
+			},
+			[
+				landed(5),
+				child(7, "in-progress", { slice: "s8", revisionBase: "sha9" }),
+			],
+			[sliceConcert("s8", 7, "running"), ...tour],
+			both,
+			[],
+		],
+	];
+	test.each(guarded)(
+		"with two code slots starts nothing: %s",
+		async (_, epic, children, concerts, body, reviews) => {
+			const t = setup([epicOf([5, 7], epic), ...children], concerts);
+			t.options.codeSlots = 2;
+			t.pulls.push(batchPull(body));
+			t.reviews[31] = reviews;
+			t.behind.add("sha9");
+			t.rebasing.add("sha9");
+			await t.run();
+			expect(t.starts).toEqual([]);
+		},
+	);
+
+	test("with two code slots a batch is restacked beside an unrelated running slice", async () => {
+		const t = setup(
+			[epicOf([5, 7]), landed(5), landed(7), specced(12, "in-progress")],
+			[sliceConcert("s12", 12, "running"), ...tour],
+		);
+		t.options.codeSlots = 2;
+		t.pulls.push(batchPull(both));
+		t.behind.add("sha9");
+		t.rebasing.add("sha9");
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform restack.ts"]);
+	});
+
+	test("a child held while a restack runs builds on the tick after it settles", async () => {
+		const concerts = [restackConcert("rs1", "running")];
+		const t = setup(
+			[
+				epicOf([5, 7], {
+					stackReview: "r1",
+					concert: "r1",
+					reviewHead: "sha9",
+					restack: { head: "sha9", main: "sha-main", concert: "rs1" },
+				}),
+				landed(5),
+				child(7, "ready-for-agent"),
+			],
+			concerts,
+			{ rs1: { status: "failed", outputs: {} } },
+		);
+		t.options.codeSlots = 2;
+		t.pulls.push(batchPull());
+		await t.run();
+		expect(t.starts).toEqual([]);
+		concerts[0] = restackConcert("rs1");
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(t.starts[0]).toContain(`${MILESTONE}.i7`);
 	});
 
 	test("a landed child that is not the tip is not built again, and the tick says so", async () => {
@@ -7377,7 +7519,14 @@ process.exit(2);
 					say: (line) => said.push(line),
 					has: () => false,
 				},
-				{ milestone, presets: [], dir, cache: dir, routeOnly: true },
+				{
+					milestone,
+					presets: [],
+					codeSlots: 1,
+					dir,
+					cache: dir,
+					routeOnly: true,
+				},
 			);
 		return { run, calls, lookedUp, said, events: landing.events };
 	}

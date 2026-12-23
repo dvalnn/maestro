@@ -69,16 +69,21 @@ export const isSlice = is(SLICE);
 export const isPublish = is(PUBLISH);
 export const isStackReview = is(STACK_REVIEW);
 
-const fillsCode = (c: Concert) =>
+export const fillsCode = (c: Concert) =>
 	isSlice(c) || isStackReview(c) || is(RESTACK)(c);
 
-/** `code` for a slice, an encore, a stack review or a restack; `second` for any other concert. */
+/**
+ * `code` once `codeSlots` of slices, encores, stack reviews and restacks run; `second` while any other concert does.
+ */
 export type Slots = { code: boolean; second: boolean };
 
-export function busySlots(concerts: readonly Concert[]): Slots {
+export function busySlots(
+	concerts: readonly Concert[],
+	codeSlots: number,
+): Slots {
 	const running = concerts.filter((c) => c.status === "running");
 	return {
-		code: running.some(fillsCode),
+		code: running.filter(fillsCode).length >= codeSlots,
 		second: running.some((c) => !fillsCode(c)),
 	};
 }
