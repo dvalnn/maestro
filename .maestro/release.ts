@@ -217,10 +217,20 @@ export async function pushBump(
 	{ changeset, dry }: { changeset: ArtifactRef; dry: boolean },
 	ctx: CodeContext,
 ) {
-	const dir = ctx.path(changeset);
+	const forge = dry ? undefined : forgeOf(ctx);
+	const { tree, commit } = await commitBump(ctx, ctx.path(changeset), forge);
+	if (!forge) return { ...logDry(ctx, `push ${commit} to main`), commit };
+	await pushUnlessHeld(forge, tree, commit, ctx.signal);
+	return { commit };
+}
+
+async function commitBump(
+	ctx: CodeContext,
+	dir: string,
+	forge: Forge | undefined,
+) {
 	const base = readFileSync(join(dir, "base"), "utf8").trim();
 	const tree = await cloneAt(ctx, base);
-	const forge = dry ? undefined : forgeOf(ctx);
 	// The forge's main takes signed commits only, so the token's account commits the bump and its key signs it.
 	const { env, options } = forge
 		? committerOf(await forge.account(), signingKeyOf(process.env))
@@ -237,13 +247,21 @@ export async function pushBump(
 		join(dir, "0001.patch"),
 	);
 	const commit = (await git(tree, ctx.signal, "rev-parse", "HEAD")).trim();
-	if (!forge) return { ...logDry(ctx, `push ${commit} to main`), commit };
+	return { tree, commit };
+}
+
+async function pushUnlessHeld(
+	forge: Forge,
+	tree: string,
+	commit: string,
+	signal: AbortSignal,
+) {
 	const main = await forge.head("main");
 	// A main the target has not fetched is unknown here and reads as not holding the bump: the push then fails as a
 	// non-fast-forward, and a resume after a fetch finds it.
 	const held = await git(
 		tree,
-		ctx.signal,
+		signal,
 		"merge-base",
 		"--is-ancestor",
 		commit,
@@ -252,8 +270,7 @@ export async function pushBump(
 		() => true,
 		() => false,
 	);
-	if (!held) await forge.push(tree, commit, "main", "fast-forward", ctx.signal);
-	return { commit };
+	if (!held) await forge.push(tree, commit, "main", "fast-forward", signal);
 }
 
 function committerOf(account: Account, key: string | undefined) {

@@ -154,16 +154,16 @@ function unextendable(
 }
 
 // A loop's state port is read inside its body and its output outside it, and the two never run together.
+const readSide = (graph: GraphIndex, id: string, source: PortRef) =>
+	graph.groupsOf(id).includes(source.node) ? "inner" : "out";
+
 function takenBy(
-	graph: GraphIndex,
-	id: string,
-	source: PortRef,
 	first: Map<string, string>,
+	read: string,
+	id: string,
 ): string | undefined {
-	const side = graph.groupsOf(id).includes(source.node) ? "inner" : "out";
-	const key = `${source.node}.${source.port}:${side}`;
-	const other = first.get(key);
-	first.set(key, id);
+	const other = first.get(read);
+	first.set(read, id);
 	return other;
 }
 
@@ -177,7 +177,8 @@ function extensionFindings(
 	if (refused) return [refused];
 	if ("literal" in source) return [];
 	const from = `${source.node}.${source.port}`;
-	const other = takenBy(graph, node.id, source, first);
+	const side = readSide(graph, node.id, source);
+	const other = takenBy(first, `${from}:${side}`, node.id);
 	const found: Finding[] = [];
 	if (other !== undefined)
 		found.push({

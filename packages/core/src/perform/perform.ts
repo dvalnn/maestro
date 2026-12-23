@@ -879,8 +879,6 @@ async function hold(
 	}
 }
 
-// A failed code instance keeps its scratch directory. A halted one settles with its halt once its cancel hook returns
-// and the event loop has turned, so a call the hook settles gives its metrics; a later result is ignored.
 async function execute(
 	c: Live,
 	node: CodeNode | HostNode,
@@ -890,23 +888,31 @@ async function execute(
 ): Promise<Ending> {
 	const halted = haltOf(frame);
 	if (halted) return halted;
-	const scratch = await scratchDir(c.kit.dirs);
-	let keep = false;
-	try {
+	return inScratch(c, instance, async (scratch, keep) => {
 		const late = haltOf(frame);
 		if (late) return late;
 		const settling = await executeIn(c, node, frame, instance, inputs, scratch);
-		keep = node.kind === "code" && settling.outcome === "failed";
-		if (keep)
-			c.kit.record.note(
-				c.id,
-				instance,
-				{ type: "log", line: `scratch kept at ${scratch}` },
-				Date.now(),
-			);
+		if (node.kind === "code" && settling.outcome === "failed") keep();
 		return settling;
+	});
+}
+
+async function inScratch(
+	c: Live,
+	instance: NodeInstance,
+	body: (scratch: string, keep: () => void) => Promise<Ending>,
+): Promise<Ending> {
+	const scratch = await scratchDir(c.kit.dirs);
+	let kept = false;
+	const keep = () => {
+		kept = true;
+		const line = `scratch kept at ${scratch}`;
+		c.kit.record.note(c.id, instance, { type: "log", line }, Date.now());
+	};
+	try {
+		return await body(scratch, keep);
 	} finally {
-		if (!keep) await rm(scratch, { recursive: true, force: true });
+		if (!kept) await rm(scratch, { recursive: true, force: true });
 	}
 }
 
@@ -932,6 +938,25 @@ async function executeIn(
 		innermostComposition: c.index.compositionOf(instance.node),
 		rootPack: c.index.pack,
 	});
+	const timeout = node.kind === "code" ? node.timeout : undefined;
+	const { reported, halted } = await awaitCall(c.running, frame, call, {
+		name: shown(c, instance),
+		timeout,
+	});
+	const { metrics, enrichment } = reported;
+	return halted
+		? { ...halted, metrics, enrichment }
+		: await finish(c.kit, node, instance, scratch, reported);
+}
+
+// A halted call is waited on until its cancel hook returns and the event loop has turned, so a call the hook settles
+// gives its metrics; a later result is ignored.
+async function awaitCall(
+	running: Set<Running>,
+	frame: Frame,
+	call: ReturnType<typeof callOf>,
+	limit: Parameters<typeof timed>[1],
+): Promise<{ reported: HostNodeResult; halted?: Halt }> {
 	const abandoned = Promise.withResolvers<HostNodeResult>();
 	const entry: Running = {
 		frame,
@@ -940,20 +965,16 @@ async function executeIn(
 			setImmediate(() => abandoned.resolve(ABANDONED));
 		},
 	};
-	c.running.add(entry);
-	const timeout = node.kind === "code" ? node.timeout : undefined;
+	running.add(entry);
 	const reported = await timed(
 		Promise.race([call.invoke(), abandoned.promise]),
-		{ name: shown(c, instance), timeout },
+		limit,
 		async (reason) => {
 			await stop(entry, { outcome: "failed", reason });
 			return abandoned.promise;
 		},
-	).finally(() => c.running.delete(entry));
-	const { metrics, enrichment } = reported;
-	return entry.halted
-		? { ...entry.halted, metrics, enrichment }
-		: await finish(c.kit, node, instance, scratch, reported);
+	).finally(() => running.delete(entry));
+	return { reported, halted: entry.halted };
 }
 
 // Latest started first, so dependents go before what they depend on.
