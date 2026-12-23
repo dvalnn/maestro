@@ -21,7 +21,7 @@ const HOST_MODULES = new Set([
 const exempt = (file: string) =>
 	HOST_MODULES.has(file) ||
 	(file.startsWith(CLI_SOURCE) &&
-		(file.endsWith(".test.ts") || file.includes("/fixtures/")));
+		(file.endsWith(".test.ts") || /\/(fixtures|transcripts)\//.test(file)));
 
 // Splits at anything not a letter and at a lower-to-upper case change, so `runNode` and `run_node` yield `run`,
 // while `runtime` stays one word.

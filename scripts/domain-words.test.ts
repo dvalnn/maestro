@@ -26,6 +26,7 @@ test("cli may say run and build, and its host modules and tests may say any doma
 		"cli/src/changeset.ts": "// review\n",
 		"cli/src/repo.test.ts": "// lane\n",
 		"cli/src/fixtures/repo/edit.ts": "// seat\n",
+		"cli/src/transcripts/compose.txt": "lane\n",
 	});
 	expect(await scan(dir)).toEqual([]);
 });
