@@ -8,6 +8,9 @@ A release publishes: it pushes `main`, creates the forge release and closes the 
 back, so the owner must say go between the candidate and the publish. That go lives in a skill's step list, outside any
 concert. The graph cannot show it, compose cannot bound it, and the record does not hold it.
 
+[ADR 0028](0028-a-hold-outlives-its-process.md) amends two rules, each marked below: which holds take a ruling, and what
+`limits.timeout` counts.
+
 The rule is:
 
 - **`approval` is an engine node kind.** It has a build-time `prompt`, data inputs and at most one output. The prompt is
@@ -23,7 +26,8 @@ The rule is:
 - **`kill` ends a hold.** A killed concert settles the held instance `failed`, as it settles any running instance.
 - **One `Records` method writes a ruling.** The first ruling wins and a second one is refused. A settled or killed
   instance refuses a ruling. A ruling counts only for the resume key the request was made under. That key covers the
-  prompt as the operator read it.
+  prompt as the operator read it. **Amended by ADR 0028:** a hold that a kill or a lost process settled still takes a
+  ruling, and a resume uses it.
 - **Compose bounds approvals.** The plan reports `up to N approvals`, so an operator knows before any spend how often
   the concert can hold. The count is named `approvals`, and a cap of that name bounds it.
 - **One CLI verb lists and rules.** `maestro approval` lists the open requests, and given a concert id it rules. Any
@@ -62,9 +66,9 @@ The engine gives a code node none of them, so each author would write all four b
 ## Consequences
 
 - The process that performs the concert must stay alive while it holds, so a concert with an approval is performed with
-  `--detach`.
+  `--detach`. ADR 0028 lifts this need.
 - A held concert waits until it is ruled, killed or past its `limits.timeout`. `wait` returns the hold exit code, 4, as
-  soon as the concert holds.
+  soon as the concert holds. **Amended by ADR 0028:** time at a hold does not count against `limits.timeout`.
 - An operator is a person or a conductor ([architecture 2](../architecture.md#2-system-context)). The engine cannot tell
   them apart, so an approval proves that an operator ruled, not that a person did.
 - `ok` reuse means a resume after a publish step failed does not ask the owner again for the same candidate.

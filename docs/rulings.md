@@ -199,3 +199,5 @@ Decisions that weighed alternatives, each with its D-nn where it has one.
   an encore does the work again (R-01).
 - [ADR 0027](adr/0027-a-lane-s-git-directory-is-the-sandbox-s-to-write.md): a lane's git directory is the sandbox's to
   write.
+- [ADR 0028](adr/0028-a-hold-outlives-its-process.md): a hold outlives its process, and a resume uses the stored ruling
+  (D-47).

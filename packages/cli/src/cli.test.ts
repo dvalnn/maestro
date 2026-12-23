@@ -4759,11 +4759,13 @@ export const differingReasons = composition(
 		const w = await world();
 		const step = Promise.withResolvers<typeof ECHO>();
 		const started = Promise.withResolvers<void>();
+		const startedIds = new Set<string>();
 		const base = fakeHost({
 			steps: {
 				init: [ECHO],
-				"rounds/fan/worker": () => {
-					started.resolve();
+				"rounds/fan/worker": ({ id }) => {
+					startedIds.add(id);
+					if (startedIds.size === 2) started.resolve();
 					return step.promise;
 				},
 			},
@@ -4786,9 +4788,12 @@ export const differingReasons = composition(
 		await performing;
 
 		expect(listed.code).toBe(0);
-		const running = json(listed).instances.filter(
-			(i: { status: string }) => i.status === "running",
-		);
+		// The members of a parMap start in no fixed order.
+		const running = json(listed)
+			.instances.filter((i: { status: string }) => i.status === "running")
+			.sort((a: { name: string }, b: { name: string }) =>
+				a.name < b.name ? -1 : 1,
+			);
 		const row = (name: string, tokens: number) => ({
 			name,
 			tokens,
