@@ -53,7 +53,8 @@ Red nodes are the failing exits, each returning `error` diagnostics.
 
 `Diagnostic` (`src/types.ts`) is the one diagnostic type of ir, the SDK and core. Every diagnostic `parseIr` returns is
 an `error` with a hint and a path, and one whose path points into a node with a string `id` also names that node in
-`node`. Its `code` is one that `IrCodes` (`src/graph.ts`) lists.
+`node`. Its `code` is one that `IrCode` (`src/graph.ts`) lists. `BuildCodes` in `@maestro/sdk`
+([`diagnostic.ts`](../sdk/src/diagnostic.ts)) gives the cause of each.
 
 Refs: CORE-17.
 

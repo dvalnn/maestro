@@ -146,7 +146,11 @@ sqlite3 "$data/record.db" ".backup '$data/record.db.bak'"
 An upgrade or a prune frees space inside the record, which later concerts reuse, but the file keeps its size. To shrink
 it, run `sqlite3 "$data/record.db" VACUUM`, again with no concert running.
 
-A pack with a new code hash makes a resumed concert rerun its code nodes.
+After a pack upgrade, `maestro resume <concert>` builds the pack's composition again, and the steps it runs use the
+pack's new code. New step code alone makes no finished step run again. A finished step whose result no longer fits the
+rebuilt composition does run again, with all that reads from it.
+[Resume and encore](docs/architecture.md#resume-and-encore) lists the cases. To run any other finished step again, with
+all that reads from it, use `maestro resume <concert> --from <step>`.
 
 ## 6. Uninstall
 

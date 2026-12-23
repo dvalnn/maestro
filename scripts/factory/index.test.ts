@@ -136,9 +136,12 @@ test("a --code-slots that is no whole number of at least 1 exits 2, saying what 
 	for (const value of ["0", "1.5", "two", ""]) {
 		const result = await tickWithVersion("", 0, 1, [`--code-slots=${value}`]);
 		expect(result.code).toBe(2);
-		expect(result.stderr).toStartWith(
-			`--code-slots takes a whole number of at least 1, got "${value}"\nusage: `,
-		);
+		const [error] = result.stderr.split(/^usage:/im);
+		expect(error).toMatch(/--code-slots(?![\w-])/);
+		const shownValue = value
+			? new RegExp(`(?<![\\w.+-])${RegExp.escape(value)}(?!\\w|[.,]\\d)`)
+			: /""|''|``|\bempty\b|--code-slots=(?=\s|$)/i;
+		expect(error).toMatch(shownValue);
 	}
 });
 

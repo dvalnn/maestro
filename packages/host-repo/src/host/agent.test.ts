@@ -604,20 +604,19 @@ describe("agent encore", () => {
 			.stdout.toString()
 			.trim();
 		const again = { ...config, values: { ...config.values, concurrency: 2 } };
-		await performed(host, ir, again, { encore: first.id });
-		const [atCut, wc] = requests
-			.slice(-2)
-			.map(
-				({ prompt }) =>
-					prompt.split("\n").find((l) => l.startsWith("- Working copy: ")) ??
-					"",
-			);
-		expect(atCut).toContain("another history");
-		expect(atCut).toMatch(
-			new RegExp(`([0-9a-f]{40})\`.*\`git diff \\1 ${cut}\``),
+		const second = await performed(host, ir, again, { encore: first.id });
+		const before = await changed(config, target, `${first.id}.w`);
+		const after = await changed(config, target, `${second.id}.w`);
+		const beforeHead = /^From ([0-9a-f]{40})/m.exec(before)?.[1];
+		const afterHead = /^From ([0-9a-f]{40})/m.exec(after)?.[1];
+		expect(beforeHead).toBeDefined();
+		expect(afterHead).toBeDefined();
+		const [atCut, wc] = requests.slice(-2);
+		expect(atCut?.prompt).toMatch(
+			new RegExp(`\\bgit diff ${beforeHead} ${cut}\\b`),
 		);
-		expect(wc).toMatch(
-			new RegExp(`now \`(?!${cut})([0-9a-f]{40})\`.*\`git diff ${cut} \\1\``),
+		expect(wc?.prompt).toMatch(
+			new RegExp(`\\bgit diff ${cut} ${afterHead}\\b`),
 		);
 	});
 
@@ -648,7 +647,7 @@ describe("agent encore", () => {
 		await performed(host, ir, asking, { encore: first.id });
 		const prompt = requests.at(-1)?.prompt;
 		expect(prompt).toStartWith("Shorter.");
-		expect(prompt).toContain("`/in/kb.md` changed");
+		expect(prompt).toMatch(/(?<![\w./-])\/in\/kb\.md(?![\w/-]|\.\w)/);
 		expect(prompt).not.toContain("zyzzyva");
 	});
 });

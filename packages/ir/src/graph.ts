@@ -217,24 +217,14 @@ function nodeAt(ir: unknown, path: string): string | undefined {
 		: undefined;
 }
 
-interface IrCodes {
-	/** `irVersion` is malformed, or a version this package does not read. */
-	"IR.version": unknown;
-	/** The IR does not match `ir.schema.json`. */
-	"IR.schema": unknown;
-	/** The IR names a node, a port or a shared schema that it does not declare. */
-	"IR.ref": unknown;
-	/** The graph breaks a structural rule, such as a cycle, an unfed input or an edge that leaves a group body. */
-	"IR.graph": unknown;
-	/** Two nodes or scopes share an id. */
-	"SCOPE.duplicate": unknown;
-}
+type IrCode =
+	"IR.version" | "IR.schema" | "IR.ref" | "IR.graph" | "SCOPE.duplicate";
 
-export type IrDiagnostic = Diagnostic & { code: keyof IrCodes };
+export type IrDiagnostic = Diagnostic & { code: IrCode };
 
 export function irError(
 	ir: unknown,
-	code: IrDiagnostic["code"],
+	code: IrCode,
 	path: string,
 	message: string,
 	hint: string,
@@ -251,7 +241,7 @@ export function irError(
 }
 
 type Report = (
-	code: IrDiagnostic["code"],
+	code: IrCode,
 	path: string,
 	message: string,
 	hint: string,

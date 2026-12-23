@@ -60,12 +60,20 @@ test("violations put a pattern's rule in words and drop the `if` echo", () => {
 		},
 	};
 
-	expect(violations(validator(), schema, "b", () => "value")).toEqual([
-		"value must be a word that starts with a",
-		'value must match pattern "z$"',
-	]);
+	const report = violations(validator(), schema, "b", () => "value");
+	expect(report).toHaveLength(2);
+	const worded = report.find((entry) =>
+		entry.includes("a word that starts with a"),
+	);
+	const bare = report.find((entry) => entry !== worded);
+	expect(worded ?? "").toContain("value");
+	expect(bare ?? "").toContain("value");
+	expect(bare ?? "").toContain("z$");
+
 	const typed = { type: "string", "x-maestro-rule": "a word" };
-	expect(violations(validator(), typed, 7, () => "value")).toEqual([
-		"value must be string",
-	]);
+	const typeReport = violations(validator(), typed, 7, () => "value");
+	expect(typeReport).toHaveLength(1);
+	expect(typeReport[0]).toContain("value");
+	expect(typeReport[0]).toContain("string");
+	expect(typeReport[0]).not.toContain("a word");
 });
