@@ -411,10 +411,9 @@ fresh lanes. A node fails when its patch is unreadable or does not apply. It als
 nested repository that is neither tracked nor ignored: ignore its path or move it.
 
 Taking a working copy leaves the checkout as it was (HOST-03). The operator's ignore rules and line-ending settings
-apply, but no filter, hook or file monitor that git config names runs. So a changed file that a filter manages, such as
-one of Git LFS or git-crypt, enters as it stands on disk. An unchanged one keeps its committed form. A file whose
-modification time differs from git's index counts as changed, since only the filter could tell. Run `git status` first
-to refresh the index.
+apply, but no filter, hook or file monitor that git config names runs. So a touched file that a filter manages enters as
+it stands on disk, a git-crypt one in plain text. Run `git status` first, so that a file you did not edit keeps its
+committed form.
 
 An untracked file git does not ignore, such as a stray `.env`, enters too, and agents can read it.
 
