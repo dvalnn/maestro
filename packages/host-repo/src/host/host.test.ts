@@ -687,27 +687,64 @@ describe("compose", () => {
 			[],
 		],
 		[
-			"two nodes after the loop extend its lane",
+			"three nodes after the loop extend its lane",
 			[
 				writer,
 				extender("lp/step", "lp"),
 				extender("r", "lp"),
 				extender("s", "lp"),
+				extender("t", "lp"),
 			],
 			[
-				"'s' extends 'lp.lane', which 'r' extends too; a version is extended at most once",
+				[
+					["'lp.lane'", "'r'", "'s'", "'t'"],
+					["'lp.lane'", "all but one", "'r'", "'s'", "'t'"],
+				],
 			],
 		],
 		[
 			"two nodes in the loop extend its state",
 			[writer, extender("lp/step", "lp"), innerCheck],
 			[
-				"'lp/chk' extends 'lp.lane', which 'lp/step' extends too; a version is extended at most once",
+				[
+					["'lp.lane'", "'lp/step'", "'lp/chk'"],
+					["'lp.lane'", "all but one", "'lp/step'", "'lp/chk'"],
+				],
 			],
 		],
-	] as [string, NodeSpec[], string[]][])(
+		[
+			"a node in the loop extends an outside version",
+			[writer, extender("lp/step", "root")],
+			[
+				[
+					["'lp/step'", "'root.lane'", "'lp'"],
+					["'root.lane'", "'lp/step'", "'lp'"],
+				],
+			],
+		],
+		[
+			"two nodes in the loop and two after it extend one port",
+			[
+				writer,
+				extender("lp/step", "lp"),
+				innerCheck,
+				extender("r", "lp"),
+				extender("s", "lp"),
+			],
+			[
+				[
+					["'lp/step'", "'lp/chk'"],
+					["'lp/step'", "'lp/chk'"],
+				],
+				[
+					["'r'", "'s'"],
+					["'r'", "'s'"],
+				],
+			],
+		],
+	] as [string, NodeSpec[], [string[], string[]][]][])(
 		"when %s, compose refuses only a double extension of one side",
-		async (_, nodes, messages) => {
+		async (_, nodes, refusals) => {
 			const { host } = stubHost(() => [OK]);
 			const specs: NodeSpec[] = [
 				{
@@ -729,9 +766,13 @@ describe("compose", () => {
 				loadCode: noCode,
 				caps: {},
 			});
-			expect(
-				composed.ok ? [] : composed.diagnostics.map((d) => d.message),
-			).toEqual(messages);
+			expect(composed.ok ? [] : composed.diagnostics).toMatchObject(
+				refusals.map(([message, hint]) => ({
+					code: "HOST.lane",
+					message: carrying(...message),
+					hint: carrying(...hint),
+				})),
+			);
 		},
 	);
 

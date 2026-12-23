@@ -153,61 +153,69 @@ function unextendable(
 	};
 }
 
+type Extender = { id: string; source: PortRef };
+
+const versionOf = ({ node, port }: PortRef) => `${node}.${port}`;
+
 // A loop's state port is read inside its body and its output outside it, and the two never run together.
 const readSide = (graph: GraphIndex, id: string, source: PortRef) =>
 	graph.groupsOf(id).includes(source.node) ? "inner" : "out";
 
-function takenBy(
-	first: Map<string, string>,
-	read: string,
-	id: string,
-): string | undefined {
-	const other = first.get(read);
-	first.set(read, id);
-	return other;
+function sharedVersions(graph: GraphIndex, extenders: Extender[]): Finding[] {
+	const sides = Map.groupBy(
+		extenders,
+		({ id, source }) => `${versionOf(source)}:${readSide(graph, id, source)}`,
+	);
+	return [...sides.values()]
+		.filter((sharing) => sharing.length > 1)
+		.map((sharing) => {
+			const { id, source } = sharing.at(-1) as Extender;
+			const from = versionOf(source);
+			const names = andList(sharing.map((e) => `'${e.id}'`));
+			return {
+				code: "HOST.lane",
+				node: id,
+				message: `${names} extend '${from}'; a version is extended at most once`,
+				hint: `Fork '${from}' in all but one of ${names}`,
+			};
+		});
 }
 
-function extensionFindings(
+function repeatedExtension(
 	graph: GraphIndex,
-	node: HostNode,
-	source: InputSource,
-	first: Map<string, string>,
+	{ id, source }: Extender,
 ): Finding[] {
-	const refused = unextendable(graph, node, source);
-	if (refused) return [refused];
-	if ("literal" in source) return [];
-	const from = `${source.node}.${source.port}`;
-	const side = readSide(graph, node.id, source);
-	const other = takenBy(first, `${from}:${side}`, node.id);
-	const found: Finding[] = [];
-	if (other !== undefined)
-		found.push({
-			code: "HOST.lane",
-			node: node.id,
-			message: `'${node.id}' extends '${from}', which '${other}' extends too; a version is extended at most once`,
-			hint: `Fork '${from}' in one of '${other}' and '${node.id}'`,
-		});
-	const repeated = enclosing(graph, node.id, source.node).find((g) =>
+	const repeated = enclosing(graph, id, source.node).find((g) =>
 		repeats(graph, g),
 	);
-	if (repeated)
-		found.push({
+	if (!repeated) return [];
+	const from = versionOf(source);
+	return [
+		{
 			code: "HOST.lane",
-			node: node.id,
-			message: `'${node.id}' extends '${from}' once per iteration of group '${repeated}'; a version is extended at most once`,
-			hint: `Fork '${from}' in '${node.id}', or extend it outside '${repeated}'`,
-		});
-	return found;
+			node: id,
+			message: `'${id}' extends '${from}' once per iteration of group '${repeated}'; a version is extended at most once`,
+			hint: `Fork '${from}' in '${id}', or extend it outside '${repeated}'`,
+		},
+	];
 }
 
 function doubleExtends(
 	graph: GraphIndex,
 	chained: [RepoNode, InputSource][],
 ): Finding[] {
-	const first = new Map<string, string>();
-	return chained.flatMap(([{ node }, source]) =>
-		extensionFindings(graph, node, source, first),
-	);
+	const refused: Finding[] = [];
+	const extenders: Extender[] = [];
+	for (const [{ node }, source] of chained) {
+		const finding = unextendable(graph, node, source);
+		if (finding) refused.push(finding);
+		else if ("node" in source) extenders.push({ id: node.id, source });
+	}
+	return [
+		...sharedVersions(graph, extenders),
+		...refused,
+		...extenders.flatMap((e) => repeatedExtension(graph, e)),
+	];
 }
 
 const enclosing = (graph: GraphIndex, id: string, source: string) =>
