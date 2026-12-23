@@ -346,7 +346,7 @@ test("perform loads saved shared plan IR and its inline twin with the same recor
 	expect(sharedRefusal).toEqual(inlineRefusal);
 });
 
-test("compose prints the plan, its graph and its flow, and refuses a param in a seat input and a bad `writes` pattern", async () => {
+test("compose prints the plan, its graph and its flow, and refuses a param in a seat input, a bad `writes` pattern and config off its schema", async () => {
 	const w = await repoWorld();
 	const view = async (flag: string) => {
 		const shown = await w.call(["compose", join(REPO, "mark.ts"), flag]);
@@ -369,6 +369,17 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 	const badWrites = await w.call(
 		await refusedCompose(w, 'writes: ["docs/../README.md"]'),
 	);
+	const offSchema = await w.call([
+		"compose",
+		join(REPO, "mark.ts"),
+		...[
+			"profiles.a.context.at=150%",
+			"profiles.a.readOnly=[docs]",
+			"profiles.Foo={}",
+			"seats.foo=a",
+			"seats.a/b/c=Bad",
+		].flatMap((set) => ["-c", set]),
+	]);
 	await transcript(new URL("./transcripts/compose.txt", import.meta.url), [
 		await view("--plan"),
 		await view("--graph"),
@@ -379,6 +390,11 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 			name: "maestro compose refused.ts --request request.md, a `writes` pattern with a `..` segment",
 			columns: 100,
 			shown: badWrites.err,
+		},
+		{
+			name: "maestro compose mark.ts, with -c values and keys off the schemas of `profiles` and `seats`",
+			columns: 100,
+			shown: offSchema.err,
 		},
 	]);
 });

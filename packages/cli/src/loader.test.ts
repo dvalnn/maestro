@@ -254,6 +254,16 @@ describe("a pack", () => {
 		expect(String(error).replaceAll(dir, "<dir>")).toContain(message);
 	});
 
+	test("refuses an invalid manifest id without printing its pattern", async () => {
+		const dir = await packOf(join(DEMO, "index.ts"), await scratch(), {
+			id: "Bad/id",
+		});
+		const manifest = join(dir, "maestro-pack.json");
+		const error = await openPack({ dir }).catch((e: Error) => e.message);
+		expect(error).toEqual(expect.stringContaining(`${manifest}: manifest.id`));
+		expect(error).not.toEqual(expect.stringContaining("^[a-z][a-z0-9_-]*$"));
+	});
+
 	test("fails a build whose IR breaks the schema, which the pack itself does not check", async () => {
 		const dir = await packOf(join(DEMO, "index.ts"), await scratch(), {
 			entry: "bad.js",

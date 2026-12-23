@@ -32,6 +32,7 @@ import {
 	irSchema,
 	isPlainObject,
 	type JsonSchema,
+	PATTERN_RULE,
 	timeoutProblem,
 	validator,
 } from "@maestro/ir";
@@ -51,6 +52,10 @@ const CODE = "HOST.profile";
 
 const SEGMENT = irSchema.$defs.name.pattern.slice(1, -1);
 export const PROFILE_NAME = new RegExp(`^${SEGMENT}(?:/${SEGMENT})?$`);
+export const PROFILE_NAME_RULE =
+	"a profile name, as <name> or <owner>/<name>, each a lowercase letter then lowercase letters, digits, `_` or `-`";
+export const IDENTIFIER_RULE =
+	"a name of letters, digits and `_` that does not start with a digit";
 // Its entry applies to every profile its layer does not name, beneath the named entries.
 const ANY_PROFILE = "*";
 // The key `seats` rebinds a seat by (ADR 0013).
@@ -102,7 +107,10 @@ const fieldProperties = (required: {
 	harnessExtras: TEXT,
 	attachments: {
 		type: "object",
-		propertyNames: { pattern: irSchema.$defs.portName.pattern },
+		propertyNames: {
+			pattern: irSchema.$defs.portName.pattern,
+			[PATTERN_RULE]: IDENTIFIER_RULE,
+		},
 		additionalProperties: {
 			type: "object",
 			required: required.attachment,
@@ -120,11 +128,20 @@ const fieldProperties = (required: {
 				type: ["integer", "string"],
 				minimum: 1,
 				pattern: PERCENT.source,
+				[PATTERN_RULE]:
+					"a whole number of tokens, or a percentage from `1%` to `99%`",
 			},
 			max: COUNT,
 		},
 	},
-	readOnly: { type: "array", items: { type: "string", pattern: "^/" } },
+	readOnly: {
+		type: "array",
+		items: {
+			type: "string",
+			pattern: "^/",
+			[PATTERN_RULE]: "an absolute path",
+		},
+	},
 	limits: {
 		type: "object",
 		additionalProperties: false,
@@ -158,6 +175,7 @@ export const PROFILES_CONFIG: JsonSchema = {
 	type: "object",
 	propertyNames: {
 		pattern: `^(?:\\${ANY_PROFILE}|${PROFILE_NAME.source.slice(1, -1)})$`,
+		[PATTERN_RULE]: `\`${ANY_PROFILE}\`, or ${PROFILE_NAME_RULE}`,
 	},
 	additionalProperties: configFieldsSchema(),
 };
@@ -166,8 +184,15 @@ const RESOLVED_SCHEMA = resolvedFieldsSchema();
 
 export const SEATS_CONFIG: JsonSchema = {
 	type: "object",
-	propertyNames: { pattern: SEAT_KEY.source },
-	additionalProperties: { type: "string", pattern: PROFILE_NAME.source },
+	propertyNames: {
+		pattern: SEAT_KEY.source,
+		[PATTERN_RULE]: "a seat key, as `<pack>/<composition id>/<seat>`",
+	},
+	additionalProperties: {
+		type: "string",
+		pattern: PROFILE_NAME.source,
+		[PATTERN_RULE]: PROFILE_NAME_RULE,
+	},
 };
 
 /** A file or directory an agent reads, and the hint that says when it should. `path` is absolute. */

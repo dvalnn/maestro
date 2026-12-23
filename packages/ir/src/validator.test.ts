@@ -21,6 +21,33 @@ test("violations name a key containing tilde and slash as written", () => {
 	expect(paths).toEqual([["a~1b/c"]]);
 });
 
+test("violations name refused keys and give their rule when present", () => {
+	const schema = {
+		type: "object",
+		properties: {
+			worded: {
+				propertyNames: {
+					pattern: "^a",
+					"x-maestro-rule": "a name starting with a",
+				},
+			},
+			bare: { propertyNames: { pattern: "^a" } },
+		},
+	};
+	const report = violations(
+		validator(),
+		schema,
+		{ worded: { "b~/": 1 }, bare: { bee: 1 } },
+		(segments) => segments.join("."),
+	);
+
+	expect(report).toHaveLength(2);
+	expect(report).toContain(
+		"worded.b~/ is not an allowed name: it must be a name starting with a",
+	);
+	expect(report).toContain("bare.bee is not an allowed name");
+});
+
 test("violations put a pattern's rule in words and drop the `if` echo", () => {
 	const schema = {
 		if: { type: "string" },

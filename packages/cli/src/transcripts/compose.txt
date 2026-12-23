@@ -46,3 +46,13 @@ error: attachments 'brief' needs a Ref from a node output, got a plain value
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 error: config 'writes.0' of node 'agent' must be a path pattern relative to the repository root, with no empty, `.` or `..` segment and no `\`
   Change the config of 'agent' to match the config schema of kind 'repo.agent'
+
+## maestro compose mark.ts, with -c values and keys off the schemas of `profiles` and `seats`
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: config 'profiles.Foo' is not an allowed name: it must be `*`, or a profile name, as <name> or <owner>/<name>, each a lowercase letter then lowercase letters, digits, `_` or `-` (from -c profiles.Foo)
+error: config 'profiles.a.context.at' must be a whole number of tokens, or a percentage from `1%` to `99%` (from -c profiles.a.context.at)
+error: config 'profiles.a.readOnly.0' must be an absolute path (from -c profiles.a.readOnly)
+  Change 'profiles' in the config to match the schema of its owner
+error: config 'seats.foo' is not an allowed name: it must be a seat key, as `<pack>/<composition id>/<seat>` (from -c seats.foo)
+error: config 'seats.a/b/c' must be a profile name, as <name> or <owner>/<name>, each a lowercase letter then lowercase letters, digits, `_` or `-` (from -c seats.a/b/c)
+  Change 'seats' in the config to match the schema of its owner

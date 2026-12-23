@@ -13,7 +13,9 @@ import {
 import type { Output } from "../harness/index";
 import type { ApplyStrategy, Carried, Sparse } from "../lane/index";
 import {
+	IDENTIFIER_RULE,
 	PROFILE_NAME,
+	PROFILE_NAME_RULE,
 	PROFILE_PATHS,
 	PROFILES,
 	PROFILES_CONFIG,
@@ -51,11 +53,9 @@ const LINES = {
 } as const;
 const PORT_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
 const ENV_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
-const IDENTIFIER_RULE =
-	"a name of letters, digits and `_` that does not start with a digit";
 const ENV = {
 	type: "object",
-	propertyNames: { pattern: ENV_NAME },
+	propertyNames: { pattern: ENV_NAME, [PATTERN_RULE]: IDENTIFIER_RULE },
 	additionalProperties: { type: "string" },
 } as const;
 const INLINE_CHECK = {
@@ -234,8 +234,7 @@ const CURRENT_AGENT_CONFIG = {
 		profile: {
 			type: "string",
 			pattern: PROFILE_NAME.source,
-			[PATTERN_RULE]:
-				"a profile name, as <name> or <owner>/<name>, each a lowercase letter then lowercase letters, digits, `_` or `-`",
+			[PATTERN_RULE]: PROFILE_NAME_RULE,
 		},
 		seat: {
 			type: "string",
@@ -250,7 +249,7 @@ const CURRENT_AGENT_CONFIG = {
 		writes: { type: "array", items: WRITE_PATTERN, uniqueItems: true },
 		attachments: {
 			type: "object",
-			propertyNames: { pattern: PORT_NAME },
+			propertyNames: { pattern: PORT_NAME, [PATTERN_RULE]: IDENTIFIER_RULE },
 			additionalProperties: {
 				type: "object",
 				required: ["hint"],
@@ -279,7 +278,7 @@ const CURRENT_AGENT_CONFIG = {
 		},
 		reply: {
 			type: "object",
-			propertyNames: { pattern: PORT_NAME },
+			propertyNames: { pattern: PORT_NAME, [PATTERN_RULE]: IDENTIFIER_RULE },
 			additionalProperties: { type: ["object", "boolean"] },
 		},
 		out: {

@@ -1,46 +1,11 @@
 import { expect, test } from "bun:test";
-import {
-	copyFileSync,
-	mkdtempSync,
-	rmSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { lint, lintSources, ROOT } from "./biome";
 
-const ROOT = resolve(import.meta.dir, "..");
 const MESSAGE =
 	"A poll with no deadline ends at the test timeout with no cause. Wait through `until`, which throws with what it waited for.";
 
-function lint(cwd: string, ...files: string[]) {
-	return Bun.spawnSync(
-		[
-			join(ROOT, "node_modules/.bin/biome"),
-			"lint",
-			"--vcs-enabled=false",
-			"--error-on-warnings",
-			"--reporter=json",
-			...files,
-		],
-		{ cwd },
-	);
-}
-
-function lintSample(file: string, loop: string) {
-	const dir = mkdtempSync(join(tmpdir(), "poll-deadline-"));
-	try {
-		copyFileSync(join(ROOT, "biome.json"), join(dir, "biome.json"));
-		symlinkSync(join(ROOT, "lint"), join(dir, "lint"));
-		writeFileSync(
-			join(dir, file),
-			`declare function done(): boolean;\n${loop}\n`,
-		);
-		return lint(dir, file);
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
-}
+const lintSample = (file: string, loop: string) =>
+	lintSources({ [file]: `declare function done(): boolean;\n${loop}\n` });
 
 // Seam: Biome's lint result with the repository's rules enabled.
 test.each([

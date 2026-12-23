@@ -312,7 +312,12 @@ Refs: ADR 0007.
 ### Pattern rules
 
 `violations` words a failed `pattern` as `must be <rule>` when the same subschema carries an `x-maestro-rule` string
-(`PATTERN_RULE`), and otherwise quotes the regex. `validator()` registers the annotation.
+(`PATTERN_RULE`), and otherwise quotes the regex. A key that `propertyNames` refuses prints as
+`<key path> is not an allowed name`, followed by `: it must be <rule>` when the `propertyNames` subschema carries the
+annotation. `validator()` registers the annotation.
+
+`just lint` refuses a `pattern` with no rule beside it in the schemas of the repo host's config, its profiles and the
+pack manifest. Any other schema may leave a pattern bare.
 
 ## Emitted formats
 

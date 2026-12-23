@@ -13,7 +13,15 @@
 		"./lint/cp-links.grit",
 		"./lint/loop-expects.grit",
 		"./lint/diagnostic-wording.grit",
-		{ "path": "./lint/poll-deadline.grit", "includes": ["**/*.test.ts"] }
+		{ "path": "./lint/poll-deadline.grit", "includes": ["**/*.test.ts"] },
+		{
+			"path": "./lint/pattern-rules.grit",
+			"includes": [
+				"packages/host-repo/src/profile/index.ts",
+				"packages/host-repo/src/host/config.ts",
+				"packages/cli/src/loader.ts"
+			]
+		}
 	],
 	"formatter": {
 		"enabled": true,

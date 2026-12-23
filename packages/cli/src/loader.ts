@@ -20,6 +20,7 @@ import {
 	type JsonSchema,
 	mapWorkers,
 	messageOf,
+	PATTERN_RULE,
 	type ParseResult,
 	parseIr,
 	TS_RUNTIME,
@@ -68,7 +69,12 @@ const MANIFEST_SCHEMA: JsonSchema = {
 	required: ["id", "version", "entry", "sdk"],
 	additionalProperties: false,
 	properties: {
-		id: { type: "string", pattern: irSchema.$defs.name.pattern },
+		id: {
+			type: "string",
+			pattern: irSchema.$defs.name.pattern,
+			[PATTERN_RULE]:
+				"a lowercase letter then lowercase letters, digits, `_` or `-`",
+		},
 		version: { type: "string", minLength: 1 },
 		entry: { type: "string", minLength: 1 },
 		sdk: { type: "string", minLength: 1 },

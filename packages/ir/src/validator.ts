@@ -40,6 +40,11 @@ function ruleOf({ keyword, parentSchema }: ErrorObject) {
 	return rule ? `must be ${rule}` : undefined;
 }
 
+function refusedKey({ parentSchema }: ErrorObject) {
+	const rule = parentSchema?.propertyNames?.[PATTERN_RULE];
+	return `is not an allowed name${rule ? `: it must be ${rule}` : ""}`;
+}
+
 /** A key off its `propertyNames` is named by its own path, once. */
 export function violations(
 	ajv: Validator,
@@ -64,7 +69,7 @@ export function violations(
 				const segments = pointerSegments(e.instancePath);
 				const { additionalProperty: extra, propertyName: key } = e.params;
 				if (typeof key === "string")
-					return `${subject([...segments, key])} is not an allowed name`;
+					return `${subject([...segments, key])} ${refusedKey(e)}`;
 				const detail = typeof extra === "string" ? ` ('${extra}')` : "";
 				return `${subject(segments)} ${ruleOf(e) ?? e.message}${detail}`;
 			})

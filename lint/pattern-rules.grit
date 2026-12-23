@@ -1,0 +1,12 @@
+language js
+
+or {
+	JsPropertyObjectMember(name=`pattern`),
+	JsShorthandPropertyObjectMember(name=`pattern`)
+} as $pattern where {
+	$pattern <: within JsObjectExpression(members=$members) where {
+		$members <: some $pattern,
+		not $members <: some JsPropertyObjectMember(name=JsComputedMemberName(expression=`PATTERN_RULE`))
+	},
+	register_diagnostic(span=$pattern, message="A config error for this pattern prints its raw regex. Put its rule in words beside it, under [PATTERN_RULE], as the rest of a sentence that starts with must be")
+}

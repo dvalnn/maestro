@@ -850,7 +850,9 @@ describe("resolution", () => {
 			"whole-window",
 			[
 				[
-					"profile whole-window: 'context.at' must match pattern \"^([1-9][0-9]?)%$\"",
+					expect.stringContaining(
+						"'context.at' must be a whole number of tokens, or a percentage from `1%` to `99%`",
+					),
 					"Fix it where it is set",
 					2,
 				],
@@ -886,7 +888,9 @@ describe("resolution", () => {
 			"badname",
 			[
 				[
-					"profile badname: 'attachments.Bad-Name' is not an allowed name",
+					expect.stringMatching(
+						/^profile badname: 'attachments\.Bad-Name' is not an allowed name: it must be \S.*$/,
+					),
 					"Fix it where it is set",
 					3,
 				],
