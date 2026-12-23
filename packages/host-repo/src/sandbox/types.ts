@@ -32,11 +32,12 @@ export type SandboxSpec = {
 };
 
 export type Mount = {
-	kind: "ro-bind" | "bind" | "tmpfs" | "overlay" | "proc" | "dev";
-	src?: string;
 	dst: string;
 	origin: "system" | "declared" | "adapter" | "lane";
-};
+} & (
+	| { kind: "ro-bind" | "bind" | "copy" | "overlay"; src: string }
+	| { kind: "tmpfs" | "proc" | "dev" }
+);
 
 export type ExitStatus = {
 	code: number | null;

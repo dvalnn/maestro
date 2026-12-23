@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
 	bubblewrap,
 	canOverlay,
+	createBubblewrap,
 	isExecutable,
 	runProcesses,
 } from "./bubblewrap";
@@ -42,13 +43,76 @@ describe("confinement", () => {
 	test("writes inside the lane succeed, writes outside fail", async () => {
 		const { out, lane } = await sh(
 			`echo x > /lane/in.txt && echo IN=ok
-			for p in /usr/x /etc/x /x /lane/../x /home/x; do (echo x > $p) 2>/dev/null && echo "WROTE $p" || echo "DENIED $p"; done`,
+			for p in /usr/x /etc/x /etc/resolv.conf /x /lane/../x /home/x; do (echo x > $p) 2>/dev/null && echo "WROTE $p" || echo "DENIED $p"; done`,
 		);
 		expect(out).toContain("IN=ok");
 		expect(readFileSync(join(lane, "in.txt"), "utf8")).toBe("x\n");
 		expect(out.filter((l) => l.startsWith("WROTE"))).toEqual([]);
-		for (const p of ["/usr/x", "/etc/x", "/x", "/lane/../x", "/home/x"])
+		for (const p of [
+			"/usr/x",
+			"/etc/x",
+			"/etc/resolv.conf",
+			"/x",
+			"/lane/../x",
+			"/home/x",
+		])
 			expect(out).toContain(`DENIED ${p}`);
+	});
+
+	test("a sandbox starts inside another after the host replaces a system file", async () => {
+		const etc = tmp("etc");
+		const file = join(etc, "resolv.conf");
+		const other = join(etc, "hosts");
+		writeFileSync(file, "nameserver 192.0.2.1\n");
+		writeFileSync(other, "192.0.2.9 other\n");
+		const lane = tmp("lane");
+		const inner = `bwrap --unshare-all --ro-bind /usr /usr --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --ro-bind "$1" "$1" --ro-bind "$2" "$2" cat "$1" "$2"`;
+		const p = createBubblewrap([file, other]).start({
+			lane,
+			argv: [
+				"sh",
+				"-c",
+				`echo up; while [ ! -e go ]; do sleep 0.05; done; ${inner}`,
+				"sh",
+				file,
+				other,
+			],
+			readOnly: [{ src: other }],
+		});
+		const out: string[] = [];
+		for await (const l of p.stdout) {
+			out.push(l);
+			if (l !== "up") continue;
+			for (const f of [file, other]) {
+				writeFileSync(`${f}.new`, "replaced\n");
+				fs.renameSync(`${f}.new`, f);
+			}
+			writeFileSync(join(lane, "go"), "");
+		}
+		expect((await p.exited).stderr).toBe("");
+		expect(out).toEqual(["up", "nameserver 192.0.2.1", "192.0.2.9 other"]);
+	});
+
+	test("a system file the host user cannot read does not stop a sandbox", async () => {
+		const file = join(tmp("etc"), "group");
+		writeFileSync(file, "", { mode: 0 });
+		const p = createBubblewrap([file]).start({
+			lane: tmp("lane"),
+			argv: ["true"],
+		});
+		expect((await p.exited).code).toBe(0);
+	});
+
+	test("a sandbox that fails to spawn leaves no system file open", () => {
+		const file = join(tmp("etc"), "hosts");
+		writeFileSync(file, "");
+		const backend = createBubblewrap([file]);
+		const lane = tmp("lane");
+		const open = () => fs.readdirSync("/proc/self/fd").length;
+		const before = open();
+		for (let i = 0; i < 20; i++)
+			expect(() => backend.start({ lane, argv: ["a\0b"] })).toThrow();
+		expect(open()).toBeLessThan(before + 20);
 	});
 
 	test("a read-only bind is readable and cannot be written", async () => {
@@ -114,6 +178,40 @@ describe("confinement", () => {
 			kind: "ro-bind",
 			origin: "declared",
 		});
+	});
+
+	test("a read-only bind of another file over a system file is kept", () => {
+		const file = join(tmp("etc"), "hosts");
+		const own = join(tmp("own"), "hosts");
+		writeFileSync(file, "");
+		writeFileSync(own, "");
+		const plan = mountPlan(
+			{ lane: tmp("lane"), argv: [], readOnly: [{ src: own, dst: file }] },
+			[file],
+		);
+		expect(plan.filter((m) => m.dst === file).at(-1)).toMatchObject({
+			kind: "ro-bind",
+			src: own,
+		});
+	});
+
+	test.each([
+		["another spelling of its path", "/./hosts"],
+		["its own path, a symlink on the host", "/linked"],
+	])("a read-only bind of a system file at %s adds nothing", (_, spelled) => {
+		const etc = tmp("etc");
+		const file = join(etc, "hosts");
+		const linked = join(etc, "linked");
+		writeFileSync(file, "");
+		fs.symlinkSync(file, linked);
+		const dst = join(etc, spelled);
+		const plan = mountPlan(
+			{ lane: tmp("lane"), argv: [], readOnly: [{ src: `${etc}${spelled}` }] },
+			[file, linked],
+		);
+		expect(plan.filter((m) => m.dst === dst).map((m) => m.kind)).toEqual([
+			"copy",
+		]);
 	});
 
 	test("an overlay is readable and writable inside, and its source is unchanged after the run", async () => {

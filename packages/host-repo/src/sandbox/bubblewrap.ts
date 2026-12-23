@@ -1,15 +1,19 @@
 import {
 	accessSync,
+	closeSync,
 	constants,
+	openSync,
 	readdirSync,
 	readFileSync,
 	statSync,
 } from "node:fs";
-import { bwrapArgs, mountPlan } from "./plan";
+import { bwrapArgs, mountPlan, SYSTEM_FILES } from "./plan";
 import {
 	type ExitStatus,
+	type Mount,
 	type SandboxBackend,
 	type SandboxedProcess,
+	type SandboxSpec,
 	SandboxUnavailable,
 } from "./types";
 
@@ -103,87 +107,128 @@ async function* lines(
 	if (buf) yield redact(buf);
 }
 
-export const bubblewrap: SandboxBackend = {
-	start(spec) {
-		const bwrap = Bun.which("bwrap");
-		if (!bwrap)
-			throw new SandboxUnavailable(
-				"bubblewrap (bwrap) is not on PATH. Install bubblewrap",
-			);
-		if (!isExecutable(SANDBOX_SHELL))
-			throw new SandboxUnavailable(
-				`${SANDBOX_SHELL} is missing or not executable, and every sandbox runs under it. Install bash at ${SANDBOX_SHELL}`,
-			);
-		if (spec.overlays?.length && !canOverlay())
-			throw new SandboxUnavailable(
-				"bubblewrap (bwrap) cannot mount overlays. Upgrade bubblewrap to 0.10 or later",
-			);
-		const args = bwrapArgs(mountPlan(spec), spec.argv); // validates the mount policy before anything runs
+// The copies are opened here, so each sandbox reads the system files as they are when it starts.
+function spawnWithCopies(
+	cmd: string[],
+	plan: Mount[],
+	env: Record<string, string>,
+	stdin: "ignore" | "pipe",
+) {
+	const copies: number[] = [];
+	try {
+		for (const m of plan)
+			if (m.kind === "copy") copies.push(openSync(m.src, "r"));
+		return Bun.spawn(cmd, { stdio: [stdin, "pipe", "pipe", ...copies], env });
+	} finally {
+		for (const fd of copies) closeSync(fd); // the child holds its own
+	}
+}
 
-		const id = crypto.randomUUID();
-		const redact = redactor([
-			...Object.values(spec.secrets ?? {}),
-			...(spec.masked ?? []),
-		]);
-		// bwrap is spawned with exactly this environment and passes it on. No --clearenv/--setenv, so values never
-		// reach argv.
-		const env = {
-			PATH: "/usr/bin:/bin",
-			HOME: "/tmp",
-			...spec.env,
-			...spec.secrets,
-			SHELL: SANDBOX_SHELL,
-			[ID_VAR]: id,
+function spawnBwrap(
+	cmd: string[],
+	plan: Mount[],
+	env: Record<string, string>,
+	stdin: SandboxSpec["stdin"],
+) {
+	const child = spawnWithCopies(
+		cmd,
+		plan,
+		env,
+		stdin === undefined ? "ignore" : "pipe",
+	);
+	if (stdin !== undefined) {
+		const sink = child.stdin as import("bun").FileSink;
+		sink.write(stdin);
+		// Always close stdin, or the agent waits for more input. EPIPE means bwrap died early; the exit status reports that.
+		Promise.resolve(sink.end()).catch(() => {});
+	}
+	return {
+		process: child,
+		stdout: child.stdout as ReadableStream<Uint8Array>,
+		stderr: child.stderr as ReadableStream<Uint8Array>,
+	};
+}
+
+function start(spec: SandboxSpec, systemFiles: string[]): SandboxedProcess {
+	const bwrap = Bun.which("bwrap");
+	if (!bwrap)
+		throw new SandboxUnavailable(
+			"bubblewrap (bwrap) is not on PATH. Install bubblewrap",
+		);
+	if (!isExecutable(SANDBOX_SHELL))
+		throw new SandboxUnavailable(
+			`${SANDBOX_SHELL} is missing or not executable, and every sandbox runs under it. Install bash at ${SANDBOX_SHELL}`,
+		);
+	if (spec.overlays?.length && !canOverlay())
+		throw new SandboxUnavailable(
+			"bubblewrap (bwrap) cannot mount overlays. Upgrade bubblewrap to 0.10 or later",
+		);
+	const plan = mountPlan(spec, systemFiles); // validates the mount policy before anything runs
+	const args = bwrapArgs(plan, spec.argv);
+
+	const id = crypto.randomUUID();
+	const redact = redactor([
+		...Object.values(spec.secrets ?? {}),
+		...(spec.masked ?? []),
+	]);
+	// bwrap is spawned with exactly this environment and passes it on. No --clearenv/--setenv, so values never
+	// reach argv.
+	const env = {
+		PATH: "/usr/bin:/bin",
+		HOME: "/tmp",
+		...spec.env,
+		...spec.secrets,
+		SHELL: SANDBOX_SHELL,
+		[ID_VAR]: id,
+	};
+	const {
+		process: child,
+		stdout,
+		stderr: errors,
+	} = spawnBwrap([bwrap, ...args], plan, env, spec.stdin);
+
+	let stderr = "";
+	const drained = (async () => {
+		for await (const c of errors)
+			stderr = (stderr + new TextDecoder().decode(c)).slice(-STDERR_TAIL);
+	})();
+	const exited: Promise<ExitStatus> = (async () => {
+		await child.exited;
+		await drained;
+		return {
+			code: child.exitCode,
+			signal: child.signalCode,
+			stderr: redact(stderr),
 		};
-		const child = Bun.spawn([bwrap, ...args], {
-			stdin: spec.stdin === undefined ? "ignore" : "pipe",
-			stdout: "pipe",
-			stderr: "pipe",
-			env,
-		});
-		if (spec.stdin !== undefined) {
-			const sink = child.stdin as import("bun").FileSink;
-			sink.write(spec.stdin);
-			// Always close stdin, or the agent waits for more input. EPIPE means bwrap died early; the exit status reports that.
-			Promise.resolve(sink.end()).catch(() => {});
-		}
+	})();
 
-		let stderr = "";
-		const drained = (async () => {
-			for await (const c of child.stderr)
-				stderr = (stderr + new TextDecoder().decode(c)).slice(-STDERR_TAIL);
-		})();
-		const exited: Promise<ExitStatus> = (async () => {
-			await child.exited;
-			await drained;
-			return {
-				code: child.exitCode,
-				signal: child.signalCode,
-				stderr: redact(stderr),
-			};
-		})();
+	const proc: SandboxedProcess = {
+		id,
+		stdout: lines(stdout, redact),
+		exited,
+		async kill() {
+			child.kill("SIGKILL"); // --die-with-parent reaps the pid namespace, and with it the tree
+			// A kill during bwrap's startup lands before die-with-parent is set, so what survives is killed by id.
+			const end = performance.now() + KILL_WAIT_MS;
+			let left = runProcesses(id);
+			while (left.length && performance.now() < end) {
+				for (const pid of left) killQuietly(pid);
+				await sleep(50);
+				left = runProcesses(id);
+			}
+			if (left.length)
+				throw new Error(
+					`sandbox processes survived the kill, pids ${left.join(", ")}`,
+				);
+			await exited;
+		},
+	};
+	return proc;
+}
 
-		const proc: SandboxedProcess = {
-			id,
-			stdout: lines(child.stdout, redact),
-			exited,
-			async kill() {
-				child.kill("SIGKILL"); // --die-with-parent reaps the pid namespace, and with it the tree
-				// A kill during bwrap's startup lands before die-with-parent is set, so what survives is killed by id.
-				const end = performance.now() + KILL_WAIT_MS;
-				let left = runProcesses(id);
-				while (left.length && performance.now() < end) {
-					for (const pid of left) killQuietly(pid);
-					await sleep(50);
-					left = runProcesses(id);
-				}
-				if (left.length)
-					throw new Error(
-						`sandbox processes survived the kill, pids ${left.join(", ")}`,
-					);
-				await exited;
-			},
-		};
-		return proc;
-	},
-};
+/** @param systemFiles the host's single files every sandbox of this backend sees, at the same paths. */
+export const createBubblewrap = (
+	systemFiles: string[] = SYSTEM_FILES,
+): SandboxBackend => ({ start: (spec) => start(spec, systemFiles) });
+
+export const bubblewrap = createBubblewrap();

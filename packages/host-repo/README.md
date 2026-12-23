@@ -598,18 +598,18 @@ broken with its `file:line`. Who the seat is stays in its profile, and no guidan
 
 The host owns four namespaces, and a code node sees its target as `env.repo`.
 
-| Key                                    | Holds                                                          |
-| -------------------------------------- | -------------------------------------------------------------- |
-| `target.repo`                          | absolute path of the repository lanes are cut from             |
-| `target.base`                          | optional default `base`; else the target's `HEAD`              |
-| `target.seed`                          | `working-copy` or `{ patch }`: what a fresh lane adds[^seed]   |
-| `target.checks`                        | the named checks                                               |
-| `target.prepare`                       | lines that set a lane up, in any form a check takes            |
-| `target.sparse`                        | directories, or `{ patterns }`, a lane checks out              |
-| `profiles.<name>`                      | the fields that tune a profile[^profiles]                      |
-| `seats.<pack>/<composition id>/<seat>` | the profile a seat runs[^seats]                                |
-| `sandbox.readOnly`                     | host paths bound read-only into every agent, check and prepare |
-| `sandbox.path`                         | host directories first on every sandboxed `PATH`[^path]        |
+| Key                                    | Holds                                                                     |
+| -------------------------------------- | ------------------------------------------------------------------------- |
+| `target.repo`                          | absolute path of the repository lanes are cut from                        |
+| `target.base`                          | optional default `base`; else the target's `HEAD`                         |
+| `target.seed`                          | `working-copy` or `{ patch }`: what a fresh lane adds[^seed]              |
+| `target.checks`                        | the named checks                                                          |
+| `target.prepare`                       | lines that set a lane up, in any form a check takes                       |
+| `target.sparse`                        | directories, or `{ patterns }`, a lane checks out                         |
+| `profiles.<name>`                      | the fields that tune a profile[^profiles]                                 |
+| `seats.<pack>/<composition id>/<seat>` | the profile a seat runs[^seats]                                           |
+| `sandbox.readOnly`                     | host paths bound read-only into every agent, check and prepare[^readonly] |
+| `sandbox.path`                         | host directories first on every sandboxed `PATH`[^path]                   |
 
 [^seed]: See [Seeds](#seeds). `working-copy` stands on `HEAD`, so pre-flight refuses it together with `target.base`.
 
@@ -620,6 +620,11 @@ The host owns four namespaces, and a code node sees its target as `env.repo`.
     taking its root's, and a bare composition file's name less its extension. `<composition id>` is the innermost
     composition holding the seat. Pre-flight refuses a key in any other form, and a key naming this concert's pack and
     composition but no seat of it.
+
+[^readonly]:
+    A sandbox gets `/etc/resolv.conf`, `/etc/hosts`, `/etc/nsswitch.conf`, `/etc/passwd` and `/etc/group` as copies made
+    when it starts, each where the host has it and the user can read it. So a host that replaces one breaks no nested
+    sandbox, and later host edits do not show. An entry naming a copied file at its own path adds nothing.
 
 [^path]:
     Each is bound read-only. It is machine-specific, so it belongs in the user config. `PATH` is `sandbox.path` in
