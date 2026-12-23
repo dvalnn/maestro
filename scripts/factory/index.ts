@@ -51,6 +51,7 @@ import {
 import {
 	buildable,
 	citedIn,
+	hasStarted,
 	isIntake,
 	issueText,
 	pick,
@@ -332,20 +333,55 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 	return true;
 }
 
-// Skips a text an open issue already carries (factory.md, Stack review).
-async function fileReports(tick: Tick, issue: Issue, texts: readonly string[]) {
-	const bodies = (await tick.forge.open({})).map((i) => i.body);
+async function fileReport(tick: Tick, epic: Issue, text: string) {
+	const report = {
+		...reportIssue(text, epic.number),
+		milestone: epic.milestone,
+		labels: ["state/needs-triage", "kind/bug"],
+	};
+	const number = await tick.forge.file(report);
+	tick.say(`filed #${number}, found by #${epic.number}`);
+	return { ...report, number };
+}
+
+// What holds the findings of an epic's stack review until its batch lands.
+async function holdOf(tick: Tick, epic: number) {
+	const { filed = [] } = await epicData(tick, epic);
+	return {
+		epic,
+		family: [epic, ...filed],
+		blockers: await tick.forge.blockers(epic),
+		pull: pullOf(await tick.forge.pulls(), epic, undefined)?.number,
+	};
+}
+
+// The forge refuses two issues that block each other, and an epic or child that waits on the epic never closes.
+async function holdFinding(
+	tick: Tick,
+	issue: Issue,
+	{ epic, family, blockers, pull }: Awaited<ReturnType<typeof holdOf>>,
+) {
+	const state = stateOf(issue);
+	if (family.includes(issue.number) || (state && hasStarted(state))) return;
+	if (!blockers.includes(issue.number))
+		await tick.forge.depend(issue.number, epic);
+	if (pull !== undefined) await tick.forge.depend(issue.number, pull);
+}
+
+// Files no text an open issue already carries, and links the carrier again, so a rerun adds the links a cut tick
+// missed (factory.md, Stack fix limits).
+async function fileReports(tick: Tick, epic: Issue, texts: readonly string[]) {
+	const open: Issue[] = await tick.forge.open({});
+	const hold = await holdOf(tick, epic.number);
 	for (const text of texts) {
 		const line = fingerprintLine(text);
-		if (bodies.some((b) => b.includes(line))) continue;
-		const filed = reportIssue(text, issue.number);
-		const number = await tick.forge.file({
-			...filed,
-			milestone: issue.milestone,
-			labels: ["state/needs-triage", "kind/bug"],
-		});
-		bodies.push(filed.body);
-		tick.say(`filed #${number}, found by #${issue.number}`);
+		const carriers = open.filter((i) => i.body.includes(line));
+		if (!carriers.length) {
+			const filed = await fileReport(tick, epic, text);
+			open.push(filed);
+			carriers.push(filed);
+		}
+		for (const carrier of carriers) await holdFinding(tick, carrier, hold);
 	}
 }
 

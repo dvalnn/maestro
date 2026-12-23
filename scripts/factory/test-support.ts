@@ -134,7 +134,7 @@ export function fakeForge(
 		},
 		blockers: async (n) =>
 			(blocking[n] ?? []).filter(
-				(b) => issues.find((i) => i.number === b)?.open ?? true,
+				(b) => issues.find((i) => i.number === b)?.open ?? !closedPulls.has(b),
 			),
 		push: async (dir, commit, branch, mode) => {
 			const held = heads[branch] ?? pulls.find((p) => p.head === branch)?.sha;

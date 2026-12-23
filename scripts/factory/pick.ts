@@ -10,7 +10,9 @@ import {
 } from "./route";
 import { INTAKE, STATES, type State } from "./transitions";
 
-const WITH_PR_STATES: readonly State[] = ["in-progress", "in-review"];
+const STARTED_STATES: readonly State[] = ["in-progress", "in-review"];
+
+export const hasStarted = (state: State) => STARTED_STATES.includes(state);
 
 export const stateOf = (issue: Issue): State | undefined =>
 	STATES.find((s) => issue.labels.includes(`state/${s}`));
@@ -91,7 +93,7 @@ const closes = (pull: Pull, issue: number) =>
 function openEntry(issue: Issue, pulls: readonly Pull[]): string[] {
 	const state = stateOf(issue);
 	const pull =
-		state && WITH_PR_STATES.includes(state)
+		state && hasStarted(state)
 			? pulls.find((p) => closes(p, issue.number))
 			: undefined;
 	return [

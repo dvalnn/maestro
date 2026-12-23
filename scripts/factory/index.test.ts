@@ -28,6 +28,7 @@ import {
 	isAsked,
 	type Proposal,
 	proposalLine,
+	reportIssue,
 	specCommentOf,
 	type Triage,
 	tracked,
@@ -4006,7 +4007,8 @@ function epicWith(
 	);
 	parent.labels = ["kind/epic", "state/in-progress"];
 	const first = { ...issue(5, "in-review"), open: false, closed: 1 };
-	const t = setup([parent, first, last], concerts, results, cut, {
+	const issues = [parent, first, last];
+	const t = setup(issues, concerts, results, cut, {
 		reports,
 	});
 	t.pulls.push({
@@ -4014,7 +4016,7 @@ function epicWith(
 		title: "WIP: Greet in two steps",
 		body: "<!-- batch #7 -->\n# #7 y\n\nCloses #7",
 	});
-	return { ...t, concerts, results, reports };
+	return { ...t, issues, concerts, results, reports };
 }
 
 function movesOnArm(t: ReturnType<typeof setup>) {
@@ -6174,20 +6176,100 @@ describe("a stack review", () => {
 		expect(rewrites(t)).toEqual([]);
 	});
 
-	test("a rejected review with no stack fix left files its blocking findings and keeps the PR a draft", async () => {
-		const t = epicWith("in-review", {
-			stackReview: "r2",
-			reviewHead: "sha9",
-			stackFix: { attempts: 2 },
-		});
+	const spentFixes = (cut?: string) => {
+		const t = epicWith(
+			"in-review",
+			{
+				stackReview: "r2",
+				reviewHead: "sha9",
+				stackFix: { attempts: 2 },
+			},
+			{},
+			cut,
+		);
 		t.concerts.push(reviewConcert("r2", "rejected"));
 		t.results.r2 = rejected("A seam breaks");
 		t.reports.r2 = FINDINGS;
+		return t;
+	};
+	const links = (t: { writes: string[] }) =>
+		t.writes.filter((w) => w.startsWith("depend"));
+	const filings = (t: { writes: string[] }) =>
+		t.writes.filter((w) => w.startsWith("file"));
+	const BOTH_LINKS = [
+		"depend #100 on #9",
+		"depend #100 on #31",
+		"depend #101 on #9",
+		"depend #101 on #31",
+	];
+
+	test("a rejected review with no stack fix left files its blocking findings, holds them on the epic and the batch PR, and keeps the PR a draft", async () => {
+		const t = spentFixes();
 		await t.run();
-		expect(t.writes.filter((w) => w.startsWith("file"))).toHaveLength(2);
-		expect(t.starts.map(started)).not.toContain("perform slice.ts");
+		expect(filings(t)).toHaveLength(2);
+		expect(links(t)).toEqual(BOTH_LINKS);
+		expect(t.starts).toEqual([]);
 		expect(rewrites(t)).toEqual([]);
 		expect(dataAt(t.find(9)).findings).toBe("r2");
+		// An epic closed by hand leaves the batch PR holding them.
+		t.find(9).open = false;
+		await t.run();
+		expect(t.starts).toEqual([]);
+		t.closedPulls.add(31);
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform triage.ts"]);
+	});
+
+	test("a tick cut between a finding's links adds the missing ones on the next tick without filing again", async () => {
+		const t = spentFixes("depend #100 on #31");
+		await expect(t.run()).rejects.toThrow("cut at depend");
+		await t.run();
+		expect(links(t)).toEqual(BOTH_LINKS);
+		expect(filings(t)).toHaveLength(2);
+	});
+
+	test("findings with no open batch PR are held on the epic alone", async () => {
+		const t = spentFixes();
+		t.closedPulls.add(31);
+		await t.run();
+		expect(links(t)).toEqual(["depend #100 on #9", "depend #101 on #9"]);
+	});
+
+	test("links the open issue that already carries a finding only where the link can hold it", async () => {
+		const t = spentFixes();
+		const carry = (stored: Stored, text: string) => {
+			stored.body += `\n\n${reportIssue(text, 9).body}`;
+		};
+		const outside = (number: number, state: string) => {
+			const stored = { ...issue(number, state), milestone: undefined };
+			t.issues.push(stored);
+			return stored;
+		};
+		const child = t.find(5);
+		child.open = true;
+		child.closed = undefined;
+		child.labels = ["state/needs-info"];
+		t.find(9).labels = ["kind/epic", "state/ready-for-human"];
+		await t.forge.depend(9, outside(43, "needs-triage").number);
+		t.writes.length = 0;
+		const carriers = [
+			outside(40, "ready-for-agent"),
+			outside(41, "in-progress"),
+			outside(42, "in-review"),
+			t.find(43),
+			child,
+			t.find(9),
+		];
+		const texts = carriers.map((c) => `Finding on #${c.number}`);
+		for (const [i, c] of carriers.entries()) carry(c, texts[i] as string);
+		t.reports.r2 = { ...FINDINGS, blocking: texts };
+		await t.run();
+		expect(filings(t)).toEqual([]);
+		expect(links(t)).toEqual([
+			"depend #40 on #9",
+			"depend #40 on #31",
+			"depend #43 on #31",
+		]);
 	});
 
 	test("starts no stack fix while the tip is not open", async () => {

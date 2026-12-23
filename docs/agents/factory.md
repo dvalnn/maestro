@@ -348,6 +348,12 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   attempts. It is recorded with its head before the slice starts, so a cut tick finds the slice on the tour. A rejected
   fix, a fix that pushed nothing and a start with no slice each start again while an attempt is left. Findings that
   stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and the PR stays a draft.
+
+  Each filed finding is blocked by the epic and by its open batch PR. So Dependencies holds it until the batch lands or
+  is dropped. An open issue that already carries the finding is linked instead of filed again. It gets no link while in
+  progress or in review, or when it is the epic or its child. An open blocker of the epic is linked to the PR alone. A
+  later tick that files the same findings adds any missing link, even one the owner removed.
+
 - **Stack fix commit.** A fix commit names the epic, so no child's revision folds into it (Fold on a batch). A rebase or
   restack keeps each fix commit with its own subject.
 - **Blocked.** A blocked agent moves its ticket to `needs-info` and spends no attempt; a question comment offers
