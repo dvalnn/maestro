@@ -88,11 +88,20 @@ export type AssertNode = NodeBase & {
 	onFail: Extract<Outcome, "rejected" | "failed">;
 };
 
-/** Holds until an operator rules on `prompt` and its inputs (ADR 0021). It has no outputs but its status ports. */
+/** What an operator answers with `ok`: a text, or one of `options`. */
+export type AnswerType =
+	{ kind: "text" } | { kind: "option"; options: string[] };
+
+/**
+ * Holds until an operator rules on `prompt` and its inputs (ADR 0021). From 1.7 `prompt` may show inputs as `{name}`.
+ * It has the output port `answer` exactly when it has an `answerType`.
+ */
 export type ApprovalNode = NodeBase & {
 	kind: "approval";
 	prompt: string;
-	out?: Record<string, never>;
+	/** An `option` without `options` takes them from the input port `options`. */
+	answerType?: AnswerType | { kind: "option"; options?: undefined };
+	out?: { answer?: JsonSchema };
 };
 
 type GroupBase = NodeBase & {

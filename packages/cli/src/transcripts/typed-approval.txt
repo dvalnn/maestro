@@ -1,0 +1,69 @@
+## maestro approval, two typed and one plain open
+───────────────────────────────────────────────────────────────────────────────┐
+rrsrssxk  -title  asked 3s ago
+  What is its title?
+    draft  Notes
+  Answer with a text
+
+rrsrssxk  fan[eu]/pick  asked 3s ago
+  Which of ["it's plain","-wide","bold, with a margin wider than the terminal"]?
+  Answer with one of
+    it's plain
+    -wide
+    bold, with a margin wider than the terminal
+
+rrsrssxk  go  asked 3s ago
+  Print it?
+
+## maestro approval, at 45 columns
+────────────────────────────────────────────┐
+rrsrssxk  -title  asked 3s ago
+  What is its title?
+    draft  Notes
+  Answer with a text
+
+rrsrssxk  fan[eu]/pick  asked 3s ago
+  Which of ["it's plain","-wide","bold, with
+  a margin wider than the terminal"]?
+  Answer with one of
+    it's plain
+    -wide
+    bold, with a margin wider than the terminal
+
+rrsrssxk  go  asked 3s ago
+  Print it?
+
+## maestro wait <id>
+───────────────────────────────────────────────────────────────────────────────┐
+concert rrsrssxk holds at 3 approvals: -title, fan[eu]/pick, go
+Answer '-title' with a text:
+  maestro approval rrsrssxk ok --instance=-title -- "<answer>"
+Or reject it, saying why:
+  maestro approval rrsrssxk reject --instance=-title -- "<reason>"
+Answer 'fan[eu]/pick' with one of:
+  maestro approval rrsrssxk ok --instance 'fan[eu]/pick' 'it'\''s plain'
+  maestro approval rrsrssxk ok --instance 'fan[eu]/pick' -- -wide
+  maestro approval rrsrssxk ok --instance 'fan[eu]/pick' 'bold, with a margin wider than the terminal'
+Or reject it, saying why:
+  maestro approval rrsrssxk reject --instance 'fan[eu]/pick' -- "<reason>"
+Rule on any other with 'maestro approval rrsrssxk ok --instance <name>' or 'maestro approval rrsrssxk reject "<reason>" --instance <name>'
+
+## maestro approval <id> ok --instance 'fan[eu]/pick'
+───────────────────────────────────────────────────────────────────────────────┐
+error: approval 'fan[eu]/pick' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes one of these answers: 'it's plain', '-wide', 'bold, with a margin wider than the terminal', got no answer
+  Rule on it with: maestro approval rrsrssxk ok --instance 'fan[eu]/pick' -- "<answer>"
+
+## maestro approval <id> ok round --instance 'fan[eu]/pick'
+───────────────────────────────────────────────────────────────────────────────┐
+error: approval 'fan[eu]/pick' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes one of these answers: 'it's plain', '-wide', 'bold, with a margin wider than the terminal', got 'round'
+  Rule on it with: maestro approval rrsrssxk ok --instance 'fan[eu]/pick' -- "<answer>"
+
+## maestro approval <id> ok ' ' --instance=-title
+───────────────────────────────────────────────────────────────────────────────┐
+error: approval '-title' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes a text that is not blank as its answer, got ' '
+  Rule on it with: maestro approval rrsrssxk ok --instance=-title -- "<answer>"
+
+## maestro approval <id> ok bold --instance go
+───────────────────────────────────────────────────────────────────────────────┐
+error: approval 'go' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes a plain ok, got 'bold'
+  Rule on it with: maestro approval rrsrssxk ok --instance go

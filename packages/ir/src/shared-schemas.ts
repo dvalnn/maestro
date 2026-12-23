@@ -2,6 +2,7 @@ import { canonicalJson } from "./canonical-json";
 import { type IrDiagnostic, irError } from "./graph";
 import { escapeSegment } from "./maestro-type";
 import type { Ir, IrNode, JsonSchema, ParseResult, Scope } from "./types";
+import { readsFrom } from "./version";
 
 /** A port map as a document holds it: each port's schema inline, or the key of its entry in the `schemas` table. */
 export type PortMap = Record<string, JsonSchema | string>;
@@ -23,19 +24,6 @@ export type SharedIr = IrDocument & { schemas: Record<string, JsonSchema> };
 
 const TABLE_VERSION = "1.3";
 const TABLE_MINOR = 3;
-
-export function versionParts(
-	version: string,
-): { major: number; minor: number } | undefined {
-	const match = /^(\d+)\.(\d+)$/.exec(version);
-	return match
-		? { major: Number(match[1]), minor: Number(match[2]) }
-		: undefined;
-}
-
-/** The minor compares as a number, so 1.10 is later than 1.5. */
-export const readsFrom = (irVersion: string, minor: number) =>
-	(versionParts(irVersion)?.minor ?? -1) >= minor;
 
 const sharedVersion = (irVersion: string) =>
 	readsFrom(irVersion, TABLE_MINOR) ? irVersion : TABLE_VERSION;

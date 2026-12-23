@@ -1,6 +1,7 @@
 import { rm, rmdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import {
+	type AnswerType,
 	type ApprovalNode,
 	boundOf,
 	type CodeNode,
@@ -8,6 +9,7 @@ import {
 	type Facts,
 	type FindNode,
 	type FoldNode,
+	fillPrompt,
 	firstDuplicate,
 	formatExpansion,
 	type GraphIndex,
@@ -29,9 +31,11 @@ import {
 	type ParFindNode,
 	type ParMapNode,
 	type PortRef,
+	parseOptions,
 	readsFrom,
 	type Settled,
 	type SkipCause,
+	showsInputs,
 	TS_RUNTIME,
 	tokensOf,
 	tolerates,
@@ -75,6 +79,7 @@ import {
 	type InstanceRecord,
 	openWriter,
 	type RecordWriter,
+	type Ruling,
 	type Settling,
 } from "./record";
 import { type Leaf, resumeKey, type Step } from "./resume";
@@ -843,6 +848,36 @@ async function settleLeaf(
 	return asserted(node, inputs);
 }
 
+// An upstream option list is the answer type's, so it is no input of the request too.
+function answerOf(
+	{ answerType }: ApprovalNode,
+	inputs: Inputs,
+): { inputs: Inputs; answerType?: AnswerType } | { problem: string } {
+	if (answerType === undefined) return { inputs };
+	if (answerType.kind === "text" || answerType.options !== undefined)
+		return { inputs, answerType };
+	const { options, ...rest } = inputs;
+	const parsed = parseOptions(options);
+	return "problem" in parsed
+		? parsed
+		: { inputs: rest, answerType: { kind: "option", options: parsed.options } };
+}
+
+function requestOf({ index }: Live, node: ApprovalNode, inputs: Inputs) {
+	const asked = answerOf(node, inputs);
+	if ("problem" in asked) return asked;
+	const prompt = showsInputs(index.irVersion, node.prompt)
+		? fillPrompt(node.prompt, inputs)
+		: node.prompt;
+	return { key: resumeKey(node, inputs, prompt), prompt, ...asked };
+}
+
+function ruledAs(ruling: Ruling): Ending {
+	if (ruling.outcome === "rejected") return ruling;
+	const { answer } = ruling;
+	return { outcome: "ok", outputs: answer === undefined ? {} : { answer } };
+}
+
 async function hold(
 	c: Live,
 	node: ApprovalNode,
@@ -854,8 +889,12 @@ async function hold(
 	if (late) return late;
 	const { record } = c.kit;
 	start(c, instance, Date.now(), wiredInputs(node, inputs));
-	const key = resumeKey(node, inputs);
-	const request = { key, prompt: node.prompt, inputs };
+	const request = requestOf(c, node, inputs);
+	if ("problem" in request)
+		return {
+			outcome: "failed",
+			reason: `its option list ${request.problem}`,
+		};
 	record.ask(c.id, instance, request, Date.now());
 	let wake = () => {};
 	const entry: Running = { frame, cancel: async () => wake() };
@@ -864,8 +903,7 @@ async function hold(
 		for (;;) {
 			if (entry.halted) return entry.halted;
 			const ruling = record.ruling(c.id, instance);
-			if (ruling?.outcome === "ok") return { outcome: "ok", outputs: {} };
-			if (ruling) return ruling;
+			if (ruling) return ruledAs(ruling);
 			await new Promise<void>((go) => {
 				const timer = setTimeout(go, c.approvalPollMs);
 				wake = () => {

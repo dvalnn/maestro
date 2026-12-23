@@ -1,9 +1,8 @@
 import {
-	ARTIFACT_TYPES,
 	CORE_TYPES,
+	holdsArtifact,
 	type JsonSchema,
 	MAESTRO_TYPE,
-	schemaMarkers,
 } from "@maestro/ir";
 
 /** The input ports an agent has of its own, which no attachment may take. */
@@ -42,9 +41,6 @@ const TAKERS: Record<Field, string> = {
 };
 
 const OWN = "an agent's own port";
-
-const holdsArtifact = (schema: JsonSchema) =>
-	schemaMarkers(schema).some((m) => ARTIFACT_TYPES.has(m.type));
 
 const isMarkdown = (schema: JsonSchema) =>
 	typeof schema === "object" && schema[MAESTRO_TYPE] === CORE_TYPES.markdown;

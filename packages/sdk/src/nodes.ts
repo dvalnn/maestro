@@ -1,4 +1,5 @@
 import {
+	type ApprovalNode,
 	type ArtifactRef,
 	type Cardinality,
 	type CodeContext,
@@ -11,6 +12,7 @@ import {
 	type FoldNode,
 	firstDuplicate,
 	type GroupNode,
+	holdsArtifact,
 	IMPLICIT_OUT,
 	isPlainObject,
 	itemKey,
@@ -22,6 +24,8 @@ import {
 	type ParFindNode,
 	type PortRef,
 	type Ports,
+	parseOptions,
+	placeholdersOf,
 	type Rejection,
 	type Settled as SettledValue,
 	settledSchema,
@@ -174,24 +178,135 @@ export function assert(
 	);
 }
 
+type Answer = readonly string[] | Ref<string[]> | Type<string>;
+
+type AnswerOf<A> = A extends readonly (infer O extends string)[] ? O : string;
+
+type ApprovalOptions = Common & {
+	/** The values the operator sees, and that `{name}` in the prompt shows. */
+	in?: Record<string, unknown>;
+};
+
 /**
- * An approval node: the concert holds until an operator rules `ok` or `rejected` on `prompt` and the `in` values
- * (ADR 0021). It has no outputs, so a dependent reads its status ports or waits on it.
+ * An approval node (ADR 0021): the concert holds until an operator rules on `prompt`, where each `{name}` shows that
+ * input. With `answer`, `ok` carries the operator's answer to `out.answer`.
  */
+export function approval<const A extends Answer>(
+	prompt: string,
+	opts: ApprovalOptions & { answer: A },
+): Result<{ answer: Type<AnswerOf<A>> }>;
 export function approval(
 	prompt: string,
-	opts: Common & { in?: Record<string, unknown> } = {},
+	opts?: ApprovalOptions,
+): Result<NoOutputs>;
+export function approval(
+	prompt: string,
+	opts: ApprovalOptions & { answer?: Answer } = {},
 ): Result {
-	return addNode(
+	const asked = answerSpec(opts.answer, opts.label ?? "approval");
+	if (asked?.inputs && opts.in?.options !== undefined)
+		throw badAnswer(
+			"takes its options from a node, and its input 'options' has another value",
+			opts.label ?? "approval",
+			"Rename the input 'options', as an upstream option list takes that name",
+		);
+	const node = pushNode(
 		{
 			kind: "approval",
 			label: "approval",
-			inputs: opts.in ?? {},
-			out: {},
-			fields: { prompt },
+			inputs: { ...opts.in, ...asked?.inputs },
+			out: asked ? { answer: asked.schema } : {},
+			fields: { prompt, answerType: asked?.type },
 		},
 		opts,
+	) as ApprovalNode;
+	checkPrompt(node);
+	return new ResultImpl(node.id);
+}
+
+type AnswerSpec = {
+	type: ApprovalNode["answerType"];
+	schema: JsonSchema;
+	inputs?: { options: unknown };
+};
+
+const badAnswer = (problem: string, label: string, hint: string) =>
+	fail("TYPE.answer", `approval '${label}' ${problem}`, hint);
+
+function answerSpec(answer: unknown, label: string): AnswerSpec | undefined {
+	if (answer === undefined) return undefined;
+	if (Array.isArray(answer)) return writtenOptions(answer, label);
+	if (answer instanceof RefImpl) {
+		if (answer.source.kind === "literal")
+			return writtenOptions(answer.source.value, label);
+		if (listsTexts(answer.type.schema))
+			return {
+				type: { kind: "option" },
+				schema: { type: "string" },
+				inputs: { options: answer },
+			};
+	} else if (isPlainObject(answer) && allowsEveryText(answer.schema))
+		return { type: { kind: "text" }, schema: { type: "string" } };
+	throw badAnswer(
+		"has an answer type that is neither a list of options nor a text without limits",
+		label,
+		'Write the options as a list, such as answer: ["plain", "bold"], pass a List(Text()) output of a node, or use Text()',
 	);
+}
+
+function writtenOptions(list: unknown, label: string): AnswerSpec {
+	const parsed = parseOptions(list);
+	if ("problem" in parsed)
+		throw badAnswer(
+			`has an option list that ${parsed.problem}`,
+			label,
+			"List each option once, with no control character and no white space at either end",
+		);
+	const { options } = parsed;
+	return {
+		type: { kind: "option", options },
+		schema: { type: "string", enum: options },
+	};
+}
+
+const listsTexts = (schema: JsonSchema) =>
+	typeof schema === "object" &&
+	schema.type === "array" &&
+	!holdsArtifact(schema) &&
+	(itemsOf(schema) as { type?: unknown }).type === "string";
+
+const ANNOTATIONS: ReadonlySet<string> = new Set([
+	"$comment",
+	"default",
+	"deprecated",
+	"description",
+	"examples",
+	"title",
+]);
+
+// By an allowed list, so a keyword that may limit the text is refused, not missed.
+function allowsEveryText(schema: unknown): boolean {
+	if (!isPlainObject(schema)) return false;
+	const { type, ...rest } = schema;
+	return (
+		(type === undefined || [type].flat().includes("string")) &&
+		Object.keys(rest).every((key) => ANNOTATIONS.has(key))
+	);
+}
+
+function checkPrompt({ id, prompt, in: ports = {} }: ApprovalNode): void {
+	for (const name of placeholdersOf(prompt)) {
+		const schema = Object.hasOwn(ports, name) ? ports[name] : undefined;
+		if (schema !== undefined && !holdsArtifact(schema)) continue;
+		const problem =
+			schema === undefined ? "is no input" : "is or holds an artifact";
+		throw fail(
+			"TYPE.prompt",
+			`the prompt of approval '${id}' names '{${name}}', which ${problem}`,
+			`Give '${name}' a value that is no artifact in \`in\`. Pass text from outside, braces included, through \`in\` too, as in approval("{request}", { in: { request } })`,
+			id,
+		);
+	}
 }
 
 type Items<T> = readonly T[] | Ref<T[]>;

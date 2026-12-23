@@ -64,7 +64,7 @@ rerun, continue
 
 **Node instance**: One concrete run of a node within a concert, identified by node id and expansion path. _Avoid_: leg
 
-**Resume key**: What a ruling on an approval counts for: the node's definition and inputs.
+**Resume key**: What a ruling on an approval counts for: the node's definition, its inputs and the prompt as shown.
 [Home](docs/architecture.md#approval-hold)
 
 **Stale instance**: A row left by an earlier attempt of a resumed concert, neither kept nor replaced.
@@ -228,8 +228,8 @@ data root.
 **Approval node**: A node that holds its concert until an operator rules on it.
 [Home](docs/architecture.md#approval-hold)
 
-**Ruling**: An operator's answer to an approval node: `ok`, or `rejected` with a reason. Not an R-nn entry in
-`docs/rulings.md`, which is an owner's ruling on the design.
+**Ruling**: What an operator decides on an approval node: `ok`, with an answer where the node declares an answer type,
+or `rejected` with a reason. Not an R-nn entry in `docs/rulings.md`, which is an owner's ruling on the design.
 
 ### Agents
 

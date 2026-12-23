@@ -46,6 +46,7 @@ import { partKey, summarize } from "@maestro/ir/fixtures/guards";
 import { isDone } from "@maestro/ir/fixtures/refine";
 import {
 	allSettled,
+	approval,
 	assert,
 	Bool,
 	code as codeNode,
@@ -2441,6 +2442,188 @@ test("a rejected ruling settles the concert rejected with its reason as the root
 		outcome: "rejected",
 		reason: "not this draft",
 	});
+});
+
+const publishDesign = ({ design }: { design: string }) => ({ design });
+
+function designApproval(answer: readonly string[] | ReturnType<typeof Text>) {
+	return buildIr(
+		composition("design", { examples: [{}] }, () => {
+			const options = { label: "pick", answer };
+			const pick = approval("Which design?", options);
+			return codeNode(publishDesign, {
+				when: pick.ok,
+				in: { design: pick.out.answer ?? "no answer" },
+				out: { design: Text() },
+			});
+		}),
+		{},
+		{ publishDesign },
+	);
+}
+
+const bold = { outcome: "ok", answer: "bold" } as const;
+
+const failedPublish = () => {
+	throw new Error("publish broke");
+};
+
+test("a stubbed approval sends its answer downstream and reuses it on resume", async () => {
+	const ir = designApproval(["plain", "bold"]);
+	const published = await play(ir, {
+		code: { publishDesign },
+		rule: () => bold,
+	});
+	expect(published.result).toMatchObject({
+		outcome: "ok",
+		outputs: { design: "bold" },
+	});
+	const { dir, concert } = await play(ir, {
+		code: { publishDesign: failedPublish },
+		rule: () => bold,
+	});
+	const resumed = await play(concert, { dir, code: { publishDesign } });
+	expect(resumed.result).toMatchObject({
+		outcome: "ok",
+		outputs: { design: "bold" },
+	});
+});
+
+test("a stubbed concert cancels and fails with the refusal of an invalid answer", async () => {
+	const { dir, open } = await workspace();
+	const answer = { outcome: "ok", answer: "unknown" } as const;
+	const playing = play(designApproval(["plain", "bold"]), {
+		dir,
+		code: { publishDesign },
+		rule: () => answer,
+	});
+	await expect(playing).rejects.toThrow();
+	const record = open();
+	const [id = ""] = record.ids();
+	expect(recorded(record, id)).toMatchObject({ status: "failed" });
+	expect(byInstance(record.instances(id)).pick).toMatchObject({
+		status: "failed",
+		reason: CANCELLED_CONCERT,
+	});
+});
+
+const listDesigns = () => ({ options: ["plain", "bold"] });
+
+const upstreamDesignApproval = () =>
+	buildIr(
+		composition("design", { examples: [{}] }, () => {
+			const { out } = codeNode(listDesigns, { out: { options: List(Text()) } });
+			const options = { label: "pick", answer: out.options };
+			return approval("Which design?", options);
+		}),
+		{},
+		{ listDesigns },
+	);
+
+test("empty, repeated and untypable upstream options fail the approval without asking", async () => {
+	for (const options of [
+		[],
+		["plain", "plain"],
+		[""],
+		["plain "],
+		["plain\r"],
+	]) {
+		const { result, record, concert } = await play(upstreamDesignApproval(), {
+			code: { listDesigns: () => ({ options }) },
+		});
+		expect(result).toMatchObject({
+			node: "pick",
+			outcome: "failed",
+			reason: expect.stringMatching(/\S/),
+		});
+		expect(record.events(concert)).not.toContainEqual(
+			expect.objectContaining({ node: "pick", type: "awaiting" }),
+		);
+	}
+});
+
+test("resume asks again when the approval's options or answer type change", async () => {
+	for (const answer of [["plain", "bold", "wide"], Text()]) {
+		const { dir, concert, record } = await play(
+			designApproval(["plain", "bold"]),
+			{
+				code: { publishDesign: failedPublish },
+				rule: () => bold,
+			},
+		);
+		const resumed = await start({
+			dir,
+			resume: concert,
+			ir: designApproval(answer),
+			hosts: [],
+			loadCode: loader({ publishDesign }),
+			concurrency: 1,
+			approvalPollMs: APPROVAL_POLL_MS,
+		});
+		try {
+			const hold = await record.wait(concert, 1000, { atHold: true });
+			expect(hold).toEqual([expect.objectContaining({ node: "pick" })]);
+			if (Array.isArray(hold) && hold[0]) record.rule(hold[0], bold);
+			await resumed.done;
+		} finally {
+			await resumed.cancel();
+		}
+	}
+});
+
+test("a legacy approval shows its prompt literally and asks again when IR 1.7 fills it", async () => {
+	const ir = approvalGraph();
+	const prompt = "Publish {text}?";
+	const legacy = {
+		...ir,
+		irVersion: "1.6",
+		nodes: [
+			{ id: "prepare", kind: "approval" as const, prompt: "Prepare?" },
+			...ir.nodes.map((node) =>
+				node.kind === "approval" ? { ...node, prompt } : node,
+			),
+		],
+		edges: [
+			...ir.edges,
+			{
+				kind: "control" as const,
+				from: { node: "prepare" },
+				to: { node: "hold" },
+			},
+		],
+	};
+	const draft = () => ({ text: "v1" });
+	const asked: ApprovalRequest[] = [];
+	const { dir, concert, record } = await play(legacy, {
+		code: { draft, publish: failedPublish },
+		rule: (request) => {
+			asked.push(request);
+			return OK;
+		},
+	});
+	expect(asked.map((r) => r.prompt)).toEqual(["Prepare?", "Publish {text}?"]);
+	const resuming = start({
+		dir,
+		resume: concert,
+		ir: { ...legacy, irVersion: "1.7" },
+		hosts: [],
+		loadCode: loader({ draft, publish: () => ({}) }),
+		concurrency: 1,
+		approvalPollMs: APPROVAL_POLL_MS,
+	});
+	const resumed = await resuming;
+	try {
+		const hold = await record.wait(concert, 1000, { atHold: true });
+		expect(hold).toEqual([expect.objectContaining({ prompt: "Publish v1?" })]);
+		const [, literally] = asked;
+		expect(
+			thrownBy(() => literally && record.rule(literally, OK)),
+		).toBeInstanceOf(Unrulable);
+		if (Array.isArray(hold) && hold[0]) record.rule(hold[0], OK);
+		await resumed.done;
+	} finally {
+		await resumed.cancel();
+	}
 });
 
 test("a stubbed concert rejects an approval no rule answers, naming the missing rule", async () => {

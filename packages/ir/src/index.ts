@@ -1,14 +1,18 @@
 import type { ErrorObject } from "ajv";
 import irSchema from "../ir.schema.json";
 import { checkGraph, IR_VERSION, type IrDiagnostic, irError } from "./graph";
-import {
-	type IrDocument,
-	resolveSchemas,
-	versionParts,
-} from "./shared-schemas";
+import { type IrDocument, resolveSchemas } from "./shared-schemas";
 import type { ParseResult } from "./types";
 import { validator } from "./validator";
+import { versionParts } from "./version";
 
+export {
+	fillPrompt,
+	holdsArtifact,
+	parseOptions,
+	placeholdersOf,
+	showsInputs,
+} from "./approval";
 export { type ArtifactRef, artifactRefSchema } from "./artifact-ref";
 export { canonicalJson, isPlainObject } from "./canonical-json";
 export {
@@ -83,11 +87,7 @@ export {
 	worstOutcome,
 } from "./outcome";
 export type { Expansion, Plan, PlanBounds } from "./plan";
-export {
-	readsFrom,
-	type SharedIr,
-	shareSchemas,
-} from "./shared-schemas";
+export { type SharedIr, shareSchemas } from "./shared-schemas";
 export type * from "./types";
 export {
 	messageOf,
@@ -96,6 +96,7 @@ export {
 	validator,
 	violations,
 } from "./validator";
+export { readsFrom } from "./version";
 // The published IR JSON Schema (draft 2020-12). Also at packages/ir/ir.schema.json.
 export { irSchema };
 

@@ -64,7 +64,8 @@ Priority: **Must** required; **Should** wanted, may slip; **May** optional.
   ([architecture: Record and events](architecture.md#10-record-and-events)).
 - **CORE-20 (Must).** An `approval` node holds its concert until an operator rules `ok` or `rejected`
   ([ADR 0021](adr/0021-a-concert-holds-at-an-approval-node.md)). The first ruling wins, and it counts only for the
-  resume key the request was made under. Compose bounds the approvals of a concert.
+  resume key the request was made under. An approval may declare an answer type, one of several options or a text. An
+  `ok` then carries an answer of that type to the nodes downstream. Compose bounds the approvals of a concert.
 
 ### Configuration (CFG)
 

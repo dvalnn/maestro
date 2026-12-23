@@ -279,8 +279,8 @@ too, unless it is the concert's result. So a finished review is not paid for twi
   lists the cases. The CLI then prints a hint that names `--from`.
 - **`--from` adds its step to those that run,** or each instance under a scope it names.
 - **An edit runs a finished step again only where its result no longer fits.** The step then has other outputs, is an
-  approval that changed, is in a list whose items changed, or moved into or out of a loop or list. A step that reads a
-  new step, or a changed loop or list, runs again too.
+  approval that changed or whose prompt now shows input values, is in a list whose items changed, or moved into or out
+  of a loop or list. A step that reads a new step, or a changed loop or list, runs again too.
 - **Any other edit keeps the finished step.** Before it starts, the CLI warns which finished steps an edit runs again,
   and which it keeps.
 - **A fresh lane that a running step opens** starts from the target as it is now, or in an encore from where that encore
@@ -338,11 +338,19 @@ settles them as `failed` with a cancellation reason. A code node that runs past 
 
 An approval instance holds as `running` until an operator rules (ADR 0021). It has no timeout of its own, but the
 concert's `limits.timeout` still ends a hold. It writes an approval request under its resume key, with its prompt and
-every input value, literals included. It then emits one `awaiting` event and reads the record at a fixed interval for
-the ruling. It takes no place under the concurrency cap.
+every input value, literals included, but for an upstream option list. It then emits one `awaiting` event and reads the
+record at a fixed interval for the ruling. It takes no place under the concurrency cap.
 
-A ruling of `ok` settles it `ok`. A `rejected` ruling settles it `rejected`, and the reason becomes the concert's root
-cause. A resume that runs the approval again writes a new request.
+The request holds the prompt with each `{name}` replaced by the value of that input. A text fills in as it is, and any
+other value as JSON. Before IR 1.7 the prompt stays as written.
+
+The request of a typed approval also holds its answer type, with the options themselves. An option list from another
+node is held there alone, and is no input of the request. Such a list may be empty, repeat an option or hold one that an
+operator cannot type. The approval then settles `failed` with that reason and never holds.
+
+A ruling of `ok` settles it `ok`. For a typed approval the ruling carries an answer, which becomes the output `answer`.
+An answer that does not fit the request is refused, and the approval stays open. A `rejected` ruling settles it
+`rejected`, and the reason becomes the concert's root cause. A resume that runs the approval again writes a new request.
 
 Refs: CORE-20, ADR 0021.
 

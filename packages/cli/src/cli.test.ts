@@ -2667,9 +2667,9 @@ describe("usage errors", () => {
 			["maestro approval", "maybe"],
 		],
 		[
-			"approval ok with a word after it",
-			["approval", "nope", "ok", "now"],
-			["maestro approval ok", "now"],
+			"approval ok with two answers",
+			["approval", "nope", "ok", "plain", "bold"],
+			["maestro approval ok", "bold"],
 		],
 		[
 			"approval reject without a reason",
@@ -6979,6 +6979,102 @@ describe("approval", () => {
 		await w.call(["approval", id, "ok"]);
 	}
 
+	const OPTIONS = [
+		"-wide",
+		"-deliberately-long-option-for-an-operator-who-needs-the-full-option",
+	] as const;
+
+	async function choosing() {
+		const w = await world();
+		const file = join(w.cwd, "choose.ts");
+		await Bun.write(
+			file,
+			`import { approval, code, composition, iter, Text } from "@maestro/sdk";
+			export const show = ({ design }) => ({ design });
+			export const choose = composition("choose", { examples: [{}] }, () => iter.parMap(["eu"], () => {
+				const pick = approval("{count} designs. Note: {note}. Set {3}.", {
+					label: "pick", in: { count: 2, note: "{count}" },
+					answer: ${JSON.stringify(OPTIONS)},
+				});
+				return code(show, { in: { design: pick.out.answer },
+					when: pick.ok, out: { design: Text() } });
+			}, { label: "fan", onError: "stop" }));`,
+		);
+		const performing = w.call(["perform", file], { hosts: [] });
+		const first = async () => json(await w.call(["approval", "--json"]))[0];
+		await until(async () => Boolean(await first()), 5000);
+		const { concert } = await first();
+		const issue = (...args: string[]) => w.call(["approval", concert, ...args]);
+		const wait = (...args: string[]) => w.call(["wait", concert, ...args]);
+		const close = async () => {
+			if (await first()) await issue("reject", "test finished");
+			await performing;
+		};
+		return { w, concert, issue, wait, first, close };
+	}
+
+	test("a typed approval passes an operator's answer downstream and reports the ruling", async () => {
+		const { issue, wait, close } = await choosing();
+		try {
+			const ruling = await issue("ok", "--json", "--", OPTIONS[1]);
+			expect(ruling.code).toBe(0);
+			expect(json(ruling)).toMatchObject({ outcome: "ok", answer: OPTIONS[1] });
+			expect(json(await wait("--json"))).toMatchObject({
+				status: "ok",
+				outputs: { results: [{ value: { design: OPTIONS[1] } }] },
+			});
+		} finally {
+			await close();
+		}
+	});
+
+	test("approval --json and wait --json list the open typed approval with its prompt and answer type", async () => {
+		const { wait, first, close } = await choosing();
+		try {
+			const request = {
+				instance: "fan[eu]/pick",
+				prompt: "2 designs. Note: {count}. Set {3}.",
+				answerType: { kind: "option", options: OPTIONS },
+			};
+			expect(await first()).toMatchObject(request);
+			expect(json(await wait("--json"))).toMatchObject({
+				approvals: [request],
+			});
+		} finally {
+			await close();
+		}
+	});
+
+	test("a typed approval refuses a missing, blank or unknown answer and stays open for rejection", async () => {
+		const { w, concert, issue, wait, first, close } = await choosing();
+		try {
+			for (const answer of [[], [" "], ["not a design"]]) {
+				const refused = await issue("ok", ...answer);
+				expect(refused.code).toBe(2);
+				expect(await first()).toMatchObject({ instance: "fan[eu]/pick" });
+			}
+			const rejected = await issue("reject", "not ready", "--json");
+			expect(rejected.code).toBe(0);
+			const ruling = json(rejected);
+			expect(ruling).toMatchObject({
+				outcome: "rejected",
+				reason: "not ready",
+			});
+			expect(ruling).not.toHaveProperty("answer");
+			await wait("--json");
+			const settled = json(
+				await w.call(["ls", concert, "fan[eu]/pick", "--json"]),
+			);
+			expect(settled).toMatchObject({
+				status: "rejected",
+				reason: "not ready",
+			});
+			expect(settled).not.toHaveProperty("outputs.answer");
+		} finally {
+			await close();
+		}
+	});
+
 	test("approval --json lists each open request, oldest first, and [] with none open", async () => {
 		const w = await world();
 		expect(await w.call(["approval", "--json"])).toEqual({
@@ -7193,6 +7289,85 @@ describe("approval", () => {
 		});
 		await transcript(
 			new URL("./transcripts/approval.txt", import.meta.url),
+			sections,
+		);
+	});
+
+	test("typed approvals list, hold and refuse as transcripts/typed-approval.txt shows beside a plain one, and take each printed command as pasted", async () => {
+		const w = await world();
+		const env = { HOME: w.root, PAGER: "", NO_COLOR: "1" };
+		const sections: Section[] = [];
+		const shown = async (
+			name: string,
+			args: string[],
+			code: number,
+			columns = 80,
+		) => {
+			const terminal = () => ({ columns, rows: 100 });
+			const result = await w.call(args, { env, terminal });
+			expect(result.code).toBe(code);
+			sections.push({ name, columns, shown: result.out || result.err });
+			return result.err;
+		};
+		await fixed(async (run) => {
+			const performing = w.call(
+				["perform", join(FIXTURES, "answer.ts"), "--json"],
+				{ hosts: [] },
+			);
+			let open: { concert: string }[] = [];
+			await until(async () => {
+				open = json(await w.call(["approval", "--json"]));
+				return open.length === 3;
+			}, 5000);
+			const short = shortOf(open[0]?.concert ?? "");
+			run.at(3_800);
+			await shown(
+				"maestro approval, two typed and one plain open",
+				["approval"],
+				0,
+			);
+			await shown("maestro approval, at 45 columns", ["approval"], 0, 45);
+			const hold = await shown("maestro wait <id>", ["wait", short], 4);
+			const ok = ["approval", short, "ok"];
+			await shown(
+				"maestro approval <id> ok --instance 'fan[eu]/pick'",
+				[...ok, "--instance", "fan[eu]/pick"],
+				2,
+			);
+			await shown(
+				"maestro approval <id> ok round --instance 'fan[eu]/pick'",
+				[...ok, "round", "--instance", "fan[eu]/pick"],
+				2,
+			);
+			await shown(
+				"maestro approval <id> ok ' ' --instance=-title",
+				[...ok, " ", "--instance=-title"],
+				2,
+			);
+			await shown(
+				"maestro approval <id> ok bold --instance go",
+				[...ok, "bold", "--instance", "go"],
+				2,
+			);
+			expect((await w.call([...ok, "--instance", "go"])).code).toBe(0);
+			const pasted = hold
+				.split("\n")
+				.filter((l) => /^ {2}maestro .* ok .*(plain|<answer>)/.test(l));
+			const codes: number[] = [];
+			for (const command of pasted) {
+				const { words } = shellWords(command);
+				codes.push((await w.call(words.slice(1))).code);
+			}
+			expect(codes).toEqual([0, 0]);
+			expect(json(await performing)).toMatchObject({
+				status: "ok",
+				outputs: {
+					results: [{ value: { design: "it's plain", title: "<answer>" } }],
+				},
+			});
+		});
+		await transcript(
+			new URL("./transcripts/typed-approval.txt", import.meta.url),
 			sections,
 		);
 	});

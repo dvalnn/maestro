@@ -1,7 +1,14 @@
+import {
+	holdsArtifact,
+	parseOptions,
+	placeholdersOf,
+	showsInputs,
+} from "./approval";
 import type { ArtifactRef } from "./artifact-ref";
 import { formatInstance, parseInstance } from "./expansion";
 import type { Outcome } from "./outcome";
 import type {
+	ApprovalNode,
 	Cardinality,
 	Diagnostic,
 	FoldNode,
@@ -20,7 +27,7 @@ import type {
 } from "./types";
 
 /** The IR version this package emits and reads. See README.md for the compatibility policy. */
-export const IR_VERSION = "1.6";
+export const IR_VERSION = "1.7";
 
 export const IMPLICIT_OUT = {
 	ok: { type: "boolean" },
@@ -104,6 +111,7 @@ const list = (xs: string[]) => `[${xs.toSorted().join(", ")}]`;
  * an id that resolves to nothing, except `instanceName` and `parseSelector`, which take the node id as given.
  */
 export type GraphIndex = {
+	irVersion: string;
 	nodes: ReadonlyMap<string, IrNode>;
 	scopes: ReadonlyMap<string, Scope>;
 	parent(id: string): string | undefined;
@@ -150,6 +158,7 @@ export function indexGraph(ir: Ir): GraphIndex {
 	const into = Map.groupBy(ir.edges, (e) => e.to.node);
 	const from = Map.groupBy(ir.edges, (e) => e.from.node);
 	return {
+		irVersion: ir.irVersion,
 		nodes,
 		scopes,
 		parent: parentOf,
@@ -263,6 +272,11 @@ export function checkGraph(ir: Ir): IrDiagnostic[] {
 	ir.nodes.forEach((n, i) => {
 		checkFeeds(n, `/nodes/${i}`, graph);
 		if (isGroup(n)) checkGroup(n, `/nodes/${i}`, graph);
+		if (n.kind === "approval") {
+			checkAnswer(n, `/nodes/${i}`, graph.report);
+			if (showsInputs(ir.irVersion, n.prompt))
+				checkPrompt(n, `/nodes/${i}`, graph.report);
+		}
 	});
 	checkResult(ir.result, graph);
 	const cycle = findCycle(dependencies);
@@ -471,6 +485,65 @@ function checkFeeds(n: IrNode, path: string, { feeds, report }: Graph) {
 				path,
 				`input port '${port}' of node '${n.id}' is fed more than once`,
 				`Feed port '${port}' of node '${n.id}' with one edge or one literal, not several`,
+			);
+	}
+}
+
+function checkAnswer(n: ApprovalNode, path: string, report: Report) {
+	const { answerType } = n;
+	const wanted = answerType ? ["answer"] : [];
+	if (list(names(n.out)) !== list(wanted))
+		report(
+			"IR.graph",
+			path,
+			`approval '${n.id}' must declare out ports ${list(wanted)}, got ${list(names(n.out))}`,
+			"Declare the out port 'answer' exactly when the approval has an answerType",
+		);
+	if (answerType?.kind === "option") checkOptions(n, answerType, path, report);
+}
+
+function checkOptions(
+	n: ApprovalNode,
+	{ options }: { options?: string[] },
+	path: string,
+	report: Report,
+) {
+	if (options === undefined) {
+		if (!names(n.in).includes("options"))
+			report(
+				"IR.ref",
+				path,
+				`approval '${n.id}' has no input port 'options' to take its options from`,
+				`Declare 'options' in in of node '${n.id}', or write options in its answerType`,
+			);
+		return;
+	}
+	const parsed = parseOptions(options);
+	if ("problem" in parsed)
+		report(
+			"IR.graph",
+			`${path}/answerType/options`,
+			`the option list of approval '${n.id}' ${parsed.problem}`,
+			"List each option once, with no control character and no white space at either end",
+		);
+}
+
+function checkPrompt(n: ApprovalNode, path: string, report: Report) {
+	for (const name of new Set(placeholdersOf(n.prompt))) {
+		const schema = n.in && Object.hasOwn(n.in, name) ? n.in[name] : undefined;
+		if (schema === undefined)
+			report(
+				"IR.ref",
+				`${path}/prompt`,
+				`the prompt of approval '${n.id}' names '{${name}}', which is no input port`,
+				`Declare '${name}' in in of node '${n.id}', or remove '{${name}}' from its prompt`,
+			);
+		else if (holdsArtifact(schema))
+			report(
+				"IR.graph",
+				`${path}/prompt`,
+				`the prompt of approval '${n.id}' names '{${name}}', which is or holds an artifact`,
+				`Remove '{${name}}' from the prompt; the approval lists its inputs beside it`,
 			);
 	}
 }

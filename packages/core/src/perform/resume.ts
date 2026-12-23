@@ -1,4 +1,5 @@
 import {
+	type ApprovalNode,
 	ARTIFACT_TYPES,
 	canonicalJson,
 	findMarked,
@@ -11,6 +12,7 @@ import {
 	indexGraph,
 	isGroup,
 	parseExpansion,
+	showsInputs,
 } from "@maestro/ir";
 import type { Inputs } from "../node";
 import { isRecord, sha256Hex } from "../shared";
@@ -18,14 +20,21 @@ import type { InstanceRecord } from "./record";
 
 export type Leaf = Exclude<IrNode, GroupNode>;
 
-/** What an approval's ruling counts for (ADR 0021). Each input artifact stands for its content hash, and object keys are in order. */
-export function resumeKey(node: Leaf, inputs: Inputs): string {
+/**
+ * What an approval's ruling counts for (ADR 0021), `prompt` as the operator sees it. Each input artifact stands for its
+ * content hash, and object keys are in order.
+ */
+export function resumeKey(
+	node: ApprovalNode,
+	inputs: Inputs,
+	prompt: string,
+): string {
 	const hashes = new Map<unknown, unknown>();
 	for (const [port, schema] of Object.entries(node.in ?? {}))
 		for (const { type, value } of findMarked(schema, inputs[port]))
 			if (ARTIFACT_TYPES.has(type) && isRecord(value))
 				hashes.set(value, value.contentHash);
-	const text = canonicalJson({ node, inputs }, (value) =>
+	const text = canonicalJson({ node, inputs, prompt }, (value) =>
 		hashes.has(value) ? hashes.get(value) : value,
 	);
 	return sha256Hex(text);
@@ -96,9 +105,15 @@ function unusable(index: GraphIndex, old: GraphIndex, id: string): boolean {
 		isNew(index, old, id) ||
 		changed((g) => g.nodes.get(id)?.out) ||
 		(index.nodes.get(id)?.kind === "approval" &&
-			changed((g) => [g.nodes.get(id), edgesInto(g, id)])) ||
+			changed((g) => [g.nodes.get(id), readsAs(g, id), edgesInto(g, id)])) ||
 		index.groupsOf(id).some((group) => changed((g) => itemsOf(g, group)))
 	);
+}
+
+// Whether the prompt of `id` shows input values: the same prompt reads otherwise from IR 1.7.
+function readsAs(index: GraphIndex, id: string): boolean {
+	const node = index.nodes.get(id);
+	return node?.kind === "approval" && showsInputs(index.irVersion, node.prompt);
 }
 
 // Whether `old` has no such step, or no such group reading the same.

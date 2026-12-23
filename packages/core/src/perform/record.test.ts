@@ -33,7 +33,7 @@ const IR_FIXTURE = join(
 );
 const A = { node: "a", expansion: "" };
 const V4 = 4;
-const CURRENT_VERSION = 12;
+const CURRENT_VERSION = 13;
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -203,6 +203,77 @@ test("a version-4 record store opens upgraded, with its rows kept, and reopens u
 	const upgraded = await Bun.file(path).bytes();
 	openRecord(path).close();
 	expect(await Bun.file(path).bytes()).toEqual(upgraded);
+});
+
+async function approvalStore(path: string, version: 11 | 12) {
+	await v4Store(path);
+	const db = new Database(path);
+	db.exec(`
+		ALTER TABLE instances ADD COLUMN inputs TEXT;
+		ALTER TABLE concerts ADD COLUMN params TEXT;
+		ALTER TABLE concerts ADD COLUMN encore_of TEXT;
+		ALTER TABLE concerts ADD COLUMN fingerprint TEXT;
+		ALTER TABLE concerts ADD COLUMN limits TEXT;
+		ALTER TABLE concerts ADD COLUMN disk_use INTEGER;
+		ALTER TABLE concerts ADD COLUMN snapshot TEXT;
+		ALTER TABLE concerts ADD COLUMN facts TEXT;
+		CREATE TABLE approvals (
+			concert TEXT NOT NULL, node TEXT NOT NULL, expansion TEXT NOT NULL,
+			key TEXT NOT NULL, prompt TEXT NOT NULL, inputs TEXT NOT NULL,
+			ruling TEXT CHECK (ruling IN ('ok', 'rejected')), reason TEXT,
+			asked_at INTEGER NOT NULL, ruled_at INTEGER,
+			PRIMARY KEY (concert, node, expansion),
+			CHECK ((ruling IS 'rejected') = (reason IS NOT NULL) AND (ruling IS NULL) = (ruled_at IS NULL))
+		) STRICT;
+		INSERT INTO approvals VALUES ('c', 'a', '', 'k', 'Publish?', '{"draft":"v1"}', NULL, NULL, 3, NULL);
+		INSERT INTO instances (concert, node, expansion, status) VALUES ('c', 'a', '', 'running');
+	`);
+	db.exec(
+		"UPDATE concerts SET status = 'running', settled_at = NULL, pid = ?",
+		[process.pid],
+	);
+	if (version === 12) {
+		db.exec(`
+			ALTER TABLE concerts ADD COLUMN ir_zstd BLOB NOT NULL DEFAULT x'';
+			ALTER TABLE concerts ADD COLUMN notes TEXT;
+			ALTER TABLE concerts ADD COLUMN pruner INTEGER;
+			ALTER TABLE concerts RENAME COLUMN profile TO presets;
+			ALTER TABLE concerts DROP COLUMN ir;
+			ALTER TABLE concerts DROP COLUMN fingerprint;
+			ALTER TABLE instances DROP COLUMN key;
+		`);
+		const ir = await fixtureIr();
+		db.exec("UPDATE concerts SET ir_zstd = ?", [
+			Bun.zstdCompressSync(JSON.stringify(ir)),
+		]);
+	}
+	db.exec(`PRAGMA user_version = ${version}`);
+	db.close();
+}
+
+test("schema-11 and schema-12 records upgrade on first open with their pending approvals intact", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	for (const version of [11, 12] as const) {
+		const path = join(dir, `record-${version}.db`);
+		await approvalStore(path, version);
+		const record = openRecord(path);
+		try {
+			expect(record.openApprovals("c")).toMatchObject([
+				{
+					concert: "c",
+					node: "a",
+					expansion: "",
+					key: "k",
+					prompt: "Publish?",
+					inputs: { draft: "v1" },
+					askedAt: 3,
+				},
+			]);
+			expect(userVersion(path)).toBe(CURRENT_VERSION);
+		} finally {
+			record.close();
+		}
+	}
 });
 
 test("a store of this version made without the listing indexes gains them, and keeps its version", async () => {

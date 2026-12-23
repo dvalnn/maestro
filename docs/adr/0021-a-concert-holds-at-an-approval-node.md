@@ -10,16 +10,20 @@ concert. The graph cannot show it, compose cannot bound it, and the record does 
 
 The rule is:
 
-- **`approval` is an engine node kind.** It has a build-time `prompt`, data inputs and no outputs. The prompt is a
-  non-empty literal in the IR, so it is part of the node's definition. The inputs are what the operator rules on. A
-  dependent reads the node's status ports or follows a `control` edge.
+- **`approval` is an engine node kind.** It has a build-time `prompt`, data inputs and at most one output. The prompt is
+  a non-empty literal in the IR, so it is part of the node's definition. Each `{name}` in it shows the value of that
+  input. The inputs are what the operator rules on. A dependent reads the node's ports or follows a `control` edge.
+- **An approval may declare the type of its answer.** The answer is one of a list of options, or a text. It leaves the
+  node by the output port `answer`. The record stores the type with the request and refuses an `ok` whose answer does
+  not fit, so every front-end gets the same refusal.
 - **An approval settles by a ruling.** A ruling is `ok`, or `rejected` with a reason. A `rejected` ruling is a negative
   verdict by ADR 0012, and its reason is the concert's root cause by the result rule.
 - **The node holds as `running`, with no fifth state.** It writes a request, emits one `awaiting` event and polls the
   record for the ruling ([architecture: Approval hold](../architecture.md#approval-hold)).
 - **`kill` ends a hold.** A killed concert settles the held instance `failed`, as it settles any running instance.
 - **One `Records` method writes a ruling.** The first ruling wins and a second one is refused. A settled or killed
-  instance refuses a ruling. A ruling counts only for the resume key the request was made under.
+  instance refuses a ruling. A ruling counts only for the resume key the request was made under. That key covers the
+  prompt as the operator read it.
 - **Compose bounds approvals.** The plan reports `up to N approvals`, so an operator knows before any spend how often
   the concert can hold. The count is named `approvals`, and a cap of that name bounds it.
 - **One CLI verb lists and rules.** `maestro approval` lists the open requests, and given a concert id it rules. Any
@@ -49,8 +53,10 @@ The engine gives a code node none of them, so each author would write all four b
   would change for one node kind. `running` with one event says the same.
 - **The concert exits while it waits, and the ruling resumes it.** Rejected: the ruling verb becomes a second way to
   perform. It would need its own config, harness and exit code. A held process costs nothing.
-- **An approval that returns typed answers.** Deferred: no composition needs more than go or no-go yet. Outputs can be
-  added in a later IR minor without breaking this shape.
+- **The options read from the schema of the `answer` port.** Rejected: the IR treats a port's schema as opaque. An
+  option list that a node makes has no place there. The answer type is a field of its own.
+- **Lists of records as options, and answers of other types.** Rejected: an operator types the answer. A composition
+  that needs a number parses the text.
 
 ## Consequences
 

@@ -19,6 +19,7 @@ export {
 	type InstanceRecord,
 	openRecord,
 	type Records,
+	RefusedAnswer,
 	type Ruling,
 	Unencorable,
 	Unprunable,

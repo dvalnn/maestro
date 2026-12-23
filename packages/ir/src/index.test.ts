@@ -13,8 +13,10 @@ import guards from "../fixtures/guards-and-escalation.json";
 import { carrying } from "../fixtures/matchers";
 import minimal from "../fixtures/minimal.json";
 import {
+	CORE_TYPES,
 	IR_VERSION,
 	irSchema,
+	MAESTRO_TYPE,
 	MAX_TIMEOUT,
 	parseIr,
 	readsFrom,
@@ -138,6 +140,53 @@ test.each<[string, Mutation, string]>([
 	expect(rejects(ir, mutate)).toMatchObject([
 		{ code: "IR.schema", path, node: "each/approve" },
 	]);
+});
+
+const PICK = {
+	answerType: { kind: "option", options: ["plain", "bold"] },
+	out: { answer: { type: "string" } },
+};
+
+test.each<[string, object, string]>([
+	["an answer type and no answer port", { ...PICK, out: {} }, "IR.graph"],
+	["an answer port and no type", { out: PICK.out }, "IR.graph"],
+	[
+		"a repeated option",
+		{ ...PICK, answerType: { kind: "option", options: ["a", "a"] } },
+		"IR.graph",
+	],
+	[
+		"no options and no input port for them",
+		{ ...PICK, answerType: { kind: "option" } },
+		"IR.ref",
+	],
+	[
+		"a placeholder for no input",
+		{ prompt: "Publish {constructor}?" },
+		"IR.ref",
+	],
+	[
+		"a placeholder for an artifact",
+		{
+			prompt: "Publish {text}?",
+			in: { text: { [MAESTRO_TYPE]: CORE_TYPES.markdown } },
+		},
+		"IR.graph",
+	],
+])("an approval with %s is refused from 1.7", async (_, fields, code) => {
+	const ir = await Bun.file(`${fixturesDir}/approval.json`).json();
+	ir.irVersion = "1.7";
+	const found = rejects(ir, (ir) =>
+		ir.nodes.splice(3, 1, { ...ir.nodes[3], ...fields }),
+	);
+	expect(found).toMatchObject([{ code, node: "each/approve" }]);
+});
+
+test("an approval's prompt may name no input before 1.7", async () => {
+	const ir = await Bun.file(`${fixturesDir}/approval.json`).json();
+	ir.irVersion = "1.6";
+	ir.nodes[3].prompt = "rename {id}";
+	expect(parseIr(ir)).toEqual({ ok: true, ir });
 });
 
 // biome-ignore lint/suspicious/noExplicitAny: mutations deliberately break the IR's types
@@ -804,7 +853,7 @@ test.each<[string, string[], string[], Mutation, object]>([
 	[
 		"/scopes/1/pack",
 		["1.0", "1.1"],
-		["1.2", "1.3", "1.4", "1.5", "1.6"],
+		["1.2", "1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) =>
 			ir.scopes.push({
 				id: "extra",
@@ -817,57 +866,71 @@ test.each<[string, string[], string[], Mutation, object]>([
 	[
 		"/schemas",
 		["1.0", "1.1", "1.2"],
-		["1.3", "1.4", "1.5", "1.6"],
+		["1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) => (ir.schemas = {}),
 		{},
 	],
 	[
 		"/schemas",
 		["1.0", "1.1", "1.2"],
-		["1.3", "1.4", "1.5", "1.6"],
+		["1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) => (ir.schemas = { text: { type: "string" } }),
 		{},
 	],
 	[
 		"/nodes/1/in/prompt",
 		["1.0", "1.1", "1.2"],
-		["1.3", "1.4", "1.5", "1.6"],
+		["1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) => (ir.nodes[1].in.prompt = "text"),
 		{ schemas: { text: { type: "string" } } },
 	],
 	[
 		"/nodes/1/out/text",
 		["1.0", "1.1", "1.2"],
-		["1.3", "1.4", "1.5", "1.6"],
+		["1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) => (ir.nodes[1].out.text = "text"),
 		{ schemas: { text: { type: "string" } } },
 	],
 	[
 		"/nodes/0/inner/item",
 		["1.0", "1.1", "1.2"],
-		["1.3", "1.4", "1.5", "1.6"],
+		["1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) => (ir.nodes[0].inner.item = "text"),
 		{ schemas: { text: { type: "string" } } },
 	],
 	[
 		"/scopes/0/ports/text",
 		["1.0", "1.1", "1.2"],
-		["1.3", "1.4", "1.5", "1.6"],
+		["1.3", "1.4", "1.5", "1.6", "1.7"],
 		(ir) => (ir.scopes[0].ports.text = "text"),
 		{ schemas: { text: { type: "string" } } },
 	],
 	[
 		"/nodes/8",
 		["1.0", "1.1", "1.2", "1.3"],
-		["1.4", "1.5", "1.6"],
+		["1.4", "1.5", "1.6", "1.7"],
 		(ir) => ir.nodes.push({ id: "hold", kind: "approval", prompt: "Go?" }),
 		{},
 	],
 	[
 		"/scopes/0/fixed",
 		["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"],
-		["1.6"],
+		["1.6", "1.7"],
 		(ir) => (ir.scopes[0].fixed = ["rounds"]),
+		{},
+	],
+	[
+		"/nodes/8/answerType",
+		["1.4", "1.5", "1.6"],
+		["1.7"],
+		(ir) =>
+			ir.nodes.push({
+				id: "hold",
+				kind: "approval",
+				prompt: "Go?",
+				answerType: { kind: "text" },
+				out: { answer: { type: "string" } },
+			}),
 		{},
 	],
 ])(
@@ -899,7 +962,7 @@ test("readsFrom accepts a numeric minor at or above the threshold", () => {
 	expect(readsFrom("1.4", 5)).toBe(false);
 });
 
-test.each(["0.0", "2.0", "1.7"])(
+test.each(["0.0", "2.0", "1.8"])(
 	"unsupported version %s gets IR.version alone even with newer fields and a broken shape",
 	(irVersion) => {
 		const result = parseIr({
@@ -943,14 +1006,14 @@ test("an unknown major version is rejected with a clear error", () => {
 });
 
 test("a newer minor version than the reader knows is rejected", () => {
-	const result = parseIr(withVersion("1.7"));
+	const result = parseIr(withVersion("1.8"));
 	if (result.ok) throw new Error("expected a refusal");
 	expect(result.diagnostics[0]?.code).toBe("IR.version");
 	expect(result.diagnostics[0]?.message).toBe(
-		"IR version 1.7 is newer than this maestro reads (1.6). It was emitted by a newer SDK, for example one bundled in a pack",
+		"IR version 1.8 is newer than this maestro reads (1.7). It was emitted by a newer SDK, for example one bundled in a pack",
 	);
 	expect(result.diagnostics[0]?.hint).toBe(
-		"Upgrade maestro to a version that reads IR 1.7, or re-emit the IR with an SDK that targets IR 1.6",
+		"Upgrade maestro to a version that reads IR 1.8, or re-emit the IR with an SDK that targets IR 1.7",
 	);
 });
 

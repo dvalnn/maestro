@@ -48,6 +48,8 @@ export interface BuildCodes {
 	"SCOPE.name": unknown;
 	/** A composition with ports is built as the root. */
 	"SCOPE.ports": unknown;
+	/** An approval's answer type is neither a list of options nor an unlimited text, or its option list is unfit. */
+	"TYPE.answer": unknown;
 	/** `readJson` gets a Ref that is not a JSON file. */
 	"TYPE.artifact": unknown;
 	/** A group's items are neither a list nor a Ref to one. */
@@ -66,6 +68,8 @@ export interface BuildCodes {
 	"TYPE.path": unknown;
 	/** The ports fed or returned are not those the call needs, or a code node declares an `Optional` output. */
 	"TYPE.ports": unknown;
+	/** An approval's prompt names something that is no input, or an input that is or holds an artifact. */
+	"TYPE.prompt": unknown;
 	/** A reducer gets neither a group's results nor a non-empty list of node outputs. */
 	"TYPE.reducer": unknown;
 	/** A composition's build returns neither a node nor a node's output. */

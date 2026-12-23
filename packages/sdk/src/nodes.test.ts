@@ -20,11 +20,15 @@ import {
 	Bool,
 	BuildError,
 	code,
+	Enum,
 	File,
 	Int,
+	Json,
+	JsonFile,
 	List,
 	literal,
 	Optional,
+	type Ref,
 	type Rejection,
 	Text,
 } from "./index";
@@ -380,6 +384,135 @@ test("an approval emits its prompt and input edges, no outputs, and returns its 
 		from: { node: "task", port: "text" },
 		to: { node: "approval", port: "draft" },
 	});
+});
+
+test("an approval's answer is typed as the union of a written list, and as a string otherwise", () => {
+	const ir = buildOf(() => {
+		const { out } = hostNode("fake.task", { out: { names: List(Text()) } });
+		const written = approval("Which?", {
+			label: "written",
+			answer: ["plain", "bold"],
+		});
+		const upstream = approval("Which?", {
+			label: "upstream",
+			answer: out.names,
+		});
+		const text = approval("Which?", {
+			label: "text",
+			answer: Text({ description: "a name" }),
+		});
+		approval("Which?", {
+			label: "wrapped",
+			answer: literal(["plain", "bold"], List(Text())),
+		});
+		approval("Which?", { label: "any", answer: Json<string>({}) });
+		const union: Ref<"plain" | "bold"> = written.out.answer;
+		// @ts-expect-error the union holds only the written options.
+		const narrower: Ref<"plain"> = written.out.answer;
+		const strings: Ref<string>[] = [upstream.out.answer, text.out.answer];
+		// @ts-expect-error an upstream option is known only when the concert performs.
+		const known: Ref<"plain"> = upstream.out.answer;
+		// @ts-expect-error a text answer is any string.
+		const anyText: Ref<"plain"> = text.out.answer;
+		// @ts-expect-error an approval with no answer type has no answer.
+		expect(approval("Go?").out.answer).toBeUndefined();
+		return hostNode("fake.check", {
+			in: { all: strings[0], union, narrower, known, anyText },
+		});
+	});
+	expect(nodeOf(ir, "written")).toMatchObject({
+		answerType: { kind: "option", options: ["plain", "bold"] },
+		out: { answer: { type: "string", enum: ["plain", "bold"] } },
+	});
+	expect(nodeOf(ir, "wrapped")).toMatchObject({
+		answerType: { kind: "option", options: ["plain", "bold"] },
+	});
+	expect(nodeOf(ir, "any")).toMatchObject({ answerType: { kind: "text" } });
+	expect(nodeOf(ir, "upstream")).toMatchObject({
+		answerType: { kind: "option" },
+		in: { options: { type: "array" } },
+		out: { answer: { type: "string" } },
+	});
+	expect(nodeOf(ir, "text")).toMatchObject({ answerType: { kind: "text" } });
+});
+
+test("compose refuses an upstream list of other values, and an input that takes its name", () => {
+	for (const [names, options] of [
+		[List(Int()), undefined],
+		[Json({ items: { type: "string" } }), undefined],
+		[List(File()), undefined],
+		[JsonFile(List(Text())), undefined],
+		[List(Text()), "mine"],
+	] as const) {
+		const refusal = () =>
+			buildOf(() => {
+				const { out } = hostNode("fake.task", { out: { names } });
+				const opts = { in: { options }, answer: out.names };
+				return Reflect.apply(approval, undefined, ["Which?", opts]);
+			});
+		expect(diagnose(refusal).code).toBe("TYPE.answer");
+	}
+});
+
+test("an approval keeps an input named options unless a node gives its options", () => {
+	for (const answer of [undefined, ["plain", "bold"]]) {
+		const ir = buildOf(() => {
+			const opts = { label: "pick", in: { options: "mine" }, answer };
+			return Reflect.apply(approval, undefined, ["Which?", opts]);
+		});
+		expect(nodeOf(ir, "pick")).toMatchObject({ literals: { options: "mine" } });
+	}
+});
+
+test("compose refuses answer types other than unlimited text and option lists", () => {
+	for (const answer of [
+		Int(),
+		Enum(["plain", "bold"]),
+		() => literal("plain", Text()),
+	]) {
+		const refusal = () =>
+			buildOf(() => {
+				const options = {
+					label: "pick",
+					answer: typeof answer === "function" ? answer() : answer,
+				};
+				return Reflect.apply(approval, undefined, ["Which design?", options]);
+			});
+		expect(refusal).toThrow(BuildError);
+		expect(diagnose(refusal).code).toBe("TYPE.answer");
+	}
+});
+
+test("compose refuses empty, repeated and untypable written options", () => {
+	for (const answer of [
+		[],
+		["plain", "plain"],
+		[""],
+		[" plain"],
+		["plain\u001bshade"],
+	]) {
+		const options = { label: "pick", answer };
+		const refusal = () => buildOf(() => approval("Which design?", options));
+		expect(refusal).toThrow(BuildError);
+		expect(diagnose(refusal).code).toBe("TYPE.answer");
+	}
+});
+
+test("compose refuses a placeholder for a missing input or an artifact input", () => {
+	for (const source of [undefined, File(), List(File())]) {
+		const refusal = () =>
+			buildOf(() => {
+				const draft =
+					source && hostNode("fake.task", { out: { draft: source } }).out.draft;
+				return approval("Publish {draft}?", { in: { draft } });
+			});
+		expect(refusal).toThrow(BuildError);
+		const diagnostic = diagnose(refusal);
+		expect(diagnostic.code).toBe("TYPE.prompt");
+		expect(diagnostic.hint).toMatch(/\bin\b/);
+	}
+	const inherited = () => buildOf(() => approval("Publish {constructor}?"));
+	expect(diagnose(inherited).code).toBe("TYPE.prompt");
 });
 
 test("a constructor outside a build fails with SCOPE.build", () => {

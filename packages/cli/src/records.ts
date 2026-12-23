@@ -9,12 +9,14 @@ import {
 	notesOf,
 	openRecord,
 	type Records,
+	RefusedAnswer,
 	type Ruling,
 	type TextLookup,
 	Unrulable,
 	unrulable,
 } from "@maestro/core/perform";
 import {
+	type AnswerType,
 	type ArtifactRef,
 	compact,
 	DURATION_EXAMPLE,
@@ -764,6 +766,44 @@ function waitChecked(values: Values, positionals: readonly string[]) {
 	};
 }
 
+// Every part is quoted for the shell and the flag comes first, so a printed command can be pasted.
+const rulingCommand = (
+	short: string,
+	name: string,
+	word: "ok" | "reject",
+	given = "",
+) => {
+	// After a space, a name that starts with a dash would read as a flag.
+	const flag = `--instance${name.startsWith("-") ? "=" : " "}${shellArg(name)}`;
+	return `maestro approval ${short} ${word} ${flag}${given && ` ${given}`}`;
+};
+
+const ANY_ANSWER = '-- "<answer>"';
+const ANY_REASON = '-- "<reason>"';
+
+const optionArg = (option: string) =>
+	`${option.startsWith("-") ? "-- " : ""}${shellArg(option)}`;
+
+function answerLines(short: string, name: string, type: AnswerType): string[] {
+	const answers =
+		type.kind === "text" ? [ANY_ANSWER] : type.options.map(optionArg);
+	return [
+		`Answer '${name}' with ${type.kind === "text" ? "a text" : "one of"}:`,
+		...answers.map((a) => `  ${rulingCommand(short, name, "ok", a)}`),
+		"Or reject it, saying why:",
+		`  ${rulingCommand(short, name, "reject", ANY_REASON)}`,
+	];
+}
+
+function plainLines(short: string, plain: number, held: number): string[] {
+	if (plain === 0) return [];
+	const alike = held > 1 ? "each" : "it";
+	const instance = held > 1 ? " --instance <name>" : "";
+	return [
+		`Rule on ${plain === held ? alike : "any other"} with 'maestro approval ${short} ok${instance}' or 'maestro approval ${short} reject "<reason>"${instance}'`,
+	];
+}
+
 function printHold(
 	deps: Deps,
 	store: Records,
@@ -773,14 +813,21 @@ function printHold(
 	const short = shortIds(store.ids()).label(row.id, false);
 	const graph = indexGraph(row.ir);
 	const names = held.map((r) => graph.instanceName(r));
-	const several = names.length > 1;
-	const at = several
-		? `${names.length} approvals: ${listedOf(names)}`
-		: `approval '${names[0]}'`;
-	const instance = several ? " --instance <name>" : "";
-	deps.stderr(
-		`concert ${short} holds at ${at}\nRule on ${several ? "each" : "it"} with 'maestro approval ${short} ok${instance}' or 'maestro approval ${short} reject "<reason>"${instance}'`,
+	const at =
+		names.length > 1
+			? `${names.length} approvals: ${listedOf(names)}`
+			: `approval '${names[0]}'`;
+	const typed = held.flatMap((r) =>
+		r.answerType
+			? [answerLines(short, graph.instanceName(r), r.answerType)]
+			: [],
 	);
+	const lines = [
+		`concert ${short} holds at ${at}`,
+		...typed.flat(),
+		...plainLines(short, held.length - typed.length, held.length),
+	];
+	deps.stderr(lines.join("\n"));
 }
 
 async function waited(
@@ -975,7 +1022,7 @@ const APPROVAL_OPTIONS = {
 } as const satisfies Options;
 
 const APPROVAL_FIX =
-	"Write maestro approval <concert> ok, or maestro approval <concert> reject <reason>";
+	"Write maestro approval <concert> ok, with the answer after it where the approval takes one, or maestro approval <concert> reject <reason>";
 
 type Ruled = { prefix: string; ruling: Ruling; instance: string | undefined };
 
@@ -995,13 +1042,17 @@ function approvalChecked(
 	return undefined;
 }
 
-function rulingOf(word: string | undefined, rest: readonly string[]): Ruling {
-	if (word === "ok" && rest.length === 0) return { outcome: "ok" };
-	if (word === "ok")
+function okOf([answer, extra]: readonly string[]): Ruling {
+	if (extra !== undefined)
 		throw new ArgumentError(
-			`ok takes nothing after it, got '${rest[0]}'`,
+			`ok takes one answer, got '${extra}' after it`,
 			APPROVAL_FIX,
 		);
+	return answer === undefined ? { outcome: "ok" } : { outcome: "ok", answer };
+}
+
+function rulingOf(word: string | undefined, rest: readonly string[]): Ruling {
+	if (word === "ok") return okOf(rest);
 	if (word !== "reject")
 		throw new ArgumentError(
 			`takes ok or reject after the concert, got ${word === undefined ? "nothing" : `'${word}'`}`,
@@ -1057,6 +1108,18 @@ function inputRows(
 	return { rows, cut };
 }
 
+// Never cut: the operator types one of them.
+function answerBlock(type: AnswerType | undefined, color: boolean): string[] {
+	if (type === undefined) return [];
+	const label = (text: string) => PROMPT_INDENT + paint("dim", text, color);
+	return type.kind === "text"
+		? [label("Answer with a text")]
+		: [
+				label("Answer with one of"),
+				...type.options.map((o) => INPUT_INDENT + o),
+			];
+}
+
 function requestBlock(
 	row: ConcertRecord,
 	request: ApprovalRequest,
@@ -1075,7 +1138,12 @@ function requestBlock(
 		.flatMap((line) => (room > 0 ? wrapText(line, room) : [line]))
 		.map((line) => `${PROMPT_INDENT}${line}`.trimEnd());
 	const { rows, cut } = inputRows(row, request, drawing);
-	const lines = [head, ...prompt, ...(rows.length ? [table(rows)] : [])];
+	const lines = [
+		head,
+		...prompt,
+		...(rows.length ? [table(rows)] : []),
+		...answerBlock(request.answerType, color),
+	];
 	return { text: lines.join("\n"), cut };
 }
 
@@ -1164,6 +1232,11 @@ async function ruled(
 	} catch (error) {
 		// A kill, or another operator's ruling, can land between the read and this ruling.
 		if (error instanceof Unrulable) throw new CliError(error.message);
+		if (error instanceof RefusedAnswer)
+			throw usageError(
+				error.message,
+				`Rule on it with: ${rulingCommand(short, request.name, "ok", error.answerType && ANY_ANSWER)}`,
+			);
 		throw error;
 	}
 	const { concert, node, expansion, key, name } = request;
@@ -1184,13 +1257,16 @@ async function ruled(
 export const approval: Command = {
 	pages: (args) => splitFirst(APPROVAL_OPTIONS, args).first === undefined,
 	usage:
-		"approval [flags]  (alias: ap)\n       maestro approval <concert> ok [--instance <id>]\n       maestro approval <concert> reject <reason> [--instance <id>]",
+		"approval [flags]  (alias: ap)\n       maestro approval <concert> ok [<answer>] [--instance <id>]\n       maestro approval <concert> reject <reason> [--instance <id>]",
 	arguments: [
 		[
 			"<concert>",
 			"A concert that holds at an approval, as 'maestro ls' lists it",
 		],
-		["ok", "Rule ok: the approval settles ok"],
+		[
+			"ok [<answer>]",
+			"Rule ok: the approval settles ok. One that asks for an answer takes a text, or one of the options it lists; put '--' before an answer that starts with a dash",
+		],
 		[
 			"reject <reason>",
 			"Rule rejected, saying why: the approval settles rejected with that reason",
@@ -1200,6 +1276,7 @@ export const approval: Command = {
 	examples: [
 		["Which approvals wait for a ruling?", "maestro approval"],
 		["Let a held concert go on", "maestro approval 7f3c2a ok"],
+		["Answer an approval that asks for one", "maestro approval 7f3c2a ok bold"],
 		[
 			"Reject one of two held approvals",
 			'maestro approval 7f3c2a reject "notes miss #812" --instance go-eu',

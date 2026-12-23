@@ -59,7 +59,7 @@ Refs: CORE-17.
 
 ## Versioning
 
-`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.6`, and emits `1.6`. The rationale is in
+`irVersion` is `"<major>.<minor>"`. This package reads `1.0` to `1.7`, and emits `1.7`. The rationale is in
 [ADR 0004](../../docs/adr/0004-ir-flat-graph-and-version-policy.md).
 
 - **Minor** changes are additive and optional: a new optional field, or a new value where readers already reject the
@@ -131,8 +131,8 @@ The rationale is in [ADR 0020](../../docs/adr/0020-port-schemas-are-named-once-i
 
 Common fields: `id`, `kind`, `source`, `in` and `out` (port name to schema), and `literals` (port name to a plain
 value). The own fields of each kind are in `ir.schema.json`: `code` (`worker`, `fanin`[^fanin], `timeout`[^timeout]),
-`assert`, `approval` (a non-empty `prompt`[^approval]) and a group kind ([Groups](#groups)). Any kind with a dot is a
-host kind, `<host>.<kind>`, with an optional opaque `config` object.
+`assert`, `approval` (a non-empty `prompt`, `answerType`[^approval]) and a group kind ([Groups](#groups)). Any kind with
+a dot is a host kind, `<host>.<kind>`, with an optional opaque `config` object.
 
 A worker's `module` is relative to the IR file's directory. `codeHash` is `sha256:` plus 64 lowercase hex digits, the
 hash of the module file's bytes, or `maestro:stdlib@<semver>` on the reserved module `maestro:stdlib` alone.
@@ -351,7 +351,7 @@ A plan for a `parMap` over two topics, then a loop, with a host that counts one 
 
 ```json
 {
-  "ir": { "irVersion": "1.6", "nodes": [], "edges": [], "schemas": {} },
+  "ir": { "irVersion": "1.7", "nodes": [], "edges": [], "schemas": {} },
   "expansion": {
     "topics": { "": { "keys": ["alpha", "beta"] } },
     "loop": { "": { "upTo": 2 } }
@@ -412,10 +412,18 @@ Refs: ADR 0007, ADR 0008, CORE-14.
 
 [^approvals]: The approval-node instances, present only when the IR holds an approval (ADR 0021).
 
-[^approval]: It declares no outputs, so a dependent reads its status ports. It holds until an operator rules (ADR 0021).
+[^approval]:
+    It holds until an operator rules (ADR 0021). `answerType` is optional: `{ "kind": "text" }`, or
+    `{ "kind": "option" }` with a written list `options`. Without `options`, the input port `options` feeds the list.
+    The node declares the output port `answer` exactly when it has an `answerType`, and no other. Each `{name}` in
+    `prompt` must name an input port that neither is nor holds an artifact. Braces around anything but a port name are
+    plain text.
 
 ## Changelog
 
+- **1.7**: an `approval` gained an optional `answerType` and the output port `answer`. Its `prompt` shows an input as
+  `{name}` (ADR 0021). A `{name}` that is no input port is an `IR.ref` diagnostic, and one that is or holds an artifact
+  an `IR.graph` one. IR before 1.7 shows its prompt as written, braces included. An older maestro refuses 1.7 IR.
 - **1.6**: a scope gained an optional `fixed`, the names of the params its `use` sets. Compose reads it to warn of a
   config key that such a use overrides (`CFG.fixed`). IR before 1.6 has no such list, so it gives no warning. An older
   maestro refuses 1.6 IR.

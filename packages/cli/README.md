@@ -283,15 +283,22 @@ A concert holds at an [approval node](../../docs/architecture.md#approval-hold) 
 `approval` with no concert lists the open requests of every concert, oldest first. With none open it prints
 `no open approvals` on stderr and exits 0. `wait` returns as soon as its concert holds at an open approval, exit 4;
 `--json` adds `approvals`, the open requests as `approval --json` lists them, `[]` when none. `kill` still waits for the
-concert to settle. A request's block and every refusal are in `src/transcripts/approval.txt`.
+concert to settle. A request's block and every refusal are in `src/transcripts/approval.txt`, those of an approval that
+asks for an answer in `src/transcripts/typed-approval.txt`.
 
 - `approval --json` lists the requests, each with `concert`, `node`, `expansion`, `key`, `prompt`, `inputs`, `askedAt`
-  and `instance`. The `instance` is the name the text shows and `--instance` takes. An artifact in `inputs` is its path
-  relative to the concert's artifact directory, as in `ls`; an artifact that a param passes in shows as its JSON object.
+  and `instance`. One that asks for an answer also has `answerType`: `{"kind": "text"}`, or
+  `{"kind": "option", "options": [...]}`. Options that another node gave are not also in `inputs`. The `instance` is the
+  name the text shows and `--instance` takes. An artifact in `inputs` is its path relative to the concert's artifact
+  directory, as in `ls`; an artifact that a param passes in shows as its JSON object.
 - `approval <concert> ok` and `approval <concert> reject <reason>` rule on the one request the concert holds at, and
   exit 0. A concert that holds at more than one needs `--instance`, else it is a usage error.
-- The ruling line goes to stderr. `--json` prints `{concert, node, expansion, instance, key, outcome, reason}` instead,
-  with `reason` only for a rejected ruling.
+- `approval <concert> ok <answer>` rules on an approval that asks for an answer: a text that is not blank, or exactly
+  one of its options. An answer that is missing or does not fit exits 2 and names the allowed ones. An answer to an
+  approval that asks for none exits 2 too. The approval stays open. Flags come before `--`, and an answer that starts
+  with a dash after it.
+- The ruling line goes to stderr. `--json` prints `{concert, node, expansion, instance, key, outcome, answer, reason}`
+  instead, with `answer` only where the operator gave one and `reason` only for a rejected ruling.
 - A refused ruling exits 1: the concert has settled, or another ruling or a kill came first, or it holds at no request.
 
 ## Reading what a concert left

@@ -101,6 +101,41 @@ Refs: CORE-05, D-18, SDK-13, ADR 0006, ADR 0009.
 What a consumer does after each upstream outcome is in
 [architecture: Execution model](architecture.md#7-execution-model).
 
+### Approvals
+
+An `approval` holds the concert until an operator rules on it. Each `{name}` in its prompt shows the value of that input
+([architecture: Approval hold](architecture.md#approval-hold)). With `answer`, `ok` carries the operator's answer to
+`out.answer`.
+
+```ts
+const pick = approval("{count} designs: which one?", {
+  in: { count: drawn.out.count },
+  answer: drawn.out.names, // or a written list, ["plain", "bold"], or Text()
+});
+// Runs after `ok <answer>` only.
+const drawnPage = code(drawPage, { in: { design: pick.out.answer }, out: { page: Text() } });
+// Runs after `reject <reason>` only.
+const revisedPage = code(revisePage, {
+  in: { why: pick.reason },
+  when: not(pick.ok),
+  out: { page: Text() },
+});
+return firstOk([drawnPage.out.page, revisedPage.out.page]);
+```
+
+- **After `ok`.** A node that reads `pick.out.answer` runs only after `ok`, and is skipped after a rejection.
+- **After `reject`.** A node that reads only `pick.reason`, guarded by `when: not(pick.ok)`, runs only after a
+  rejection. Without such a node, the rejection ends the concert `rejected`.
+- **Answer types.** A written list types the answer as the union of its options. A `Ref` to a list of texts, or
+  `Text()`, types it as a string. Any other type is `TYPE.answer`, `Enum` included. A `Ref` takes the input name
+  `options`.
+- **Options.** An option list holds at least one option and repeats none. An option is not blank, has no white space at
+  either end and holds no control character. A written list that breaks this is `TYPE.answer`; a `Ref` to such a list
+  settles the approval `failed`.
+- **Prompts.** A `{name}` that is no input, or an input that is or holds an artifact, is `TYPE.prompt`. There is no
+  escape, so pass text from outside, or a literal `{word}`, through `in`. Braces around anything but a port name, as in
+  `{3}`, are plain text.
+
 ### Result of a composition
 
 A build function returns a Result handle or a Ref to a node's port; a subcomposition's may return an object of named
@@ -274,7 +309,8 @@ suggested next step. Severity is `error` or `warning`, and any error stops befor
 
 - `IR` schema violation, unknown version.
 - `REF` a Ref used as a value or escaped its scope.
-- `TYPE` edge schema mismatch, a build that returns no node, a bad `readJson`.
+- `TYPE` edge schema mismatch, a build that returns no node, a bad `readJson`, a bad answer type or prompt placeholder
+  of an approval.
 - `BOUND` a group without a bound, a bound over a cap, a bad code node `timeout`.
 - `CFG` unclaimed or unreached key, a key a `use` overrides (a warning), schema violation, missing key or examples,
   params refused together.

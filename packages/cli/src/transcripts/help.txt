@@ -253,12 +253,13 @@ Common flags: --color, --debug, -h/--help (see 'maestro --help')
 List the open approvals, or rule on one
 
 Usage: maestro approval [flags]  (alias: ap)
-       maestro approval <concert> ok [--instance <id>]
+       maestro approval <concert> ok [<answer>] [--instance <id>]
        maestro approval <concert> reject <reason> [--instance <id>]
 
 Arguments:
   <concert>        A concert that holds at an approval, as 'maestro ls' lists it
-  ok               Rule ok: the approval settles ok
+  ok [<answer>]    Rule ok: the approval settles ok. One that asks for an answer takes a text, or
+                   one of the options it lists; put '--' before an answer that starts with a dash
   reject <reason>  Rule rejected, saying why: the approval settles rejected with that reason
 
 Flags:
@@ -271,6 +272,8 @@ Examples:
   maestro approval
   # Let a held concert go on
   maestro approval 7f3c2a ok
+  # Answer an approval that asks for one
+  maestro approval 7f3c2a ok bold
   # Reject one of two held approvals
   maestro approval 7f3c2a reject "notes miss #812" --instance go-eu
 

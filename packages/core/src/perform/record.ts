@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import {
+	type AnswerType,
 	type ArtifactRef,
 	type ConcertEvent,
 	type Enrichment,
@@ -34,6 +35,8 @@ const APPROVALS_TABLE = `CREATE TABLE approvals (
 	PRIMARY KEY (concert, node, expansion),
 	CHECK ((ruling IS 'rejected') = (reason IS NOT NULL) AND (ruling IS NULL) = (ruled_at IS NULL))
 ) STRICT`;
+const ANSWER_COLUMNS = `ALTER TABLE approvals ADD COLUMN answer_type TEXT;
+ALTER TABLE approvals ADD COLUMN answer TEXT`;
 const adding = (sql: string) => (db: Database) => {
 	db.exec(sql);
 };
@@ -48,6 +51,7 @@ const UPGRADE_STEPS: readonly ((db: Database) => void)[] = [
 	adding("ALTER TABLE concerts ADD COLUMN facts TEXT"),
 	adding(APPROVALS_TABLE),
 	compactStore,
+	adding(ANSWER_COLUMNS),
 ];
 // A listing reads these columns alone, and without an index reads every row to reach them. An index changes no row, so
 // it takes no version step: an older maestro still opens the store.
@@ -97,7 +101,9 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // row written before they were kept.
 // `approvals` holds an approval instance's request (ADR 0021): the resume key, prompt and every input value, literals
 // included, it was made under, and its ruling once one lands, NULL until then, with the reason of a `rejected` one. A
-// resume that replaces the instance deletes its row.
+// resume that replaces the instance deletes its row. `answer_type` is what `ok` must answer (JSON), NULL where it takes
+// none. It holds the options written out, and a list of them from another node is not also in `inputs`. `answer` is what
+// the operator gave.
 const SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -172,6 +178,7 @@ CREATE TABLE events (
 ) STRICT;
 CREATE INDEX events_by_concert ON events (concert, seq);
 ${APPROVALS_TABLE};
+${ANSWER_COLUMNS};
 `;
 
 export const TOUR_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -289,18 +296,22 @@ export type EnrichedInstance = {
 	enrichment: Enrichment;
 };
 
-/** `rejected` carries a non-empty reason (ADR 0021). */
+/** `rejected` carries a non-empty reason, and `ok` an answer exactly when the request has an answer type (ADR 0021). */
 export type Ruling =
-	{ outcome: "ok" } | { outcome: "rejected"; reason: string };
+	{ outcome: "ok"; answer?: string } | { outcome: "rejected"; reason: string };
 
 /** `askedAt` is epoch milliseconds. */
 export type ApprovalRequest = NodeInstance & {
 	concert: string;
 	key: string;
+	/** As the operator reads it, its input values filled in. */
 	prompt: string;
 	inputs: Inputs;
+	answerType?: AnswerType;
 	askedAt: number;
 };
+
+type Asking = Pick<ApprovalRequest, "key" | "prompt" | "inputs" | "answerType">;
 
 export interface Records {
 	find(concert: string): ConcertRecord | undefined;
@@ -333,9 +344,9 @@ export interface Records {
 	/** The open approval requests of every concert, or of `concert` alone, oldest first. */
 	openApprovals(concert?: string): ApprovalRequest[];
 	/**
-	 * Rules on `request`, the open approval request of its instance under resume key `key` (ADR 0021). The first ruling
-	 * wins.
-	 * @throws Unrulable when the concert or instance has settled, or no such request is open.
+	 * Rules on the open `request` of its resume key (ADR 0021). The first ruling wins.
+	 * @throws Unrulable when no such request is open.
+	 * @throws RefusedAnswer when the answer of an `ok` does not fit. The request stays open.
 	 */
 	rule(
 		request: Pick<ApprovalRequest, "concert" | "node" | "expansion" | "key">,
@@ -425,7 +436,7 @@ export interface RecordWriter {
 	ask(
 		concert: string,
 		instance: NodeInstance,
-		request: { key: string; prompt: string; inputs: Inputs },
+		request: Asking,
 		at: number,
 	): void;
 	ruling(concert: string, instance: NodeInstance): Ruling | undefined;
@@ -502,6 +513,7 @@ type ApprovalRow = NodeInstance & {
 	prompt: string;
 	asked_at: number;
 	inputs: string;
+	answer_type: string | null;
 };
 
 type Requested = Pick<
@@ -512,6 +524,7 @@ type Requested = Pick<
 type Held = {
 	key: string;
 	ruling: Ruling["outcome"] | null;
+	answer_type: string | null;
 	instance: InstanceStatus;
 };
 
@@ -805,15 +818,16 @@ function readerOf(db: Database, look: Lookup): Records {
 		reapAll();
 		return db
 			.query<ApprovalRow, [string | null]>(
-				`SELECT a.concert, a.node, a.expansion, a.key, a.prompt, a.inputs, a.asked_at FROM approvals a
+				`SELECT a.concert, a.node, a.expansion, a.key, a.prompt, a.inputs, a.answer_type, a.asked_at FROM approvals a
 				JOIN instances i USING (concert, node, expansion)
 				WHERE a.ruling IS NULL AND i.status = 'running' AND (?1 IS NULL OR a.concert = ?1)
 				ORDER BY a.asked_at, a.concert, a.node, a.expansion`,
 			)
 			.all(id ?? null)
-			.map(({ asked_at, inputs, ...row }) => ({
+			.map(({ asked_at, inputs, answer_type, ...row }) => ({
 				...row,
 				inputs: JSON.parse(inputs),
+				...answerTypeOf(answer_type),
 				askedAt: asked_at,
 			}));
 	};
@@ -917,17 +931,17 @@ function readerOf(db: Database, look: Lookup): Records {
 					"a rejected ruling needs a reason. Say why the request is rejected",
 				);
 			const { concert, node, expansion } = request;
-			const refused = requestRefusal(
-				rowOf(concert),
-				request,
-				heldBy(db, request),
-			);
+			const row = rowOf(concert);
+			const held = heldBy(db, request);
+			const refused =
+				requestRefusal(row, request, held) ??
+				answerRefusal(row, request, held, ruling);
 			if (refused) throw refused;
 			db.exec(
-				"UPDATE approvals SET ruling = ?, reason = ?, ruled_at = ? WHERE concert = ? AND node = ? AND expansion = ?",
+				"UPDATE approvals SET ruling = ?, answer = ?, reason = ?, ruled_at = ? WHERE concert = ? AND node = ? AND expansion = ?",
 				[
 					ruling.outcome,
-					ruling.outcome === "ok" ? null : ruling.reason,
+					...givenIn(ruling),
 					Date.now(),
 					concert,
 					node,
@@ -1128,16 +1142,12 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			(
 				id: string,
 				instance: NodeInstance,
-				{
-					key,
-					prompt,
-					inputs,
-				}: { key: string; prompt: string; inputs: Inputs },
+				{ key, prompt, inputs, answerType }: Asking,
 				at: number,
 			) => {
 				writable(id, instance, ["running"]);
 				db.exec(
-					"INSERT INTO approvals (concert, node, expansion, key, prompt, inputs, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+					"INSERT INTO approvals (concert, node, expansion, key, prompt, inputs, answer_type, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 					[
 						id,
 						instance.node,
@@ -1145,6 +1155,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 						key,
 						prompt,
 						JSON.stringify(inputs),
+						answerType ? JSON.stringify(answerType) : null,
 						at,
 					],
 				);
@@ -1154,15 +1165,19 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		ruling: (id, { node, expansion }) => {
 			const row = db
 				.query<
-					{ ruling: Ruling["outcome"] | null; reason: string | null },
+					{
+						ruling: Ruling["outcome"] | null;
+						reason: string | null;
+						answer: string | null;
+					},
 					[string, string, string]
 				>(
-					"SELECT ruling, reason FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
+					"SELECT ruling, reason, answer FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
 				)
 				.get(id, node, expansion);
 			if (!row?.ruling) return undefined;
 			return row.ruling === "ok"
-				? { outcome: "ok" }
+				? { outcome: "ok", ...(row.answer !== null && { answer: row.answer }) }
 				: { outcome: "rejected", reason: row.reason ?? "" };
 		},
 		note: writing(
@@ -1242,6 +1257,64 @@ export function unrulable(concert: ConcertRecord): Unrulable | undefined {
 			);
 }
 
+// The `answer` and `reason` columns of a ruling.
+const givenIn = (ruling: Ruling) =>
+	ruling.outcome === "ok"
+		? [ruling.answer ?? null, null]
+		: [null, ruling.reason];
+
+/** The refusal of an `ok` for its answer (ADR 0021): the request stays open, and `answerType` is what it asks. */
+export class RefusedAnswer extends Error {
+	override readonly name = "RefusedAnswer";
+
+	constructor(
+		readonly answerType: AnswerType | undefined,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+const answerTypeOf = (stored: string | null): { answerType?: AnswerType } =>
+	stored === null ? {} : { answerType: JSON.parse(stored) };
+
+function answerRefusal(
+	row: ConcertRow,
+	request: Requested,
+	held: Held | undefined,
+	ruling: Ruling,
+): RefusedAnswer | undefined {
+	if (ruling.outcome !== "ok") return undefined;
+	const { answer } = ruling;
+	const { answerType } = answerTypeOf(held?.answer_type ?? null);
+	if (accepts(answerType, answer)) return undefined;
+	const given = answer === undefined ? "no answer" : `'${answer}'`;
+	return new RefusedAnswer(
+		answerType,
+		`${namesOf(row, request).approval} takes ${wantedAnswer(answerType)}, got ${given}`,
+	);
+}
+
+function accepts(type: AnswerType | undefined, answer: string | undefined) {
+	if (type === undefined || answer === undefined)
+		return type === undefined && answer === undefined;
+	return type.kind === "text"
+		? answer.trim() !== ""
+		: type.options.includes(answer);
+}
+
+function wantedAnswer(type: AnswerType | undefined): string {
+	if (type === undefined) return "a plain ok";
+	return type.kind === "text"
+		? "a text that is not blank as its answer"
+		: `one of these answers: ${type.options.map((o) => `'${o}'`).join(", ")}`;
+}
+
+function namesOf(row: ConcertRow, request: Requested) {
+	const name = indexGraph(irOf(row)).instanceName(request);
+	return { name, approval: `approval '${name}' of concert '${row.id}'` };
+}
+
 function requestRefusal(
 	row: ConcertRow,
 	request: Requested,
@@ -1250,8 +1323,7 @@ function requestRefusal(
 	const settled = unrulable(concertOf(row));
 	if (settled) return settled;
 	const { id, status } = row;
-	const name = indexGraph(irOf(row)).instanceName(request);
-	const approval = `approval '${name}' of concert '${id}'`;
+	const { name, approval } = namesOf(row, request);
 	const refuse = (message: string) => new Unrulable({ id, status }, message);
 	if (!held)
 		return refuse(
@@ -1275,7 +1347,7 @@ function heldBy(db: Database, request: Requested): Held | undefined {
 	return (
 		db
 			.query<Held, [string, string, string]>(
-				`SELECT a.key, a.ruling, i.status AS instance FROM approvals a JOIN instances i USING (concert, node, expansion)
+				`SELECT a.key, a.ruling, a.answer_type, i.status AS instance FROM approvals a JOIN instances i USING (concert, node, expansion)
 				WHERE a.concert = ? AND a.node = ? AND a.expansion = ?`,
 			)
 			.get(request.concert, request.node, request.expansion) ?? undefined

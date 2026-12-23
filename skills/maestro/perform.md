@@ -47,7 +47,9 @@ lists them; every other flag is in `maestro <verb> --help`.
    - Read the prompt and the inputs of its request, and read each artifact file an input names. The text shows an input
      on one line, so use `maestro approval --json` when an input has more than one line.
    - Rule only when the user told you to. Else give the user the prompt and the inputs, and ask for the ruling.
-   - Rule with `maestro approval <id> ok` or `maestro approval <id> reject "<reason>"`, then wait again.
+   - Rule with `maestro approval <id> ok` or `maestro approval <id> reject "<reason>"`, then wait again. Where the
+     request asks for an answer, copy a command that `wait` prints:
+     `maestro approval <id> ok --instance <name> -- <answer>`.
 
    Done on any exit other than 4 and 124.
 
