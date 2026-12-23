@@ -103,7 +103,7 @@ export const waitsForHand = ({ say }: Pick<Deps, "say">, pull: Pull) =>
 		`PR #${pull.number} of the split conflicts with main, so it waits for a rebase by hand`,
 	);
 
-/** `revises` when the PR already holds the child's section, so the build folds into it. */
+/** `head` is the open batch PR's; `revises` when that PR already holds the child's section, so the build is cut there. */
 export async function startOf(
 	tick: Tick,
 	number: number,
@@ -112,9 +112,14 @@ export async function startOf(
 	const pull = split && pullOf(await tick.forge.pulls(), number, split);
 	return {
 		base: pull?.sha ?? tick.main,
+		head: pull?.sha,
 		revises: pull !== undefined && childSectionsOf(pull.body).has(number),
 	};
 }
+
+/** Whether an open batch PR is at another head than the one the last build stands on. */
+export const headMoved = ({ head }: Data, now: string | undefined) =>
+	now !== undefined && head !== now;
 
 /** `waiting` lists the open dependencies a queued ticket waits on. */
 export async function writeSpec(

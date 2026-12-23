@@ -1,9 +1,9 @@
 # Factory tick
 
 One tick of the tour manager; its behaviour, states and rules are in `docs/agents/factory.md`. It drives maestro through
-`--json` and calls the forge's REST API directly as its own account, `maestro-tm`, which also force-pushes the PR's
-branch and authors (and, with a key, signs) the commits it lands. On a low-risk PR it arms the forge's auto-merge, so
-`main`'s branch protection must require the `check` status for the merge to wait on CI.
+`--json` and calls the forge's REST API directly as its own account, `maestro-tm`, which also pushes the PR's branch and
+authors (and, with a key, signs) the commits it lands. On a low-risk PR it arms the forge's auto-merge, so `main`'s
+branch protection must require the `check` status for the merge to wait on CI.
 
 The tick imports from `.maestro/`, never the reverse: code a composition shares with it, such as the forge client
 `.maestro/forge.ts`, lives there.

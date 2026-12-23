@@ -1,0 +1,9 @@
+## a child's publish finds the batch PR's head moved
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7's batch PR head moved, back to ready-for-agent to build on it
+route-only: routed and synced, started nothing
+
+## a rebase finds the batch PR's head moved
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7: PR #31 moved, so it is not rebased
+nothing to triage

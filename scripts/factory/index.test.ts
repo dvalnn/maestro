@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { transcript } from "@maestro/transcript";
 import type { Comment, Pull, Review } from "../../.maestro/forge";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { childBody, readSpec } from "../../.maestro/triage/spec-body";
@@ -261,6 +262,7 @@ function setup(
 			| "rebasing"
 			| "refused"
 			| "fixes"
+			| "foreign"
 			| "diffed"
 			| "sources"
 		>;
@@ -310,6 +312,7 @@ function setup(
 		rebasing: landing.rebasing,
 		refused: landing.refused,
 		fixes: landing.fixes,
+		foreign: landing.foreign,
 		diffed: landing.diffed,
 		said,
 		files,
@@ -2741,6 +2744,49 @@ describe("a build", () => {
 		expect(stateOf(t.find(7))).toBe("in-review");
 	});
 
+	test("a child whose new batch PR shows a head the tick did not push is built again on that head once the halt closes", async () => {
+		const epic = issue(
+			9,
+			"in-progress",
+			{
+				result: { ...base, verdict: "split", risk: "medium", children },
+				filed: [7, 8],
+			},
+			"Greet in steps",
+		);
+		epic.labels = ["kind/epic", "state/in-progress"];
+		const child = specced(7, "in-progress", { slice: "s1" });
+		child.body = `Part of #9\n\n${child.body}`;
+		const later = specced(8, "needs-info");
+		const t = setup([epic, child, later], [sliceConcert("s1", 7)], {
+			s1: { status: "ok", outputs: {} },
+		});
+		await t.run();
+		const { pulls } = t.forge;
+		t.forge.pulls = async () =>
+			(await pulls()).map((p) =>
+				p.head === "maestro-tm/i9" ? { ...p, sha: "by-hand" } : p,
+			);
+		await t.published(7);
+		t.find(100).open = false;
+		t.writes.length = 0;
+		await t.run();
+		expect(t.writes.filter((w) => w.startsWith("push"))).toEqual([]);
+		expect(t.starts.map(started).at(-1)).toBe("encore s1");
+		expect(configsOf(t.starts.at(-1)).at(-1)).toBe("target.base=by-hand");
+	});
+
+	test("a lone PR's revision folds into its head, whoever authored it", async () => {
+		const t = setup(
+			[specced(7, "in-progress", { slice: "s1", revisionBase: "sha7" })],
+			[sliceConcert("s1", 7)],
+			{ s1: { status: "ok", outputs: {} } },
+		);
+		t.foreign.add("sha7 7");
+		await t.run();
+		expect(t.steps.some((s) => s.startsWith("squash"))).toBe(true);
+	});
+
 	test("warns and carries on when the landed workspace will not close", async () => {
 		const landing = fakeLanding(
 			"close",
@@ -3172,10 +3218,10 @@ describe("a PR behind main", () => {
 			t.pulls.push(pullOf(30 + n, n));
 			t.behind.add(`sha${n}`);
 		}
-		const pushes: boolean[] = [];
+		const pushes: unknown[] = [];
 		const push = t.forge.push;
 		t.forge.push = async (dir, commit, branch, mode, signal) => {
-			pushes.push(mode === "force");
+			pushes.push(mode);
 			return push(dir, commit, branch, mode, signal);
 		};
 		return { ...t, pushes };
@@ -3188,7 +3234,7 @@ describe("a PR behind main", () => {
 		expect(t.steps).toContain(`squash ${CACHED}: kept description\n`);
 	});
 
-	test("is rebased on main, checked, force-pushed and armed when low", async () => {
+	test("is rebased on main, checked, pushed under a lease and armed when low", async () => {
 		const t = behind([7]);
 		await t.run();
 		expect(t.steps).toContain(`rebase sha7 onto sha-main in ${CACHED}`);
@@ -3199,7 +3245,7 @@ describe("a PR behind main", () => {
 		expect(t.writes).toContain(
 			`push rebased-sha7 as maestro-tm/i7 from ${CACHED}`,
 		);
-		expect(t.pushes).toEqual([true]);
+		expect(t.pushes).toEqual([{ lease: "sha7" }]);
 		expect(t.writes).toContain("arm #37");
 		expect(t.steps.at(-1)).toBe(`close factory-i7 at ${CACHED}`);
 		expect(stateOf(t.find(7))).toBe("in-review");
@@ -3287,7 +3333,7 @@ describe("a PR behind main", () => {
 		expect(t.steps.filter((s) => s.startsWith("rebase"))).toEqual([
 			`rebase sha7 onto sha-main in ${CACHED}`,
 		]);
-		expect(t.pushes).toEqual([true]);
+		expect(t.pushes).toEqual([{ lease: "sha7" }]);
 	});
 });
 
@@ -4937,13 +4983,13 @@ describe("a split's children", () => {
 			);
 			expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
 			const drafted = held.drafted ?? !review.stackReview;
-			// The epic is cleared, the dropped review says so, then the tip is cleared and the PR drafted, all before the push,
-			// so the review runs again on the new commits.
+			// The epic is cleared and the PR drafted before the push, so the review runs again on the new commits; the dropped
+			// review says so only after it.
 			expect(epicWrites(t)).toEqual([
 				...(review.stackReview ? ["edit epic"] : []),
-				...(review.findings ? ["edit review"] : []),
 				...(drafted ? [] : ["rewrite #31: WIP: Greet in steps"]),
 				PUSHED,
+				...(review.findings ? ["edit review"] : []),
 				"edit epic",
 			]);
 			// A rejected review its stack fix had not answered says it was dropped; any other leaves its comment alone.
@@ -5012,13 +5058,13 @@ describe("a split's children", () => {
 		expect(data.stackReview).toBe(keeps ? "r1" : undefined);
 		expect(data.restack?.fixed).toBeUndefined();
 		expect(t.writes).toContain(PUSHED);
-		// A kept review leaves the PR undrafted, shows the owner the fix before the push, and arms the PR again after it.
+		// A kept review leaves the PR undrafted, shows the owner the fix after the push, then arms the PR again.
 		expect(t.writes.some((w) => w.startsWith("rewrite"))).toBe(retitled);
 		expect(
 			t.writes.filter((w) => ["comment #31", PUSHED, "arm #31"].includes(w)),
 		).toEqual(
 			keeps
-				? [...(fix.diff ? ["comment #31"] : []), PUSHED, "arm #31"]
+				? [PUSHED, ...(fix.diff ? ["comment #31"] : []), "arm #31"]
 				: [PUSHED],
 		);
 		expect(t.pullComments.map((c) => c.slice(c.indexOf("```")))).toEqual(
@@ -5072,16 +5118,44 @@ describe("a split's children", () => {
 		},
 	);
 
-	test("a restack carries the stack fix commit to the commit it rewrote", async () => {
-		const t = restacking({
-			stackReview: "r1",
-			concert: "r1",
-			reviewHead: "sha9",
-			stackFix: { attempts: 1, landed: "sha9" },
-		});
-		await t.run();
-		expect(dataAt(t.find(9)).stackFix?.landed).toBe("restacked-sha9");
-	});
+	test.each<[string, Fix]>([
+		["a small fix", { small: true, diff: "-a\n+b\n", files: ["greet.sh"] }],
+		["a large fix", LARGE],
+	])(
+		"a restack with %s whose push meets a moved head posts no text of a restack and leaves the PR a draft",
+		async (_, fix) => {
+			const t = restacking(
+				{
+					stackReview: "r1",
+					concert: "r1",
+					reviewHead: "sha9",
+					findings: "r1",
+				},
+				undefined,
+				{ drafted: false },
+			);
+			t.fixes.set("sha9", fix);
+			t.find(9).comments.push({
+				id: 900,
+				body: "### Stack review · `r1`\n\nx\n\nIts findings go to the next encore of #7.\n",
+				author: "bot",
+			});
+			const { push } = t.forge;
+			t.forge.push = async (...args) => {
+				const pull = t.pulls.find((p) => p.number === 31);
+				if (pull) pull.sha = "hand";
+				return push(...args);
+			};
+			await t.run();
+			expect(pushesOf(t)).toEqual([]);
+			expect(t.pullComments).toEqual([]);
+			expect(t.find(9).comments.some((c) => c.body.includes("restacked"))).toBe(
+				false,
+			);
+			expect(t.pulls.find((p) => p.number === 31)?.title).toStartWith("WIP:");
+			expect(t.said).not.toContain(BY_HAND);
+		},
+	);
 
 	test("a tip whose encore was rejected leaves the review to no earlier child, and its retry revises the PR head, whatever commit that is", async () => {
 		const t = setup(
@@ -5094,7 +5168,6 @@ describe("a split's children", () => {
 				landed(5),
 				child(7, "ready-for-agent", {
 					concert: "s7",
-					encore: "s7",
 					attempts: 1,
 				}),
 			],
@@ -5123,27 +5196,56 @@ describe("a split's children", () => {
 		t.behind.add("sha9");
 		return t;
 	};
-	test("a rebase of a batch whose head is the stack fix commit records the rewritten commit as the fix", async () => {
-		const t = setup(
-			[
-				epicOf([5, 7], {
-					stackReview: "r1",
-					concert: "r1",
-					reviewHead: "sha9",
-					stackFix: { attempts: 1, landed: "sha9" },
-				}),
-				landed(5),
-				landed(7),
-			],
-			tour,
-		);
-		t.pulls.push(batchPull(both, "Greet in steps"));
-		t.behind.add("sha9");
+	const REBASED = `push rebased-sha9 as maestro-tm/i9 from ${CACHED}`;
+
+	test("a rebase whose push meets a moved head pushes nothing, arms nothing and halts nothing", async () => {
+		const t = behindBatch();
+		const { push } = t.forge;
+		t.forge.push = async (...args) => {
+			moveHead(t, "hand");
+			return push(...args);
+		};
 		await t.run();
-		expect(dataAt(t.find(9)).stackFix?.landed).toBe("rebased-sha9");
+		expect(pushesOf(t)).toEqual([]);
+		expect(t.writes.filter((w) => /^(arm|file)/.test(w))).toEqual([]);
+		expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
+		expect(stateOf(t.find(7))).toBe("in-review");
 	});
 
-	const REBASED = `push rebased-sha9 as maestro-tm/i9 from ${CACHED}`;
+	test("the tick says what it did with a moved batch PR head", async () => {
+		const published = publishing();
+		moveHead(published, "moved");
+		await published.run();
+		const rebased = behindBatch();
+		const { push } = rebased.forge;
+		rebased.forge.push = async (...args) => {
+			moveHead(rebased, "hand");
+			return push(...args);
+		};
+		await rebased.run();
+		await transcript(
+			new URL("./transcripts/factory-moved-head.txt", import.meta.url),
+			[
+				{
+					name: "a child's publish finds the batch PR's head moved",
+					columns: 120,
+					shown: published.said.join("\n"),
+				},
+				{
+					name: "a rebase finds the batch PR's head moved",
+					columns: 120,
+					shown: rebased.said.join("\n"),
+				},
+			],
+		);
+	});
+
+	test("a rebase that fails its check has the tip built on the rebased stack while the head holds", async () => {
+		const t = behindBatch();
+		t.settleCheck({ status: "rejected", tail: "x" });
+		await t.run();
+		expect(configsOf(t.starts.at(-1)).at(-1)).toBe("target.base=rebased-sha9");
+	});
 
 	test("a batch PR behind main is rebased whole, checked once, force-pushed and armed again", async () => {
 		const t = behindBatch();
@@ -5416,6 +5518,7 @@ describe("a split's children", () => {
 					concert: "s7",
 					encore: "s7",
 					revisionBase: "sha9",
+					head: "sha9",
 				}),
 			],
 			[sliceConcert("s8", 7), ...tour],
@@ -5436,6 +5539,198 @@ describe("a split's children", () => {
 		expect(t.writes).toContain(`rewrite #31: Greet in steps`);
 	});
 
+	// #7's revision `abc123` of the batch PR, cut at `sha9` and not yet published.
+	const publishing = () => {
+		const t = setup(
+			[
+				epicOf([5, 7, 8]),
+				child(8, "needs-info"),
+				landed(5),
+				child(7, "in-progress", {
+					slice: "s7",
+					concert: "s7",
+					attempts: 1,
+					revisionBase: "sha9",
+					head: "sha9",
+					checked: "",
+					publish: { commit: "abc123", build: "s7", concert: "p7" },
+				}),
+			],
+			[publishConcert("p7", 7), ...tour],
+			{ p7: { status: "ok", outputs: {} } },
+		);
+		t.pulls.push(batchPull(both));
+		t.reviews[31] = [review(3)];
+		t.options.routeOnly = true;
+		return t;
+	};
+	const moveHead = (t: ReturnType<typeof setup>, sha: string) => {
+		const pull = t.pulls.find((p) => p.number === 31);
+		if (pull) pull.sha = sha;
+	};
+	const pushesOf = (t: ReturnType<typeof setup>) =>
+		t.writes.filter((w) => w.startsWith("push"));
+
+	test.each<[string, (t: ReturnType<typeof setup>) => void]>([
+		["before its publish", (t) => moveHead(t, "moved")],
+		[
+			"as it is pushed",
+			(t) => {
+				const { push } = t.forge;
+				t.forge.push = async (...args) => {
+					moveHead(t, "moved");
+					return push(...args);
+				};
+			},
+		],
+	])(
+		"a child whose batch PR head moved %s pushes nothing, asks nothing, and is built again on the new head with no attempt spent",
+		async (_, arrange) => {
+			const t = publishing();
+			arrange(t);
+			await t.run();
+			expect(pushesOf(t)).toEqual([]);
+			expect(t.pullComments).toEqual([]);
+			expect(t.writes.filter((w) => /^(file|request|comment)/.test(w))).toEqual(
+				[],
+			);
+			expect(stateOf(t.find(7))).toBe("ready-for-agent");
+			expect(dataAt(t.find(7))).toMatchObject({
+				attempts: 1,
+				checked: "",
+				head: "sha9",
+			});
+			t.options.routeOnly = false;
+			await t.run();
+			expect(t.starts.map(started)).toEqual(["encore s7"]);
+			expect(configsOf(t.starts[0]).at(-1)).toBe("target.base=moved");
+			expect(argAfter(t.starts[0] ?? [], "--request")).toContain(
+				"The batch PR's head moved",
+			);
+			expect(dataAt(t.find(7))).toMatchObject({
+				head: "moved",
+				revisionBase: "moved",
+			});
+		},
+	);
+
+	test("a resumed publish that finds its commit at the batch PR's head finishes with no new build", async () => {
+		const t = publishing();
+		moveHead(t, "abc123");
+		await t.run();
+		expect(stateOf(t.find(7))).toBe("in-review");
+		expect(t.starts).toEqual([]);
+	});
+
+	test("a child keeps its saved cut while no batch PR is open to hold a head", async () => {
+		const t = setup(
+			[
+				epicOf([5, 7]),
+				child(5, "closed"),
+				child(7, "ready-for-agent", {
+					concert: "s7",
+					encore: "s7",
+					revisionBase: "merged",
+					checked: "TAIL",
+					head: "gone",
+				}),
+			],
+			tour,
+		);
+		await t.run();
+		expect(configsOf(t.starts[0]).at(-1)).toBe("target.base=merged");
+	});
+
+	test("a child with a last build and no recorded head is built at the current head, told its failed check and not its old conflict", async () => {
+		const t = setup(
+			[
+				epicOf([5, 7]),
+				landed(5),
+				child(7, "ready-for-agent", {
+					concert: "s7",
+					encore: "s7",
+					revisionBase: "merged-old",
+					conflicted: ["greet.sh"],
+					conflict: {
+						main: "old",
+						head: "h",
+						deletedOnto: [],
+						deletedInHead: [],
+					},
+					checked: "TAIL",
+				}),
+			],
+			tour,
+		);
+		t.pulls.push(batchPull());
+		await t.run();
+		expect(configsOf(t.starts[0]).at(-1)).toBe("target.base=sha9");
+		const request = argAfter(t.starts[0] ?? [], "--request");
+		expect(request).toContain("The batch PR's head moved");
+		expect(request).toContain("TAIL");
+		expect(request).not.toContain("Conflict with");
+		expect(dataAt(t.find(7)).conflict).toBeUndefined();
+	});
+
+	test("halts on a landing whose revised commit cannot be read", async () => {
+		const t = setup(
+			[
+				epicOf([7]),
+				child(7, "in-progress", {
+					slice: "s1",
+					revisionBase: "sha9",
+					head: "sha9",
+				}),
+			],
+			[sliceConcert("s1", 7), ...tour],
+			{ s1: { status: "ok", outputs: {} } },
+			undefined,
+			{ landing: fakeLanding("isOwn", "jj log exited 1:\nx") },
+		);
+		await t.run();
+		expect(t.writes).toContainEqual(
+			expect.stringContaining("Tour manager halted: landing of #7 failed"),
+		);
+	});
+
+	test("a child whose batch PR head moves right after its build reads it is built and told on the head that was read", async () => {
+		const t = setup(
+			[
+				epicOf([5, 7]),
+				landed(5),
+				child(7, "ready-for-agent", {
+					concert: "s7",
+					encore: "s7",
+					revisionBase: "merged",
+					head: "sha9",
+					conflicted: ["greet.sh"],
+					conflict: {
+						main: "old",
+						head: "sha9",
+						deletedOnto: [],
+						deletedInHead: [],
+					},
+				}),
+			],
+			tour,
+		);
+		t.pulls.push(batchPull());
+		const { pulls } = t.forge;
+		// The sixth read of this tick is the build's own.
+		let left = 6;
+		t.forge.pulls = async () => {
+			const found = await pulls();
+			if (--left === 0) moveHead(t, "moved");
+			return found;
+		};
+		await t.run();
+		expect(t.pulls.find((p) => p.number === 31)?.sha).toBe("moved");
+		expect(dataAt(t.find(7))).toMatchObject({
+			head: "sha9",
+			conflict: { head: "sha9" },
+		});
+	});
+
 	const revised = async (
 		review: Data,
 		revisionBase: string,
@@ -5450,6 +5745,7 @@ describe("a split's children", () => {
 					concert: "s7",
 					encore: "s7",
 					revisionBase,
+					head: "sha9",
 				}),
 			],
 			[sliceConcert("s8", 7), ...tour],
@@ -5728,7 +6024,7 @@ describe("a stack review", () => {
 			stackReview: "r1",
 			concert: "r1",
 			reviewHead: "sha9",
-			stackFix: { attempts: 1, landed: "sha9", draft: true },
+			stackFix: { attempts: 1, draft: true },
 		});
 		const pull = batch(t);
 		if (pull) pull.title = "Greet in two steps";
@@ -5767,7 +6063,7 @@ describe("a stack review", () => {
 				stackReview: "r1",
 				concert: "r1",
 				reviewHead: "sha9",
-				stackFix: { attempts: 1, landed: true, draft: true },
+				stackFix: { attempts: 1, draft: true },
 			},
 			{},
 			"in-review",
@@ -5882,7 +6178,7 @@ describe("a stack review", () => {
 		const t = epicWith("in-review", {
 			stackReview: "r2",
 			reviewHead: "sha9",
-			stackFix: { attempts: 2, landed: true },
+			stackFix: { attempts: 2 },
 		});
 		t.concerts.push(reviewConcert("r2", "rejected"));
 		t.results.r2 = rejected("A seam breaks");
@@ -5946,7 +6242,7 @@ describe("a stack review", () => {
 		expect(t.pullComments[0]).toContain("Owner: read this.");
 		expect(dataAt(t.find(9))).toMatchObject({
 			stackReview: "started",
-			stackFix: { attempts: 1, landed: "abc123", draft: true },
+			stackFix: { attempts: 1, draft: true },
 		});
 		expect(dataAt(t.find(9)).findings).toBeUndefined();
 	});
@@ -6019,7 +6315,7 @@ describe("a stack review", () => {
 		await t.run();
 		expect(t.writes.filter((w) => w.startsWith("push"))).toHaveLength(1);
 		expect(t.pullComments).toHaveLength(1);
-		expect(dataAt(t.find(9)).stackFix).toMatchObject({ landed: "abc123" });
+		expect(dataAt(t.find(9)).stackFix).toMatchObject({ routed: ["f1"] });
 	});
 
 	test("a stack fix whose push errors after the forge took it routes as landed", async () => {
@@ -6032,7 +6328,7 @@ describe("a stack review", () => {
 			throw new Error("connection dropped");
 		};
 		await t.run();
-		expect(dataAt(t.find(9)).stackFix).toMatchObject({ landed: "abc123" });
+		expect(dataAt(t.find(9)).stackFix).toMatchObject({ routed: ["f1"] });
 		expect(t.pullComments).toHaveLength(1);
 	});
 
@@ -6191,7 +6487,7 @@ describe("a stack review", () => {
 		expect((await t.forge.pulls()).find((p) => p.number === 31)?.sha).toBe(
 			"abc123",
 		);
-		expect(dataAt(t.find(9)).stackFix).toMatchObject({ landed: "abc123" });
+		expect(dataAt(t.find(9)).stackFix).toMatchObject({ routed: ["f1"] });
 	});
 
 	test("a stack fix start records an earlier fix of the tour outside the snapshot's window as routed", async () => {
@@ -6249,61 +6545,33 @@ describe("a stack review", () => {
 		expect(t.pullComments).toEqual([]);
 	});
 
-	test.each<[string, string | true, string, boolean]>([
-		["revises the stack fix commit", "sha9", "sha9", true],
-		["revises another head", "fixed", "sha9", false],
-		["revises the head of a flag that holds no commit", true, "sha9", true],
+	test.each<[string, boolean, Data, boolean]>([
+		["revises the child's own commit", false, {}, false],
+		["revises another's commit", true, {}, true],
+		[
+			"resolves the tick's merge for its conflict",
+			true,
+			{
+				conflict: { main: "m", head: "h", deletedOnto: [], deletedInHead: [] },
+			},
+			false,
+		],
 	])(
 		"an encore of the tip that %s lands as expected",
-		async (_, landed, revisionBase, onTop) => {
+		async (_, others, data, onTop) => {
 			const t = epicWith(
 				"in-progress",
-				{
-					stackReview: "r1",
-					concert: "r1",
-					reviewHead: "sha9",
-					stackFix: { attempts: 1, landed },
-				},
-				{ slice: "s2", revisionBase },
+				{},
+				{ slice: "s2", revisionBase: "sha9", ...data },
 			);
+			if (others) t.foreign.add("sha9 7");
 			t.concerts.unshift(sliceConcert("s2", 7));
 			t.results.s2 = { status: "ok", outputs: {} };
 			await t.run();
 			expect(t.steps.some((s) => s.startsWith("squash"))).toBe(!onTop);
 			expect(t.steps.some((s) => s.startsWith("describe"))).toBe(onTop);
-			await t.published(7);
-			expect(dataAt(t.find(9)).stackFix?.landed).toBeUndefined();
 		},
 	);
-
-	test("a publish cut at its second edit of the epic never leaves the child's commit as the stack fix", async () => {
-		const t = epicWith(
-			"in-progress",
-			{
-				stackReview: "r1",
-				concert: "r1",
-				reviewHead: "sha9",
-				stackFix: { attempts: 1, landed: "sha9" },
-			},
-			{ slice: "s2", revisionBase: "sha9" },
-		);
-		t.concerts.unshift(sliceConcert("s2", 7));
-		t.results.s2 = { status: "ok", outputs: {} };
-		await t.run();
-		const spec = specAt(t.find(9))?.id;
-		const { editComment } = t.forge;
-		let edits = 0;
-		t.forge.editComment = async (id, body) => {
-			if (id === spec && ++edits === 2) throw new Error("cut at second edit");
-			return editComment(id, body);
-		};
-		await t.published(7);
-		const pushed = t.writes
-			.find((w) => w.startsWith("push") && w.includes("maestro-tm/i9"))
-			?.split(" ")[1];
-		expect(pushed).toBeDefined();
-		expect(dataAt(t.find(9)).stackFix?.landed).not.toBe(pushed);
-	});
 
 	test("files each blocking finding no open issue carries, in the epic's milestone and found by it, when the tip is not open, listing them without a review", async () => {
 		const t = epicWith("in-review", { stackReview: "r1", reviewHead: "sha9" });

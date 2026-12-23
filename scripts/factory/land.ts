@@ -35,6 +35,8 @@ export type Landing = {
 	 */
 	describe(dir: string, message: string): Promise<string>;
 	description(dir: string, revision: string): Promise<string>;
+	/** Whether the account authored `commit` and its `Refs` line names `issue`. */
+	isOwn(commit: string, issue: number): Promise<boolean>;
 	squash(dir: string, message: string): Promise<string>;
 	/**
 	 * Authored and signed as the account; `"conflicted"` when any copy conflicts. Leaves the workspace on a new empty
@@ -425,6 +427,15 @@ export function landing(
 			return claim(dir, "@-");
 		},
 		description: (dir, revision) => show(dir, revision, "description"),
+		isOwn: async (commit, issue) => {
+			const [author, ...description] = (
+				await show(repo, commit, 'author.email() ++ "\\n" ++ description')
+			).split("\n");
+			return (
+				author === account.email &&
+				new RegExp(`^Refs:.*#${issue}\\b`, "m").test(description.join("\n"))
+			);
+		},
 		squash: async (dir, message) => {
 			await run(dir, [
 				"jj",

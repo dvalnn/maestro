@@ -60,7 +60,6 @@ import {
 import {
 	armIfLow,
 	awaitsLanding,
-	carryFix,
 	DRAFT_PREFIX,
 	epicData,
 	land,
@@ -119,6 +118,7 @@ import {
 	type Deps,
 	type Entry,
 	firstLine,
+	headMoved,
 	move,
 	type Options,
 	partOf,
@@ -567,7 +567,7 @@ async function settleReview(
 		);
 		return false;
 	}
-	if (result.status === "ok" && (await headMoved(tick, entry))) {
+	if (result.status === "ok" && (await reviewMoved(tick, entry))) {
 		// A publish replaced the head while the review ran, so it passed commits it did not read.
 		await writeSpec(tick, issue.number, state, {
 			...unreviewed(data),
@@ -603,7 +603,7 @@ async function tipEntry(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return entries.find((e) => e.issue.number === tip);
 }
 
-async function headMoved(tick: Tick, entry: Entry) {
+async function reviewMoved(tick: Tick, entry: Entry) {
 	const split = splitOfEpic(entry);
 	const pull =
 		split && pullOf(await tick.forge.pulls(), entry.issue.number, split);
@@ -649,14 +649,7 @@ async function pushRestack(
 			return made;
 		},
 		before: async () => {
-			if (answered && fix?.small) {
-				if (fix.diff.trim())
-					await tick.forge.comment(
-						pull.number,
-						restackComment(concert, head, main, fix.diff),
-					);
-				return;
-			}
+			if (answered && fix?.small) return;
 			// The epic first, so every partial state leaves the PR drafted; a rerun finishes the clear.
 			if (data.stackReview !== undefined)
 				await writeSpec(
@@ -665,13 +658,32 @@ async function pushRestack(
 					stateOf(issue) ?? "in-progress",
 					unreviewed(data),
 				);
-			await dropFindings(tick, issue.number, data);
 			await retitleBatch(tick, split);
 		},
 	});
 	if (!done) return false;
+	if (done === "moved") return done;
 	if (typeof done !== "object" || !("commit" in done) || !fix) return "failed";
-	return { fix, answered, commit: done.commit };
+	const pushed = { fix, answered, commit: done.commit };
+	await sayRestacked(tick, { issue, data }, restack, pull, pushed);
+	return pushed;
+}
+
+// What says the batch was restacked follows the push, so a refused one leaves nothing false.
+async function sayRestacked(
+	tick: Tick,
+	{ issue, data }: Pick<Entry, "issue" | "data">,
+	{ head, main, concert }: Restack & { concert: string },
+	pull: Pull,
+	pushed: Pushed,
+) {
+	if (!keeps(pushed)) return dropFindings(tick, issue.number, data);
+	const { diff } = pushed.fix;
+	if (diff.trim())
+		await tick.forge.comment(
+			pull.number,
+			restackComment(concert, head, main, diff),
+		);
 }
 
 // The rewrite of the comment is idempotent, so a tick killed after it reruns.
@@ -705,16 +717,14 @@ const keeps = ({ answered, fix }: Pushed) => answered && fix.small;
 function afterRestack(data: Data, restack: Restack, pushed?: Pushed): Data {
 	const { head, main } = restack;
 	if (!pushed) return { ...data, restack: { head, main } };
-	// The restack rewrote the head's commit, which is the stack fix commit when the head was.
-	const carried = carryFix(data, head, pushed.commit);
 	if (keeps(pushed)) {
 		// A small fix is a reviewed push: the review covers its commit as it covered the head it fixed.
 		const reviewHead =
 			data.reviewHead === head ? pushed.commit : data.reviewHead;
-		return { ...carried, reviewHead, restack: { head, main } };
+		return { ...data, reviewHead, restack: { head, main } };
 	}
 	const fixed = pushed.answered ? pushed.fix.files : undefined;
-	return { ...unreviewed(carried), restack: { head, main, fixed } };
+	return { ...unreviewed(data), restack: { head, main, fixed } };
 }
 
 async function announceRestack(
@@ -858,7 +868,6 @@ async function recordLandedFix(
 		stackFix: {
 			attempts: fix.attempts,
 			routed: [...(fix.routed ?? []), concert],
-			landed: commit,
 			draft: fix.draft || draft || undefined,
 		},
 	});
@@ -1083,18 +1092,21 @@ const claimsOf = (result: Triage) =>
 		.map((c, i) => `P${i + 1} ${c.replace(/\s+/g, " ")}`)
 		.join("\n");
 
+type Start = Awaited<ReturnType<typeof startOf>>;
+
 async function startBuild(
 	tick: Tick,
 	{ issue, data }: Entry,
 	perform: Perform,
-	split: Split | undefined,
+	start: Start,
 ) {
 	const result = data.result;
 	if (!result) return;
-	const start = await startOf(tick, issue.number, split);
-	// The head of a PR that holds the child is its last good landing, so a retry folds into it as a revision does.
-	const revisionBase =
-		perform.data.revisionBase ?? (start.revises ? start.base : undefined);
+	const saved = headMoved(perform.data, start.head)
+		? undefined
+		: perform.data.revisionBase;
+	// A PR that holds the child holds its last good landing, so a retry is cut at its head, as a revision is.
+	const revisionBase = saved ?? (start.revises ? start.base : undefined);
 	const id = await startSlice(tick, issue, {
 		request: perform.request,
 		risk: result.risk,
@@ -1107,17 +1119,38 @@ async function startBuild(
 	await writeSpec(tick, issue.number, "in-progress", {
 		...perform.data,
 		revisionBase,
+		head: start.head,
 		slice: id,
 		publish: undefined,
 	});
 	tick.say(`building #${issue.number}: concert ${id}`);
 }
 
+const HEAD_MOVED: Change = {
+	heading: "The batch PR's head moved",
+	body: "The batch PR's head is no longer the one your last build stood on, so this build starts from the new head. Keep what is already there, and make again whatever of your last change is missing.",
+};
+
+// A conflict's markers are only in the tree of the head it was cut on, so a moved head drops it.
+const conflictChanges = ({ conflict, conflicted = [] }: Data): Change[] =>
+	conflict
+		? [
+				conflictChange(
+					"slice",
+					conflict.head,
+					conflict.main,
+					{ ...conflict, paths: conflicted },
+					conflict.batch === true,
+				),
+			]
+		: [];
+
 // With no change to tell an encore of, a fresh slice runs instead (factory.md, Rules, Build: Encore).
 async function performOf(
 	tick: Tick,
 	{ issue, comments, data }: Entry,
 	spec: Spec,
+	{ head }: Start,
 ): Promise<Perform> {
 	const request = requestOf(issue, spec);
 	const fresh = {
@@ -1132,23 +1165,18 @@ async function performOf(
 	// A failed landing check is told whatever the owner replied: its encore is cut at the merge that failed.
 	if (data.checked)
 		changes.push({ heading: "Check on main", body: data.checked });
+	const moved = headMoved(data, head);
+	const kept = moved
+		? { ...data, conflict: undefined, conflicted: undefined }
+		: data;
 	// A landing conflict is told whatever the owner replied: its encore is cut at the merge that holds the markers.
-	if (data.conflict)
-		changes.push(
-			conflictChange(
-				"slice",
-				data.conflict.head,
-				data.conflict.main,
-				{ ...data.conflict, paths: data.conflicted ?? [] },
-				data.conflict.batch === true,
-			),
-		);
+	changes.push(...(moved ? [HEAD_MOVED] : conflictChanges(data)));
 	if (!changes.length) return fresh;
 	return {
 		request: encoreRequest(request, changes),
 		encore: data.encore,
 		data: {
-			...data,
+			...kept,
 			read: considered.at(-1)?.id ?? data.read,
 			// Fed once: an empty tail still marks a ticket with no PR yet.
 			checked: data.checked === undefined ? undefined : "",
@@ -1261,8 +1289,8 @@ async function askedOf(
 	return { reviews, conflicts };
 }
 
-// `revisionBase` is the commit the build is cut at and lands folded into, so the PR keeps one commit per ticket: the
-// PR's head, or its merge onto `main` when they conflict.
+// `revisionBase` is the commit the build is cut at: the PR's head, or its merge onto `main` when they conflict. On a
+// batch, the landing folds into it only as factory.md, Rules, Build: Fold on a batch says.
 async function revision(
 	tick: Tick,
 	entry: Entry,
@@ -1314,8 +1342,8 @@ const holdsSettle = (entries: readonly Entry[], split: Split) =>
 			(e.issue.number === split.epic && e.data.stackFix?.running),
 	);
 
-// A settle force-pushes or lands a commit built on the PR's head as it stood, undoing a revision, rebase or rebuild
-// made meanwhile. With several code slots, only this holds a split back while its code runs.
+// A settle pushes or lands a commit built on the PR's head as it stood, which a revision, rebase or rebuild made
+// meanwhile would cost. With several code slots, only this holds a split back while its code runs.
 const inFlight = (
 	tick: Tick,
 	entries: readonly Entry[],
@@ -1335,7 +1363,8 @@ async function revise(tick: Tick, entries: Entry[]) {
 		if (inFlight(tick, entries, split)) continue;
 		const perform = await revision(tick, entry, pulls, split);
 		if (!perform) continue;
-		await startBuild(tick, entry, perform, split);
+		const start = await startOf(tick, entry.issue.number, split);
+		await startBuild(tick, entry, perform, start);
 		return false;
 	}
 	return true;
@@ -1597,9 +1626,11 @@ async function build(tick: Tick, entries: Entry[]) {
 		if (!spec) continue;
 		const split = await splitOf(tick, entry.issue);
 		if (await held(tick, entry, entries, split)) continue;
-		const perform = await performOf(tick, entry, spec);
+		// Read once, so what the build is told and the head it records agree.
+		const start = await startOf(tick, entry.issue.number, split);
+		const perform = await performOf(tick, entry, spec, start);
 		if (!perform.encore && (await retriage(tick, entry, spec))) continue;
-		await startBuild(tick, entry, perform, split);
+		await startBuild(tick, entry, perform, start);
 		return false;
 	}
 	return true;

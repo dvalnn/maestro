@@ -332,6 +332,8 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 	const rebasing = new Set<string>();
 	const refused = new Set<string>();
 	const fixes = new Map<string, Fix>();
+	// `<commit> <issue>` of each commit that is not the issue's own.
+	const foreign = new Set<string>();
 	const unknown = new Set<string>();
 	// The shared trace of each forge head read, the fetch and each start, in order.
 	const events: string[] = [];
@@ -374,6 +376,10 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		behind: async (head) => behind.has(head),
 		mergeBase: async (head) => `fork-${head}`,
 		close: async (dir, name) => step("close", `close ${name} at ${dir}`),
+		isOwn: async (commit, issue) => {
+			if (failing === "isOwn") throw new Error(output);
+			return !foreign.has(`${commit} ${issue}`);
+		},
 		commit: async (revision) => {
 			if (unknown.has(revision)) throw new Error(`${revision} names 0 commits`);
 			return revision;
@@ -411,6 +417,7 @@ export function fakeLanding(failAt?: keyof Landing, output = "") {
 		rebasing,
 		refused,
 		fixes,
+		foreign,
 		changed,
 		compared,
 		diffed,

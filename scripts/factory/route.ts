@@ -78,12 +78,11 @@ export type Restack = {
 	fixed?: string[];
 };
 
-/** `running.head` is recorded before the concert starts and `running.commit` before the push. `landed` is `true` when written before the commit was recorded, until a fix or a child landing replaces it. */
+/** `running.head` is recorded before the concert starts and `running.commit` before the push. */
 export type StackFix = {
 	attempts: number;
 	running?: { head: string; concert?: string; commit?: string };
 	routed?: string[];
-	landed?: string | true;
 	draft?: true;
 	/** Set once the findings were filed as issues for want of an open tip, so no fix starts for them. */
 	filed?: true;
@@ -111,6 +110,8 @@ type BuildData = {
 	encore?: string;
 	review?: number;
 	revisionBase?: string;
+	/** The batch PR head the last build stands on, which its push takes as its lease. */
+	head?: string;
 };
 
 type LandingData = {
@@ -191,9 +192,6 @@ const isStackFix = (v: unknown): v is StackFix =>
 			(v.running.commit === undefined ||
 				typeof v.running.commit === "string"))) &&
 	(v.routed === undefined || isStrings(v.routed)) &&
-	(v.landed === undefined ||
-		v.landed === true ||
-		typeof v.landed === "string") &&
 	(v.draft === undefined || v.draft === true) &&
 	(v.filed === undefined || v.filed === true);
 
@@ -347,6 +345,7 @@ export function dataOf(comment: string): Data {
 		encore: optional(data, "encore", isString, "a concert id"),
 		review: optional(data, "review", isNumber, "a review id"),
 		revisionBase: optional(data, "revisionBase", isString, "a commit"),
+		head: optional(data, "head", isString, "a commit"),
 		conflicted: optional(data, "conflicted", isStrings, "a list of paths"),
 		conflict: optional(
 			data,
@@ -838,7 +837,7 @@ export const restackComment = (
 	[
 		`### Restack fix · \`${id}\``,
 		"",
-		`Restacking ${head.slice(0, 12)} onto ${main.slice(0, 12)} resolved conflicts with this small fix, so the stack review does not run again. It is posted before the push, so a push that fails leaves it standing:`,
+		`Restacking ${head.slice(0, 12)} onto ${main.slice(0, 12)} resolved conflicts with this small fix, so the stack review does not run again:`,
 		"",
 		fenced(diff.trim(), "diff"),
 		"",

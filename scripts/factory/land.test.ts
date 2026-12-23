@@ -679,3 +679,18 @@ test.each([
 		expect(jj(dir, "bookmark", "list")).not.toContain("conflicts");
 	},
 );
+
+test("a commit is an issue's own when the account authored it and its Refs line names the issue", async () => {
+	const { dir, top } = repository();
+	const lands = landing(dir, account);
+	writeFileSync(join(dir, "d"), "d\n");
+	const own = await lands.describe(dir, "feat: x\n\nRefs: #70\n");
+	const at = (template: string, revision: string) =>
+		jj(dir, "log", "-r", revision, "--no-graph", "-T", template);
+	const change = at("change_id", top);
+	jj(dir, "describe", "-r", change, "-m", "fix\n\nRefs: #7\n");
+	const byOwner = at("commit_id", change);
+	expect(await lands.isOwn(own, 70)).toBe(true);
+	expect(await lands.isOwn(own, 7)).toBe(false);
+	expect(await lands.isOwn(byOwner, 7)).toBe(false);
+});

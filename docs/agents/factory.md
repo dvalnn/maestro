@@ -76,7 +76,7 @@ flowchart LR
     RA -.->|"[tick] no spec in body"| NI
     IP -.->|"[slice, tick] blocked"| NI
     IP -->|"[slice] red, infra"| RA
-    IP -->|"[tick] landing conflict, check"| RA
+    IP -->|"[tick] requeue ¹"| RA
     IR ==>|"[owner] changes"| IP
     IR -->|"[tick] check"| RA
     NI ==>|"[owner] answer"| RA
@@ -86,6 +86,8 @@ flowchart LR
     classDef owner stroke:#d4a72c,stroke-width:3px
     class NA,NI owner
 ```
+
+1. A landing conflict, a failed landing check, or a moved batch PR head (Rules, Build: Moved head).
 
 The owner may move any open issue to `ready-for-human` or `wontfix`; the diagram draws it from `needs-approval` only. A
 closed issue is no label: the forge's closed state.
@@ -253,7 +255,8 @@ what code cannot say.
     `ready-for-agent` with its attempts kept;
   - a landing that fails, a conflict no build can be told included, a failed `just check` not;
   - a PR the tick just opened whose head is not the commit it pushed, after a hand push in between: the PR becomes a
-    draft and stays unarmed, and the retry pushes the landed commit again;
+    draft and stays unarmed. The retry pushes a lone PR's landed commit again. A split's child is built again on that
+    head;
   - a spec comment's data line the tick cannot read;
   - the third failed tick in a row with no halt open. The unit's `ExecStopPost` counts, so a failure before the tick
     runs counts too: the hook, and all it imports, loads no package. A success resets the count. When the forge cannot
@@ -308,16 +311,27 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   `main` can make wrong, and its build reads the current code.
 - **Encore.** A ticket continues its last slice concert, so the builder keeps what it learned and is told only what
   changed: an owner's reply, a conflict with `main`, a requested review, or a failed landing check, each under its own
-  heading in `--request` (`route.ts` builds them). A revision lands folded into its `revisionBase`, so a PR keeps one
-  commit per ticket.
-- **Batch publish.** A settle force-pushes or lands a commit built on the batch PR's head as it stands. That would undo
-  a revision, rebase or rebuild made in between. So the batch waits while a settle is pending. That is a code-slot
+  heading in `--request` (`route.ts` builds them). A lone PR's revision lands folded into its `revisionBase`, so it
+  keeps one commit.
+- **Fold on a batch.** A child's revision folds into its `revisionBase` only when that commit is the child's own. The
+  tick's account authored it, and its `Refs` line names the child. It also folds into the tick's merge for the child's
+  conflict. Over any other commit, such as a stack fix or a hand push, it lands as a new commit on top.
+- **Moved head.** `head` records the batch PR head that a build stands on. Every push onto an open batch PR holds only
+  while the PR is still at the expected head. So does the push of a lone PR's rebase.
+  - A child whose publish finds the head moved pushes nothing. It returns to `ready-for-agent`, with no attempt spent
+    and no question.
+  - Its encore is cut at the current head and told that the head moved. It is told a failed check again, but no old
+    conflict.
+  - A child with a last build and no recorded `head` counts as moved while its batch PR is open.
+  - A rebase or restack that finds the head moved leaves the PR to a later tick.
+- **Batch publish.** A settle pushes or lands a commit built on the batch PR's head as it stands. A revision, rebase or
+  rebuild made in between would cost that build. So the batch waits while a settle is pending. That is a code-slot
   concert on the epic's or a child's tour, or a recorded child publish or stack fix. Until then it takes no build,
   encore, rebase, restack, stack review or stack fix. Only a batch PR's tip takes a review.
 - **Restack.** A batch PR that conflicts with `main` is restacked by one concert over the whole stack
   (`.maestro/restack.ts`); a failed restack leaves the PR for a rebase by hand, and spends no attempt. A small fix (20
   changed lines or fewer, in files the conflict markers were in) keeps a passed stack review and is posted as a comment;
-  a large one clears the review and runs it again.
+  a large one clears the review and runs it again. The comment, and the note on dropped findings, follow the push.
 - **Stack review.** A split's children are reviewed as one change once each has landed on the batch PR or closed
   (`.maestro/review.ts`), to catch the seams between them. The batch PR stays a draft while the review is due, running,
   or rejected with its stack fix yet to land; an `ok` review arms it when every landed child is low. A `rejected` one
@@ -334,9 +348,8 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   attempts. It is recorded with its head before the slice starts, so a cut tick finds the slice on the tour. A rejected
   fix, a fix that pushed nothing and a start with no slice each start again while an attempt is left. Findings that
   stand after both, or a tip not open, are filed as `needs-triage` `kind/bug` issues, and the PR stays a draft.
-- **Stack fix commit.** An encore of the tip that revises the recorded fix commit lands as a new commit on top. An
-  encore of any other head folds into it. A rebase or restack keeps each fix commit with its own subject, and carries
-  the record to the rewritten commit.
+- **Stack fix commit.** A fix commit names the epic, so no child's revision folds into it (Fold on a batch). A rebase or
+  restack keeps each fix commit with its own subject.
 - **Blocked.** A blocked agent moves its ticket to `needs-info` and spends no attempt; a question comment offers
   `ready-for-agent` (continue with my answer) or `needs-triage`. Obstacles never block a ticket.
 - **Reports.** A settled slice files no issue for its obstacles or sightings: the next masterclass reads them and
@@ -365,10 +378,11 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   title as Asked, and the diff in full.
 - **PRs.** When its publish settles, ok or not, the tick pushes the landed commit as `maestro-tm/i<n>` and opens or
   rewrites the PR, then moves the ticket to `in-review`. A split's children share one batch PR on `maestro-tm/i<epic>`,
-  one commit per child, a section per child under a `<!-- batch #N -->` marker. With two sections or more, a head lists
-  each one's subject, door and risk above them. A PR is a draft, titled with the `WIP: ` prefix, when the review left
-  findings upheld, no lens delivered a review, or the change edits `docs/rulings.md` or `docs/adr/`; a draft is never
-  armed. The body is `pullBody` in `route.ts` and the writer prompt `.maestro/publish/prompts/writer.md`.
+  a section per child under a `<!-- batch #N -->` marker. A child can hold more than one commit there (Build: Fold on a
+  batch). With two sections or more, a head lists each one's subject, door and risk above them. A PR is a draft, titled
+  with the `WIP: ` prefix, when the review left findings upheld, no lens delivered a review, or the change edits
+  `docs/rulings.md` or `docs/adr/`; a draft is never armed. The body is `pullBody` in `route.ts` and the writer prompt
+  `.maestro/publish/prompts/writer.md`.
 - **Target.** A spec's Target is checked against the landed commit and its parent. The files must stay under Touches,
   and each touched package's `src/index.ts` must export what it lists (`scripts/shape.ts`). The body says the views
   held, or tables those that differ for the owner. A build that recorded no touched files is not checked.
@@ -376,7 +390,8 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   (`scripts/shape.ts`). It lists each suppression added outside tests, counts those removed there, and gives each
   shrink-only baseline that moved. An added suppression or a grown baseline is the owner's call.
 - **Opened head.** A PR the tick opens must show the commit it pushed, since CI passes an `opened` event the tour
-  manager sent unchecked. When a hand push made the head differ, the tick drafts the PR, arms nothing and halts.
+  manager sent unchecked. When a hand push made the head differ, the tick drafts the PR, arms nothing and halts. Once
+  the halt closes, a split's child is built again on that head (Build: Moved head).
 
 ### Masterclass
 
@@ -442,6 +457,7 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | `attempts`     | slices spent                          | a rejected slice, upheld findings                                              | not cleared                                                                                                            |
 | `failure`      | last failure reason                   | a slice that does not land, a failed landing check                             | a landing, a landing conflict                                                                                          |
 | `parked`       | unapplied settle                      | a settle moved during its run                                                  | routing it, or any other move                                                                                          |
+| `head`         | batch PR head of the last build       | a build, a fresh slice's landing, a failed rebase check                        | a build with no open batch PR                                                                                          |
 | `revisionBase` | revision cut and landing commit       | an encore of a reviewed PR, a landing conflict, a failed landing check         | a landing, a fresh build, a re-triage, an infra halt                                                                   |
 | `conflicted`   | conflicted paths                      | an encore of a conflicting PR, a landing conflict                              | as `revisionBase` is                                                                                                   |
 | `conflict`     | encore's conflict text                | a landing conflict                                                             | as `revisionBase` is                                                                                                   |
@@ -452,5 +468,5 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | `reviewHead`   | head the review covers                | a stack review's start, a push that keeps its review                           | a stack review that passed a head that moved, a batch PR off its settled review's head, a restack that keeps no review |
 | `restack`      | last restack                          | a restack, its settle                                                          | not cleared; `fixed` when its review starts, and by the next restack                                                   |
 | `findings`     | stack review no fix has answered      | a rejected stack review                                                        | a landed stack fix, a batch PR off its settled review's head, or a restack with a large fix                            |
-| `stackFix`     | epic's stack fixes                    | a stack fix's start, its landing                                               | not cleared; `running` by its settle, `landed` (the fix commit) by a landing on the head                               |
+| `stackFix`     | epic's stack fixes                    | a stack fix's start, its landing                                               | not cleared; `running` by its settle                                                                                   |
 | `unresolved`   | upheld findings left                  | such a landing                                                                 | the encore fed them, a landing                                                                                         |
