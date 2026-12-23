@@ -23,14 +23,10 @@ A `classics.build_then_review` plan has 393 port schemas, but only 18 distinct o
   must first rebuild it, and `--out` files keep their size. Rejected for one format, the one the IR README documents.
 - **JSON Schema `$ref`s into `$defs`.** Standard, but a port schema may hold its own `$ref`. A reader could not tell an
   authored reference from a shared one. Rejected for a string key.
-- **Leave `irVersion` out of the perform fingerprint.** It would keep the fingerprints of 1.2 concerts, but every stored
-  fingerprint would move once anyway. Rejected.
 
 ## Consequences
 
 - The full `compose --json` document and `--out` files drop to about half their size, and both still load as IR.
 - A script that reads a port schema from `plan.ir` looks it up in `plan.ir.schemas`.
 - An older maestro refuses every IR this one emits, with its upgrade hint.
-- An encore rebuilds its composition as 1.3, so the first encore of a concert performed under 1.2 runs even when nothing
-  else changed.
 - The record's `concerts.ir`, the SDK's emitted IR and schemas inside a host node's `config` keep inline schemas.

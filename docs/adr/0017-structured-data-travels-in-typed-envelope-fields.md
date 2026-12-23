@@ -34,7 +34,9 @@ The rule is:
 ## Consequences
 
 - No IR change: the fields ride the agent node's config, and each is a value port.
-- A resume key holds the reply template, so a changed field declaration starts the agent afresh.
+- A changed field declaration changes the node's outputs, so a resume runs a finished step again. An agent that goes on
+  in its session is told that the reply contract changed
+  ([architecture: Resume and encore](../architecture.md#resume-and-encore)).
 - A field's value is JSON, so an artifact type is no field type.
 - `ls <concert> <instance> --json` gives the fields as `.outputs`, beside the report in `.report`, and the host stages
   them in `staged/outputs.yaml`.

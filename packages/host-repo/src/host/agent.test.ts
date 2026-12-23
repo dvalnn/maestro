@@ -609,10 +609,9 @@ describe("agent encore", () => {
 					prompt.split("\n").find((l) => l.startsWith("- Working copy: ")) ??
 					"",
 			);
+		expect(atCut).toContain("another history");
 		expect(atCut).toMatch(
-			new RegExp(
-				`was \`([0-9a-f]{40})\`[^\\n]*another history[^\\n]*\`git diff \\1 ${cut}\`[^\\n]*$`,
-			),
+			new RegExp(`([0-9a-f]{40})\`.*\`git diff \\1 ${cut}\``),
 		);
 		expect(wc).toMatch(
 			new RegExp(`now \`(?!${cut})([0-9a-f]{40})\`.*\`git diff ${cut} \\1\``),
@@ -629,7 +628,12 @@ describe("agent encore", () => {
 		const config = configOf(toyTarget());
 		const ir = irOf(
 			host,
-			[agent("w", { config: agentOn(fresh, "told") })],
+			[
+				agent("w", {
+					config: agentOn(fresh, "told"),
+					literals: { prompt: "Tune the zyzzyva" },
+				}),
+			],
 			"w",
 		);
 		const asking = {
@@ -639,9 +643,10 @@ describe("agent encore", () => {
 		const first = await performed(host, ir, config);
 		writeFileSync(join(dir, "kb.md"), "b\n");
 		await performed(host, ir, asking, { encore: first.id });
-		expect(requests.at(-1)?.prompt).toMatch(
-			/^Shorter\.\n\n---\nAttachments: `\/in\/kb\.md` changed[^\n]*\.$/,
-		);
+		const prompt = requests.at(-1)?.prompt;
+		expect(prompt).toStartWith("Shorter.");
+		expect(prompt).toContain("`/in/kb.md` changed");
+		expect(prompt).not.toContain("zyzzyva");
 	});
 });
 

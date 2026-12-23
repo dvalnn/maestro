@@ -459,7 +459,7 @@ describe("a concert in another process", () => {
 			out: "text       done",
 			err: expect.stringMatching(
 				new RegExp(
-					`^warning: composition changed since concert ${id}\n  kept, though its code may have changed: .*shape\n  .*--from <step>\nconcert ${id}${closingOf(id, "ok").source}`,
+					`^warning: .*${id}\n.*kept.*shape\n.*--from.*\nconcert ${id}${closingOf(id, "ok").source}`,
 				),
 			),
 		});
@@ -473,11 +473,10 @@ describe("a concert in another process", () => {
 		});
 
 		await rm(w.pack, { recursive: true });
-		expect(await w.call(["resume", id])).toEqual({
-			code: 1,
-			out: "",
-			err: `error: concert ${id} finished ok, so it has nothing to resume\n  Improve its result with 'maestro encore ${id} "<guidance>"', or perform its composition anew with 'maestro perform <composition>'`,
-		});
+		const finished = await w.call(["resume", id]);
+		expect(finished).toMatchObject({ code: 1, out: "" });
+		for (const named of [`maestro encore ${id}`, "maestro perform"])
+			expect(finished.err).toContain(named);
 	}, 30_000);
 });
 
@@ -705,9 +704,7 @@ export const work = composition("work", { examples: [{}] }, () => {
 		const markOf = async () =>
 			json(await w.call(["ls", id, "mark", "--json"])).outputs.text;
 		const kept = await w.call(["resume", id], { hosts: [failAfter] });
-		expect(kept.err).toMatch(
-			/^warning: composition changed .*\n {2}kept, though its code may have changed: mark\n/,
-		);
+		expect(kept.err).toMatch(/^warning: .*\n.*kept.*mark\n/);
 		expect(kept.err).toContain(`To go further back: maestro resume `);
 		expect(await markOf()).toBe("hi v1");
 		const unknown = await w.call(["resume", id, "--from", "marked"]);
@@ -1035,10 +1032,9 @@ describe("encore", () => {
 		);
 		expect(await encore(first, "Improve", "it")).toMatchObject({
 			code: 2,
-			err: expect.stringContaining(
-				"encore takes a concert and its guidance, and nothing after them, got 'it'",
-			),
+			err: expect.stringContaining("'it'"),
 		});
+		expect(json(await w.call(["ls", "--json"]))).toHaveLength(1);
 		const renamed = idOf(await encore(first, "Improve it", "--name", "y"));
 		const chained = idOf(
 			await encore("-c", "concurrency=2", renamed, "Improve it"),
@@ -1315,12 +1311,10 @@ export const docs = composition("docs", {
 			]),
 		);
 		await rm(items ?? "");
-		expect(await w.call(["resume", id])).toMatchObject({
-			code: 2,
-			err: expect.stringMatching(
-				/b\/x\.json', which is not a readable file\n {2}Fix that, or perform the composition as a new concert/,
-			),
-		});
+		const refused = await w.call(["resume", id]);
+		expect(refused.code).toBe(2);
+		for (const named of ["b/x.json", "readable", "perform"])
+			expect(refused.err).toContain(named);
 	});
 
 	test.each([

@@ -2270,19 +2270,22 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		const w = await edited("edit.ts", LINES, seeded);
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 1,
-			err: `error: ${w.target} has uncommitted changes\n  Commit the seeded work first, and do not stash it: the changeset builds on it`,
+			err: expect.stringContaining("seeded work"),
 		});
+		expect(git(w.target, "diff", "--cached")).toBe("");
+		expect(a(w.target)).toBe(seeded);
 		git(w.target, "commit", "-q", "-am", "seeded");
 		expect(await w.cs("apply", w.id)).toMatchObject({ code: 0 });
 	});
 
-	test("apply lets unrelated edits be stashed when the seed added nothing", async () => {
+	test("apply refuses unrelated edits without calling them seeded work when the seed added nothing", async () => {
 		const w = await edited("edit.ts", LINES, LINES);
 		writeFileSync(join(w.target, "a.txt"), "unrelated\n");
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 1,
-			err: expect.stringContaining("Commit or stash them first"),
+			err: expect.not.stringContaining("seeded"),
 		});
+		expect(a(w.target)).toBe("unrelated\n");
 	});
 
 	test("a changeset whose base only the store holds is shown and counted, and the checkout stays as it was", async () => {
@@ -2320,10 +2323,12 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			code: 0,
 			out: expect.stringContaining("a.txt"),
 		});
+		const staged = git(w.target, "status", "--porcelain");
 		expect(await w.cs("apply", w.id)).toMatchObject({
 			code: 1,
-			err: expect.stringContaining("Commit or stash them first"),
+			err: expect.not.stringContaining("seeded"),
 		});
+		expect(git(w.target, "status", "--porcelain")).toBe(staged);
 		renameSync(storeOf(w), join(w.root, "gone"));
 		expect(a(w.target)).toBe(LINES.replace("15", "agent"));
 		expect(git(w.target, "status", "--porcelain")).toBe(

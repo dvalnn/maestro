@@ -26,7 +26,7 @@
 	"docs/adr/0005-lanes-live-in-a-maestro-owned-store.md": 6,
 	"docs/adr/0006-outcomes-aggregate-by-one-rule.md": 1,
 	"docs/adr/0007-port-schemas-name-their-types.md": 5,
-	"docs/adr/0008-code-nodes-name-exported-functions.md": 9,
+	"docs/adr/0008-code-nodes-name-exported-functions.md": 7,
 	"docs/adr/0009-compose-runs-no-author-code.md": 3,
 	"docs/adr/0010-host-shape.md": 14,
 	"docs/adr/0011-artifacts-versus-binds.md": 8,

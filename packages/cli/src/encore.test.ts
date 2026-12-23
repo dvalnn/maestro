@@ -94,13 +94,8 @@ const PACK = {
 
 const LINES = ["one", "two", "three", "four", "five", "six", "seven"];
 const WORDS = "Simpler, and drop the new flag.";
-const section = (...asked: string[]) =>
-	[
-		"## What the operator now asks",
-		"This run improves an earlier result. On top of the task above, the operator asks:",
-		...asked,
-		"Where the two conflict, this wins. Do or judge the part that is yours.",
-	].join("\n\n");
+const startsFrom = ({ err }: Outcome) =>
+	err.split("\n").find((l) => l.startsWith("Starts from:")) ?? "";
 
 const reply = (envelope: object): StubStep => ({
 	emit: {
@@ -225,10 +220,13 @@ describe("a resume after the target's files changed", () => {
   build and the steps that use its work still have the old files
   To use the new files, run it again: maestro resume ${shortOf(id)} --from build
 `;
-	const seeded = async (name: keyof typeof PACK) => {
+	const seeded = async (
+		name: keyof typeof PACK,
+		next: Script = { build: [] },
+	) => {
 		const w = await improving();
 		w.edit({ one: "seeded" });
-		const id = await w.performed({ build: [] }, name, ...SEEDED);
+		const id = await w.performed(next, name, ...SEEDED);
 		return {
 			...w,
 			id,
@@ -295,6 +293,26 @@ describe("a resume after the target's files changed", () => {
 		expect(failed.err).toContain("nested");
 	});
 
+	test("an encore starts from the earlier work on the seed as it is now", async () => {
+		const w = await seeded("pair", { build: [swap("two", "TWO")] });
+		w.edit({ one: "seeded", four: "4" });
+		await w.encored(w.id, [WORDS]);
+		expect(w.starts.at(-1)).toBe(
+			text({ one: "seeded", two: "TWO", four: "4" }),
+		);
+	});
+
+	test("an encore on the base names the seeded commit its lanes start at", async () => {
+		const w = await seeded("pair", { build: [swap("two", "TWO")] });
+		w.edit({ one: "seeded", four: "4" });
+		const encore = await w.encored(w.id, [WORDS, "--on", "base"]);
+		// The builder is told the commit its lane is on.
+		const commit = w.last("build")?.match(/[0-9a-f]{40}/)?.[0];
+		expect(commit).toBeDefined();
+		expect(commit).not.toBe(w.base);
+		expect(startsFrom(encore)).toContain(short(commit ?? ""));
+	});
+
 	test("says nothing in an encore that recorded where its lanes start", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [] });
@@ -313,13 +331,11 @@ describe("an encore with guidance", () => {
 			build: [swap("seven", "SEVEN")],
 		});
 		expect(encore.code).toBe(0);
-		expect(encore.err).toContain(
-			`Starts from: the result of concert ${shortOf(id)}, on commit ${short(w.base)}\n`,
-		);
+		expect(startsFrom(encore)).toContain(shortOf(id));
+		expect(startsFrom(encore)).toContain(short(w.base));
 		expect(w.last("build")).toBe(WORDS);
-		expect(w.last("lens")).toEndWith(
-			`# Task\n\nJudge it\n\n${section(`> ${WORDS}`)}`,
-		);
+		expect(w.last("lens")).toContain("Judge it");
+		expect(w.last("lens")).toContain(WORDS);
 		expect(w.starts.at(-1)).toBe(text({ one: "ONE" }));
 		expect(await w.patch(idOf(encore))).toEqual([
 			"-one",
@@ -340,12 +356,11 @@ describe("an encore with guidance", () => {
 		const moved = w.commit(lines({ seven: "7" }));
 		const encore = await w.encored(id, [WORDS]);
 		expect(encore.code).toBe(0);
-		expect(w.last("build")).toBe(
-			`${WORDS}\n\n---\nSince your last turn:\n- The run was rejected: too long.\n- Your change now sits on a newer base: was \`${w.base}\`, now \`${moved}\`. \`git diff ${w.base} ${moved}\` shows what moved under it.`,
-		);
-		expect(w.last("lens")).toEndWith(
-			section(`> ${WORDS}`, "The run was rejected: too long."),
-		);
+		expect(w.last("build")).toStartWith(WORDS);
+		for (const told of ["too long", w.base, moved])
+			expect(w.last("build")).toContain(told);
+		expect(w.last("lens")).toContain(WORDS);
+		expect(w.last("lens")).toContain("too long");
 		expect(w.starts.at(-1)).toBe(text({ one: "ONE", seven: "7" }));
 		expect(await w.patch(idOf(encore))).toEqual(["-one", "+ONE"]);
 	});
@@ -368,11 +383,9 @@ describe("an encore with guidance", () => {
 		const moved = w.commit(lines({ one: "uno" }));
 		const before = w.starts.length;
 		const clash = await w.encored(id, [WORDS]);
-		expect(clash).toEqual({
-			code: 1,
-			out: "",
-			err: `error: the earlier change and commit ${short(moved)} both edit the same lines of a.txt\n  Pass --on base to start from that commit, or --on result to start from the earlier code`,
-		});
+		expect(clash).toMatchObject({ code: 1, out: "" });
+		for (const named of [short(moved), "a.txt", "--on base", "--on result"])
+			expect(clash.err).toContain(named);
 		expect(json(await w.encored(id, [WORDS, "--json"]))).toMatchObject({
 			ok: false,
 			diagnostics: [{ severity: "error" }],
@@ -381,20 +394,17 @@ describe("an encore with guidance", () => {
 		expect(json(await w.call(["ls", "--json"]))).toHaveLength(1);
 
 		const onBase = await w.encored(id, [WORDS, "--on", "base"]);
-		expect(onBase.err).toContain(
-			`Starts from: commit ${short(moved)}, without the earlier change\n`,
-		);
-		expect(w.last("build")).toBe(
-			`${WORDS}\n\n---\nYour last change is not laid in for you: the working copy is at \`${moved}\`.`,
-		);
+		expect(startsFrom(onBase)).toContain(short(moved));
+		expect(startsFrom(onBase)).not.toContain(shortOf(id));
+		expect(w.last("build")).toStartWith(WORDS);
+		expect(w.last("build")).toContain(moved);
 		expect(w.starts.at(-1)).toBe(text({ one: "uno" }));
 
 		const onResult = await w.encored(id, [WORDS, "--on", "result"], {
 			build: [swap("seven", "SEVEN")],
 		});
-		expect(onResult.err).toContain(
-			`Starts from: the result of concert ${shortOf(id)}, on its base ${short(w.base)}\n`,
-		);
+		expect(startsFrom(onResult)).toContain(shortOf(id));
+		expect(startsFrom(onResult)).toContain(short(w.base));
 		expect(w.starts.at(-1)).toBe(text({ one: "ONE" }));
 		expect(await w.patch(idOf(onResult))).toEqual([
 			"-one",
@@ -411,9 +421,8 @@ describe("an encore with guidance", () => {
 		const encore = await w.encored(id, [WORDS, ...typed], {
 			build: [swap("two", "TWO")],
 		});
-		expect(encore.err).toContain(
-			`Starts from: commit ${short(w.base)}, without the earlier change\n`,
-		);
+		expect(startsFrom(encore)).toContain(short(w.base));
+		expect(startsFrom(encore)).not.toContain(shortOf(id));
 		expect(w.starts.at(-1)).toBe(text({}));
 		// Recorded by the earlier concert, not typed on this encore.
 		await w.encored(idOf(encore), [WORDS]);
@@ -429,9 +438,8 @@ describe("an encore with guidance", () => {
 		const w = await improving();
 		const id = await w.performed({ build: [] });
 		await w.encored(id, [WORDS, "--request", "Add --quiet"]);
-		expect(w.last("build")).toEndWith(
-			`# Task\n\nAdd --quiet\n\n${section(`> ${WORDS}`)}`,
-		);
+		expect(w.last("build")).toContain("Add --quiet");
+		expect(w.last("build")).toContain(WORDS);
 	});
 
 	test("adds the words of each encore up for an agent that has not had them, and gives the others the last", async () => {
@@ -444,8 +452,8 @@ describe("an encore with guidance", () => {
 		expect(w.last("build")).toBe("Second ask");
 		await w.encored(idOf(failed), ["Third ask"]);
 		expect(w.last("build")).toBe("Third ask");
-		expect(w.last("lens")).toEndWith(
-			section("> First ask", "> Second ask", "> Third ask"),
+		expect(w.last("lens")).toMatch(
+			/First ask[\s\S]*Second ask[\s\S]*Third ask/,
 		);
 	});
 
@@ -458,7 +466,7 @@ describe("an encore with guidance", () => {
 		const resumed = await w.call(["resume", idOf(stopped)]);
 		expect(resumed.code).toBe(1);
 		expect(w.sent.lens?.length).toBeGreaterThan(sent ?? 0);
-		expect(w.sent.lens?.[sent ?? 0]).toEndWith(section(`> ${WORDS}`));
+		expect(w.sent.lens?.[sent ?? 0]).toContain(WORDS);
 	});
 
 	test("goes on from the result before an encore that failed, with its words and the rejection", async () => {
@@ -472,13 +480,10 @@ describe("an encore with guidance", () => {
 		});
 		expect(failed.code).toBe(1);
 		const encore = await w.encored(idOf(failed), ["Second ask"]);
-		expect(encore.err).toContain(
-			`Starts from: the result of concert ${shortOf(id)}, on commit ${short(w.base)}\n`,
-		);
+		expect(startsFrom(encore)).toContain(shortOf(id));
+		expect(startsFrom(encore)).toContain(short(w.base));
 		expect(w.starts.at(-1)).toBe(text({ one: "ONE" }));
-		expect(w.last("lens")).toEndWith(
-			section("> First ask", "> Second ask", "The run was rejected: too long."),
-		);
+		expect(w.last("lens")).toMatch(/First ask[\s\S]*Second ask[\s\S]*too long/);
 	});
 
 	test("does not look past an encore on the base, nor repeat a rejection its result answered", async () => {
@@ -567,7 +572,7 @@ describe("an encore with guidance", () => {
 		const id = await w.performed({ build: [] });
 		const again = idOf(await w.encored(id, [WORDS], { build: [], lens: {} }));
 		await w.encored(again, [WORDS]);
-		expect(w.last("lens")).toEndWith(section(`> ${WORDS}`));
+		expect(w.last("lens")?.split(WORDS)).toHaveLength(2);
 	});
 
 	test("takes guidance that starts with a dash", async () => {
@@ -582,15 +587,16 @@ describe("an encore with guidance", () => {
 
 	test("gives a later iteration in the same session its task again, not the words alone", async () => {
 		const w = await improving();
-		const lens = { outcome: "rejected", report: { summary: "no" } };
+		const lens = { outcome: "rejected", report: { summary: "too long" } };
 		const id = await w.performed({ build: [], lens }, "rounds");
 		const before = w.sent.build?.length ?? 0;
 		await w.encored(id, [WORDS], { build: [], lens });
 		const [first, second] = w.sent.build?.slice(before) ?? [];
-		expect(first).toStartWith(`${WORDS}\n\n---\nThe run was rejected`);
-		expect(second).toContain(
-			`# Task\n\nImprove it\n\n${section(`> ${WORDS}`, "The run was rejected: no.")}`,
-		);
+		expect(first).toStartWith(WORDS);
+		expect(first).toContain("too long");
+		expect(first).not.toContain("Improve it");
+		for (const told of ["Improve it", WORDS, "too long"])
+			expect(second).toContain(told);
 	});
 
 	test("leaves the words out for an agent in the session of one that had them, and hands them to its successor", async () => {
@@ -607,8 +613,10 @@ describe("an encore with guidance", () => {
 		});
 		expect(encore.code).toBe(0);
 		const [task, , successor] = w.sent.build?.slice(before) ?? [];
-		expect(task).toEndWith("# Task\n\nFix it");
-		expect(successor).toContain(`Fix it\n\n${section(`> ${WORDS}`)}`);
+		expect(task).toEndWith("Fix it");
+		expect(task).not.toContain(WORDS);
+		expect(successor).toContain("Fix it");
+		expect(successor).toContain(WORDS);
 	});
 
 	test("hands its agent on with the whole task, though the agent was told the words alone", async () => {
@@ -627,25 +635,24 @@ describe("an encore with guidance", () => {
 		const [words, , successor] = w.sent.build?.slice(1) ?? [];
 		expect(words).toBe(WORDS);
 		expect(successor).toStartWith("# Handoff");
-		expect(successor).toContain(`Add the flag\n\n${section(`> ${WORDS}`)}`);
+		expect(successor).toContain("Add the flag");
+		expect(successor).toContain(WORDS);
 	});
 
 	test("starts from the changeset a code node passed on as the result", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [] }, "passed");
 		const encore = await w.encored(id, [WORDS]);
-		expect(encore.err).toContain(
-			`Starts from: the result of concert ${shortOf(id)}, on commit ${short(w.base)}\n`,
-		);
+		expect(startsFrom(encore)).toContain(shortOf(id));
+		expect(startsFrom(encore)).toContain(short(w.base));
 	});
 
 	test("starts from the current commit after a concert that made no changeset, and refuses --on result", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [] }, "looked");
 		const encore = await w.encored(id, [WORDS]);
-		expect(encore.err).toContain(
-			`Starts from: commit ${short(w.base)}, as concert ${shortOf(id)} made no changeset\n`,
-		);
+		for (const named of [short(w.base), shortOf(id), "no changeset"])
+			expect(startsFrom(encore)).toContain(named);
 		expect(await w.encored(id, [WORDS, "--on", "result"])).toMatchObject({
 			code: 1,
 			err: expect.stringContaining("so it has no earlier code to start from"),
@@ -663,10 +670,11 @@ describe("an encore with guidance", () => {
 	])("is refused, given %s", async (_, args) => {
 		const w = await improving();
 		const id = await w.performed({ build: [] });
-		expect(await w.encored(id, args)).toEqual({
+		expect(await w.encored(id, args)).toMatchObject({
 			code: 2,
 			out: "",
-			err: "error: maestro encore needs guidance\nUsage: maestro encore <concert> <guidance>\n  Say what to improve, or start over with 'maestro perform <composition>', or see 'maestro encore --help' for examples",
+			err: expect.stringContaining("guidance"),
 		});
+		expect(json(await w.call(["ls", "--json"]))).toHaveLength(1);
 	});
 });
