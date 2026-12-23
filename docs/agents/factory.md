@@ -303,7 +303,8 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Stale spec.** A fresh build first asks whether `main` changed any of its spec's `touches` since `specBase`. If so
   the tick posts a question comment naming each changed file, moves the ticket to `needs-triage` and records the spec's
   version as `approved`; the re-triage is shown the approved spec, and when the planner finds it still holds, the tick
-  routes it straight to `ready-for-agent`.
+  routes it straight to `ready-for-agent`. A brief is exempt and builds with no comparison: it holds no design that
+  `main` can make wrong, and its build reads the current code.
 - **Encore.** A ticket continues its last slice concert, so the builder keeps what it learned and is told only what
   changed: an owner's reply, a conflict with `main`, a requested review, or a failed landing check, each under its own
   heading in `--request` (`route.ts` builds them). A revision lands folded into its `revisionBase`, so a PR keeps one

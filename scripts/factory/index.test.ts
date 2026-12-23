@@ -1784,11 +1784,14 @@ describe("a stale spec", () => {
 	});
 
 	test.each([
-		["main changed none of its files", "b1", ["other.sh"]],
-		["its data holds no base", undefined, ["greet.sh"]],
-	])("builds a ready ticket when %s", async (_, base, changed) => {
-		const ready = specced(7, "ready-for-agent");
-		const t = landed([base ? written(ready, base) : ready], changed);
+		["main changed none of its files", "b1", ["other.sh"], false],
+		["its data holds no base", undefined, ["greet.sh"], false],
+		["its spec is a brief", "b1", ["greet.sh"], true],
+	])("builds a ready ticket when %s", async (_, base, changed, brief) => {
+		const stored = specced(7, "ready-for-agent", {
+			result: { ...ready, spec: { ...spec, brief } },
+		});
+		const t = landed([base ? written(stored, base) : stored], changed);
 		await t.run();
 		expect(slicesOf(t)).toHaveLength(1);
 		expect(t.find(7).labels).toContain("state/in-progress");

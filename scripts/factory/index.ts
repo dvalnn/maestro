@@ -1496,10 +1496,10 @@ const staleLead = (base: string, files: readonly string[]) =>
 		.map((f) => `\`${f}\``)
 		.join(", ")}. Re-triaging against current main.`;
 
-// Returns false when no file changed, or it holds no `specBase`, and the ticket builds (factory.md, Rules, Build: Stale
-// spec).
+// Returns false for a brief, a spec with no `specBase` or one whose files are unchanged, and the ticket builds
+// (factory.md, Rules, Build: Stale spec).
 async function retriage(tick: Tick, { issue, data }: Entry, spec: Spec) {
-	if (data.specBase === undefined) return false;
+	if (isBrief(spec) || data.specBase === undefined) return false;
 	const files = await tick.landing.changed(
 		data.specBase,
 		tick.main,
