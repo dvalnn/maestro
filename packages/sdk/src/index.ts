@@ -15,7 +15,7 @@ export {
 	use,
 	type Values,
 } from "./composition";
-export { BuildError } from "./diagnostic";
+export { type BuildCode, type BuildCodes, BuildError } from "./diagnostic";
 export type {
 	Common,
 	Ref,

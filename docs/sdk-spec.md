@@ -211,10 +211,38 @@ A host SDK is a package that exports typed constructors and types for its host's
 5. Register its compose-time `validate` and `bounds` hooks with the core through the
    [host interface](architecture.md#6-host-interface).
 6. Contribute param types and their CLI resolution.
+7. List each build error code it adds in `BuildCodes`, under a prefix of its own.
 
 Its constructors wrap `hostNode(kind, opts)` from `@maestro/sdk/host`, which emits a node of a host kind.
 `literal(value, type)` from `@maestro/sdk` makes a plain value an input of a declared type, so a param read from its
 text can feed a host node's port of that type.
+
+A host SDK lists its codes by declaration merging, each with its cause:
+
+```ts
+import { BuildError } from "@maestro/sdk";
+
+declare module "@maestro/sdk" {
+  interface BuildCodes {
+    /** A region the ACME host does not serve. */
+    "ACME.region": unknown;
+  }
+}
+
+export function checkRegion(region: string) {
+  if (region !== "eu")
+    throw new BuildError({
+      code: "ACME.region",
+      message: `ACME does not serve region '${region}'`,
+      hint: "Set the region to eu",
+    });
+}
+```
+
+The type check then accepts `ACME.region` and refuses a mistyped code such as `ACME.regoin`. The compiler cannot stop a
+host from listing a code under a prefix of the SDK, such as `TYPE`. Each host must keep to its own prefix. A host's
+codes are valid in every file type-checked together with it. Compose does not type-check, so it does not refuse an
+unlisted code.
 
 ### Repo host SDK
 
@@ -240,9 +268,9 @@ N lanes merge by folding `apply` over their changesets with `iter.fold`, a resol
 
 ## Diagnostics catalogue
 
-Stable code prefixes (CORE-17); each code is `<prefix>.<case>`, and `BuildError`'s TSDoc lists the cases. Every
-diagnostic carries node id, scope, source location, message and a suggested next step. Severity is `error` or `warning`,
-and any error stops before any concert starts (NFR-02).
+Stable code prefixes (CORE-17); each code is `<prefix>.<case>`. `BuildCode` is the list of build error codes, and
+`BuildCodes` describes the cause of each. Every diagnostic carries node id, scope, source location, message and a
+suggested next step. Severity is `error` or `warning`, and any error stops before any concert starts (NFR-02).
 
 - `IR` schema violation, unknown version.
 - `REF` a Ref used as a value or escaped its scope.

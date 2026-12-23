@@ -16,7 +16,7 @@ import {
 	type WorkerRef,
 } from "@maestro/ir";
 import pkg from "../package.json";
-import { BuildError } from "./diagnostic";
+import { type BuildCode, BuildError } from "./diagnostic";
 import type * as stdlibFunctions from "./stdlib-functions";
 import type { Type, Types, ValueOf } from "./types";
 
@@ -142,7 +142,7 @@ type Source =
 let state: State | undefined;
 
 export function fail(
-	code: string,
+	code: BuildCode,
 	message: string,
 	hint: string,
 	node?: string,

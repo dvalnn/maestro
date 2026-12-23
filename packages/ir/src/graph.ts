@@ -208,13 +208,28 @@ function nodeAt(ir: unknown, path: string): string | undefined {
 		: undefined;
 }
 
+interface IrCodes {
+	/** `irVersion` is malformed, or a version this package does not read. */
+	"IR.version": unknown;
+	/** The IR does not match `ir.schema.json`. */
+	"IR.schema": unknown;
+	/** The IR names a node, a port or a shared schema that it does not declare. */
+	"IR.ref": unknown;
+	/** The graph breaks a structural rule, such as a cycle, an unfed input or an edge that leaves a group body. */
+	"IR.graph": unknown;
+	/** Two nodes or scopes share an id. */
+	"SCOPE.duplicate": unknown;
+}
+
+export type IrDiagnostic = Diagnostic & { code: keyof IrCodes };
+
 export function irError(
 	ir: unknown,
-	code: string,
+	code: IrDiagnostic["code"],
 	path: string,
 	message: string,
 	hint: string,
-): Diagnostic {
+): IrDiagnostic {
 	const node = nodeAt(ir, path);
 	return {
 		code,
@@ -227,7 +242,7 @@ export function irError(
 }
 
 type Report = (
-	code: string,
+	code: IrDiagnostic["code"],
 	path: string,
 	message: string,
 	hint: string,
@@ -236,7 +251,7 @@ type Report = (
 type Graph = ReturnType<typeof checkerOf>;
 
 /** Checks the structural rules the JSON Schema cannot express. Call only with IR whose shape already validates. */
-export function checkGraph(ir: Ir): Diagnostic[] {
+export function checkGraph(ir: Ir): IrDiagnostic[] {
 	const graph = checkerOf(ir);
 	checkIds(ir, graph);
 	ir.nodes.forEach((n, i) => {
@@ -262,7 +277,7 @@ export function checkGraph(ir: Ir): Diagnostic[] {
 }
 
 function checkerOf(ir: Ir) {
-	const diagnostics: Diagnostic[] = [];
+	const diagnostics: IrDiagnostic[] = [];
 	const feeds = new Map<string, number>();
 	const report: Report = (code, path, message, hint) => {
 		diagnostics.push(irError(ir, code, path, message, hint));

@@ -20,6 +20,17 @@ import { callProblems } from "./call";
 
 export { AGENT_IN_PORTS, AGENT_OUT_PORTS, ENVELOPE_KEYS } from "./call";
 
+declare module "@maestro/sdk" {
+	interface BuildCodes {
+		/** An attachment's artifact is a plain value, not a Ref. */
+		"TYPE.attachments": unknown;
+		/** A relay is a plain value, not a Ref, or holds an artifact that is not a Markdown output. */
+		"TYPE.relay": unknown;
+		/** A reply field holds an artifact. */
+		"TYPE.reply": unknown;
+	}
+}
+
 /** A lane version, `<concert id>.<node instance id>`. As a param, it is a lane ref to a version of an earlier concert. */
 export const Lane: Type<string> = {
 	schema: { type: "string", [MAESTRO_TYPE]: "repo.lane" },

@@ -1,7 +1,6 @@
 import {
 	type ArtifactRef,
 	canonicalJson,
-	type Diagnostic,
 	IR_VERSION,
 	type Ir,
 	type Ports,
@@ -237,7 +236,10 @@ export function build<P extends Types, R>(
 	context: BuildContext,
 ): Ir {
 	const parsed = parseIr(JSON.parse(emitted(root, params, context)));
-	if (!parsed.ok) throw new BuildError(parsed.diagnostics[0] as Diagnostic);
+	if (!parsed.ok)
+		throw new BuildError(
+			parsed.diagnostics[0] as (typeof parsed.diagnostics)[number],
+		);
 	return parsed.ir;
 }
 

@@ -1,14 +1,7 @@
 import { canonicalJson } from "./canonical-json";
-import { irError } from "./graph";
+import { type IrDiagnostic, irError } from "./graph";
 import { escapeSegment } from "./maestro-type";
-import type {
-	Diagnostic,
-	Ir,
-	IrNode,
-	JsonSchema,
-	ParseResult,
-	Scope,
-} from "./types";
+import type { Ir, IrNode, JsonSchema, ParseResult, Scope } from "./types";
 
 /** A port map as a document holds it: each port's schema inline, or the key of its entry in the `schemas` table. */
 export type PortMap = Record<string, JsonSchema | string>;
@@ -93,9 +86,9 @@ export function shareSchemas(ir: Ir): SharedIr {
 }
 
 /** Call only with a document whose shape already validates. A key the table does not hold is an `IR.ref` error at its port. */
-export function resolveSchemas(doc: IrDocument): ParseResult {
+export function resolveSchemas(doc: IrDocument): ParseResult<IrDiagnostic> {
 	const { schemas = {}, ...rest } = doc;
-	const diagnostics: Diagnostic[] = [];
+	const diagnostics: IrDiagnostic[] = [];
 	const resolver = (at: string) => (ports: PortMap) =>
 		mapPorts(ports, (schema, port) => {
 			if (typeof schema !== "string") return schema;

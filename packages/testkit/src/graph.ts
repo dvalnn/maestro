@@ -5,7 +5,7 @@ import {
 } from "@maestro/core/compose";
 import { CORE_CONFIG } from "@maestro/core/config";
 import type { CodeEntry } from "@maestro/core/node";
-import { type Diagnostic, type Ir, parseIr, TS_RUNTIME } from "@maestro/ir";
+import { type Ir, parseIr, TS_RUNTIME } from "@maestro/ir";
 import { BuildError, type Composition, type Types } from "@maestro/sdk";
 import { buildNamed, type CodeFn } from "@maestro/sdk/loader";
 import { fakeHost } from "./fake-host";
@@ -46,7 +46,10 @@ export function buildIr<P extends Types, R>(
 		},
 	});
 	const parsed = parseIr(JSON.parse(built));
-	if (!parsed.ok) throw new BuildError(parsed.diagnostics[0] as Diagnostic);
+	if (!parsed.ok)
+		throw new BuildError(
+			parsed.diagnostics[0] as (typeof parsed.diagnostics)[number],
+		);
 	return parsed.ir;
 }
 

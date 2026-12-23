@@ -190,5 +190,5 @@ export type Ir = {
 	result: { node: string };
 };
 
-export type ParseResult =
-	{ ok: true; ir: Ir } | { ok: false; diagnostics: Diagnostic[] };
+export type ParseResult<D extends Diagnostic = Diagnostic> =
+	{ ok: true; ir: Ir } | { ok: false; diagnostics: D[] };

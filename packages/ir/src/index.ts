@@ -1,12 +1,12 @@
 import type { ErrorObject } from "ajv";
 import irSchema from "../ir.schema.json";
-import { checkGraph, IR_VERSION, irError } from "./graph";
+import { checkGraph, IR_VERSION, type IrDiagnostic, irError } from "./graph";
 import {
 	type IrDocument,
 	resolveSchemas,
 	versionParts,
 } from "./shared-schemas";
-import type { Diagnostic, ParseResult } from "./types";
+import type { ParseResult } from "./types";
 import { validator } from "./validator";
 
 export { type ArtifactRef, artifactRefSchema } from "./artifact-ref";
@@ -138,10 +138,10 @@ export function compact(n: number): string {
 }
 
 // Checked before the shape, so IR of another major gets this error and not a pile of schema errors.
-function checkVersion(value: unknown): Diagnostic | undefined {
+function checkVersion(value: unknown): IrDiagnostic | undefined {
 	const v = (value as { irVersion?: unknown } | null)?.irVersion;
 	const parts = typeof v === "string" ? versionParts(v) : undefined;
-	const fail = (message: string, hint: string): Diagnostic => ({
+	const fail = (message: string, hint: string): IrDiagnostic => ({
 		code: "IR.version",
 		severity: "error",
 		path: "/irVersion",
@@ -173,7 +173,7 @@ function checkVersion(value: unknown): Diagnostic | undefined {
  * Validates an already JSON-parsed value as IR. Never throws on bad input. The IR it gives holds every port schema
  * inline and no `schemas` table, whichever form the value has.
  */
-export function parseIr(value: unknown): ParseResult {
+export function parseIr(value: unknown): ParseResult<IrDiagnostic> {
 	const versionError = checkVersion(value);
 	if (versionError) return { ok: false, diagnostics: [versionError] };
 	const validateShape = shapeValidator();
@@ -234,7 +234,7 @@ const schemaHint = (path: string) =>
 function shapeDiagnostics(
 	value: unknown,
 	found: readonly ErrorObject[],
-): Diagnostic[] {
+): IrDiagnostic[] {
 	// An "if" or "propertyNames" error only repeats the more precise error of the schema it applies.
 	const errors = found.filter(
 		(e) => e.keyword !== "if" && e.keyword !== "propertyNames",
@@ -253,7 +253,7 @@ function shapeDiagnostics(
 		(e.keyword === "unevaluatedProperties" &&
 			paths.some((p) => p.startsWith(`${e.instancePath}/`)));
 	const messages = new Set<string>();
-	const diagnostics: Diagnostic[] = [];
+	const diagnostics: IrDiagnostic[] = [];
 	for (const e of errors) {
 		if (isExtra(e) && isUntrusted(e)) continue;
 		const message =
