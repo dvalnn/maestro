@@ -7,7 +7,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import * as classics from "@maestro/classics";
 import { changeset, fresh } from "@maestro/host-repo-sdk";
 import {
@@ -559,6 +559,170 @@ describe("build_then_repair", () => {
 		const { out } = await maestro(["compose", ...BUILD, "--graph"]);
 		for (const line of ['n7[["loop<br/>0 to 2"]]', 'n12 -.->|"next"| n7'])
 			expect(out).toContain(`${line}\n`);
+	});
+});
+
+describe("classics.fix_findings", () => {
+	const stub = ["--preset", "stub"];
+	const finding = { ...F1, where: "earlier.txt:1", issue: "Needs a greeting" };
+	const findings =
+		"# Upheld finding\n\nearlier.txt:1 needs a greeting.\n\nKeep the original text.\n";
+	let change: string;
+	let file: string;
+
+	async function record(id: string, instance?: string): Promise<unknown> {
+		const args = instance === undefined ? [id] : [id, instance];
+		const read = await maestro(["ls", ...args, "--json"]);
+		expect(read.code).toBe(0);
+		return JSON.parse(read.out);
+	}
+
+	beforeAll(async () => {
+		await stubPreset();
+		const lens = "tiered_review/lens/lens";
+		const outputs = stagedOutputs({
+			[`fix_until_clean/${lens}/findings.json`]: [finding],
+			[`fix_until_clean/${lens}/verdict`]: "rejected F1",
+			[`fix_until_clean/fixes/${lens}/findings.json`]: [finding],
+			[`fix_until_clean/fixes/${lens}/verdict`]: "rejected F1",
+		});
+		const seed = await maestro(
+			[
+				"perform",
+				"classics.build_then_review",
+				"--request",
+				"Write earlier.txt",
+				"--max-fixes",
+				"1",
+				...stub,
+				"--json",
+				...checkOverrides({ earlier: "printf '%s\\n' original > earlier.txt" }),
+			],
+			{ MAESTRO_STUB_OUTPUTS: outputs },
+		);
+		expect(seed.code).toBe(3);
+		const id = textField(JSON.parse(seed.out), "id");
+		expect(field(await record(id, "outcome"), "outputs")).toMatchObject({
+			upheld: [
+				expect.objectContaining({ where: finding.where, issue: finding.issue }),
+			],
+		});
+		change = textField(field(await record(id, "result"), "inputs"), "lane");
+		file = join(root, "findings.md");
+		await Bun.write(file, findings);
+	});
+
+	async function perform(
+		run: string,
+		status: "ok" | "rejected",
+		flags: string[] = [],
+	) {
+		const ran = await maestro([
+			"perform",
+			"classics.fix_findings",
+			"--change",
+			change,
+			"--findings",
+			file,
+			...stub,
+			...flags,
+			...checkOverrides({ gate: run }),
+			"--json",
+		]);
+		expect(ran.code).toBe(status === "ok" ? 0 : 3);
+		const result: unknown = JSON.parse(ran.out);
+		expect(result).toHaveProperty("status", status);
+		const id = textField(result, "id");
+		const listed = await record(id);
+		const steps = array(field(listed, "instances"));
+		return {
+			id,
+			listed,
+			area: textField(result, "artifacts"),
+			agents: ofKind(steps, "repo.agent"),
+			checks: ofKind(steps, "repo.check").map((step) => field(step, "status")),
+		};
+	}
+
+	async function expectFindings(detail: unknown, area: string) {
+		const inputs = field(detail, "inputs");
+		const paths = Object.values(
+			typeof inputs === "object" && inputs !== null ? inputs : {},
+		);
+		const contents = paths
+			.filter((path): path is string => typeof path === "string")
+			.map((path) => resolve(area, path))
+			.filter((path) => existsSync(path) && statSync(path).isFile())
+			.map((path) => readFileSync(path, "utf8"));
+		expect(contents).toContain(findings);
+	}
+
+	test("finishes an upheld finding on a fork with one builder and a green gate", async () => {
+		const original = `test "$(head -n 1 earlier.txt)" = original && test ! -e fixed.txt`;
+		const { id, listed, area, agents, checks } = await perform(
+			`${original} && printf '%s\\n' greeting > fixed.txt`,
+			"ok",
+		);
+		expect(agents).toEqual([
+			expect.objectContaining({ profile: "classics/builder", status: "ok" }),
+		]);
+		expect(checks).toEqual(["ok"]);
+		await expectFindings(await record(id, textField(agents[0], "name")), area);
+		expect(listed).toHaveProperty("changeset");
+		const prior = await maestro([
+			"perform",
+			"classics.check",
+			"--change",
+			change,
+			...checkOverrides({ original }),
+		]);
+		expect(prior.code).toBe(0);
+	});
+
+	test("repairs a red gate in the fix session and delivers the accumulated change", async () => {
+		// The stub agents make no edits, so the checks leave distinct patches on both passes.
+		const gate = [
+			"test -f earlier.txt || exit 1",
+			"if test ! -f fixed.txt; then printf '%s\\n' greeting > fixed.txt; exit 1; fi",
+			"printf '%s\\n' punctuation > repaired.txt",
+		].join("; ");
+		const { id, area, agents, checks } = await perform(gate, "ok", [
+			"--max-repairs",
+			"1",
+			"-c",
+			"classics.fix_findings.tests=false",
+		]);
+		expect(checks).toEqual(["rejected", "ok"]);
+		expect(agents.map((agent) => field(agent, "profile"))).toEqual([
+			"classics/builder-untested",
+			"classics/builder-untested",
+		]);
+		const [fix, repair] = await Promise.all(
+			agents.map((agent) => record(id, textField(agent, "name"))),
+		);
+		const session = textField(field(fix, "session"), "id");
+		expect(field(repair, "session")).toHaveProperty("id", session);
+		await expectFindings(repair, area);
+		const shown = await maestro(["changeset", "show", id]);
+		expect(shown.code).toBe(0);
+		expect(shown.out.split("\n")).toEqual(
+			expect.arrayContaining(["+original", "+greeting", "+punctuation"]),
+		);
+	});
+
+	test("rejects without a changeset when the last repair leaves the gate red", async () => {
+		const { listed, agents, checks } = await perform("false", "rejected", [
+			"--max-repairs",
+			"3",
+		]);
+		expect(checks).toEqual(["rejected", "rejected", "rejected", "rejected"]);
+		expect(agents.map((agent) => field(agent, "profile"))).toEqual([
+			"classics/builder",
+			"classics/builder",
+			"classics/builder",
+			"classics/builder",
+		]);
+		expect(listed).not.toHaveProperty("changeset");
 	});
 });
 

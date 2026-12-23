@@ -28,9 +28,9 @@ model call, performs it in isolated lanes, and hands back a changeset you decide
 - **Bounded loops.** Repair rounds, fan-outs and escalations are capped in the composition, not by hope.
 - **Mix model families.** Each profile picks its harness and model, Claude Code, pi or Antigravity, so a skeptic can
   challenge a reviewer from another family.
-- **Ready-made compositions.** The `classics` pack ships `build_then_repair`, `build_then_review`, `panel_review`,
-  `review_change`, `task` and `check`, one agent on one prompt or the target's checks alone, and `masterclass`, which
-  turns lessons into proposal files.
+- **Ready-made compositions.** The `classics` pack ships `build_then_repair`, `build_then_review`, `fix_findings`,
+  `panel_review`, `review_change`, `task` and `check`, one agent on one prompt or the target's checks alone, and
+  `masterclass`, which turns lessons into proposal files.
 - **Agents can drive it.** A release installs a `maestro` skill for Claude Code, Codex and pi.
 
 ## Install

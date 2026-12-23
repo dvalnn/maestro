@@ -69,8 +69,8 @@ and contracts. `@maestro/classics/code` exports the functions its code nodes run
 it loads, so your entry adds `export * from "@maestro/classics/code"`, or compose refuses the block.
 
 - Entries, performed as `classics.<id>`: `buildThenRepair` (`build_then_repair`), `buildThenReview`
-  (`build_then_review`), `panelReview` (`panel_review`), `reviewChange` (`review_change`), `agentTask` (`task`),
-  `targetChecks` (`check`), `masterclass`.
+  (`build_then_review`), `fixFindings` (`fix_findings`), `panelReview` (`panel_review`), `reviewChange`
+  (`review_change`), `agentTask` (`task`), `targetChecks` (`check`), `masterclass`.
 - Patterns, which a composition `use`s: `repairUntilGreen` (`repair_until_green`), `panel`, `tieredReview`
   (`tiered_review`), `fixUntilClean` (`fix_until_clean`), `testFirst` (`test_first`), `buildChange` (`build`).
   `fixUntilCleanWith(gate)` returns a `fix_until_clean` that runs `gate`, a composition with the ports of
