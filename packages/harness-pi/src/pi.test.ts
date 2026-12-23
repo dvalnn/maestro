@@ -71,7 +71,7 @@ describe("stand-in pi", () => {
 			'{"type":"compaction_end","aborted":false,"errorMessage":"summary failed"}',
 		];
 		// Pi's usage reports fresh input, cache reads and cache writes separately.
-		const lines = fixture().map((line) =>
+		const usage = fixture().map((line) =>
 			line.startsWith('{"type":"message_end"')
 				? line.replace(
 						'"input":2311,"output":31,"cacheRead":0,"cacheWrite":0,"totalTokens":2342',
@@ -79,12 +79,19 @@ describe("stand-in pi", () => {
 					)
 				: line,
 		);
+		// Synthetic: an OpenAI model's call id carries the provider's item id after a `|`.
+		const lines = usage.map((line) =>
+			line.replaceAll(
+				'"toolu_01JTA7zU1MrMCadxST8QELcF"',
+				'"toolu_01JTA7zU1MrMCadxST8QELcF|fc_0a1b"',
+			),
+		);
 		const recorded = lines.find((l) => l.includes('"tool_execution_end"'));
 		if (recorded === undefined) throw new Error("no tool_execution_end line");
 		// Synthetic: the recorded run has no failed tool.
 		const failed = recorded
 			.replace(
-				'"toolu_01JTA7zU1MrMCadxST8QELcF"',
+				'"toolu_01JTA7zU1MrMCadxST8QELcF|fc_0a1b"',
 				'"toolu_01JTA7zU1MrMCadxST8QELcF_2"',
 			)
 			.replace('"isError":false', '"isError":true');

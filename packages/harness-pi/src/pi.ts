@@ -175,19 +175,24 @@ function sessionEvents(e: JsonObject): HarnessEvent[] {
 	];
 }
 
+// On OpenAI's Responses API, pi appends the provider's own item id, hundreds of characters long, after a `|`. The part
+// before it already pairs a result with its call.
+const callId = ({ toolCallId }: JsonObject) =>
+	typeof toolCallId === "string" ? { id: toolCallId.replace(/\|.*/s, "") } : {};
+
 function toolEvent(e: JsonObject): HarnessEvent {
 	return {
 		kind: "tool",
 		name: String(e.toolName),
 		input: e.args,
-		...(typeof e.toolCallId === "string" && { id: e.toolCallId }),
+		...callId(e),
 	};
 }
 
 function resultEvent(e: JsonObject): HarnessEvent {
 	return {
 		kind: "tool_result",
-		...(typeof e.toolCallId === "string" && { id: e.toolCallId }),
+		...callId(e),
 		bytes: resultBytes(isObject(e.result) ? e.result.content : e.result),
 		error: e.isError === true,
 	};
