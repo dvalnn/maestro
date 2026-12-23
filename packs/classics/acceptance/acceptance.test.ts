@@ -205,7 +205,7 @@ async function performMasterclass(
 				name,
 				source,
 				ref: stagedRef(file, Buffer.from(text)),
-				from: `--${name}`,
+				origin: `--${name}`,
 			};
 		}),
 	);

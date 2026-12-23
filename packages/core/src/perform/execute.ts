@@ -52,7 +52,10 @@ export const asserted = (node: AssertNode, inputs: Inputs): Executed =>
 		? { outcome: "ok", outputs: {} }
 		: { outcome: node.onFail, reason: node.message };
 
-type Placed = Pick<HostInstance, "id" | "groups" | "composition" | "pack"> & {
+type Placed = Pick<
+	HostInstance,
+	"id" | "groups" | "innermostComposition" | "rootPack"
+> & {
 	scratch: string;
 	clock: number;
 };
@@ -108,7 +111,7 @@ function hostCall(
 	node: HostNode,
 	instance: NodeInstance,
 	inputs: Inputs,
-	{ scratch, clock, id, groups, composition, pack }: Placed,
+	{ scratch, clock, id, groups, innermostComposition, rootPack }: Placed,
 ): Call {
 	const found = kit.kinds(node.kind);
 	if (!found)
@@ -120,8 +123,8 @@ function hostCall(
 		expansion: instance.expansion,
 		id,
 		groups,
-		composition,
-		pack,
+		innermostComposition,
+		rootPack,
 	};
 	const context: HostContext = {
 		concert: kit.concert,

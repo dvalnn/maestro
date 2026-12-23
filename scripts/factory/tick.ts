@@ -19,8 +19,7 @@ import type { State } from "./transitions";
 
 export const REPO = resolve(import.meta.dir, "../..");
 export const BASE = "main";
-/** How many closed issues the backlog snapshot lists. */
-export const CLOSED = 20;
+export const SNAPSHOT_CLOSED_ISSUES = 20;
 
 export type Options = {
 	milestone: string;
@@ -30,10 +29,8 @@ export type Options = {
 	routeOnly?: boolean;
 	/** How many code-slot concerts may run at once. */
 	codeSlots: number;
-	/** Where the tick keeps its snapshots and perform logs. */
-	dir: string;
-	/** Where the landing workspaces and the concerts' trees live. */
-	cache: string;
+	snapshotDir: string;
+	workspaceCache: string;
 };
 export type Deps = {
 	forge: Forge;

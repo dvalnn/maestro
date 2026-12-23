@@ -114,12 +114,11 @@ const Proof = Json<string[]>({
 	items: Text().schema,
 	maxItems: MAX_PROOF,
 });
-// A hand run is a command the owner runs for what no lane can reach, and what it shows.
 const MAX_BY_HAND = 2;
-const HandRun = Struct({ run: Text(), shows: Text() });
-const ByHand = Json<ValueOf<typeof HandRun>[]>({
+const OwnerCheck = Struct({ run: Text(), shows: Text() });
+const ByHand = Json<ValueOf<typeof OwnerCheck>[]>({
 	type: "array",
-	items: HandRun.schema,
+	items: OwnerCheck.schema,
 	maxItems: MAX_BY_HAND,
 });
 // The target's exports view: what the change means each package to add and remove (scripts/shape.ts).
@@ -158,7 +157,7 @@ const Spec = shape(
 	},
 );
 export type Spec = ValueOf<typeof Spec>;
-export type HandRun = ValueOf<typeof HandRun>;
+export type OwnerCheck = ValueOf<typeof OwnerCheck>;
 const Child = Struct({
 	title: Text(),
 	what: Text(),

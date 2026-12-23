@@ -116,7 +116,7 @@ async function directoriesIn(root: string): Promise<PackDir[]> {
 async function packDirs(composed: Composed, root: string): Promise<PackDir[]> {
 	const listed = (composed.values[PACKS] as string[]).map((dir, i) => {
 		const source = sourceOf(composed, [PACKS, String(i)]);
-		return { dir, listedBy: source?.file ?? source?.flag };
+		return { dir, listedBy: source?.file ?? source?.flag?.name };
 	});
 	const all = [...listed, ...(await directoriesIn(root))];
 	const keys = await Promise.all(

@@ -70,7 +70,7 @@ test("staging copies a file under its reference, and refuses one changed or gone
 	const staged = {
 		source,
 		ref: stagedRef("spec.md", new TextEncoder().encode("v1")),
-		from: "--spec",
+		origin: "--spec",
 	};
 	await stage(area, [staged]);
 	const copy = join(area, staged.ref.path);

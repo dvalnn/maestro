@@ -28,10 +28,8 @@ export type HostInstance = {
 	/** The instance's id as `ls` shows it, such as `lens[risk]/skeptic`. */
 	id: string;
 	groups: readonly GroupNode["kind"][];
-	/** The id of the innermost composition holding the instance's node. */
-	composition: string;
-	/** The pack of the concert's root composition. */
-	pack: string;
+	innermostComposition: string;
+	rootPack: string;
 };
 
 /** Named additive numbers an instance reports (CORE-19). Core sums each name per concert and gives it no meaning. */

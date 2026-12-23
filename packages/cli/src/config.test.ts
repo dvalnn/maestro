@@ -80,8 +80,7 @@ describe("config files", () => {
 		]).toEqual([
 			{
 				layer: "flag",
-				flag: "-c concurrency=7",
-				key: "concurrency",
+				flag: { name: "-c concurrency=7", key: "concurrency" },
 				base: join(root, "ws"),
 			},
 			{
@@ -199,7 +198,7 @@ describe("config files", () => {
 					file: join(root, "ws/.maestro/presets/stub.yaml"),
 					line: 1,
 				},
-				{ layer: "flag", flag: "-c caps.calls=9", key: "caps.calls" },
+				{ layer: "flag", flag: { name: "-c caps.calls=9", key: "caps.calls" } },
 			].map((source) => expect.objectContaining(source)),
 		);
 	});
@@ -285,7 +284,7 @@ describe("config files", () => {
 		const { composed } = await loadConfig(
 			request({ overrides: { config: ["target.note=it's"] } }),
 		);
-		expect(sourceOf(composed, ["target", "note"])?.flag).toBe(
+		expect(sourceOf(composed, ["target", "note"])?.flag?.name).toBe(
 			"-c 'target.note=it'\\''s'",
 		);
 	});
@@ -651,7 +650,7 @@ describe("a recorded concert's config", () => {
 		expect(config.core.workspace).toBe("ws");
 		expect(config.composed.values.mode).toEqual({ path: "/old/ws/rel" });
 		expect(sourceOf(config.composed, ["mode", "path"])).toMatchObject({
-			flag: "-c mode.path=rel",
+			flag: { name: "-c mode.path=rel", key: "mode.path" },
 			concert: "abc",
 		});
 	});

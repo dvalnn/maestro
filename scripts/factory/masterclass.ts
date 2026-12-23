@@ -10,7 +10,7 @@ import {
 	proposalLine,
 } from "./route";
 import { message } from "./text";
-import { CLOSED, type Entry, type Tick } from "./tick";
+import { type Entry, SNAPSHOT_CLOSED_ISSUES, type Tick } from "./tick";
 
 const MASTERCLASS_LABEL = "maestro-tm:masterclass";
 const MASTERCLASS_EVERY = 10;
@@ -73,7 +73,7 @@ async function fileProposal(
 async function fileProposals(tick: Tick, id: string, masterclass: Masterclass) {
 	const [open, closed] = await Promise.all([
 		tick.forge.open({}),
-		tick.forge.closed(CLOSED),
+		tick.forge.closed(SNAPSHOT_CLOSED_ISSUES),
 	]);
 	const closedBodies = closed.map((i) => i.body);
 	const openNumbers = new Set(open.map((i) => i.number));
@@ -273,15 +273,15 @@ async function hold(tick: Tick, entries: Entry[], due: number) {
 	const reports = [];
 	for (const concert of runs.toReversed())
 		reports.push({ concert, report: await tick.maestro.report(concert.id) });
-	const lessons = join(tick.dir, "masterclass-lessons.md");
+	const lessons = join(tick.snapshotDir, "masterclass-lessons.md");
 	await Bun.write(lessons, lessonsText(reports, read));
-	const reported = join(tick.dir, "masterclass-reports.md");
+	const reported = join(tick.snapshotDir, "masterclass-reports.md");
 	await Bun.write(reported, reportsText(reports, read));
 	const [closed, pulls] = await Promise.all([
-		tick.forge.closed(CLOSED),
+		tick.forge.closed(SNAPSHOT_CLOSED_ISSUES),
 		tick.forge.pulls(),
 	]);
-	const backlog = join(tick.dir, "backlog-masterclass.md");
+	const backlog = join(tick.snapshotDir, "backlog-masterclass.md");
 	await Bun.write(
 		backlog,
 		snapshot(

@@ -74,8 +74,8 @@ function setup({
 		milestoneId: MILESTONE_ID,
 		codeSlots: 1,
 		presets: ["stub", "xscout"],
-		dir: "/run",
-		cache: "/cache/maestro-factory",
+		snapshotDir: "/run",
+		workspaceCache: "/cache/maestro-factory",
 		concerts: [],
 		login: BOT,
 		main: MAIN,
@@ -386,7 +386,7 @@ describe("starting a concert", () => {
 		],
 	])("an encore whose tree %s halts without starting", async (_, dir, text) => {
 		const t = setup();
-		t.recorded.c0 = dir;
+		t.moduleDirById.c0 = dir;
 		t.unknown.add(TREE_COMMIT);
 		expect(
 			await startTriage(t.tick, issue, { ...TRIAGE_INPUT, encore: "c0" }),
@@ -466,11 +466,11 @@ test("a start keeps the trees of the running concerts, of any kind, and not thos
 			},
 		],
 	});
-	t.recorded.run = `${TREES}/${busy}/.maestro`;
-	t.recorded.pub = `${TREES}/${publishing}/.maestro`;
-	t.recorded.old = `${TREES}/${done}/.maestro`;
+	t.moduleDirById.run = `${TREES}/${busy}/.maestro`;
+	t.moduleDirById.pub = `${TREES}/${publishing}/.maestro`;
+	t.moduleDirById.old = `${TREES}/${done}/.maestro`;
 	await startTriage(t.tick, issue, TRIAGE_INPUT);
-	t.recorded.c0 = `${TREES}/${done}/.maestro`;
+	t.moduleDirById.c0 = `${TREES}/${done}/.maestro`;
 	await startTriage(t.tick, issue, { ...TRIAGE_INPUT, encore: "c0" });
 	expect(t.kept).toEqual([
 		[busy, publishing],
@@ -541,7 +541,7 @@ if (args[0] === 'ls') {
 	);
 	chmodSync(bin, 0o755);
 	const t = setup();
-	t.tick.cache = cache;
+	t.tick.workspaceCache = cache;
 	t.tick.main = commits[5] ?? "";
 	t.tick.maestro = maestro(bin);
 	t.tick.landing = landing(repo, {
@@ -720,7 +720,7 @@ test("a running concert recorded by its real path keeps its tree when the cache 
 		await existingTrees(f, 2);
 		const link = join(f.home, "link");
 		symlinkSync(join(f.home, "cache"), link);
-		f.t.tick.cache = link;
+		f.t.tick.workspaceCache = link;
 		writeFileSync(
 			f.records,
 			JSON.stringify([

@@ -316,7 +316,7 @@ function rowsOf({ values, sources }: Composed): ConfigRow[] {
 			layer: source.layer,
 			...(source.file !== undefined && { file: source.file }),
 			...(source.line !== undefined && { line: source.line }),
-			...(source.flag !== undefined && { flag: source.flag }),
+			...(source.flag !== undefined && { flag: source.flag.name }),
 		}));
 }
 

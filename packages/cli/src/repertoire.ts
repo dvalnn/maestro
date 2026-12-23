@@ -73,7 +73,7 @@ function builtNeeds(
 			layers: [],
 			pack: bundle.pack.id,
 			compositions: bundle.compositions,
-			root: composition.name,
+			rootName: composition.name,
 			example: composition.examples[0],
 			hosts,
 			base: () => resolve(cwd),

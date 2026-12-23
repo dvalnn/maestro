@@ -172,19 +172,17 @@ type Running = { frame: Frame; cancel(): Promise<void>; halted?: Halt };
 
 type Slots = { acquire(): Promise<void>; release(): void };
 
-// `started` holds the instance keys `record.start` took, `inflight` each node settling until it has, `kept` the
-// instances a resume keeps.
 type Live = {
 	id: string;
 	index: GraphIndex;
-	kept: ReadonlyMap<string, InstanceRecord>;
+	keptInstances: ReadonlyMap<string, InstanceRecord>;
 	loadCode: LoadCode;
 	kit: Kit;
 	slots: Slots;
 	root: Frame;
 	running: Set<Running>;
-	started: Set<string>;
-	inflight: Set<Promise<void>>;
+	startedKeys: Set<string>;
+	settlingNodes: Set<Promise<void>>;
 	order: number;
 	limits: ConcertLimits;
 	approvalPollMs: number;
@@ -307,7 +305,7 @@ async function conduct(
 	root: Frame,
 	running: Set<Running>,
 ): Promise<ConcertResult> {
-	const inflight = new Set<Promise<void>>();
+	const settlingNodes = new Set<Promise<void>>();
 	const dirs = concertDirs(resolve(options.dir), id);
 	const clock = wallClock(options.limits?.timeout, running, root);
 	let result: ConcertResult;
@@ -320,12 +318,12 @@ async function conduct(
 			dirs,
 			root,
 			running,
-			inflight,
+			settlingNodes,
 		);
 	} catch (error) {
 		const failed = { outcome: "failed", reason: messageOf(error) } as const;
 		await halt(running, root, failed);
-		while (inflight.size > 0) await Promise.all(inflight);
+		while (settlingNodes.size > 0) await Promise.all(settlingNodes);
 		result = failed;
 	} finally {
 		clearTimeout(clock);
@@ -390,7 +388,7 @@ async function performed(
 	dirs: ConcertDirs,
 	root: Frame,
 	running: Set<Running>,
-	inflight: Set<Promise<void>>,
+	settlingNodes: Set<Promise<void>>,
 ): Promise<ConcertResult> {
 	const { loadCode } = options;
 	const setup = (host: Host) => hostSetup(host, options.config, options.roots);
@@ -414,14 +412,14 @@ async function performed(
 	const c: Live = {
 		id,
 		index,
-		kept,
+		keptInstances: kept,
 		loadCode,
 		kit,
 		slots: slots(options.concurrency),
 		root,
 		running,
-		started: new Set(),
-		inflight,
+		startedKeys: new Set(),
+		settlingNodes,
 		order: 0,
 		limits: options.limits ?? {},
 		approvalPollMs: options.approvalPollMs ?? APPROVAL_POLL_MS,
@@ -513,8 +511,8 @@ function startFrame(
 			settled.resolve,
 			settled.reject,
 		);
-		c.inflight.add(settling);
-		settling.then(() => c.inflight.delete(settling));
+		c.settlingNodes.add(settling);
+		settling.then(() => c.settlingNodes.delete(settling));
 	}
 	return Promise.all(pending.map((p) => p.settled.promise));
 }
@@ -522,7 +520,7 @@ function startFrame(
 async function settleNode(c: Live, node: IrNode, frame: Frame): Promise<State> {
 	const instance = { node: node.id, expansion: formatExpansion(frame.keys) };
 	const sources = await upstreams(c, node, frame);
-	const kept = c.kept.get(instanceKey(instance));
+	const kept = c.keptInstances.get(instanceKey(instance));
 	if (kept) return reuse(c, kept);
 	const stop =
 		haltOf(frame) ??
@@ -567,7 +565,7 @@ function reuse(
 
 // Unrecorded when reused, or never started in a halted concert (architecture 7).
 function settle(c: Live, instance: NodeInstance, ending: Ending): State {
-	const recorded = c.started.has(instanceKey(instance)) || !c.root.halt;
+	const recorded = c.startedKeys.has(instanceKey(instance)) || !c.root.halt;
 	if (recorded && !ending.reused) {
 		c.kit.record.settle(c.id, instance, ending, Date.now());
 		if (ending.metrics) checkTokens(c);
@@ -604,7 +602,7 @@ function start(
 	inputs?: Inputs,
 ): void {
 	c.kit.record.start(c.id, instance, at, inputs);
-	c.started.add(instanceKey(instance));
+	c.startedKeys.add(instanceKey(instance));
 }
 
 const isInner = (c: Live, edge: IrEdge) =>
@@ -931,8 +929,8 @@ async function executeIn(
 			.map((g) => c.index.nodes.get(g))
 			.filter(isGroup)
 			.map((g) => g.kind),
-		composition: c.index.compositionOf(instance.node),
-		pack: c.index.pack,
+		innermostComposition: c.index.compositionOf(instance.node),
+		rootPack: c.index.pack,
 	});
 	const abandoned = Promise.withResolvers<HostNodeResult>();
 	const entry: Running = {

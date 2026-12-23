@@ -274,8 +274,8 @@ function setup(
 		milestone,
 		presets: ["stub"],
 		codeSlots: 1,
-		dir: mkdtempSync(join(tmpdir(), "factory-")),
-		cache: "/cache/maestro-factory",
+		snapshotDir: mkdtempSync(join(tmpdir(), "factory-")),
+		workspaceCache: "/cache/maestro-factory",
 	};
 	const run = (locked = true) =>
 		tick(
@@ -359,58 +359,73 @@ describe("a tick", () => {
 		expect(t.starts).toEqual([]);
 	});
 
-	// Each verdict: its triage, the labels it leaves, whether the issue stays open, what its spec comment shows and the
-	// question comment it posts.
-	const verdicts: [string, Triage, string[], boolean, string, string][] = [
-		[
-			"ready-for-agent",
-			ready,
-			["state/ready-for-agent", "risk/low", "area/cli"],
-			true,
-			"### Spec v1 · risk low · area cli\n\n#### Context\n\nGreet the first argument.\n\nSubject: `feat: greet by name`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n<details><summary><b>Touches</b> · 1 file</summary>\n\n- `greet.sh`\n\n</details>\n\nReasons: one script --> two",
-			"",
-		],
-		[
-			"needs-approval, dropping a stale area",
-			{ ...base, verdict: "needs-approval", risk: "high", spec },
-			["state/needs-approval", "risk/high"],
-			true,
-			"### Spec v1 · risk high\n",
-			"",
-		],
-		[
-			"needs-info",
-			{
+	const verdicts: {
+		verdict: string;
+		triage: Triage;
+		labels: string[];
+		open: boolean;
+		comment: string;
+		question: string;
+	}[] = [
+		{
+			verdict: "ready-for-agent",
+			triage: ready,
+			labels: ["state/ready-for-agent", "risk/low", "area/cli"],
+			open: true,
+			comment:
+				"### Spec v1 · risk low · area cli\n\n#### Context\n\nGreet the first argument.\n\nSubject: `feat: greet by name`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n<details><summary><b>Touches</b> · 1 file</summary>\n\n- `greet.sh`\n\n</details>\n\nReasons: one script --> two",
+			question: "",
+		},
+		{
+			verdict: "needs-approval, dropping a stale area",
+			triage: { ...base, verdict: "needs-approval", risk: "high", spec },
+			labels: ["state/needs-approval", "risk/high"],
+			open: true,
+			comment: "### Spec v1 · risk high\n",
+			question: "",
+		},
+		{
+			verdict: "needs-info",
+			triage: {
 				...base,
 				verdict: "needs-info",
 				risk: "medium",
 				questions: [{ ask: "Who? <!--", options: [], context: [] }],
 			},
-			["state/needs-info", "risk/medium"],
-			true,
-			"---\n\n**Maintainer's turn · the question awaits an answer**\n\n- **`needs-triage`**: re-triage it, after a reply with the answer.\n\n---\n\n<sub>Label the issue with the choice. Where it follows a reply, first reply `@forge-bot …` with the answer or a redirect.</sub>",
-			"<!-- maestro-tm-question -->\n\n### Maestro asks · 1 question\n\n---\n\n**Q1 · Who? <! --**\n\n---\n\n<sub>Reply `@forge-bot Q1: …`, then label `needs-triage`.</sub>\n",
-		],
-		[
-			"split",
-			{ ...base, verdict: "split", risk: "medium", children, related: [4] },
-			["state/needs-approval", "risk/medium"],
-			true,
-			"#### Children\n\n1. Parse the name\n\n   <details><summary>Spec</summary>",
-			"",
-		],
-		[
-			"duplicate",
-			duplicate,
-			["state/duplicate", "risk/low"],
-			false,
-			"Duplicate of #5",
-			"",
-		],
+			labels: ["state/needs-info", "risk/medium"],
+			open: true,
+			comment:
+				"---\n\n**Maintainer's turn · the question awaits an answer**\n\n- **`needs-triage`**: re-triage it, after a reply with the answer.\n\n---\n\n<sub>Label the issue with the choice. Where it follows a reply, first reply `@forge-bot …` with the answer or a redirect.</sub>",
+			question:
+				"<!-- maestro-tm-question -->\n\n### Maestro asks · 1 question\n\n---\n\n**Q1 · Who? <! --**\n\n---\n\n<sub>Reply `@forge-bot Q1: …`, then label `needs-triage`.</sub>\n",
+		},
+		{
+			verdict: "split",
+			triage: {
+				...base,
+				verdict: "split",
+				risk: "medium",
+				children,
+				related: [4],
+			},
+			labels: ["state/needs-approval", "risk/medium"],
+			open: true,
+			comment:
+				"#### Children\n\n1. Parse the name\n\n   <details><summary>Spec</summary>",
+			question: "",
+		},
+		{
+			verdict: "duplicate",
+			triage: duplicate,
+			labels: ["state/duplicate", "risk/low"],
+			open: false,
+			comment: "Duplicate of #5",
+			question: "",
+		},
 	];
 	test.each(verdicts)(
-		"routes %s to its labels, block and comment, and a second tick does nothing",
-		async (_, triage, labels, open, shown, question) => {
+		"routes $verdict to its labels, block and comment, and a second tick does nothing",
+		async ({ triage, labels, open, comment: shown, question }) => {
 			const triaged = issue(7, "needs-triage");
 			triaged.labels.push("area/docs", "risk/low");
 			const t = setup(
@@ -886,7 +901,7 @@ describe("a tick", () => {
 		const args = t.starts[0] ?? [];
 		expect(started(args)).toMatch(/triage\.ts$/);
 		expect(argAfter(args, "--sightings")).toBe(
-			join(t.options.dir, "sightings-i8.md"),
+			join(t.options.snapshotDir, "sightings-i8.md"),
 		);
 		expect(t.writes.some((w) => w.includes("halted"))).toBe(false);
 	});
@@ -916,7 +931,7 @@ describe("a tick", () => {
 			issue(6, "in-progress"),
 		]);
 		await t.run();
-		const backlog = join(t.options.dir, "backlog-i8.md");
+		const backlog = join(t.options.snapshotDir, "backlog-i8.md");
 		expect(t.starts).toHaveLength(1);
 		const args = t.starts[0] ?? [];
 		expect(started(args)).toBe("encore c0");
@@ -2183,7 +2198,7 @@ describe("a build", () => {
 				},
 			);
 			await t.run();
-			await t.published(7, { seen });
+			await t.published(7, { seenDir: seen });
 			expect(t.writes.filter((w) => /^(attach|rewrite)/.test(w))).toEqual([
 				...(files.includes("a.png") ? ["attach #30 a.png"] : []),
 				...(shown ? ["rewrite #30: WIP: feat: greet by name"] : []),
@@ -2229,7 +2244,7 @@ describe("a build", () => {
 				undefined,
 			);
 			await t.run();
-			await t.published(7, { pr: "## Summary\n\nx", guards });
+			await t.published(7, { prBody: "## Summary\n\nx", guardsDir: guards });
 			const body = t.opened[0]?.body ?? "";
 			expect(body.includes("**Tests:** 1 new or edited test fails")).toBe(
 				shown,
@@ -2295,7 +2310,7 @@ describe("a build", () => {
 				undefined,
 			);
 			await t.run();
-			await t.published(7, { pr: "## Summary\n\nx", proof });
+			await t.published(7, { prBody: "## Summary\n\nx", proofDir: proof });
 			const body = t.opened[0]?.body ?? "";
 			expect(body.includes("**P1: size: 51%**")).toBe(shown);
 			expect(body).toContain(
@@ -2318,7 +2333,7 @@ describe("a build", () => {
 			{ reports: { s1: { ...NO_REPORT, draft: true, notice: NOTICE } } },
 		);
 		await t.run();
-		await t.published(7, { seen });
+		await t.published(7, { seenDir: seen });
 		const body = t.pulls.find((p) => p.number === FIRST_PULL)?.body ?? "";
 		expect(body).toContain("forge: cut at attach #30 a.png");
 		expect(body).toContain("![b](");
@@ -2344,7 +2359,7 @@ describe("a build", () => {
 				},
 			);
 			await t.run();
-			await t.published(8, { pr: "## Summary\n\nx" });
+			await t.published(8, { prBody: "## Summary\n\nx" });
 			expect(merging(t.writes)).toEqual([
 				"pull maestro-tm/i8 to main: WIP: feat: greet by name",
 			]);
@@ -3531,7 +3546,7 @@ describe("a landing check on moved main", () => {
 			fakeLanding(),
 			cut,
 		);
-		t.recorded.s1 = `/cache/maestro-factory/trees/${CUT}/maestro-tm/.maestro`;
+		t.moduleDirById.s1 = `/cache/maestro-factory/trees/${CUT}/maestro-tm/.maestro`;
 		t.settleCheck({ status: "rejected", tail: "CHECK_FAILED_TAIL" });
 		t.options.routeOnly = true;
 		await t.run();
@@ -3675,7 +3690,7 @@ describe("a landing check on moved main", () => {
 				tour: `${MILESTONE}.i9`,
 			},
 		]);
-		t.recorded["lc-old"] =
+		t.moduleDirById["lc-old"] =
 			"/cache/maestro-factory/trees/old-merge/maestro-tm/.maestro";
 		await t.run();
 		expect(t.landing.kept[0]).toEqual(["old-merge"]);
@@ -3838,7 +3853,7 @@ describe("a landing check on moved main", () => {
 			base: targetBaseOf(t.starts[0]),
 		});
 		t.results.blocked = failed("blocked: which fix?");
-		t.recorded.blocked = t.recorded.s1 ?? "";
+		t.moduleDirById.blocked = t.moduleDirById.s1 ?? "";
 		await t.run();
 		t.find(7).comments.push({
 			id: 99999,
@@ -3885,7 +3900,7 @@ describe("a landing check on moved main", () => {
 			base: targetBaseOf(t.starts[0]),
 		});
 		t.results.started = failed("blocked: which fix?");
-		t.recorded.started = t.recorded.s1 ?? "";
+		t.moduleDirById.started = t.moduleDirById.s1 ?? "";
 		await t.run();
 		expect(stateOf(t.find(7))).toBe("needs-info");
 		t.find(7).comments.push({
@@ -4205,9 +4220,9 @@ describe("a publish", () => {
 		expect(busy.starts).toEqual([]);
 		expect(dataAt(busy.find(7)).publish?.concert).toBeUndefined();
 		const bare = setup([landed()], [sliceConcert("s1", 7)], {}, undefined, {
-			reports: { s1: { ...NO_REPORT, built: undefined, pr: "OLD" } },
+			reports: { s1: { ...NO_REPORT, built: undefined, prBody: "OLD" } },
 		});
-		bare.maestro.report = async () => ({ ...NO_REPORT, pr: "OLD" });
+		bare.maestro.report = async () => ({ ...NO_REPORT, prBody: "OLD" });
 		await bare.run();
 		expect(bare.starts).toEqual([]);
 		expect(bare.opened).toHaveLength(1);
@@ -4341,7 +4356,7 @@ describe("a publish", () => {
 	test("opens the PR from the build's report, with no halt, when maestro refuses the publish", async () => {
 		const t = setup([landed()], [sliceConcert("s1", 7)], {}, undefined, {
 			reports: {
-				s1: { ...NO_REPORT, built: files, pr: "WRITTEN BODY" },
+				s1: { ...NO_REPORT, built: files, prBody: "WRITTEN BODY" },
 			},
 		});
 		t.refuse("no such preset");
@@ -4430,7 +4445,7 @@ describe("a publish", () => {
 		[
 			"settled failed",
 			(t: ReturnType<typeof setup>) =>
-				t.published(7, { pr: "WRITTEN" }, "failed"),
+				t.published(7, { prBody: "WRITTEN" }, "failed"),
 		],
 		[
 			"vanished from the record",
@@ -4460,7 +4475,7 @@ describe("a publish", () => {
 // Seam: the tick reads the external maestro list, whose tour, composition and limit filters act before its window.
 describe("concerts beyond the milestone window", () => {
 	function listFromMaestro(t: ReturnType<typeof setup>, concerts: Recorded[]) {
-		const bin = join(t.options.dir, "maestro-list");
+		const bin = join(t.options.snapshotDir, "maestro-list");
 		writeFileSync(
 			bin,
 			`#!${process.execPath}
@@ -6881,7 +6896,7 @@ describe("masterclass", () => {
 				.replace("## r51 · v0.1.0.i51\n\n- lesson 51\n\n", ""),
 		);
 		expect(argAfter(args, "--backlog")).toBe(
-			join(t.options.dir, "backlog-masterclass.md"),
+			join(t.options.snapshotDir, "backlog-masterclass.md"),
 		);
 		expect(readFileSync(argAfter(args, "--backlog"), "utf8")).toContain(
 			"# Backlog of v0.1.0",
@@ -7523,8 +7538,8 @@ process.exit(2);
 					milestone,
 					presets: [],
 					codeSlots: 1,
-					dir,
-					cache: dir,
+					snapshotDir: dir,
+					workspaceCache: dir,
 					routeOnly: true,
 				},
 			);

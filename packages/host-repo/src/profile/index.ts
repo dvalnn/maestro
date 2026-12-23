@@ -84,58 +84,74 @@ const TEXT = { type: "string", minLength: 1 } as const;
 const COUNT = { type: "integer", minimum: 1 } as const;
 const PERCENT = /^([1-9][0-9]?)%$/;
 
-// `resolved` makes an attachment require its path and hint, and a context block its strategy and trigger.
-const fieldsSchema = (
-	resolved: boolean,
-	extra: Record<string, JsonSchema> = {},
-): JsonSchema => ({
+const fieldProperties = (required: {
+	attachment: readonly string[];
+	context: readonly string[];
+}): Record<string, JsonSchema> => ({
+	runtime: {
+		type: "object",
+		additionalProperties: false,
+		properties: { harness: TEXT, model: TEXT, thinking: TEXT },
+	},
+	instructions: {
+		type: ["string", "array"],
+		minLength: 1,
+		minItems: 1,
+		items: TEXT,
+	},
+	harnessExtras: TEXT,
+	attachments: {
+		type: "object",
+		propertyNames: { pattern: irSchema.$defs.portName.pattern },
+		additionalProperties: {
+			type: "object",
+			required: required.attachment,
+			additionalProperties: false,
+			properties: { path: TEXT, hint: TEXT },
+		},
+	},
+	context: {
+		type: "object",
+		required: required.context,
+		additionalProperties: false,
+		properties: {
+			strategy: { enum: ["handoff", "compact"] },
+			at: {
+				type: ["integer", "string"],
+				minimum: 1,
+				pattern: PERCENT.source,
+			},
+			max: COUNT,
+		},
+	},
+	readOnly: { type: "array", items: { type: "string", pattern: "^/" } },
+	limits: {
+		type: "object",
+		additionalProperties: false,
+		properties: { timeout: TEXT, tokens: COUNT },
+	},
+});
+
+const FIELDS_LEFT_TO_REFUSAL: Record<string, JsonSchema> = Object.fromEntries(
+	Object.keys(REFUSED).map((k) => [k, {}]),
+);
+
+const configFieldsSchema = (): JsonSchema => ({
 	type: "object",
 	additionalProperties: false,
 	properties: {
-		runtime: {
-			type: "object",
-			additionalProperties: false,
-			properties: { harness: TEXT, model: TEXT, thinking: TEXT },
-		},
-		instructions: {
-			type: ["string", "array"],
-			minLength: 1,
-			minItems: 1,
-			items: TEXT,
-		},
-		harnessExtras: TEXT,
-		attachments: {
-			type: "object",
-			propertyNames: { pattern: irSchema.$defs.portName.pattern },
-			additionalProperties: {
-				type: "object",
-				required: resolved ? ["path", "hint"] : [],
-				additionalProperties: false,
-				properties: { path: TEXT, hint: TEXT },
-			},
-		},
-		context: {
-			type: "object",
-			required: resolved ? ["strategy", "at"] : [],
-			additionalProperties: false,
-			properties: {
-				strategy: { enum: ["handoff", "compact"] },
-				at: {
-					type: ["integer", "string"],
-					minimum: 1,
-					pattern: PERCENT.source,
-				},
-				max: COUNT,
-			},
-		},
-		readOnly: { type: "array", items: { type: "string", pattern: "^/" } },
-		limits: {
-			type: "object",
-			additionalProperties: false,
-			properties: { timeout: TEXT, tokens: COUNT },
-		},
-		...extra,
+		...fieldProperties({ attachment: [], context: [] }),
+		...FIELDS_LEFT_TO_REFUSAL,
 	},
+});
+
+const resolvedFieldsSchema = (): JsonSchema => ({
+	type: "object",
+	additionalProperties: false,
+	properties: fieldProperties({
+		attachment: ["path", "hint"],
+		context: ["strategy", "at"],
+	}),
 });
 
 export const PROFILES_CONFIG: JsonSchema = {
@@ -143,13 +159,10 @@ export const PROFILES_CONFIG: JsonSchema = {
 	propertyNames: {
 		pattern: `^(?:\\${ANY_PROFILE}|${PROFILE_NAME.source.slice(1, -1)})$`,
 	},
-	additionalProperties: fieldsSchema(
-		false,
-		Object.fromEntries(Object.keys(REFUSED).map((k) => [k, {}])),
-	),
+	additionalProperties: configFieldsSchema(),
 };
 
-const RESOLVED_SCHEMA = fieldsSchema(true);
+const RESOLVED_SCHEMA = resolvedFieldsSchema();
 
 export const SEATS_CONFIG: JsonSchema = {
 	type: "object",
@@ -474,7 +487,7 @@ async function winningExtras(
 ): Promise<string | undefined> {
 	try {
 		const merged = layeredOver(
-			{ layers: layers.flatMap((l) => anyProfileFor(name, l)) },
+			{ layers: layers.flatMap((l) => wildcardBeneathNamed(name, l)) },
 			[PROFILES, name],
 			await fileLayer(name, dir),
 		);
@@ -833,23 +846,34 @@ export async function profilesDigest(
 	return `sha256:${sha256Hex(canonicalJson(Object.fromEntries(held)))}`;
 }
 
-// `layer`'s `profiles."*"` entry set as `name`'s in a layer just beneath it, so the entry naming `name` merges over it.
-// A `!replace` on `profiles` moves to that lower layer.
-function anyProfileFor(name: string, layer: Layer): Layer[] {
+type ConfigEntry =
+	Layer["entries"] extends ReadonlyMap<string, infer T> ? T : never;
+type ProfilesEntry = Extract<ConfigEntry, { kind: "map" }>;
+
+const withProfiles = (layer: Layer, profiles: ProfilesEntry): Layer => ({
+	...layer,
+	entries: new Map([...layer.entries, [PROFILES, profiles]]),
+});
+
+const onlyWildcardAs = (
+	name: string,
+	profiles: ProfilesEntry,
+	wildcard: ConfigEntry,
+): ProfilesEntry => ({ ...profiles, entries: new Map([[name, wildcard]]) });
+
+const withoutReplace = (profiles: ProfilesEntry): ProfilesEntry => ({
+	...profiles,
+	replace: false,
+});
+
+function wildcardBeneathNamed(name: string, layer: Layer): Layer[] {
 	const profiles = layer.entries.get(PROFILES);
 	if (profiles?.kind !== "map") return [layer];
-	const any = profiles.entries.get(ANY_PROFILE);
-	if (any === undefined) return [layer];
-	const at = (entries: typeof profiles.entries, replace: boolean): Layer => ({
-		...layer,
-		entries: new Map([
-			...layer.entries,
-			[PROFILES, { ...profiles, entries, replace }],
-		]),
-	});
+	const wildcard = profiles.entries.get(ANY_PROFILE);
+	if (wildcard === undefined) return [layer];
 	return [
-		at(new Map([[name, any]]), profiles.replace),
-		at(profiles.entries, false),
+		withProfiles(layer, onlyWildcardAs(name, profiles, wildcard)),
+		withProfiles(layer, withoutReplace(profiles)),
 	];
 }
 
@@ -910,7 +934,7 @@ async function resolve(
 	const wrong = await pathErrors(name, found.dir, layer);
 	if (wrong.length) throw new ConfigError(wrong);
 	const merged = layeredOver(
-		{ layers: setup.layers.flatMap((l) => anyProfileFor(name, l)) },
+		{ layers: setup.layers.flatMap((l) => wildcardBeneathNamed(name, l)) },
 		[PROFILES, name],
 		layer,
 	);
@@ -937,7 +961,9 @@ async function resolve(
 	};
 }
 
-export type ValueSource = Pick<Source, "layer" | "file" | "line" | "flag">;
+export type ValueSource = Pick<Source, "layer" | "file" | "line"> & {
+	flag?: string;
+};
 
 export type Inspection = {
 	name: string;
@@ -976,7 +1002,7 @@ const valueSource = ({ layer, file, line, flag }: Source): ValueSource => ({
 	layer,
 	...(file !== undefined && { file }),
 	...(line !== undefined && { line }),
-	...(flag !== undefined && { flag }),
+	...(flag !== undefined && { flag: flag.name }),
 });
 
 const inside = (root: string | undefined, path: string) =>

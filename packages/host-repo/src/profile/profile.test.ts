@@ -924,6 +924,34 @@ describe("resolution", () => {
 	});
 
 	test.each([
+		[
+			"an attachment",
+			"attachments:\n      extra: {}",
+			"'attachments.extra'",
+			["'path'", "'hint'"],
+			4,
+		],
+		[
+			"a context",
+			"context: { max: 2 }",
+			"'context'",
+			["'strategy'", "'at'"],
+			3,
+		],
+	])(
+		"refuses %s config leaves incomplete, naming the profile, the field, each missing property and the line",
+		async (_, set, field, missing, line) => {
+			const setup = setupOf({
+				workspace: `profiles:\n  auditor:\n    ${set}\n`,
+			});
+			expectCarried(
+				await refusal(() => resolveProfile("auditor", setup)),
+				missing.map((property) => [["auditor", field, property], line]),
+			);
+		},
+	);
+
+	test.each([
 		["classics/buildr", ["classics/builder"]],
 		["classic", ["Create", join(W, "classic/profile.yaml")]],
 		["auditor/kc", ["Install", "auditor"]],

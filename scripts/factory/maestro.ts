@@ -59,13 +59,10 @@ export type Report = {
 	notice?: string;
 	delivered?: number;
 	tier?: string;
-	pr?: string;
-	/** The directory of transcript pictures and diffs the publish drew, when the concert has one. */
-	seen?: string;
-	/** The directory holding the `guards.json` the publish wrote, when the concert has one. */
-	guards?: string;
-	/** The directory of the prover's result files and script, when the concert has one. */
-	proof?: string;
+	prBody?: string;
+	seenDir?: string;
+	guardsDir?: string;
+	proofDir?: string;
 	/** Absent when the concert left no spec. `brief` is the builder's brief as JSON. */
 	built?: { spec: string; upheld: string; review?: string; brief?: string };
 	review?: string;
@@ -501,10 +498,10 @@ export function maestro(bin = "maestro"): Maestro {
 				delivered: deliveredOf(result),
 				tier: tierOf(result),
 				notice: outputText(result, "notice") || undefined,
-				pr: prOf(result),
-				seen: outputPath(result, "seen"),
-				guards: outputPath(result, "guards"),
-				proof: outputPath(result, "proof"),
+				prBody: prOf(result),
+				seenDir: outputPath(result, "seen"),
+				guardsDir: outputPath(result, "guards"),
+				proofDir: outputPath(result, "proof"),
 				built: builtOf(result),
 				review: outputText(result, "review"),
 				reviewers: reviewersOf(instancesOf(doc)),

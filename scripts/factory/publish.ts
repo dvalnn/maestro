@@ -85,7 +85,7 @@ async function inWorkspace<T>(
 	settling = false,
 ) {
 	const name = `factory-i${number}`;
-	const dir = join(tick.cache, `i${number}`);
+	const dir = join(tick.workspaceCache, `i${number}`);
 	let done: T;
 	try {
 		await tick.landing.open(dir, name, base);
@@ -481,13 +481,13 @@ function pullText(
 		risk: riskOf(issue, result.risk),
 		upheld: report.upheld,
 		result,
-		pr: report.pr,
+		pr: report.prBody,
 		notice: report.notice,
 		interim: isInterim(report.upheld, data.attempts),
 		reviewers: report.reviewers,
 		touched: report.touched,
-		guards: report.guards ? guardsOf(report.guards) : undefined,
-		proof: report.proof ? proofOf(report.proof) : undefined,
+		guards: report.guardsDir ? guardsOf(report.guardsDir) : undefined,
+		proof: report.proofDir ? proofOf(report.proofDir) : undefined,
 		title: issue.title,
 		...views,
 	};
@@ -495,9 +495,9 @@ function pullText(
 		title: result.spec.subject,
 		body: pullBody(landed),
 		draft: report.draft === true,
-		seen: report.seen
+		seen: report.seenDir
 			? {
-					dir: report.seen,
+					dir: report.seenDir,
 					bodyWith: (moved: readonly Moved[]) => pullBody({ ...landed, moved }),
 				}
 			: undefined,
@@ -938,10 +938,10 @@ export async function settlePublish(
 		shown
 			? {
 					...built,
-					pr: shown.pr,
-					seen: shown.seen,
-					guards: shown.guards,
-					proof: shown.proof,
+					prBody: shown.prBody,
+					seenDir: shown.seenDir,
+					guardsDir: shown.guardsDir,
+					proofDir: shown.proofDir,
 				}
 			: built,
 	);

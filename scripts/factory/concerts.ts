@@ -212,7 +212,7 @@ async function busyTrees(tick: Tick, root: string) {
 
 // The tree of the tick's `main`, so only approved code runs.
 async function mainTree(tick: Tick) {
-	const root = join(tick.cache, "trees");
+	const root = join(tick.workspaceCache, "trees");
 	return tick.landing.tree(tick.main, root, await busyTrees(tick, root));
 }
 
@@ -220,7 +220,7 @@ async function mainTree(tick: Tick) {
 // holds. A tree that cannot be made throws, so the tick ends without a halt and the next retries.
 async function treeOf(tick: Tick, run: Run) {
 	if (!run.encore) return mainTree(tick);
-	const root = join(tick.cache, "trees");
+	const root = join(tick.workspaceCache, "trees");
 	const keep = await busyTrees(tick, root);
 	let commit: string;
 	try {
@@ -429,7 +429,7 @@ export const startMasterclass = (
 		presets: [TRIAGE_PRESET],
 		tour: masterclassTour(tick.milestone),
 		title: "factory: masterclass",
-		log: join(tick.dir, "masterclass.log"),
+		log: join(tick.snapshotDir, "masterclass.log"),
 	});
 
 /**

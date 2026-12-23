@@ -461,7 +461,7 @@ describe("a file's YAML error", () => {
 });
 
 describe("configDiagnostic", () => {
-	const flag = { layer: "flag", flag: "-c a=1", key: "a" } as const;
+	const flag = { layer: "flag", flag: { name: "-c a=1", key: "a" } } as const;
 	test.each([
 		["a file", { layer: "workspace", file: WORKSPACE, line: 3 }, "m"],
 		["a flag", flag, "m (from -c a)"],

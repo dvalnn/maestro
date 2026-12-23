@@ -116,7 +116,6 @@ import { message } from "./text";
 import {
 	ask,
 	BASE,
-	CLOSED,
 	type Deps,
 	type Entry,
 	firstLine,
@@ -126,6 +125,7 @@ import {
 	pullOf,
 	REPO,
 	RETRIAGE,
+	SNAPSHOT_CLOSED_ISSUES,
 	type Split,
 	splitOf,
 	startOf,
@@ -155,10 +155,11 @@ function requireSlug(milestone: string): void {
 const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
 // How a slice's agent reports it blocked (ADR 0012).
 const BLOCKED = "blocked:";
-// On an issue the owner moved elsewhere, a slice's settle is parked.
-const BUILDING: readonly State[] = ["in-progress", "ready-for-agent"];
-// `in-review` is where a tick cut before it recorded the PR left a landed slice's publish.
-const PUBLISHING: readonly (State | undefined)[] = ["in-progress", "in-review"];
+const SETTLE_STATES: readonly State[] = ["in-progress", "ready-for-agent"];
+const PUBLISH_STATES: readonly (State | undefined)[] = [
+	"in-progress",
+	"in-review",
+];
 
 /**
  * The descriptor stays open, holding the lock, until the process exits.
@@ -449,7 +450,7 @@ function idle(tick: Tick, issue: Issue) {
 function expected(concert: Concert, issue: Issue) {
 	const state = stateOf(issue);
 	if (!isSlice(concert)) return isIntake(issue);
-	return state !== undefined && BUILDING.includes(state);
+	return state !== undefined && SETTLE_STATES.includes(state);
 }
 
 // A slice is kept as `parked`; a triage's verdict is dropped, since a triage is cheap and its verdict stale.
@@ -901,7 +902,7 @@ async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	const state = stateOf(entry.issue);
 	if (
 		publish &&
-		PUBLISHING.includes(state) &&
+		PUBLISH_STATES.includes(state) &&
 		(started || state === "in-review")
 	)
 		return settlePublish(tick, entry, { ...publish, concert: started });
@@ -1692,8 +1693,7 @@ async function closedCited(tick: Tick, issue: number, text: string) {
 const continuable = async (tick: Tick, id: string | undefined) =>
 	id && (await tick.maestro.has(id)) ? id : undefined;
 
-// A split or a spec that is not a brief, which a re-triage hands to the planner.
-const proposedMore = (last: Triage | undefined): boolean =>
+const needsPlanner = (last: Triage | undefined): boolean =>
 	last?.children !== undefined ||
 	(last?.spec !== undefined && !isBrief(last.spec));
 
@@ -1739,19 +1739,19 @@ async function triage(tick: Tick, entries: Entry[]) {
 		closedCited(tick, number, text),
 	]);
 	const issues = entries.map((e) => e.issue);
-	const backlog = join(tick.dir, `backlog-i${number}.md`);
+	const backlog = join(tick.snapshotDir, `backlog-i${number}.md`);
 	await Bun.write(
 		backlog,
 		snapshot(tick.milestone, number, issues, closed, pulls, cited),
 	);
 	// Rewritten before an encore too: the encore of a triage the tick started rereads this path from its params.
-	const sightings = join(tick.dir, `sightings-i${number}.md`);
+	const sightings = join(tick.snapshotDir, `sightings-i${number}.md`);
 	await writeUnreadSightings(tick, sightings);
 	const encore = await continuable(tick, data.triage);
 	const id = await startTriage(tick, entry.issue, {
 		text,
 		backlog,
-		respec: proposedMore(last),
+		respec: needsPlanner(last),
 		...(encore ? { encore } : { sightings }),
 	});
 	if (id === undefined) return false;
@@ -1936,7 +1936,7 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 		concerts,
 		login,
 		main,
-		closed: () => (closed ??= deps.forge.closed(CLOSED)),
+		closed: () => (closed ??= deps.forge.closed(SNAPSHOT_CLOSED_ISSUES)),
 	};
 	const steps = options.routeOnly ? [route, sync] : stepsFor(busy);
 	for (const step of steps) {
@@ -2009,8 +2009,8 @@ if (import.meta.main) {
 			routeOnly: values["route-only"],
 			codeSlots,
 			milestone: milestoneOf(values.milestone, process.env),
-			dir: join(runtime, "maestro-factory"),
-			cache: join(
+			snapshotDir: join(runtime, "maestro-factory"),
+			workspaceCache: join(
 				process.env.XDG_CACHE_HOME || join(homedir(), ".cache"),
 				"maestro-factory",
 			),
@@ -2019,7 +2019,7 @@ if (import.meta.main) {
 		console.error(`tour manager: ${message(error)}`);
 		process.exit(EXIT_FAILED);
 	}
-	mkdirSync(options.dir, { recursive: true });
+	mkdirSync(options.snapshotDir, { recursive: true });
 	try {
 		await checkMaestroVersion();
 		const tm = forge();
@@ -2029,7 +2029,7 @@ if (import.meta.main) {
 				forge: tm,
 				maestro: maestro(),
 				landing: landing(REPO, account, signingKeyOf(process.env)),
-				lock: () => lock(join(options.dir, "lock")),
+				lock: () => lock(join(options.snapshotDir, "lock")),
 				say: console.log,
 				has: (path) => existsSync(join(REPO, path)),
 			},

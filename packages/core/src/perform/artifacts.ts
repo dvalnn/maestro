@@ -169,8 +169,7 @@ async function moveInto(
 	};
 }
 
-/** `from` is how an error names what gave the file, such as a flag. */
-export type Staged = { source: string; ref: ArtifactRef; from: string };
+export type Staged = { source: string; ref: ArtifactRef; origin: string };
 
 /** Its directory is named by the file's digest, so the same content keeps the same reference, and no directory `collectArtifacts` makes shares its name. */
 export function stagedRef(name: string, bytes: Uint8Array): ArtifactRef {
@@ -183,7 +182,7 @@ export async function stage(
 	area: string,
 	staged: readonly Staged[],
 ): Promise<void> {
-	for (const { source, ref, from } of staged) {
+	for (const { source, ref, origin } of staged) {
 		const target = join(area, ref.path);
 		await mkdir(dirname(target), { recursive: true });
 		const copied = await copyFile(source, target).then(
@@ -198,7 +197,7 @@ export async function stage(
 			continue;
 		await rm(target, { force: true });
 		throw new Error(
-			`${from} names '${source}', which ${copied ? "changed" : "is gone"} since the concert was composed. Perform it again`,
+			`${origin} names '${source}', which ${copied ? "changed" : "is gone"} since the concert was composed. Perform it again`,
 		);
 	}
 }

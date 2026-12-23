@@ -982,7 +982,11 @@ async function execute(
 ): Promise<HostNodeResult> {
 	const setup = setupIn(context);
 	const config = agentConfig(instance.node.config);
-	const { profile: name } = seatBinding(context.setup, instance, config);
+	const owner = {
+		pack: instance.rootPack,
+		composition: instance.innermostComposition,
+	};
+	const { profile: name } = seatBinding(context.setup, owner, config);
 	const profile = await resolveProfile(name, context.setup);
 	const { runtime } = profile.fields;
 	const harness = harnesses.find((h) => h.name === runtime.harness);

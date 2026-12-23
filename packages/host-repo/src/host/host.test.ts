@@ -224,7 +224,7 @@ describe("compose", () => {
 		expect(requests).toEqual([]);
 	});
 
-	test("a profile name in config that is neither bare nor <pack id>/<name> is refused at compose", async () => {
+	test("a profile name in config that is neither bare nor <pack id>/<name> is refused at compose, and a partial or reserved field is left to its profile", async () => {
 		const { host } = stubHost(() => [OK]);
 		const ir = irOf(
 			host,
@@ -238,7 +238,8 @@ describe("compose", () => {
 			],
 			"a",
 		);
-		const profiles = { Foo: {}, "a/b/c": {}, "classics/builder": {} };
+		const partial = { attachments: { kb: {} }, context: {}, mcp: {} };
+		const profiles = { Foo: {}, "a/b/c": {}, "classics/builder": partial };
 		const composed = await compose({
 			ir,
 			config: configOf(toyTarget(), { profiles }),
@@ -635,8 +636,10 @@ describe("compose", () => {
 					...base.layers,
 					valuesLayer(set, {
 						layer: "flag",
-						flag: "-c 'profiles.shared.context.at=30%'",
-						key: "profiles.shared.context.at",
+						flag: {
+							name: "-c 'profiles.shared.context.at=30%'",
+							key: "profiles.shared.context.at",
+						},
 						fix: "Set that key, or !delete it, with -c on the resume",
 					}),
 				],
@@ -907,7 +910,7 @@ describe("compose", () => {
 		},
 	);
 
-	const C_FLAG = { layer: "flag", flag: "-c x=y", key: "x" } as const;
+	const C_FLAG = { layer: "flag", flag: { name: "-c x=y", key: "x" } } as const;
 	const RESUMED = { ...C_FLAG, concert: "7f3c2a" } as const;
 	const FILED = {
 		layer: "workspace",

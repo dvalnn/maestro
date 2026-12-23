@@ -548,7 +548,7 @@ async function conducted(
 			file: prepared.file && basename(prepared.file),
 			tour: start.tour,
 			title: start.title,
-			params: prepared.params,
+			params: prepared.mergedParams,
 			...start.overrides,
 		},
 	}).catch((error) => {

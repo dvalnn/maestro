@@ -49,8 +49,8 @@ const at = (expansion: string): HostInstance => ({
 	expansion,
 	id: `${node.id}${expansion}`,
 	groups: [],
-	composition: "toy",
-	pack: "test",
+	innermostComposition: "toy",
+	rootPack: "test",
 });
 
 function fakeTask(script: FakeScript) {

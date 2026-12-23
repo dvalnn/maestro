@@ -1109,7 +1109,7 @@ test("a resume counts the time its hosts take to give their facts against its ti
 	const missing = {
 		source: join(dir, "gone.txt"),
 		ref: { path: "ab/gone.txt", contentHash: "sha256:ab" },
-		from: "--file",
+		origin: "--file",
 	};
 	const first = await perform({ ...options, stage: [missing] });
 	await first.done;
@@ -1133,7 +1133,7 @@ test("a concert whose staged file is gone still records its facts, and a resume 
 	const missing = {
 		source: join(dir, "gone.txt"),
 		ref: { path: "ab/gone.txt", contentHash: "sha256:ab" },
-		from: "--file",
+		origin: "--file",
 	};
 	const first = await perform({ ...options, stage: [missing] });
 	expect((await first.done).outcome).toBe("failed");
@@ -1169,7 +1169,7 @@ test("a resume whose host fails stages nothing, keeps the earlier staged file an
 	const source = join(dir, "a.txt");
 	await writeFile(source, "one");
 	const ref = stagedRef("a.txt", new TextEncoder().encode("one"));
-	const staged = [{ source, ref, from: "--file" }];
+	const staged = [{ source, ref, origin: "--file" }];
 	const first = await perform({ ...options, stage: staged });
 	await first.done;
 	const kept = join(dir, "concerts", first.id, "artifacts", ref.path);

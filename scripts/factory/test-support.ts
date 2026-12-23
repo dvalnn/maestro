@@ -220,7 +220,7 @@ const spendOf = (short: string): Spend => ({
 /** A concert as the fake record holds it: `base` is the commit its lane was cut from. */
 export type Recorded = Concert & { base?: string };
 
-/** Held by the tree of every concert in `fakeMaestro`, until its `recorded` says otherwise. */
+/** Held by the tree of every concert in `fakeMaestro`, until its `moduleDirById` says otherwise. */
 export const TREE_COMMIT = "e".repeat(40);
 
 /** The change of each commit `fakeLanding` diffs, which it records in `diffed`. */
@@ -235,8 +235,7 @@ export function fakeMaestro(
 	const starts: string[][] = [];
 	const logs: (string | undefined)[] = [];
 	const cwds: (string | undefined)[] = [];
-	// The `.maestro/` directory each concert id was recorded with, by id.
-	const recorded: Record<string, string> = {};
+	const moduleDirById: Record<string, string> = {};
 	const applied: string[] = [];
 	const pruned = new Set<string>();
 	let refusal: string | undefined;
@@ -289,7 +288,7 @@ export function fakeMaestro(
 		rejected: async () => 0,
 		has: async (id) => !pruned.has(id),
 		tree: async (id) =>
-			recorded[id] ??
+			moduleDirById[id] ??
 			`/cache/maestro-factory/trees/${TREE_COMMIT}/maestro-tm/.maestro`,
 		apply: async (id, dir) => {
 			applied.push(`${id} in ${dir}`);
@@ -302,7 +301,7 @@ export function fakeMaestro(
 		starts,
 		logs,
 		cwds,
-		recorded,
+		moduleDirById,
 		pruned,
 		applied,
 		checks,

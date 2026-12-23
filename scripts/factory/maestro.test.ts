@@ -160,8 +160,8 @@ test("reads a concert's report: each agent's obstacles, lessons and well-formed 
 		delivered: 2,
 		tier: "tiny",
 		notice: "Draft: x",
-		pr: "## Summary\n\nx",
-		seen: join(dir, "seen"),
+		prBody: "## Summary\n\nx",
+		seenDir: join(dir, "seen"),
 		tests: { pinned: 3, deferred: 1, untestable: 0 },
 		touched: ["a.ts"],
 		added: { "a.ts": 2 },
@@ -286,11 +286,11 @@ test("a report whose upheld file or seen directory is gone has neither, one whos
 	const report = await fake.report("c3");
 	expect([
 		report.upheld,
-		report.pr,
+		report.prBody,
 		report.draft,
 		report.notice,
 		report.delivered,
-		report.seen,
+		report.seenDir,
 	]).toEqual([undefined, undefined, false, undefined, undefined, undefined]);
 	const delivered = async (value: string) =>
 		(await fake.report(`d${value}`)).delivered;

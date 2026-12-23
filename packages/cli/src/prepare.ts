@@ -68,8 +68,7 @@ export type Prepared = {
 	file?: string;
 	text?: string;
 	values: Values;
-	/** The flags' params over those an encore recorded. */
-	params?: Readonly<Record<string, unknown>>;
+	mergedParams?: Readonly<Record<string, unknown>>;
 	/** Absent for a built IR, whose files are not known. */
 	staged?: readonly Staged[];
 };
@@ -276,7 +275,7 @@ function paramsOf(
 			id: p.pack.id,
 			compositions: p.compositions,
 		})),
-		root: composition.name,
+		rootName: composition.name,
 		example: reading.examples ? composition.examples[0] : undefined,
 		flags: given,
 		hosts: session.deps.hosts,
@@ -325,7 +324,7 @@ async function build(
 		moduleDir: bundle.dir,
 		config: params.composed,
 		values,
-		params: given,
+		mergedParams: given,
 		staged: params.staged,
 	};
 }

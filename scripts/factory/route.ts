@@ -5,7 +5,7 @@ import { isJson, type Json } from "../../.maestro/json";
 import type { Risk } from "../../.maestro/triage/risk";
 import {
 	type Child,
-	type HandRun,
+	type OwnerCheck,
 	type Question,
 	type Spec,
 	Triage,
@@ -1369,7 +1369,7 @@ const TESTS_KEY = "tests";
 const handKey = (n: number) => `H${n}`;
 const seenKey = (name: string) => `seen ${name}`;
 
-const handLine = ({ run, shows }: HandRun) =>
+const handLine = ({ run, shows }: OwnerCheck) =>
 	`${run.replace(/\.$/, "")}. It shows: ${shows}`;
 
 /** One numbered line per hand run, as the publish takes them. */
@@ -1378,7 +1378,7 @@ export const runsOf = (result: Triage) =>
 		.map((h, i) => `${handKey(i + 1)} ${oneLine(handLine(h))}`)
 		.join("\n");
 
-const handItem = (key: string, h: HandRun) =>
+const handItem = (key: string, h: OwnerCheck) =>
 	`- [ ] **${key}** ${continued(handLine(h), "  ")}`;
 
 function evidenceOf(landed: Landed) {

@@ -54,7 +54,7 @@ export type ParamRequest = {
 	pack: string;
 	compositions: readonly Described[];
 	installed?: readonly { id: string; compositions: readonly Described[] }[];
-	root: string;
+	rootName: string;
 	/** The root's example input set, which fills params no config file or flag gives (D-19). */
 	example?: Readonly<Record<string, unknown>>;
 	flags?: Readonly<Record<string, unknown>>;
@@ -189,7 +189,7 @@ function fileOf(
 	const ref = stagedRef(basename(source), bytes);
 	// The concert already holds the copy its bytes came from.
 	return now
-		? { value: ref, staged: { source, ref, from: flagOf(name) } }
+		? { value: ref, staged: { source, ref, origin: flagOf(name) } }
 		: { value: ref };
 }
 
@@ -350,7 +350,7 @@ function exampleFill(
 	set: Readonly<Record<string, unknown>>,
 ): Record<string, unknown> {
 	const optional = optionalParams(
-		request.compositions.find((c) => c.name === request.root),
+		request.compositions.find((c) => c.name === request.rootName),
 	);
 	const optionalGiven = optional.some((name) => Object.hasOwn(set, name));
 	return Object.fromEntries(
@@ -365,17 +365,17 @@ function exampleFill(
 // The example set is no layer: it fills what the rest leave unset, and no merge tag acts on it.
 // Declared defaults are left to the build. Only the root must hold every required param.
 export function paramValues(request: ParamRequest): Params {
-	const { pack, root } = request;
+	const { pack, rootName } = request;
 	const rooted = (
 		layer: LayerName,
 		values: Readonly<Record<string, unknown>>,
-	) => valuesLayer({ [pack]: { [root]: values } }, { layer });
+	) => valuesLayer({ [pack]: { [rootName]: values } }, { layer });
 	const flagged = request.flags ? [rooted("flag", request.flags)] : [];
 	const deferred = deferredKeys(request.hosts);
 	const set = sectionAt(
 		layered([...(request.bare ? [] : request.layers), ...flagged], deferred)
 			.values,
-		[pack, root],
+		[pack, rootName],
 	);
 	const config = layered(
 		[
@@ -409,7 +409,7 @@ export function paramValues(request: ParamRequest): Params {
 	const reads = [
 		...request.compositions.map((c) => ({
 			id: pack,
-			read: paramsOf(reading(config, c, pack, c.name === root)),
+			read: paramsOf(reading(config, c, pack, c.name === rootName)),
 			name: c.name,
 		})),
 		...(request.installed ?? [])
@@ -441,7 +441,7 @@ export function paramValues(request: ParamRequest): Params {
 	if (diagnostics.length) throw new ConfigError(diagnostics);
 	return {
 		composed: config,
-		root: configured[pack]?.[root] ?? {},
+		root: configured[pack]?.[rootName] ?? {},
 		configured,
 		staged,
 	};

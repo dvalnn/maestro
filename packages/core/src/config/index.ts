@@ -32,9 +32,7 @@ export type Source = {
 	layer: LayerName;
 	file?: string;
 	line?: number;
-	flag?: string;
-	/** The key the flag sets, as typed. */
-	key?: string;
+	flag?: { name: string; key: string };
 	/** The short id of the recorded concert whose snapshot set it. */
 	concert?: string;
 	/** The fix a diagnostic on a value it set gives, in place of its own. */
@@ -96,8 +94,10 @@ const deferredAt = (patterns: readonly KeyPath[], path: KeyPath) =>
 			p.length <= path.length && p.every((k, i) => k === ANY || k === path[i]),
 	);
 
-const origin = ({ key, concert }: Source) =>
-	`(from -c ${key}${concert === undefined ? "" : ` of concert ${concert}`})`;
+const withFlag = (message: string, { flag, concert }: Source) =>
+	flag === undefined
+		? message
+		: `${message} (from -c ${flag.key}${concert === undefined ? "" : ` of concert ${concert}`})`;
 
 /**
  * An error diagnostic located at `source` when a file set it. A flag's message ends `(from -c <key>)`, a resumed
@@ -113,8 +113,7 @@ export function configDiagnostic(
 	return {
 		code,
 		severity: "error",
-		message:
-			source?.flag === undefined ? message : `${message} ${origin(source)}`,
+		message: source ? withFlag(message, source) : message,
 		hint: source?.fix ?? hint,
 		...(location && { source: location }),
 		...(source && { layer: source.layer }),
@@ -325,7 +324,13 @@ const originOf = ({
 				concert,
 				fix,
 			}
-		: { layer, flag: text.flag, key: text.key, base: text.base, concert, fix };
+		: {
+				layer,
+				flag: { name: text.flag, key: text.key },
+				base: text.base,
+				concert,
+				fix,
+			};
 
 // @throws ConfigError as `mapOf` does, and for an alias that holds itself, which recurses until the stack overflows.
 function rootMap(
