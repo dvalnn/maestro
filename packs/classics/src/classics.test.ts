@@ -57,6 +57,7 @@ import {
 	type Member,
 	passedOf,
 	resultOf,
+	ruledOf,
 	settle,
 	specOf,
 	tallyOf,
@@ -867,6 +868,34 @@ describe("heldOf", () => {
 		});
 	});
 
+	test("keeps a cut-off lens's findings without counting its review as delivered", () => {
+		const out = one([{ ...failed, value: { findings: [F1] } }]);
+		expect(out).toMatchObject({
+			held: [{ ...F1, id: "correctness/F1", lens: "correctness" }],
+			unreviewed: [{ lens: "correctness", reason: "boom" }],
+			delivered: 0,
+		});
+	});
+
+	test("drops the findings of a failed member under a skeptic, whose rulings may be cut off", () => {
+		const out = one([
+			{
+				...failed,
+				value: {
+					lens: { findings: [F1] },
+					skeptic: {
+						rulings: [{ id: "correctness/F1", holds: true, why: "w" }],
+					},
+				},
+			},
+		]);
+		expect(out).toMatchObject({
+			held: [],
+			unreviewed: [{ lens: "correctness", reason: "boom" }],
+			delivered: 0,
+		});
+	});
+
 	test("delivers a stood-down skip and lists every other named skip as unreviewed with its reason", () => {
 		const results = [
 			{ outcome: "skipped", cause: "guard", reason: "stood down" },
@@ -934,6 +963,21 @@ describe("heldOf", () => {
 		expect(idsOf(twin.held)).toEqual(["twin/F1"]);
 		expect(twin.delivered).toBe(0);
 	});
+});
+
+test("a cut-off skeptic does not deliver a ruling", () => {
+	expect(() =>
+		ruledOf({
+			rulings: [
+				{
+					outcome: "failed",
+					reason: "timed out",
+					value: [{ id: "correctness/F1", holds: false, why: "not a bug" }],
+				},
+			],
+			report: [{ outcome: "failed", reason: "timed out" }],
+		}),
+	).toThrow();
 });
 
 test("a gate over a red check rejects with the check's reason, carrying its sightings", () => {

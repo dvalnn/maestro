@@ -88,6 +88,7 @@ import {
 	HANDOFF_NOTE,
 	HANDOFF_TURN,
 	handoffMessage,
+	LAST_TURN,
 	offersSightings,
 	REPORT,
 	type ReplyKind,
@@ -123,6 +124,10 @@ const MAX_CORRECTIONS = 2;
 
 const MAX_RETRIES = 2;
 const RETRY_WAIT_MS = 30_000;
+
+const LAST_TURN_MS = 300_000;
+// The last turn's share of the token limit, as a divisor.
+const LAST_TURN_SHARE = 10;
 
 const TEXT = { type: "string" };
 const SESSION = { type: "string", [MAESTRO_TYPE]: SESSION_TYPE };
@@ -219,7 +224,10 @@ function continued(
 	return session;
 }
 
-type End = { envelope: Envelope } | { failure: string };
+// What a cut-off agent gave in its last turn, checked: its envelope and its declared files by port.
+type HandedIn = { envelope: Envelope; files: Record<string, string> };
+
+type End = { envelope: Envelope } | { failure: string; handedIn?: HandedIn };
 
 type Turns = { metrics: Metrics; session: Session } & End;
 
@@ -230,22 +238,29 @@ function addMetrics(sum: Metrics, add: Metrics) {
 type Limiter = {
 	usage: (metrics: Metrics) => void;
 	trip: (reason: string) => void;
+	/** Whether the timeout or the token limit stopped the agent, rather than a `trip` from outside. */
+	passed: () => boolean;
 	end: () => void;
 };
 
 function limiter(limits: AgentLimits, live: Live): Limiter {
 	const spent: Metrics = {};
+	let passed = false;
 	const trip = (reason: string) => {
 		if (live.limit !== undefined) return;
 		live.limit = reason;
 		void live.stop?.();
+	};
+	const pass = (reason: string) => {
+		passed ||= live.limit === undefined;
+		trip(reason);
 	};
 	const { timeout, tokens } = limits;
 	const timer =
 		timeout === undefined
 			? undefined
 			: setTimeout(
-					() => trip(`passed its timeout of ${durationText(timeout)}`),
+					() => pass(`passed its timeout of ${durationText(timeout)}`),
 					timeout,
 				);
 	return {
@@ -253,11 +268,12 @@ function limiter(limits: AgentLimits, live: Live): Limiter {
 			addMetrics(spent, metrics);
 			const total = tokensOf(spent);
 			if (tokens !== undefined && total > tokens)
-				trip(
+				pass(
 					`passed its token limit of ${compact(tokens)} (${compact(total)} spent)`,
 				);
 		},
 		trip,
+		passed: () => passed,
 		end: () => clearTimeout(timer),
 	};
 }
@@ -490,6 +506,36 @@ async function handOff(
 	return undefined;
 }
 
+const owesLastTurn = (
+	{ guard, live }: Talk,
+	end: End,
+): end is Extract<End, { failure: string }> =>
+	"failure" in end && guard.passed() && !live.cancelled;
+
+// The bounds of a last turn run on its own `Live`, as the agent's holds the limit that stopped it.
+async function handIn(
+	talk: Talk,
+	state: Talking,
+	{ tokens }: AgentLimits,
+): Promise<HandedIn | undefined> {
+	const last: Live = { cancelled: false };
+	talk.live.stop = async () => last.stop?.();
+	const bounds = {
+		timeout: LAST_TURN_MS,
+		tokens: tokens === undefined ? undefined : tokens / LAST_TURN_SHARE,
+	};
+	const { result } = await within(bounds, last, (guard) =>
+		turn({ ...talk, live: last, guard }, { ...state.req, prompt: LAST_TURN }),
+	);
+	addMetrics(state.metrics, result.metrics);
+	if (last.limit !== undefined || result.outcome === "failed") return undefined;
+	const envelope = envelopeOf(result.reply, talk.kind);
+	if (typeof envelope === "string" || envelope.blocked !== undefined)
+		return undefined;
+	const read = readOutbox(talk.outbox, talk.out);
+	return "problem" in read ? undefined : { envelope, files: read.outputs };
+}
+
 type Ended = "handoff" | "settled" | "failed";
 
 const sessionEvent = (state: Talking, ended: Ended, reason?: string) => ({
@@ -504,6 +550,7 @@ async function converse(
 	talk: Talk,
 	req: HarnessRequest,
 	session: Session,
+	limits: AgentLimits,
 ): Promise<Turns> {
 	const state: Talking = {
 		req,
@@ -527,6 +574,8 @@ async function converse(
 				? await handOff(talk, talk.handoff, state)
 				: await follow(talk, state, result);
 	}
+	if (owesLastTurn(talk, end))
+		end = { ...end, handedIn: await handIn(talk, state, limits) };
 	if (talk.handoff)
 		talk.emit(
 			"failure" in end
@@ -597,20 +646,44 @@ const ranOf = ({ profile, fallback }: Staging, session: Session) => ({
 	...(fallback !== undefined && { encoreFresh: fallback }),
 });
 
+function outputsOf(
+	{ staged }: Staging,
+	session: Session,
+	{ report, fields }: Envelope,
+	files: Record<string, string>,
+) {
+	if (Object.keys(fields).length > 0)
+		writeFileSync(join(staged, "outputs.yaml"), yamlOf(fields));
+	return { report, staged, [SESSION_PORT]: session.id, ...files, ...fields };
+}
+
+// Only a read-only agent's outputs pass on: another's unfinished work never does (ADR 0012).
+function cutOff(
+	staging: Staging,
+	{ metrics, session, failure, handedIn }: Extract<Turns, { failure: string }>,
+): HostNodeResult {
+	const ran = ranOf(staging, session);
+	const failed = { outcome: "failed", reason: failure, metrics } as const;
+	if (!handedIn) return { ...failed, enrichment: ran };
+	const { envelope, files } = handedIn;
+	const enrichment = { ...ran, report: envelope.report };
+	return staging.config.lane.mode === "read"
+		? {
+				...failed,
+				outputs: outputsOf(staging, session, envelope, files),
+				enrichment,
+			}
+		: { ...failed, enrichment };
+}
+
 async function settle(
 	staging: Staging,
 	turns: Turns,
 	seal: () => Promise<Sealed>,
 ): Promise<HostNodeResult> {
+	if ("failure" in turns) return cutOff(staging, turns);
 	const { metrics, session } = turns;
 	const ran = ranOf(staging, session);
-	if ("failure" in turns)
-		return {
-			outcome: "failed",
-			reason: turns.failure,
-			metrics,
-			enrichment: ran,
-		};
 	const { blocked, outcome = "ok", report } = turns.envelope;
 	// A rejected verdict's reason is its ruling, the report's summary (ADR 0012).
 	const reason = report.summary;
@@ -628,20 +701,13 @@ async function settle(
 		return outcome === "ok"
 			? { outcome: "failed", reason: read.problem, metrics, enrichment }
 			: { outcome, reason, metrics, enrichment };
-	const { fields } = turns.envelope;
-	if (Object.keys(fields).length > 0)
-		writeFileSync(join(staging.staged, "outputs.yaml"), yamlOf(fields));
 	const sealed = await seal();
 	if ("refused" in sealed)
 		return { outcome: "failed", reason: sealed.refused, metrics, enrichment };
 	const { version } = sealed;
 	const outputs = {
-		report,
-		staged: staging.staged,
-		[SESSION_PORT]: session.id,
+		...outputsOf(staging, session, turns.envelope, read.outputs),
 		...(version && { [LANE_PORT]: version }),
-		...read.outputs,
-		...fields,
 	};
 	return outcome === "ok"
 		? { outcome, outputs, metrics, enrichment }
@@ -1084,6 +1150,7 @@ async function execute(
 					},
 					req,
 					session,
+					profile.fields.limits,
 				),
 			);
 			keptLatest(turns.session);

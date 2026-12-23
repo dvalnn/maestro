@@ -19,7 +19,8 @@ The rule is:
   work agent: its envelope has no `outcome`, so it finishes or is blocked.
 - **Unfinished work is never passed on.** A failed agent's changes are kept for manual recovery as a partial changeset,
   outside the lane chain, which `maestro cs show|apply --node <id> --partial` reads; no node, retry or resume takes it
-  as a lane.
+  as a lane. A read-only agent changes nothing, so its reply after a passed limit travels with its failure, as the
+  [host-repo README](../../packages/host-repo/README.md#limits) says.
 - **A verdict agent gives exactly one of a verdict and blocked, and the contract states only the fields of the agent's
   kind**: the envelope table and its correction turns are in the
   [host-repo README](../../packages/host-repo/README.md#envelope).

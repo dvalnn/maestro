@@ -261,7 +261,8 @@ flowchart LR
     class failed fault
 ```
 
-1. A turn that fails for good, or a reply that arrives after a limit passed, ends the agent `failed`.
+1. A turn that fails for good, or a reply that arrives after a limit passed, ends the agent `failed`. One stopped by its
+   own limit first gets [one last turn](#limits).
 
 - A model call whose prompt reaches `at` cancels the turn, unless the turn settles with its result first, which then
   stands. A passed limit or a cancel ends the agent before the handoff.
@@ -532,8 +533,19 @@ A profile takes optional `limits`, none by default; config tunes them per field.
 | `tokens`  | a whole number of at least 1, the running weighted token total[^weighted] of the harness's usage events |
 
 Both cover every turn, correction, handoff turn, compaction and retry of the instance. A bad value is refused at
-compose. Passing one cancels the agent and ends it `failed` with a reason naming the limit, such as
-`passed its timeout of 45m`, its partial kept as for any failed agent.
+compose. Passing one stops the running turn and ends the agent `failed`, its partial kept as for any failed agent. The
+reason names the limit, such as `passed its timeout of 45m`.
+
+Before it ends, the agent gets one last turn in the same session, which asks for its reply now with what it has:
+
+- The turn ends at 5 minutes, or once it spends 10% of the `tokens` limit on top of what was spent. No setting changes
+  either.
+- The reply is checked as always, declared files included, but gets no correction turn. The agent ends `failed` with the
+  limit as its reason, whatever the turn returns.
+- A valid reply's report stays in the record. A read-only agent's outputs also travel with the failure, as the `value`
+  of its `Settled`. Those of an agent with a lane it may change never pass on (ADR 0012).
+- A reply that is not valid, or is `blocked`, changes nothing.
+- An agent that was cancelled, that crashed or that compacted past its `max` gets no last turn.
 
 [^weighted]:
     Each kind of token weighed by its relative price, as

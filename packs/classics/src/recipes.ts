@@ -258,6 +258,7 @@ export function majority({
 	return {
 		rulings: findings.map(({ id }) => {
 			const holders = votes.flatMap((v) => {
+				if (v.outcome === "failed") return [];
 				const held = v.value?.rulings.find((r) => r.id === id && r.holds);
 				return held ? [held] : [];
 			});

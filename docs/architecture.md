@@ -194,6 +194,9 @@ Outcomes are `ok`, `rejected`, `failed` and `skipped`:
   the rejection carried them. On a `loop` or `fold`, `tolerate` carries a `rejected` state or accumulator, `init`'s or
   `first`'s included, into the next step; without it the group ends on that one.
 - `failed` and `skipped` are not tolerable. The dependent is `skipped` and its own dependents follow the same rule.
+- A node that failed with all its declared outputs, each valid, delivers them only as the `value` of a `Settled`, beside
+  the reason. The repo host does so for a
+  [read-only agent cut off at its limit](../packages/host-repo/README.md#limits).
 - A declared output an upstream did not produce, as when it rejected without outputs, is never a crash. A data read of
   it skips the reader, with that upstream as its cause, and a condition (a guard, a `cond` or a loop test) reading it
   reads not true. `failed` stays for crashes and broken contracts.
@@ -219,7 +222,8 @@ several. The fields are in the [IR README](../packages/ir/README.md#groups).
   at `end` on each step's result (`1 to N`). However it stops, it ends with its last state's outcome, reason and
   outputs.
 
-In `find` and `parFind` a member or condition node that fails fails the group, as a failed test node fails a `loop`.
+In `find` and `parFind` a member or condition node that fails fails the group, as a failed test node fails a `loop`. The
+group never takes the outputs of a failed condition or test node.
 
 **Keying.** A `parMap` or `parFind` item with a primitive value is keyed by value and any other item by index, or by an
 author-supplied key function. A duplicate key is a compose error when the list is known at build, and fails the group at

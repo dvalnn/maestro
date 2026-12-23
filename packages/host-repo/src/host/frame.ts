@@ -294,6 +294,9 @@ export const HANDOFF_TURN = `Your context budget is spent, so this session ends 
 - what you learnt that the code does not show.
 Change no other file. Your reply is not read.`;
 
+export const LAST_TURN =
+	"You have reached your limit, so this session ends after this turn. Start no new work: give your final reply now with what you have, writing first any declared file you still owe. This once, list under `gaps` whatever you did not reach.";
+
 export const handoffMessage = (
 	index: number,
 	sessions: number,

@@ -44,16 +44,19 @@ const realSetTimeout = globalThis.setTimeout;
 const waits: number[] = [];
 // The retry waits kept to run by hand, while holding; else each runs at once.
 let held: (() => void)[] | undefined;
+// Whether a last turn's five minutes pass at once.
+let hurried = false;
 beforeEach(() => {
 	waits.length = 0;
 	held = undefined;
+	hurried = false;
 	globalThis.setTimeout = ((f: () => void, ms?: number) => {
 		if (ms === 30_000) {
 			waits.push(ms);
 			held?.push(f);
 			return realSetTimeout(held ? () => {} : f, 0);
 		}
-		return realSetTimeout(f, ms);
+		return realSetTimeout(f, hurried && ms === 300_000 ? 0 : ms);
 	}) as typeof setTimeout;
 });
 afterEach(() => {
@@ -1077,11 +1080,12 @@ describe("agent limits", () => {
 
 	test("a reply after a passed token limit fails and resume reruns the agent with its partial kept", async () => {
 		const config = configOf(toyTarget());
-		const { host, requests } = stubHost(() =>
-			requests.length === 1
-				? [edit, OK, { emit: { type: "settled" } }, usage(46)]
-				: [OK],
-		);
+		const report = { summary: "Edited a.txt", gaps: ["Checks not run"] };
+		const { host, requests } = stubHost(() => {
+			if (requests.length === 1)
+				return [edit, OK, { emit: { type: "settled" } }, usage(46)];
+			return requests.length === 2 ? [reply({ report })] : [OK];
+		});
 		const ir = lone(host, { tokens: 50 });
 		const first = await performed(host, ir, config);
 		expect(first.result).toMatchObject({
@@ -1089,6 +1093,8 @@ describe("agent limits", () => {
 			reason: carrying("token limit of 50", "51 spent"),
 		});
 		expect(first.instances[0]?.status).toBe("failed");
+		expect(first.instances[0]?.enrichment?.report).toEqual(report);
+		expect(first.instances[0]?.outputs).toBeUndefined();
 		const partial = partialOf(first.instances);
 		const patches = readdirSync(partial)
 			.filter((f) => f.endsWith(".patch"))
@@ -1098,7 +1104,7 @@ describe("agent limits", () => {
 
 		const resumed = await performed(host, ir, config, { resume: first.id });
 		expect(resumed.result).toMatchObject({ outcome: "ok" });
-		expect(requests).toHaveLength(2);
+		expect(requests).toHaveLength(3);
 		const kept = readdirSync(partial)
 			.filter((f) => f.endsWith(".patch"))
 			.map((f) => readFileSync(join(partial, f), "utf8"))
@@ -1136,22 +1142,173 @@ describe("agent limits", () => {
 	});
 
 	test("a timeout ends the agent failed with its reason and keeps the partial", async () => {
-		const { result, instances } = await limited({ timeout: "1s" }, () => [
-			edit,
-			hang,
-		]);
+		const { result, instances, requests } = await limited(
+			{ timeout: "1s" },
+			(n) => (n === 1 ? [edit, hang] : [OK]),
+		);
 		expect(result).toMatchObject({
 			outcome: "failed",
 			reason: carrying("timeout", "1s"),
 		});
 		expect(existsSync(partialOf(instances))).toBe(true);
+		expect(requests).toHaveLength(2);
+		expect(requests[1]?.session).toEqual(requests[0]?.session);
+	});
+
+	const report = { summary: "Found one issue", gaps: ["Did not review tests"] };
+	const findings = ["Empty input is not handled"];
+	async function limitedReader(
+		lastTurn: StubStep[],
+		out?: Record<string, unknown>,
+	) {
+		const { host, requests } = stubHost(() => {
+			if (requests.length === 1) return [OK];
+			return requests.length === 2 ? [usage(100), hang] : lastTurn;
+		});
+		const ir = irOf(
+			host,
+			[
+				{
+					id: "build",
+					kind: "agent",
+					config: agentOn(fresh),
+					literals: { prompt: "build" },
+				},
+				{
+					id: "look",
+					kind: "agent",
+					config: {
+						...agentOn({ mode: "read" }, limitedProfile({ tokens: 50 })),
+						reply: { findings: { type: "array", items: { type: "string" } } },
+						...(out && { out }),
+					},
+					literals: { prompt: "review" },
+					lane: "build",
+				},
+			],
+			"look",
+		);
+		const { result, instances } = await performed(
+			host,
+			ir,
+			configOf(toyTarget()),
+		);
+		return {
+			result,
+			requests,
+			reader: instances.find((i) => i.node === "look"),
+		};
+	}
+
+	test("a read-only agent hands in its findings and report after exceeding its token limit", async () => {
+		const { result, reader, requests } = await limitedReader([
+			usage(0),
+			reply({ report, findings }),
+		]);
+		expect(requests).toHaveLength(3);
+		expect(requests[2]?.session).toEqual(requests[1]?.session);
+		expect(result.outcome).toBe("failed");
+		expect(reader?.outputs).toMatchObject({ report, findings });
+		expect(reader?.metrics).toMatchObject({ tokens_in: 100, tokens_out: 2 });
+	});
+
+	test("a last turn exceeding its additional token allowance cannot hand in a reply", async () => {
+		const whole = reply({ report, findings });
+		for (const steps of [
+			[usage(5), whole],
+			[whole, { emit: { type: "settled" } }, usage(5)],
+		]) {
+			const { result, reader, requests } = await limitedReader(steps);
+			expect(requests).toHaveLength(3);
+			expect(result.outcome).toBe("failed");
+			expect(reader?.outputs).toBeUndefined();
+		}
+	});
+
+	test("a last turn ends at five minutes", async () => {
+		hurried = true;
+		const { result, reader } = await limitedReader([hang]);
+		expect(result).toMatchObject({
+			outcome: "failed",
+			reason: carrying("token limit of 50", "105 spent"),
+		});
+		expect(reader?.outputs).toBeUndefined();
+	});
+
+	test("a cancel during the last turn stops it and keeps the partial", async () => {
+		const { host, requests } = stubHost(() =>
+			requests.length === 1 ? [edit, usage(100), hang] : [hang],
+		);
+		const { concert, recordPath } = await start(
+			host,
+			lone(host, { tokens: 50 }),
+			configOf(toyTarget()),
+		);
+		await until(() => requests.length === 2);
+		await concert.cancel();
+		await concert.done;
+		const { openRecord } = await import("@maestro/core/perform");
+		const record = openRecord(recordPath);
+		const [settled] = record.instances(concert.id);
+		record.close();
+		expect(settled?.reason).toBe("the concert was cancelled");
+		expect(existsSync(String(settled?.enrichment?.partial))).toBe(true);
+	});
+
+	test("an agent cancelled while its limit stops it gets no last turn", async () => {
+		let cancel = async () => {};
+		const { host, requests } = stubHost(
+			() => [usage(100), hang],
+			async () => {
+				await cancel();
+			},
+		);
+		const { concert } = await start(
+			host,
+			lone(host, { tokens: 50 }),
+			configOf(toyTarget()),
+		);
+		cancel = async () => {
+			cancel = async () => {};
+			void concert.cancel();
+			await Bun.sleep(50);
+		};
+		await concert.done;
+		expect(requests).toHaveLength(1);
+	});
+
+	test("a last turn that crashes after its reply hands in nothing", async () => {
+		const { reader } = await limitedReader([
+			reply({ report, findings }),
+			fault(false),
+		]);
+		expect(reader?.outputs).toBeUndefined();
+	});
+
+	test("a last reply without a declared file hands in nothing", async () => {
+		const { reader } = await limitedReader([reply({ report, findings })], {
+			notes: { file: "notes.md", format: "markdown" },
+		});
+		expect(reader?.outputs).toBeUndefined();
+	});
+
+	test("an invalid or blocked last reply leaves the original failure without a correction", async () => {
+		for (const envelope of [{ report }, { blocked: "no access", report }]) {
+			const { result, reader, requests } = await limitedReader([
+				reply(envelope),
+			]);
+			expect(requests).toHaveLength(3);
+			expect(result.outcome).toBe("failed");
+			expect(reader?.outputs).toBeUndefined();
+			expect(reader?.enrichment?.report).toBeUndefined();
+		}
 	});
 
 	test("tokens count across a correction", async () => {
 		const { result, requests } = await limited({ tokens: 50 }, (n) =>
-			n === 1 ? [usage(30), prose] : [usage(30), hang],
+			n === 1 ? [usage(30), prose] : n === 2 ? [usage(30), hang] : [OK],
 		);
-		expect(requests).toHaveLength(2);
+		expect(requests).toHaveLength(3);
 		expect(result).toMatchObject({
 			outcome: "failed",
 			reason: carrying("token limit of 50", "70 spent"),
@@ -1160,9 +1317,9 @@ describe("agent limits", () => {
 
 	test("tokens count across a transient retry", async () => {
 		const { result, requests } = await limited({ tokens: 50 }, (n) =>
-			n === 1 ? [usage(30), fault(true)] : [usage(30), hang],
+			n === 1 ? [usage(30), fault(true)] : n === 2 ? [usage(30), hang] : [OK],
 		);
-		expect(requests).toHaveLength(2);
+		expect(requests).toHaveLength(3);
 		expect(result).toMatchObject({
 			outcome: "failed",
 			reason: carrying("token limit of 50", "70 spent"),
@@ -1171,7 +1328,9 @@ describe("agent limits", () => {
 
 	test("the timeout counts a retry wait", async () => {
 		held = [];
-		const { host, requests } = stubHost(() => [fault(true)]);
+		const { host, requests } = stubHost(() =>
+			requests.length === 1 ? [fault(true)] : [OK],
+		);
 		const { concert } = await start(
 			host,
 			lone(host, { timeout: "300ms" }),
@@ -1181,7 +1340,7 @@ describe("agent limits", () => {
 			outcome: "failed",
 			reason: carrying("timeout", "300ms"),
 		});
-		expect(requests).toHaveLength(1);
+		expect(requests).toHaveLength(2);
 	});
 
 	test("an agent within its limits settles as before", async () => {
@@ -1211,6 +1370,7 @@ describe("agent limits", () => {
 		expect(settled?.status).toBe("failed");
 		expect(settled?.reason).toBe("the concert was cancelled");
 		record.close();
+		expect(requests).toHaveLength(1);
 	});
 });
 
@@ -1227,6 +1387,10 @@ describe("agent context", () => {
 	profile(
 		"handoff-limited",
 		`${RUNTIME}context: { strategy: handoff, at: 100, max: 1 }\nlimits: { tokens: 50 }\n`,
+	);
+	profile(
+		"compact-limited",
+		`${RUNTIME}context: { strategy: compact, at: 100, max: 1 }\nlimits: { tokens: 50 }\n`,
 	);
 	profile(
 		"compact-capped",
@@ -1599,14 +1763,14 @@ go`);
 			"handoff-limited",
 			{ first: [usage(30), full(), hang], next: [usage(30), hang] },
 			carrying("token limit of 50", "70 spent"),
-			3,
+			4,
 		],
 		[
 			"a token limit passed by the call that fills the context",
 			"handoff-limited",
 			{ first: [usage(60), full(), hang] },
 			carrying("token limit of 50", "65 spent"),
-			1,
+			2,
 		],
 		[
 			"a compaction past a compact cap",
@@ -1623,6 +1787,20 @@ go`);
 				"profiles.compact-capped.context.max",
 				"of 1",
 			),
+			1,
+		],
+		[
+			"a token limit passed while a compact cap stops the agent",
+			"compact-limited",
+			{
+				first: [
+					{ emit: { type: "compaction" } },
+					{ emit: { type: "compaction" } },
+					usage(60),
+					hang,
+				],
+			},
+			carrying("compacted 2 times"),
 			1,
 		],
 	] as [string, string, Script, unknown, number][])(

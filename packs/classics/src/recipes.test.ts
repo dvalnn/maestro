@@ -44,7 +44,11 @@ describe("recipes", () => {
 		expect(
 			rule([
 				vote({ holds: true, why: "x" }),
-				{ outcome: "failed", reason: "boom" },
+				{
+					...vote({ holds: true, why: "cut off" }),
+					outcome: "failed",
+					reason: "boom",
+				},
 				no,
 			]),
 		).toEqual([{ id: "F1", holds: false, why: "x" }]);

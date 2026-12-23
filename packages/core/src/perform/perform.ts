@@ -777,7 +777,15 @@ function asSettled(
 	value: unknown,
 ): Settled<unknown> {
 	if (!state) return { outcome: "ok", value };
-	return settledOf(c, state, state.outputs !== undefined, value);
+	return settledOf(c, state, isWhole(c, state), value);
+}
+
+// A failed node may settle with declared outputs missing or off their schema.
+function isWhole(c: Live, { node, outputs }: State): boolean {
+	const ports = c.index.nodes.get(node)?.out;
+	return (
+		outputs !== undefined && c.kit.check(ports, outputs, "output") === undefined
+	);
 }
 
 function settledOf<T>(
@@ -787,8 +795,8 @@ function settledOf<T>(
 	value: T,
 ): Settled<T> {
 	if (state.outcome === "ok") return { outcome: "ok", value };
-	if (state.outcome === "rejected" && complete)
-		return { outcome: "rejected", reason: state.reason, value };
+	if (state.outcome !== "skipped" && complete)
+		return { outcome: state.outcome, reason: state.reason, value };
 	if (state.outcome === "skipped" && c.causes)
 		return { outcome: "skipped", reason: state.reason, cause: state.skip };
 	return { outcome: state.outcome, reason: state.reason };
@@ -1105,7 +1113,7 @@ async function memberOf(
 		entries.length === 1
 			? state.outputs
 			: Object.fromEntries(entries.map(([n, s]) => [n, s.outputs]));
-	const complete = entries.every(([, s]) => s.outputs !== undefined);
+	const complete = entries.every(([, s]) => isWhole(c, s));
 	return { settled: settledOf(c, state, complete, value), state };
 }
 
@@ -1167,8 +1175,8 @@ async function found(
 	last: State,
 ): Promise<Ending | undefined> {
 	const read = await stateIn(frame, node.cond.node);
-	const broken = [last, read].find((s) => s.outcome === "failed");
-	if (broken) return endingOf(broken);
+	const broken = last.outcome === "failed" ? endingOf(last) : brokenBy(read);
+	if (broken) return broken;
 	return holds(read, node.cond.port) ? endingOf(last) : undefined;
 }
 
@@ -1317,7 +1325,8 @@ async function loopTest(
 	state: Ending,
 ): Promise<Ending | undefined> {
 	const read = await stateIn(frame, port.node);
-	if (read.outcome === "failed") return endingOf(read);
+	const broken = brokenBy(read);
+	if (broken) return broken;
 	return holds(read, port.port) ? undefined : state;
 }
 
@@ -1341,6 +1350,12 @@ function endingOf(last: State): Ending {
 	return last.outcome === "skipped"
 		? { outcome: "skipped", reason, outputs, skip: last.skip, cause: last }
 		: { outcome: last.outcome, reason, outputs, cause: last };
+}
+
+// A failed test or condition node's outputs are its own, never the group's.
+function brokenBy(read: State): Ending | undefined {
+	if (read.outcome !== "failed") return undefined;
+	return { outcome: "failed", reason: read.reason, cause: read };
 }
 
 const stateInner = (state: Ending): Inputs => ({

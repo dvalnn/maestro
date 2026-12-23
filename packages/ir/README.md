@@ -238,6 +238,9 @@ type Settled<T> =
 type SkipCause = "upstream" | "guard" | "cancelled" | "no-items";
 ```
 
+A `value` never means success: a `rejected` or `failed` one may carry one too, such as a review cut off at its limit.
+Read `outcome` first.
+
 A skip's `cause` lets a fan-in node tell a stood-down skip from a fault without parsing the reason. The causes and when
 the executor sets one are in [ADR 0023](../../docs/adr/0023-a-skip-names-its-cause.md).
 

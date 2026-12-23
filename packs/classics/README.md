@@ -116,7 +116,8 @@ and `tests` on `tests`.
 `earlier` is the previous round's `Upheld`, which each lens and the consolidator read, and `earlierRound` that round's
 number; `names` sets the lenses at run time, of the `lenses` given. `owed` and `excused` are as in `tiered_review`. Its
 `Tally` rejects while a finding is upheld or owed, or when no lens delivered a review, so `ok` means clean. A panel with
-no consolidator shows the owed findings only in its `Tally`.
+no consolidator shows the owed findings only in its `Tally`. A lens cut off at its limit delivered no review. Its
+findings count only without `skeptics`, since no skeptic ruled on them; a cut-off skeptic drops its lens's findings too.
 
 `checklists` maps a lens name to the checklist it rules on. A lens with an entry gets its role, that checklist, then the
 closing instructions. One without gets its `lenses` text as its whole task. A `checklists` name that is no lens is
@@ -149,10 +150,10 @@ detected. Each item is numbered so a finding cites `<section> <n>`. A change tha
 standards lens. Both lenses read the shared profile's instructions, so their findings may overlap.
 
 Above `tiny`, one consolidator rules on what they held, and the `Tally` rejects while a finding is upheld, or when no
-behaviour lens delivered a review: a standards lens alone never counts. The tally fails, upholding nothing, when two
-findings share a concert id, whether from `earlier`, `owed`, `excused`, the held findings, the sightings or the
-criteria. It also fails on a criterion id that begins with `R<n>-`. `fix_until_clean` reviews only what its gate passed,
-so it sets `gated`.
+behaviour lens delivered a review: a standards lens alone never counts. A lens cut off at its limit delivered none, and
+the findings it handed in still count. The tally fails, upholding nothing, when two findings share a concert id, whether
+from `earlier`, `owed`, `excused`, the held findings, the sightings or the criteria. It also fails on a criterion id
+that begins with `R<n>-`. `fix_until_clean` reviews only what its gate passed, so it sets `gated`.
 
 `output` is the output directory of the checks that ran on `change`. It attaches when `evidence` names a check. Each
 lens and the consolidator then read every check's files at `/in/evidence`. Their tasks tell them to read the named

@@ -133,12 +133,27 @@ const other: Harness = {
 };
 
 // The same stub runs as harness `kit` too, which takes harness extras and writes `settings.json` itself.
-export function stubHost(steps: (req: HarnessRequest) => StubStep[]) {
+export function stubHost(
+	steps: (req: HarnessRequest) => StubStep[],
+	beforeCancel?: () => Promise<void>,
+) {
 	const requests: HarnessRequest[] = [];
-	const stub = stubHarness((req) => {
+	const scripted = stubHarness((req) => {
 		requests.push(req);
 		return steps(req);
 	});
+	const stub: Harness = beforeCancel
+		? {
+				...scripted,
+				run: (req) => {
+					const run = scripted.run(req);
+					return {
+						...run,
+						cancel: () => beforeCancel().then(() => run.cancel()),
+					};
+				},
+			}
+		: scripted;
 	const kit: Harness = {
 		...stub,
 		name: "kit",

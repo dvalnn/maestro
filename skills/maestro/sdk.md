@@ -26,7 +26,7 @@ checks. How a file uses it is [composition.md](composition.md).
 | `loop.while(cond, { init, step, max, tolerate })`           | Steps while `cond(state)` holds, tested first: 0 to `max` steps                   |
 | `loop.doWhile(cond, { init, step, max, tolerate })`         | Steps, then tests each result: 1 to `max` steps                                   |
 | `firstOk(results)`, `okOnly(results)`                       | The first `ok` result; the `ok` ones                                              |
-| `allSettled(results)`                                       | Every result with its outcome                                                     |
+| `allSettled(results)`                                       | Every result with its outcome; a failed one may hold a value                      |
 | `readJson(ref)`                                             | A JSON artifact read into a typed, schema-checked Ref                             |
 | `not(ref)`                                                  | A negated `Ref<Bool>`                                                             |
 

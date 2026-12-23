@@ -301,7 +301,7 @@ type Ruling = { rulings: ValueOf<typeof Rulings>; sightings: Sighting[] };
 
 /**
  * A skeptic's rulings and sightings as its lens's member reads them: none when it stood down. Throws its reason when
- * it delivered no rulings otherwise, so its member fails and leaves the lens unreviewed.
+ * it was cut off or delivered no rulings otherwise, so its member fails and leaves the lens unreviewed.
  */
 export function ruledOf({
 	rulings: [rulings],
@@ -311,9 +311,14 @@ export function ruledOf({
 	report: Settled<Report>[];
 }): Ruling {
 	if (!rulings || stoodDown(rulings)) return { rulings: [], sightings: [] };
-	if (rulings.value === undefined) throw new Error(whyUndelivered(rulings));
+	if (rulings.outcome === "failed" || rulings.value === undefined)
+		throw new Error(whyUndelivered(rulings));
 	return { rulings: rulings.value, sightings: sightingsIn(report?.value) };
 }
+
+// A failed member under a skeptic had its lens or its skeptic cut off, so no full ruling covers its findings.
+const readable = ({ outcome, value }: Settled<Member>) =>
+	outcome === "failed" && value && "lens" in value ? undefined : value;
 
 type HeldIn = {
 	held: Held[];
@@ -339,21 +344,14 @@ function heldIn(
 			delivered++;
 			return;
 		}
-		if (result.value !== undefined) {
-			delivered++;
-			const by = heldBy(
-				lens,
-				result.value,
-				result.outcome === "ok",
-				earlierRound,
-			);
-			held.push(...by.held);
-			sightings.push(...by.sightings);
-		} else
-			unreviewed.push({
-				lens,
-				reason: whyUndelivered(result),
-			});
+		const member = readable(result);
+		if (member === undefined || result.outcome === "failed")
+			unreviewed.push({ lens, reason: whyUndelivered(result) });
+		else delivered++;
+		if (member === undefined) return;
+		const by = heldBy(lens, member, result.outcome === "ok", earlierRound);
+		held.push(...by.held);
+		sightings.push(...by.sightings);
 	});
 	return { held, unreviewed, delivered, sightings };
 }

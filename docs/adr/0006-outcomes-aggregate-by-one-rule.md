@@ -34,9 +34,12 @@ a fan-in input checks the upstream schema against the port's `value` subschema.
 
 **`Settled`'s shape.** An `ok` one carries a value and no reason. A `rejected` or `failed` one carries a reason. A
 `rejected` one carries a value when its node rejected with outputs (ADR 0008). A rejected `parMap` or `map` member
-carries one when each of its result nodes has outputs, in the same shape as an `ok` member's. A value on `failed`, and a
-reason on `skipped`, stay optional until a slice pins them. The schema is closed to `outcome`, `value` and `reason`, so
-a misspelt field fails; opening it later breaks nothing already valid.
+carries one when each of its result nodes has outputs, in the same shape as an `ok` member's. A `failed` one carries a
+value on the same terms, and only when every declared output is there and fits its schema. So a reader checks `outcome`,
+never whether a value is there.
+
+A reason on `skipped` stays optional. The schema is closed to `outcome`, `value` and `reason`, so a misspelt field
+fails; opening it later breaks nothing already valid.
 
 **A skip's cause.** ADR 0023 amends `Settled`'s shape: a `skipped` one may carry a `cause`.
 

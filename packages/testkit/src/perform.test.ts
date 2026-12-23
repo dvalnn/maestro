@@ -876,8 +876,11 @@ test("a fan-in node takes each data input settled, whatever its outcome", async 
 				task("good", { out: { text: STRING } }),
 				task("bad", { out: { text: STRING } }),
 				task("flawed", { out: { text: STRING } }),
+				task("interrupted", { out: { text: STRING } }),
 				{
-					...code("gather", "gather", { in: { a: true, b: true, c: true } }),
+					...code("gather", "gather", {
+						in: { a: true, b: true, c: true, d: true },
+					}),
 					fanin: true,
 				},
 			],
@@ -885,6 +888,7 @@ test("a fan-in node takes each data input settled, whatever its outcome", async 
 				data("good.text", "gather.a"),
 				data("bad.text", "gather.b"),
 				data("flawed.text", "gather.c"),
+				data("interrupted.text", "gather.d"),
 			],
 			"gather",
 		),
@@ -895,6 +899,13 @@ test("a fan-in node takes each data input settled, whatever its outcome", async 
 					bad: [{ outcome: "rejected", reason: "poor" }],
 					flawed: [
 						{ outcome: "rejected", reason: "rough", outputs: { text: "kept" } },
+					],
+					interrupted: [
+						{
+							outcome: "failed",
+							reason: "timed out",
+							outputs: { text: "unfinished result" },
+						},
 					],
 				},
 			},
@@ -911,9 +922,112 @@ test("a fan-in node takes each data input settled, whatever its outcome", async 
 			a: { outcome: "ok", value: "fine" },
 			b: { outcome: "rejected", reason: "poor" },
 			c: { outcome: "rejected", value: "kept", reason: "rough" },
+			d: { outcome: "failed", value: "unfinished result", reason: "timed out" },
 		},
 	]);
 	expect(result.outcome).toBe("ok");
+});
+
+test("a failed member with a result that gave no outputs carries no value", async () => {
+	const { result } = await play(
+		graph(
+			[
+				{
+					id: "m",
+					kind: "parMap",
+					items: ["x"],
+					cardinality: { exact: 1 },
+					onError: "continue",
+					inner: { item: STRING },
+					out: { results: settledList },
+					members: { lens: "m/lens", skeptic: "m/skeptic" },
+				},
+				task("m/lens", { out: { text: STRING } }),
+				task("m/skeptic", { out: { text: STRING } }),
+			],
+			[],
+			"m",
+		),
+		{
+			script: {
+				steps: {
+					"m/lens": [{ outcome: "ok", outputs: { text: "found" } }],
+					"m/skeptic": [{ outcome: "failed", reason: "timed out" }],
+				},
+			},
+		},
+	);
+	expect(result).toMatchObject({
+		outputs: { results: [{ outcome: "failed", reason: "timed out" }] },
+	});
+	expect(result.outputs?.results).not.toHaveProperty("0.value");
+});
+
+test("a failed node carries a value only when every declared output is there and fits its schema", async () => {
+	const seen: unknown[] = [];
+	const checked = (id: string) =>
+		task(id, { out: { logs: STRING, text: STRING } });
+	const gathers: IrNode = {
+		...code("gather", "gather", { in: { a: true, b: true, results: true } }),
+		fanin: true,
+	};
+	await play(
+		graph(
+			[
+				checked("partial"),
+				checked("misfit"),
+				{
+					id: "m",
+					kind: "parMap",
+					items: ["x"],
+					cardinality: { exact: 1 },
+					onError: "continue",
+					inner: { item: STRING },
+					out: { results: settledList },
+					members: { result: "m/t" },
+				},
+				checked("m/t"),
+				gathers,
+			],
+			[
+				data("partial.text", "gather.a"),
+				data("misfit.text", "gather.b"),
+				{
+					kind: "collect",
+					from: { node: "m", port: "results" },
+					to: { node: "gather", port: "results" },
+				},
+			],
+			"gather",
+		),
+		{
+			script: {
+				steps: {
+					partial: [
+						{ outcome: "failed", reason: "exit 127", outputs: { logs: "hi" } },
+					],
+					misfit: [
+						{
+							outcome: "failed",
+							reason: "exit 127",
+							outputs: { logs: "hi", text: 1 },
+						},
+					],
+					"m/t": [
+						{ outcome: "failed", reason: "exit 127", outputs: { logs: "hi" } },
+					],
+				},
+			},
+			code: {
+				gather: (ports: unknown) => {
+					seen.push(ports);
+					return {};
+				},
+			},
+		},
+	);
+	const bare = { outcome: "failed", reason: "exit 127" };
+	expect(seen).toStrictEqual([{ a: bare, b: bare, results: [bare] }]);
 });
 
 test("fan-in receives skip causes in IR 1.5 without changing the IR 1.4 ending", async () => {
@@ -1136,15 +1250,58 @@ test.each([
 );
 
 test.each(["start", "end"] as const)(
-	"a loop tested at %s on a test node that fails fails",
+	"a loop tested at %s on a test node that fails fails, without that node's outputs",
 	async (at) => {
-		const { result } = await performDoneOk(at, {
+		const { result, record, concert } = await performDoneOk(at, {
 			outcome: "failed",
 			reason: "broke",
+			outputs: { text: "the test's" },
 		});
 		expect(result).toMatchObject({ outcome: "failed", reason: "broke" });
+		const instances = byInstance(record.instances(concert));
+		expect(instances.loop?.outputs).toBeUndefined();
 	},
 );
+
+test("a find whose condition node fails fails, without that node's outputs", async () => {
+	const { result, record, concert } = await play(
+		graph(
+			[
+				{
+					id: "g",
+					kind: "find",
+					items: ["a"],
+					cardinality: { upTo: 1 },
+					inner: { item: STRING },
+					out: { text: STRING },
+					members: { result: "g/t" },
+					cond: { node: "g/done", port: "ok" },
+				},
+				task("g/t", { in: { prompt: STRING }, out: { text: STRING } }),
+				task("g/done", { in: { text: STRING }, out: { text: STRING } }),
+			],
+			[data("g.item", "g/t.prompt"), data("g/t.text", "g/done.text")],
+			"g",
+		),
+		{
+			script: {
+				steps: {
+					"g/t": [{ outcome: "ok", outputs: { text: "found" } }],
+					"g/done": [
+						{
+							outcome: "failed",
+							reason: "broke",
+							outputs: { text: "the condition's" },
+						},
+					],
+				},
+			},
+		},
+	);
+	expect(result).toMatchObject({ outcome: "failed", reason: "broke" });
+	const instances = byInstance(record.instances(concert));
+	expect(instances.g?.outputs).toBeUndefined();
+});
 
 test("a node skipped by a guard on the ok of a rejected node names that node as the result", async () => {
 	const { result } = await play(
