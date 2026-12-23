@@ -307,7 +307,8 @@ Full events: maestro watch rrsrssxk --events
 ## maestro kill <concert> of a failed concert that kept no work
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 concert 01a154df-b99f-73be-85a0-a093bd8d72a8 already settled failed
-It holds no partial work and no changeset with changes
+No partial work was saved, and no changeset has changes
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
 Go on from its settled steps and their sealed lane versions: maestro resume upzpzqwo
 
 ## maestro ls, one concert held at an approval
@@ -354,6 +355,7 @@ build  1m34s of 45m00s  1.2k of 20.0k tok
 concert 01a154df-b99f-7abc-8def-0123456789ab stopped
 Partial work of build: maestro changeset show mlkzyxwv --node build --partial
 Changeset of changeset: maestro changeset show mlkzyxwv --node changeset
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
 Go on from its settled steps and their sealed lane versions: maestro resume mlkzyxwv
 
 ## the shape of maestro kill <concert> --json of a concert that kept work

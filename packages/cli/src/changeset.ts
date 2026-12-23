@@ -334,7 +334,8 @@ export function keptLines(
 	return [
 		...(kept.length
 			? kept
-			: ["It holds no partial work and no changeset with changes"]),
+			: ["No partial work was saved, and no changeset has changes"]),
+		"A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first",
 		`Go on from its settled steps and their sealed lane versions: maestro resume ${short}`,
 	];
 }

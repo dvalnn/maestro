@@ -104,8 +104,9 @@ After either, `kill` names the work a `failed` or `rejected` concert kept, each 
 
 - the partial work of each instance that `changeset show --partial` can read;
 - the changeset with changes that `changeset show` would pick first, with empty ones skipped;
-- that it holds neither, when so;
-- `maestro resume`, which goes on from the settled steps and their sealed lane versions.
+- that neither was saved, when so;
+- `maestro resume`, which goes on from the settled steps and their sealed lane versions. It discards what the unfinished
+  steps left in their lanes, saved or not.
 
 `kill --json` prints the concert's result document plus `kept: {partials, changeset}`, whatever the status. `partials`
 lists the instance names, `[]` when there are none. `changeset` is `{name, path}`, left out when no changeset has

@@ -2609,7 +2609,12 @@ test("kill keeps the partial and nonempty changeset, and changeset show gives bo
 	const { id, changeset, stop } = await performKept(w, Date.now());
 	try {
 		const stopped = await w.call(["kill", id]);
-		expect(stopped.code).toBe(0);
+		expect(stopped).toMatchObject({
+			code: 0,
+			err: expect.stringMatching(
+				/--node build --partial\n(.*\n)*A resume discards .*\n.*maestro resume /,
+			),
+		});
 		for (const options of [
 			["--node", "build", "--partial"],
 			["--node", changeset.name],
