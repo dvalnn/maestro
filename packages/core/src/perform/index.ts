@@ -6,6 +6,7 @@ export {
 	stagedRef,
 	type Unmeasured,
 } from "./artifacts";
+export { hostTextOf, noteCounts, notesOf, type TextLookup } from "./notes";
 export { type Concert, type PerformOptions, perform } from "./perform";
 export {
 	type ApprovalRequest,

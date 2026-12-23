@@ -4,9 +4,13 @@ import {
 	type ApprovalRequest,
 	type ConcertFilter,
 	type ConcertRecord,
+	hostTextOf,
+	noteCounts,
+	notesOf,
 	openRecord,
 	type Records,
 	type Ruling,
+	type TextLookup,
 	Unrulable,
 	unrulable,
 } from "@maestro/core/perform";
@@ -56,8 +60,6 @@ import {
 	actorFieldsOf,
 	actorOf,
 	detailsOf,
-	hostTextOf,
-	notesOf,
 	reportOf,
 	valuesOf,
 } from "./host-text";
@@ -214,26 +216,22 @@ function notesLines(
 	return [...lines, hintLine(`Full notes: ${command}`, color)];
 }
 
-function noteCounts(
+// Counted here for a concert the record holds no counts of, such as one still running or whose process died.
+function notesCounted(
 	{ store, session }: Stored,
 	concerts: readonly ConcertRecord[],
 ): Map<string, Record<string, number>> {
-	const texts = new Map(
-		concerts.map((c) => [c.id, hostTextOf(session.deps.hosts, c.ir)]),
+	const uncounted = concerts.filter((c) => c.notes === undefined);
+	const enriched = Map.groupBy(
+		store.enrichments(uncounted.map((c) => c.id)),
+		(i) => i.concert,
 	);
-	const counts = new Map(
-		concerts.map((c): [string, Record<string, number>] => [c.id, {}]),
+	return new Map(
+		concerts.map((c) => [
+			c.id,
+			c.notes ?? noteCounts(session.deps.hosts, c.ir, enriched.get(c.id) ?? []),
+		]),
 	);
-	for (const { concert, node, enrichment } of store.enrichments([
-		...texts.keys(),
-	])) {
-		const count = counts.get(concert) ?? {};
-		const hostText = texts.get(concert);
-		const notes = hostText ? notesOf(enrichment, node, hostText) : {};
-		for (const [heading, entries] of Object.entries(notes))
-			count[heading] = (count[heading] ?? 0) + entries.length;
-	}
-	return counts;
 }
 
 const reportFieldsOf = (hosts: Deps["hosts"]) => [
@@ -396,7 +394,7 @@ function listed(stored: Stored, query: ConcertFilter) {
 	const columns = columnsOf(session.deps);
 	if (concerts.length === 0) return none(stored, isFiltered(query));
 	const short = shortIds(store.ids());
-	const counts = noteCounts(stored, concerts);
+	const counts = notesCounted(stored, concerts);
 	const rows = concerts.map((c) =>
 		listRow(store, c, short.label(c.id, false), counts.get(c.id) ?? {}),
 	);
@@ -552,8 +550,6 @@ function olderHint(values: Values, limit: number, color: boolean) {
 
 type Step = ReturnType<typeof instancesInOrder>[number];
 
-type TextLookup = ReturnType<typeof hostTextOf>;
-
 const RESERVED_KEYS: ReadonlySet<string> = new Set([
 	"name",
 	"node",
@@ -662,7 +658,7 @@ function concertListing(
 ) {
 	const { store } = stored;
 	const short = shortIds(store.ids()).label(row.id, false);
-	const notes = noteCounts(stored, [row]).get(row.id) ?? {};
+	const notes = notesCounted(stored, [row]).get(row.id) ?? {};
 	const changeset = changesetPointer(store, row);
 	return {
 		...listRow(store, row, short, notes),

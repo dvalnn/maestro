@@ -1,4 +1,8 @@
-import type { ConcertRecord, Records } from "@maestro/core/perform";
+import {
+	type ConcertRecord,
+	hostTextOf,
+	type Records,
+} from "@maestro/core/perform";
 import { type ConcertEvent, indexGraph, tokensOf } from "@maestro/ir";
 import { navigated, selectedUnder } from "@maestro/render-text/inspect";
 import {
@@ -35,7 +39,7 @@ import {
 	textOf,
 	type Values,
 } from "./command";
-import { actorOf, annotated, hostTextOf, summaryOf } from "./host-text";
+import { actorOf, annotated, summaryOf } from "./host-text";
 import {
 	concertDoc,
 	EXIT,

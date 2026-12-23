@@ -67,6 +67,7 @@ import {
 	portCheck,
 	timed,
 } from "./execute";
+import { noteCounts } from "./notes";
 import {
 	type ConcertOrigin,
 	type ConcertResult,
@@ -333,6 +334,7 @@ async function conduct(
 	await rmdir(dirs.scratch).catch(() => undefined);
 	await dropWork(options, id);
 	await keepDiskUse(options, [id, entered.encore]);
+	keepNotes(options, id, ir);
 	options.record.finish(id, result, Date.now());
 	return result;
 }
@@ -369,6 +371,14 @@ async function keepDiskUse(
 		} catch {
 			// The concert it encores was removed while it ran.
 		}
+	}
+}
+
+function keepNotes({ record, hosts }: Opened, concert: string, ir: Ir) {
+	try {
+		record.setNotes(concert, (instances) => noteCounts(hosts, ir, instances));
+	} catch {
+		// A host's text threw. A listing counts them itself.
 	}
 }
 

@@ -167,6 +167,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `resources?.usage`    | Core, as a concert settles, and its encore's; CLI, for `prune` if none. | Bytes on disk.                        |
 | `resources?.dropWork` | Core, as a concert settles, before `usage`; CLI, for `prune --work`.    | Nothing; a throw keeps the outcome.   |
 | `text?.*`             | CLI, for `watch`, `ls`, `ls --json`, `ls --help`.                       | Words, actor, notes, report, details. |
+| `text?.notes`         | Core too, as a concert settles, to keep the counts `ls` lists.          | Notes; a throw keeps the outcome.     |
 
 [^validate]:
     It sees the whole graph, where host rules live: the lane extension rule, the profile and checks a node names, bind
@@ -430,9 +431,10 @@ approval request of each approval instance. The tables are in `packages/core/src
 - **Dead process.** A concert whose process is gone while still `running` settles `failed`, by whichever reader finds
   it, so `wait` ends and resume can continue. Only `kill` checks that a live process is maestro, so a pid another
   program reused keeps the concert `running` until `kill` settles it.
-- **Pruning.** A process that prunes a settled concert first claims it: its own pid, negated, replaces the row's. While
-  that process lives, a resume and another prune of the concert are refused. The files go with no lock on the record
-  held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its pid.
+- **Pruning.** A process that prunes a settled concert first claims it, by writing its own pid in the row's `pruner`.
+  While that process lives, a resume and another prune of the concert are refused. The files go with no lock on the
+  record held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its
+  pid.
 - **Metrics** are named additive numbers per node instance. The engine sums each name per concert and attaches no
   meaning to a name, except the token total `limits.tokens` bounds.
 - **Token total.** `tokensOf` in `@maestro/ir` weighs each token metric by its price relative to fresh input (the
@@ -440,6 +442,8 @@ approval request of each approval instance. The tables are in `packages/core/src
   agent and concert caps, the `--json` `tokens` field and the `tok` and `tokens` columns all read this total. A
   concert's and a group's total weighs the summed metrics, so it rounds once.
 - **Events** are append-only, keyed by node id and expansion path. They are the single source for `watch` and renderers.
+  A `settled` event is stored without its enrichment, which a reader takes from the instance row. The event of an
+  attempt a resume replaced has none, unless it was recorded before schema version 12.
 - **Scratch.** An instance's scratch directory is removed when it settles, except a failed code node's, which is kept
   and logged. What lasts is in artifacts, lanes and events.
 - **Rulings.** One write rules on a request, and the first ruling wins. It refuses a request that was ruled, replaced

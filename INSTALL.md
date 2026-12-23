@@ -135,8 +135,18 @@ nothing.
 Run the install command again, after letting running concerts settle or stopping them with `maestro kill`. Config keys
 may change between releases: read the release notes.
 
-A record with a changed schema is refused with a message naming `record.db`: move it aside, as the message says. A pack
-with a new code hash makes a resumed concert rerun its code nodes.
+A newer maestro upgrades the record as it first opens it, and an older one then refuses it with a message naming
+`record.db`. To be able to go back, copy the record first, with no concert running:
+
+```sh
+data="${XDG_DATA_HOME:-$HOME/.local/share}/maestro"
+sqlite3 "$data/record.db" ".backup '$data/record.db.bak'"
+```
+
+An upgrade or a prune frees space inside the record, which later concerts reuse, but the file keeps its size. To shrink
+it, run `sqlite3 "$data/record.db" VACUUM`, again with no concert running.
+
+A pack with a new code hash makes a resumed concert rerun its code nodes.
 
 ## 6. Uninstall
 

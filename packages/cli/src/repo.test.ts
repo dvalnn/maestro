@@ -100,8 +100,8 @@ test("ls carries the performed checkout facts without a readable snapshot and om
 	const legacy = Bun.randomUUIDv7();
 	const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 	db.run(
-		`INSERT INTO concerts (id, composition, pack, ir, pid, status, started_at, workspace, module_dir)
-		SELECT ?, composition, pack, ir, pid, status, started_at, workspace, module_dir FROM concerts WHERE id = ?`,
+		`INSERT INTO concerts (id, composition, pack, ir_zstd, pid, status, started_at, workspace, module_dir)
+		SELECT ?, composition, pack, ir_zstd, pid, status, started_at, workspace, module_dir FROM concerts WHERE id = ?`,
 		[legacy, id],
 	);
 	db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", ["[", id]);
@@ -1911,8 +1911,8 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 		// Copy only columns an older store knew, leaving the snapshot absent after its upgrade.
 		db.run(
-			`INSERT INTO concerts (id, composition, pack, ir, pid, status, started_at, settled_at, reason, workspace, module_dir, file)
-			SELECT ?, composition, pack, ir, pid, 'failed', 1, 3, 'stopped', workspace, module_dir, file FROM concerts WHERE id = ?`,
+			`INSERT INTO concerts (id, composition, pack, ir_zstd, pid, status, started_at, settled_at, reason, workspace, module_dir, file)
+			SELECT ?, composition, pack, ir_zstd, pid, 'failed', 1, 3, 'stopped', workspace, module_dir, file FROM concerts WHERE id = ?`,
 			[legacy, w.id],
 		);
 		db.run(

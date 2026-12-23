@@ -925,8 +925,8 @@ export const work = composition("work", { examples: [{}] }, () => {
 		);
 		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 		expect(
-			db.query("SELECT profile, config FROM concerts WHERE id = ?").get(plain),
-		).toEqual({ profile: null, config: null });
+			db.query("SELECT presets, config FROM concerts WHERE id = ?").get(plain),
+		).toEqual({ presets: null, config: null });
 		db.close();
 	});
 

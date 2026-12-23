@@ -29,4 +29,4 @@ A `classics.build_then_review` plan has 393 port schemas, but only 18 distinct o
 - The full `compose --json` document and `--out` files drop to about half their size, and both still load as IR.
 - A script that reads a port schema from `plan.ir` looks it up in `plan.ir.schemas`.
 - An older maestro refuses every IR this one emits, with its upgrade hint.
-- The record's `concerts.ir`, the SDK's emitted IR and schemas inside a host node's `config` keep inline schemas.
+- The record's IR, the SDK's emitted IR and schemas inside a host node's `config` keep inline schemas.

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Ir, parseIr } from "@maestro/ir";
+import { type ConcertEvent, type Ir, parseIr } from "@maestro/ir";
 import { until } from "@maestro/transcript";
 import { coreDefaults, layered, parseLayer } from "../config";
 import type { Host } from "../host";
@@ -33,7 +33,7 @@ const IR_FIXTURE = join(
 );
 const A = { node: "a", expansion: "" };
 const V4 = 4;
-const CURRENT_VERSION = 11;
+const CURRENT_VERSION = 12;
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -190,6 +190,7 @@ test("a version-4 record store opens upgraded, with its rows kept, and reopens u
 	const found = record.find("c");
 	expect(found).toMatchObject({ id: "c", status: "ok" });
 	expect(found).not.toHaveProperty("limits");
+	expect(found).not.toHaveProperty("presets");
 	expect(found).not.toHaveProperty("diskUse");
 	expect(found).not.toHaveProperty("snapshot");
 	expect(found).not.toHaveProperty("facts");
@@ -243,6 +244,78 @@ test("a version-4 instance reads with no inputs, and a new one keeps the inputs 
 	expect(b?.inputs).toEqual({ x: { path: "p" } });
 	expect(d).not.toHaveProperty("inputs");
 	writer.close();
+});
+
+test("the upgrade keeps each graph, preset, performer and enrichment, and an earlier attempt's enrichment stays in its event", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	await v4Store(path);
+	const db = new Database(path);
+	// `c` was performed with a preset in the oldest form, and a prune by process 7 died holding it.
+	db.exec("UPDATE concerts SET profile = 'stub', pid = -7");
+	db.exec(
+		`INSERT INTO instances (concert, node, expansion, status, enrichment, settled_at)
+		VALUES ('c', 'a', '', 'ok', '{"n":2}', 5)`,
+	);
+	for (const at of [3, 5])
+		db.exec(
+			"INSERT INTO events (concert, node, expansion, at, body) VALUES ('c', 'a', '', ?, ?)",
+			[
+				at,
+				JSON.stringify({
+					type: "settled",
+					outcome: "ok",
+					enrichment: { n: 2 },
+				}),
+			],
+		);
+	// SQLite's own JSON functions refuse to parse this one.
+	const deep = `${"[".repeat(1100)}${"]".repeat(1100)}`;
+	db.exec(
+		"INSERT INTO events (concert, node, expansion, at, body) VALUES ('d', 'a', '', 6, ?)",
+		[`{"type":"progress","event":{"kind":"tool","input":${deep}}}`],
+	);
+	db.exec(
+		`INSERT INTO concerts SELECT 'd', composition, pack, ir, 9, status, 2, settled_at, result_node, result_expansion,
+		reason, workspace, tour, title, module_dir, file, '["x","y"]', config FROM concerts`,
+	);
+	// A resume of a failed concert may still replace the row, so its event keeps its copy. `b` left no enrichment.
+	db.exec(`INSERT INTO concerts SELECT 'f', composition, pack, ir, 9, 'failed', 3, settled_at, result_node,
+		result_expansion, 'x', workspace, tour, title, module_dir, file, NULL, config FROM concerts WHERE id = 'c';
+	INSERT INTO instances (concert, node, expansion, status, enrichment, settled_at)
+		VALUES ('f', 'a', '', 'ok', '{"n":3}', 5), ('d', 'b', '', 'ok', NULL, 7);
+	INSERT INTO events (concert, node, expansion, at, body)
+		VALUES ('f', 'a', '', 5, '{"type":"settled","outcome":"ok","enrichment":{"n":3}}'),
+		('d', 'b', '', 7, '{"type":"settled","outcome":"ok"}')`);
+	db.close();
+	const record = openRecord(path);
+	const ir = await fixtureIr();
+	expect(record.find("f")).toMatchObject({ status: "failed" });
+	expect(record.find("c")).toMatchObject({ ir, presets: ["stub"], pid: 7 });
+	expect(record.find("d")).toMatchObject({ ir, presets: ["x", "y"], pid: 9 });
+	const settled = { ...A, type: "settled", outcome: "ok" };
+	expect(record.events("c")).toEqual([
+		{ ...settled, seq: 1, at: 3, enrichment: { n: 2 } },
+		{ ...settled, seq: 2, at: 5, enrichment: { n: 2 } },
+	] as ConcertEvent[]);
+	record.close();
+	const claimed = openRecord(path, { alive: () => true });
+	await expect(claimed.pruning("c", async () => {})).rejects.toMatchObject({
+		concert: { pid: 7 },
+	});
+	claimed.close();
+	const upgraded = new Database(path, { readonly: true });
+	expect(
+		upgraded
+			.query("SELECT body FROM events WHERE body LIKE '%settled%' ORDER BY seq")
+			.values(),
+	).toEqual([
+		['{"type":"settled","outcome":"ok","enrichment":{"n":2}}'],
+		['{"type":"settled","outcome":"ok"}'],
+		['{"type":"settled","outcome":"ok","enrichment":{"n":3}}'],
+		['{"type":"settled","outcome":"ok"}'],
+	]);
+	upgraded.close();
 });
 
 test("a failing upgrade step rolls back and leaves the store as it was", async () => {
@@ -333,7 +406,7 @@ test("a reader settles a concert whose process exited failed, with its running i
 	reader.close();
 });
 
-test("a resumed concert holds no disk use until it settles again", async () => {
+test("a resumed concert holds no disk use or note counts until it settles again", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
 	const record = openWriter(path);
@@ -342,9 +415,14 @@ test("a resumed concert holds no disk use until it settles again", async () => {
 	record.begin({ id: "c", ir, startedAt: 1 });
 	record.finish("c", { outcome: "failed", reason: "x" }, 2);
 	record.setDiskUse("c", { bytes: 100, failures: [] });
-	expect(reader.find("c")).toMatchObject({ diskUse: 100 });
+	record.setNotes("c", () => ({ Lessons: 1 }));
+	expect(reader.find("c")).toMatchObject({
+		diskUse: 100,
+		notes: { Lessons: 1 },
+	});
 	record.resume({ id: "c", ir });
 	expect(reader.find("c")).not.toHaveProperty("diskUse");
+	expect(reader.find("c")).not.toHaveProperty("notes");
 	record.close();
 	reader.close();
 });
@@ -408,14 +486,10 @@ test("a concert keeps its origin, tour, title, presets and config, NULL when not
 	expect(reader.find("b")).not.toHaveProperty("file");
 	const db = new Database(path, { readonly: true });
 	expect(
-		db.query("SELECT profile, config FROM concerts WHERE id = 'b'").get(),
-	).toEqual({ profile: null, config: null });
+		db.query("SELECT presets, config FROM concerts WHERE id = 'b'").get(),
+	).toEqual({ presets: null, config: null });
 	db.close();
 	expect(reader.find("z")).toBeUndefined();
-	const legacy = new Database(path);
-	legacy.exec("UPDATE concerts SET profile = 'stub' WHERE id = 'c'");
-	legacy.close();
-	expect(reader.find("c")?.presets).toEqual(["stub"]);
 	const ids = (filter?: Parameters<typeof reader.concerts>[0]) =>
 		reader.concerts(filter).map((c) => c.id);
 	expect(ids()).toEqual(["c", "b", "a"]);
@@ -506,26 +580,6 @@ test("a prune refuses a resume and another prune of its concert, lets other writ
 	writer.close();
 });
 
-test("a prune leaves alone the pid of an older maestro that resumed its concert", async () => {
-	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
-	const path = join(dir, "record.db");
-	const writer = openWriter(path);
-	const reader = openRecord(path);
-	writer.begin({ id: "c", ir: await fixtureIr(), startedAt: 1 });
-	writer.finish("c", { outcome: "failed", reason: "x" }, 2);
-	const db = new Database(path);
-	await reader.pruning("c", async () => {
-		db.exec("UPDATE concerts SET status = 'running', pid = ?", [process.ppid]);
-	});
-	expect(reader.find("c")).toMatchObject({
-		status: "running",
-		pid: process.ppid,
-	});
-	db.close();
-	reader.close();
-	writer.close();
-});
-
 test("a concert whose prune died keeps its status, and can be pruned or resumed", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
@@ -548,11 +602,13 @@ test("a concert whose prune died keeps its status, and can be pruned or resumed"
 	expect(reader.find("a")).toBeUndefined();
 	await died("b", { outcome: "failed", reason: "x" });
 	await reader.pruning("b", async () => {});
-	const db = new Database(path);
-	expect(
-		db.query<{ pid: number }, []>("SELECT pid FROM concerts").get()?.pid,
-	).toBeGreaterThan(0);
-	db.close();
+	await died("d", { outcome: "failed", reason: "x" });
+	expect(writer.resume({ id: "d", ir }).concert.status).toBe("running");
+	writer.finish("d", { outcome: "failed", reason: "x" }, 3);
+	// The dead prune's claim went with the resume, so another process under its pid holds nothing.
+	const reused = openRecord(path, { alive: () => true });
+	await reused.pruning("d", async () => {});
+	reused.close();
 	expect(writer.resume({ id: "b", ir }).concert.status).toBe("running");
 	reader.close();
 	writer.close();
@@ -778,6 +834,47 @@ test("enrichments reads the enriched current instances of the concerts named, no
 		{ concert: "c", node: "b", enrichment: { n: "c2" } },
 		{ concert: "d", node: "a", enrichment: { n: "d" } },
 	]);
+	record.close();
+});
+
+test("an enrichment is stored in its instance's row alone, and only the settled event of the attempt that left it reads with it", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const record = openWriter(path);
+	const ir = await fixtureIr();
+	record.begin({ id: "c", ir, startedAt: 1 });
+	record.start("c", A, 2);
+	record.settle(
+		"c",
+		A,
+		{ outcome: "failed", reason: "x", enrichment: { n: 1 } },
+		3,
+	);
+	record.finish("c", { outcome: "failed", reason: "x" }, 4);
+	record.resume({ id: "c", ir });
+	// In one millisecond, so that the time alone does not tell the two events apart.
+	record.start("c", A, 5);
+	record.settle(
+		"c",
+		A,
+		{ outcome: "ok", outputs: {}, enrichment: { n: 2 } },
+		5,
+	);
+	const reader = openRecord(path);
+	expect(
+		reader.events("c").map((e) => [e.type, "enrichment" in e && e.enrichment]),
+	).toEqual([
+		["running", false],
+		["settled", false],
+		["running", false],
+		["settled", { n: 2 }],
+	]);
+	reader.close();
+	const db = new Database(path, { readonly: true });
+	expect(
+		db.query("SELECT 1 FROM events WHERE body LIKE '%enrichment%'").all(),
+	).toEqual([]);
+	db.close();
 	record.close();
 });
 
@@ -1226,9 +1323,9 @@ test.each([
 		writer.close();
 		const db = new Database(path);
 		db.exec(
-			`INSERT INTO concerts (id, composition, pack, ir, pid, status, started_at, workspace, module_dir, snapshot)
-		VALUES ('c', 'greet', 'demo', ?, 1, 'ok', 1, 'w', '/m', ?)`,
-			[JSON.stringify(await fixtureIr()), column],
+			`INSERT INTO concerts (id, composition, pack, pid, status, started_at, workspace, module_dir, ir_zstd, snapshot)
+		VALUES ('c', 'greet', 'demo', 1, 'ok', 1, 'w', '/m', ?, ?)`,
+			[Bun.zstdCompressSync(JSON.stringify(await fixtureIr())), column],
 		);
 		db.close();
 		const reader = openRecord(path);

@@ -5142,6 +5142,20 @@ export const differingReasons = composition(
 		);
 	});
 
+	test("a concert whose host cannot word its notes settles all the same", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf({ ...ECHO, enrichment: { notes: {} } }),
+			text: {
+				notes: () => {
+					throw new Error("no words");
+				},
+			},
+		};
+		const run = await w.call(["perform", ...GREET], { hosts: [host] });
+		expect(run.code).toBe(0);
+	});
+
 	test("ls <concert> lists its instances' notes under their headings, cut to a terminal's width, and ls marks and counts them", async () => {
 		const w = await world();
 		const lesson = `the lesson ${"is long ".repeat(10)}`.trim();
@@ -5210,11 +5224,17 @@ export const differingReasons = composition(
 		const doc = json(await w.call(["ls", id, "--json"], { hosts: [host] }));
 		expect(doc.instances[0]).not.toHaveProperty("notes");
 		expect(await detail([hostOf()])).not.toHaveProperty("report");
-		const rows = json(await w.call(["ls", "--json"], { hosts: [host] }));
-		expect(rows.map((r: { notes: object }) => r.notes)).toEqual([
-			{},
-			{ Obstacles: 1, Lessons: 1 },
-		]);
+		const counted = async (hosts: Host[]) =>
+			json(await w.call(["ls", "--json"], { hosts })).map(
+				(r: { notes: object }) => r.notes,
+			);
+		const counts = [{}, { Obstacles: 1, Lessons: 1 }];
+		// The record holds the counts, so a listing needs no host to word them.
+		expect(await counted([hostOf()])).toEqual(counts);
+		const old = new Database(join(w.root, "data/maestro/record.db"));
+		old.run("UPDATE concerts SET notes = NULL");
+		old.close();
+		expect(await counted([host])).toEqual(counts);
 		const piped = (await w.call(["ls"], { hosts: [host] })).out;
 		expect(piped).not.toContain("•");
 		const listed = (
@@ -5469,8 +5489,8 @@ export const differingReasons = composition(
 		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 		for (const twin of twins)
 			db.run(
-				`INSERT INTO concerts (id, composition, pack, ir, pid, status, started_at, settled_at, result_node, result_expansion, reason, workspace, tour, title, module_dir, file, profile, config, params, encore_of, fingerprint, limits, disk_use, snapshot)
-				SELECT ?, composition, pack, ir, pid, status, started_at, settled_at, result_node, result_expansion, reason, workspace, tour, title, module_dir, file, profile, config, params, encore_of, fingerprint, limits, disk_use, snapshot FROM concerts WHERE id = ?`,
+				`INSERT INTO concerts (id, composition, pack, ir_zstd, pid, status, started_at, settled_at, result_node, result_expansion, reason, workspace, tour, title, module_dir, file, presets, config, params, encore_of, limits, disk_use, snapshot)
+				SELECT ?, composition, pack, ir_zstd, pid, status, started_at, settled_at, result_node, result_expansion, reason, workspace, tour, title, module_dir, file, presets, config, params, encore_of, limits, disk_use, snapshot FROM concerts WHERE id = ?`,
 				[twin, ids[0] ?? ""],
 			);
 		db.close();

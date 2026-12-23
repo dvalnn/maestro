@@ -34,19 +34,23 @@ const APPROVALS_TABLE = `CREATE TABLE approvals (
 	PRIMARY KEY (concert, node, expansion),
 	CHECK ((ruling IS 'rejected') = (reason IS NOT NULL) AND (ruling IS NULL) = (ruled_at IS NULL))
 ) STRICT`;
-// `UPGRADE_STEPS[i]` upgrades a record store from version `OLDEST_UPGRADABLE_VERSION + i` to the next. A step only adds.
-const UPGRADE_STEPS = [
-	"ALTER TABLE instances ADD COLUMN inputs TEXT",
-	`ALTER TABLE concerts ADD COLUMN params TEXT; ALTER TABLE concerts ADD COLUMN encore_of TEXT;
-	ALTER TABLE concerts ADD COLUMN fingerprint TEXT`,
-	"ALTER TABLE concerts ADD COLUMN limits TEXT",
-	"ALTER TABLE concerts ADD COLUMN disk_use INTEGER",
-	"ALTER TABLE concerts ADD COLUMN snapshot TEXT",
-	"ALTER TABLE concerts ADD COLUMN facts TEXT",
-	APPROVALS_TABLE,
+const adding = (sql: string) => (db: Database) => {
+	db.exec(sql);
+};
+// `UPGRADE_STEPS[i]` upgrades a record store from version `OLDEST_UPGRADABLE_VERSION + i` to the next.
+const UPGRADE_STEPS: readonly ((db: Database) => void)[] = [
+	adding("ALTER TABLE instances ADD COLUMN inputs TEXT"),
+	adding(`ALTER TABLE concerts ADD COLUMN params TEXT; ALTER TABLE concerts ADD COLUMN encore_of TEXT;
+	ALTER TABLE concerts ADD COLUMN fingerprint TEXT`),
+	adding("ALTER TABLE concerts ADD COLUMN limits TEXT"),
+	adding("ALTER TABLE concerts ADD COLUMN disk_use INTEGER"),
+	adding("ALTER TABLE concerts ADD COLUMN snapshot TEXT"),
+	adding("ALTER TABLE concerts ADD COLUMN facts TEXT"),
+	adding(APPROVALS_TABLE),
+	compactStore,
 ];
-// A listing reads these columns alone, and without an index reads each row's large `ir` to reach them. An index changes no
-// row, so it takes no version step: an older maestro still opens the store.
+// A listing reads these columns alone, and without an index reads every row to reach them. An index changes no row, so
+// it takes no version step: an older maestro still opens the store.
 const LISTING_INDEXES = `
 CREATE INDEX IF NOT EXISTS concerts_by_start ON concerts (started_at, id);
 CREATE INDEX IF NOT EXISTS concerts_by_status ON concerts (status);
@@ -71,23 +75,26 @@ const WAIT_POLL_MS = 50;
 export const PROCESS_EXITED = "process exited";
 export const CONCERT_FINISHED = "the concert finished before it settled";
 
-// Timestamps are epoch milliseconds, and `expansion` is '' outside groups. `ir`, `outputs`, `inputs`, `enrichment`,
-// `body` and a concert's `config` hold JSON. `inputs` is a leaf instance's wired input ports: each port the node does
-// not hold in `literals`, with its resolved value (a fan-out item, a loop round's carried value, a collected input), an
-// artifact as its reference and never its content. A leaf with no wired ports keeps `{}`; NULL means not recorded: an
-// instance recorded before the upgrade, and every group, loop and scope row. A resume that reuses an instance keeps its
-// row. Literals stay readable through the IR and `art`.
+// Timestamps are epoch milliseconds, and `expansion` is '' outside groups. `ir_zstd` holds the IR as JSON, compressed
+// with zstd. `outputs`, `inputs`, `enrichment`, `body` and a concert's `presets` and `config` hold JSON. `inputs` is a
+// leaf instance's wired input ports: each port the node does not hold in `literals`, with its resolved value (a fan-out
+// item, a loop round's carried value, a collected input), an artifact as its reference and never its content. A leaf
+// with no wired ports keeps `{}`; NULL means not recorded: an instance recorded before the upgrade, and every group,
+// loop and scope row. A resume that reuses an instance keeps its row. Literals stay readable through the IR and `art`.
 // `workspace` is '' outside any workspace, and `module_dir` is '' when the concert has none. `reason` is set on every
 // non-ok outcome. `result_node` is NULL while a concert is running, and after one that failed before any node ran.
-// `key` and `fingerprint` are read by nothing: a row from an older maestro may hold them. `stale` marks an instance row left by an
-// earlier attempt, which a resume performs again. `earlier_metrics` holds the metrics of the attempts a resume
-// replaced, which still count as spend. A concert's `profile` holds the names of the presets it was performed with (a
-// JSON list, or one bare name in a row written before presets repeated), `params` its root params as given (JSON),
-// `encore_of` the concert it is an encore of, and `limits` the ceiling of its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the
-// concert holds on disk, measured when it settles, NULL until then and when a part could not be measured.
+// `pruner` is the process that claimed the concert to prune it, which counts for nothing once that process is gone.
+// `stale` marks an instance row left by an earlier attempt, which a resume performs again. `earlier_metrics` holds the
+// metrics of the attempts a resume replaced, which still count as spend. A concert's `presets` holds the names of the
+// presets it was performed with, `params` its root params as given (JSON), `encore_of` the concert it is an encore of,
+// and `limits` the ceiling of its latest attempt (JSON), NULL when it had none. `disk_use` is the bytes the concert
+// holds on disk, measured when it settles, NULL until then and when a part could not be measured. `notes` counts the
+// notes its instances left, by heading (JSON), NULL until it settles, where its process died or its host's text threw,
+// and in a row from before it was kept. A `settled` event leaves its enrichment out, as the instance's row holds it; one
+// from before the upgrade may hold its own.
 // `snapshot` is its config snapshot (JSON): each layer's text and how it was read, NULL in a row written before
-// snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a row
-// written before they were kept.
+// snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a
+// row written before they were kept.
 // `approvals` holds an approval instance's request (ADR 0021): the resume key, prompt and every input value, literals
 // included, it was made under, and its ruling once one lands, NULL until then, with the reason of a `rejected` one. A
 // resume that replaces the instance deletes its row.
@@ -96,7 +103,6 @@ CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
 	composition TEXT NOT NULL,
 	pack TEXT NOT NULL,
-	ir TEXT NOT NULL,
 	pid INTEGER NOT NULL,
 	status TEXT NOT NULL CHECK (status IN ('running', 'ok', 'rejected', 'failed')),
 	started_at INTEGER NOT NULL,
@@ -109,15 +115,17 @@ CREATE TABLE concerts (
 	title TEXT,
 	module_dir TEXT NOT NULL,
 	file TEXT,
-	profile TEXT,
+	presets TEXT,
 	config TEXT,
 	params TEXT,
 	encore_of TEXT,
-	fingerprint TEXT,
 	limits TEXT,
 	disk_use INTEGER,
 	snapshot TEXT,
-	facts TEXT
+	facts TEXT,
+	ir_zstd BLOB NOT NULL DEFAULT x'',
+	notes TEXT,
+	pruner INTEGER
 ) STRICT;
 CREATE TABLE instances (
 	concert TEXT NOT NULL,
@@ -129,7 +137,6 @@ CREATE TABLE instances (
 	enrichment TEXT,
 	started_at INTEGER,
 	settled_at INTEGER,
-	key TEXT,
 	stale INTEGER NOT NULL DEFAULT 0,
 	inputs TEXT,
 	PRIMARY KEY (concert, node, expansion)
@@ -207,6 +214,8 @@ export type ConcertRecord = ConcertOrigin & {
 	settledAt?: number;
 	/** In bytes, as last measured. */
 	diskUse?: number;
+	/** How many notes its instances left, by heading; left out where the process performing it did not count them as it settled. */
+	notes?: Record<string, number>;
 	/** Why it settled other than ok, left out until it settles and when it settled ok. */
 	reason?: string;
 	/** Left out where the concert has no result node. */
@@ -432,6 +441,11 @@ export interface RecordWriter {
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
 	setFacts(concert: string, facts: Record<string, Facts>): void;
+	/** Keeps how many notes the concert's instances left, by heading, as `count` gives them. */
+	setNotes(
+		concert: string,
+		count: (instances: EnrichedInstance[]) => Record<string, number>,
+	): void;
 	metrics(concert: string): Metrics;
 	/** How many concerts are running with their process alive. */
 	runningConcerts(): number;
@@ -442,8 +456,9 @@ type ConcertRow = {
 	id: string;
 	composition: string;
 	pack: string;
-	ir: string;
+	ir_zstd: Uint8Array<ArrayBuffer>;
 	pid: number;
+	pruner: number | null;
 	status: ConcertStatus;
 	started_at: number;
 	settled_at: number | null;
@@ -455,7 +470,7 @@ type ConcertRow = {
 	title: string | null;
 	module_dir: string;
 	file: string | null;
-	profile: string | null;
+	presets: string | null;
 	config: string | null;
 	params: string | null;
 	encore_of: string | null;
@@ -463,6 +478,7 @@ type ConcertRow = {
 	disk_use: number | null;
 	snapshot: string | null;
 	facts: string | null;
+	notes: string | null;
 };
 
 type InstanceStatus = InstanceRecord["status"];
@@ -477,7 +493,6 @@ type InstanceRow = {
 	enrichment: string | null;
 	started_at: number | null;
 	settled_at: number | null;
-	key: string | null;
 	stale: number;
 };
 
@@ -506,6 +521,7 @@ type EventRow = {
 	expansion: string;
 	at: number;
 	body: string;
+	enrichment: string | null;
 };
 
 const json = (value: unknown) =>
@@ -517,6 +533,11 @@ const parsed = <T>(text: string | null): T | undefined =>
 
 const unknownConcert = (id: string) =>
 	new Error(`no concert '${id}' in the record. Check the concert id`);
+
+const packed = (json: string) => Bun.zstdCompressSync(json);
+
+const irOf = ({ ir_zstd }: ConcertRow): Ir =>
+	JSON.parse(Bun.zstdDecompressSync(ir_zstd).toString());
 
 type Options = { alive?: Alive };
 
@@ -575,8 +596,8 @@ const writing = <A extends unknown[], T>(
 ): ((...args: A) => T) => db.transaction(fn).immediate;
 
 // @throws Error when `version` is newer than `SCHEMA_VERSION`, or older than the first step.
-function upgradeFrom(version: number, path: string): string[] {
-	if (version === NEW_STORE_VERSION) return [SCHEMA];
+function upgradeFrom(version: number, path: string): typeof UPGRADE_STEPS {
+	if (version === NEW_STORE_VERSION) return [adding(SCHEMA)];
 	if (version < OLDEST_UPGRADABLE_VERSION || version > SCHEMA_VERSION)
 		throw new Error(
 			`record store '${path}' has schema version ${version}, and this maestro reads version ${SCHEMA_VERSION}. Use a record store this maestro made, or move '${path}' aside`,
@@ -584,14 +605,40 @@ function upgradeFrom(version: number, path: string): string[] {
 	return UPGRADE_STEPS.slice(version - OLDEST_UPGRADABLE_VERSION);
 }
 
-// Brings the store to `SCHEMA_VERSION`, with its listing indexes, in one transaction, so a failing step leaves it at its version.
+// The step to version 12. An event keeps its enrichment where a resume may still replace the row that also holds it. The
+// match is on text, as SQLite parses no JSON nested over 1000 deep.
+function compactStore(db: Database): void {
+	db.exec(`ALTER TABLE concerts ADD COLUMN ir_zstd BLOB NOT NULL DEFAULT x'';
+	ALTER TABLE concerts ADD COLUMN notes TEXT;
+	ALTER TABLE concerts ADD COLUMN pruner INTEGER;
+	ALTER TABLE concerts RENAME COLUMN profile TO presets;
+	UPDATE concerts SET presets = json_array(presets)
+		WHERE CASE WHEN json_valid(presets) THEN json_type(presets) <> 'array' ELSE presets IS NOT NULL END;
+	UPDATE concerts SET pruner = -pid, pid = -pid WHERE pid < 0;
+	UPDATE events SET body = replace(body, ',"enrichment":' || i.enrichment || '}', '}') FROM instances i
+		WHERE body LIKE '{"type":"settled",%' AND i.enrichment IS NOT NULL AND i.concert = events.concert
+		AND i.node = events.node AND i.expansion = events.expansion AND i.settled_at = events.at
+		AND i.concert IN (SELECT id FROM concerts WHERE status = 'ok')`);
+	const rows = db.query<{ id: string; ir: string }, []>(
+		"SELECT id, ir FROM concerts",
+	);
+	for (const { id, ir } of rows.all())
+		db.exec("UPDATE concerts SET ir_zstd = ? WHERE id = ?", [packed(ir), id]);
+	rows.finalize();
+	db.exec(`ALTER TABLE concerts DROP COLUMN ir;
+	ALTER TABLE concerts DROP COLUMN fingerprint;
+	ALTER TABLE instances DROP COLUMN key`);
+}
+
+// Brings the store to `SCHEMA_VERSION`, with its listing indexes, in one transaction, so a failing step leaves it at
+// its version.
 function migrate(db: Database, path: string): void {
 	writing(db, () => {
 		const version =
 			db.query<{ user_version: number }, []>("PRAGMA user_version").get()
 				?.user_version ?? NEW_STORE_VERSION;
 		if (version !== SCHEMA_VERSION) {
-			for (const sql of upgradeFrom(version, path)) db.exec(sql);
+			for (const step of upgradeFrom(version, path)) step(db);
 			db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 		}
 		db.exec(LISTING_INDEXES);
@@ -645,14 +692,8 @@ function settleRow(
 		],
 	);
 	const reason = s.outcome === "ok" ? undefined : s.reason;
-	const { outcome, enrichment } = s;
-	insertEvent(
-		db,
-		id,
-		instance,
-		{ type: "settled", outcome, reason, enrichment },
-		at,
-	);
+	const { outcome } = s;
+	insertEvent(db, id, instance, { type: "settled", outcome, reason }, at);
 }
 
 // @throws Error when the record holds no concert `id`.
@@ -686,9 +727,6 @@ type Lookup = {
 	chainRunning: Records["chainRunning"];
 };
 
-// A settled concert's `pid` is negative from when a process claims it to prune it. Only a dead prune leaves it so.
-const performerOf = (row: ConcertRow) => Math.abs(row.pid);
-
 function lookupOf(db: Database, alive: Alive): Lookup {
 	const reap = writing(db, ({ id, pid }: ConcertRow) => {
 		const at = Date.now();
@@ -720,8 +758,8 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 		return row;
 	};
 
-	const prunerOf = ({ pid }: ConcertRow) =>
-		pid < 0 && alive(-pid) ? -pid : undefined;
+	const prunerOf = ({ pruner }: ConcertRow) =>
+		pruner !== null && alive(pruner) ? pruner : undefined;
 
 	const chainRunning = (id: string): Unencorable | undefined => {
 		const running = db
@@ -759,7 +797,7 @@ function readerOf(db: Database, look: Lookup): Records {
 		const { status } = row;
 		const pid = status === "running" ? row.pid : prunerOf(row);
 		if (pid !== undefined) throw new Unprunable({ id, status, pid });
-		db.exec("UPDATE concerts SET pid = ? WHERE id = ?", [-process.pid, id]);
+		db.exec("UPDATE concerts SET pruner = ? WHERE id = ?", [process.pid, id]);
 		return row;
 	});
 
@@ -822,12 +860,7 @@ function readerOf(db: Database, look: Lookup): Records {
 			try {
 				return await body(concertOf(row));
 			} finally {
-				// A maestro older than the claim may have resumed the concert and written its own pid.
-				db.exec("UPDATE concerts SET pid = ? WHERE id = ? AND pid = ?", [
-					performerOf(row),
-					id,
-					-process.pid,
-				]);
+				db.exec("UPDATE concerts SET pruner = NULL WHERE id = ?", [id]);
 			}
 		},
 		remove: writing(db, (id: string) => {
@@ -844,14 +877,7 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			return db.transaction(() => instancesOf(db, id))();
 		},
-		enrichments: (ids) =>
-			db
-				.query<{ concert: string; node: string; enrichment: string }, [string]>(
-					`SELECT concert, node, enrichment FROM instances
-					WHERE stale = 0 AND enrichment IS NOT NULL AND concert IN (SELECT value FROM json_each(?))`,
-				)
-				.all(JSON.stringify(ids))
-				.map((row) => ({ ...row, enrichment: JSON.parse(row.enrichment) })),
+		enrichments: (ids) => enrichmentsOf(db, ids),
 		result(id) {
 			const row = rowOf(id);
 			if (row.status === "running") return undefined;
@@ -873,13 +899,12 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			return db
 				.query<EventRow, [string, number]>(
-					"SELECT seq, node, expansion, at, body FROM events WHERE concert = ? AND seq > ? ORDER BY seq",
+					`SELECT e.seq, e.node, e.expansion, e.at, e.body, i.enrichment FROM events e
+					LEFT JOIN instances i ON i.concert = e.concert AND i.node = e.node AND i.expansion = e.expansion
+					AND i.settled_at = e.at WHERE e.concert = ? AND e.seq > ? ORDER BY e.seq`,
 				)
 				.all(id, after)
-				.map(({ body, ...row }) => {
-					const said: EventBody = JSON.parse(body);
-					return { ...row, ...said };
-				});
+				.map(eventOf);
 		},
 		metrics(id) {
 			rowOf(id);
@@ -1002,12 +1027,12 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			from,
 		);
 		db.exec(
-			`UPDATE concerts SET ir = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
-			result_expansion = NULL, reason = NULL, disk_use = NULL, facts = NULL, limits = ?,
+			`UPDATE concerts SET ir_zstd = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
+			result_expansion = NULL, reason = NULL, disk_use = NULL, notes = NULL, pruner = NULL, facts = NULL, limits = ?,
 			snapshot = coalesce(?, snapshot), module_dir = coalesce(?, module_dir), config = coalesce(?, config)
 			WHERE id = ?`,
 			[
-				JSON.stringify(ir),
+				packed(JSON.stringify(ir)),
 				process.pid,
 				limitsColumn(limits),
 				json(snapshot),
@@ -1033,8 +1058,8 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			if (refused) throw refused;
 		}
 		db.exec(
-			`INSERT INTO concerts (id, composition, pack, ir, pid, status, started_at, workspace, tour, title, module_dir,
-			file, profile, config, params, encore_of, limits, snapshot, facts)
+			`INSERT INTO concerts (id, composition, pack, ir_zstd, pid, status, started_at, workspace, tour, title, module_dir,
+			file, presets, config, params, encore_of, limits, snapshot, facts)
 			VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			beginRow(concert),
 		);
@@ -1051,6 +1076,11 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				.get(JSON.stringify(facts), id);
 			if (!updated) throw unknownConcert(id);
 		},
+		setNotes: (id, count) =>
+			db.exec("UPDATE concerts SET notes = ? WHERE id = ?", [
+				JSON.stringify(count(enrichmentsOf(db, [id]))),
+				id,
+			]),
 		metrics: (id) => metricsOf(db, id),
 		runningConcerts: () =>
 			db
@@ -1220,7 +1250,7 @@ function requestRefusal(
 	const settled = unrulable(concertOf(row));
 	if (settled) return settled;
 	const { id, status } = row;
-	const name = indexGraph(JSON.parse(row.ir)).instanceName(request);
+	const name = indexGraph(irOf(row)).instanceName(request);
 	const approval = `approval '${name}' of concert '${id}'`;
 	const refuse = (message: string) => new Unrulable({ id, status }, message);
 	if (!held)
@@ -1276,7 +1306,7 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 		id,
 		ir.composition.id,
 		ir.composition.pack,
-		JSON.stringify(ir),
+		packed(JSON.stringify(ir)),
 		process.pid,
 		concert.startedAt,
 		concert.workspace ?? "",
@@ -1310,23 +1340,18 @@ export function unresumable({
 		: undefined;
 }
 
-// The preset names a `profile` column holds: its JSON list, or the one bare name a row written before it held.
-function presetsOf(profile: string): string[] {
-	try {
-		const names: unknown = JSON.parse(profile);
-		if (Array.isArray(names) && names.every((n) => typeof n === "string"))
-			return names;
-	} catch {}
-	return [profile];
-}
-
 function concertOf(row: ConcertRow): ConcertRecord {
+	let ir: Ir | undefined;
 	return {
 		id: row.id,
 		composition: row.composition,
 		pack: row.pack,
-		ir: JSON.parse(row.ir),
-		pid: performerOf(row),
+		// Read on first use, as a listing uses none.
+		get ir() {
+			ir ??= irOf(row);
+			return ir;
+		},
+		pid: row.pid,
 		status: row.status,
 		startedAt: row.started_at,
 		workspace: row.workspace,
@@ -1335,7 +1360,7 @@ function concertOf(row: ConcertRow): ConcertRecord {
 		...(row.settled_at !== null && { settledAt: row.settled_at }),
 		...(row.tour !== null && { tour: row.tour }),
 		...(row.title !== null && { title: row.title }),
-		...(row.profile !== null && { presets: presetsOf(row.profile) }),
+		...(row.presets !== null && { presets: JSON.parse(row.presets) }),
 		...(row.config !== null && { config: JSON.parse(row.config) }),
 		...(row.params !== null && { params: JSON.parse(row.params) }),
 		...laterColumns(row),
@@ -1348,6 +1373,7 @@ function laterColumns(row: ConcertRow): Partial<ConcertRecord> {
 		...(row.encore_of !== null && { encoreOf: row.encore_of }),
 		...(row.limits !== null && { limits: JSON.parse(row.limits) }),
 		...(row.disk_use !== null && { diskUse: row.disk_use }),
+		...(row.notes !== null && { notes: JSON.parse(row.notes) }),
 		...(row.reason !== null && { reason: row.reason }),
 		...(row.result_node !== null && { resultNode: row.result_node }),
 		...(row.snapshot !== null && { snapshot: snapshotOf(row.snapshot) }),
@@ -1431,6 +1457,30 @@ function failure(
 	const expansion = row.result_expansion ?? "";
 	const carried = outcome === "rejected" && outputs !== undefined;
 	return { node, expansion, outcome, reason, ...(carried && { outputs }) };
+}
+
+function enrichmentsOf(
+	db: Database,
+	concerts: readonly string[],
+): EnrichedInstance[] {
+	return db
+		.query<{ concert: string; node: string; enrichment: string }, [string]>(
+			`SELECT concert, node, enrichment FROM instances
+			WHERE stale = 0 AND enrichment IS NOT NULL AND concert IN (SELECT value FROM json_each(?))`,
+		)
+		.all(JSON.stringify(concerts))
+		.map((row) => ({ ...row, enrichment: JSON.parse(row.enrichment) }));
+}
+
+// The `settled` event of the attempt an instance's row holds takes its enrichment from the row.
+function eventOf({ body, enrichment, ...row }: EventRow): ConcertEvent {
+	const said: EventBody = JSON.parse(body);
+	const settled = said.type === "settled" && enrichment !== null;
+	return {
+		...row,
+		...said,
+		...(settled && { enrichment: JSON.parse(enrichment) }),
+	};
 }
 
 function metricsOf(db: Database, concert: string): Metrics {
