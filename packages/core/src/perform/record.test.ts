@@ -204,6 +204,27 @@ test("a version-4 record store opens upgraded, with its rows kept, and reopens u
 	expect(await Bun.file(path).bytes()).toEqual(upgraded);
 });
 
+test("a store of this version made without the listing indexes gains them, and keeps its version", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	openRecord(path).close();
+	const old = new Database(path);
+	old.exec("DROP INDEX concerts_by_start; DROP INDEX concerts_by_status");
+	old.close();
+	openRecord(path).close();
+	const db = new Database(path, { readonly: true });
+	const plan = (sql: string) =>
+		JSON.stringify(db.query(`EXPLAIN QUERY PLAN ${sql}`).all());
+	expect(plan("SELECT id FROM concerts ORDER BY started_at, id")).toContain(
+		"concerts_by_start",
+	);
+	expect(plan("SELECT * FROM concerts WHERE status = 'running'")).toContain(
+		"concerts_by_status",
+	);
+	db.close();
+	expect(userVersion(path)).toBe(CURRENT_VERSION);
+});
+
 test("a version-4 instance reads with no inputs, and a new one keeps the inputs it started with", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");

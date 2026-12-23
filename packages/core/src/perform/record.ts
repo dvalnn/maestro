@@ -45,6 +45,12 @@ const UPGRADE_STEPS = [
 	"ALTER TABLE concerts ADD COLUMN facts TEXT",
 	APPROVALS_TABLE,
 ];
+// A listing reads these columns alone, and without an index reads each row's large `ir` to reach them. An index changes no
+// row, so it takes no version step: an older maestro still opens the store.
+const LISTING_INDEXES = `
+CREATE INDEX IF NOT EXISTS concerts_by_start ON concerts (started_at, id);
+CREATE INDEX IF NOT EXISTS concerts_by_status ON concerts (status);
+`;
 const SCHEMA_VERSION = OLDEST_UPGRADABLE_VERSION + UPGRADE_STEPS.length;
 const BUSY_TIMEOUT_MS = 5000;
 // How long opening retries switching a new file to WAL mode while another connection holds it.
@@ -578,15 +584,17 @@ function upgradeFrom(version: number, path: string): string[] {
 	return UPGRADE_STEPS.slice(version - OLDEST_UPGRADABLE_VERSION);
 }
 
-// Brings the store to `SCHEMA_VERSION` in one transaction, so a failing step leaves it at its version.
+// Brings the store to `SCHEMA_VERSION`, with its listing indexes, in one transaction, so a failing step leaves it at its version.
 function migrate(db: Database, path: string): void {
 	writing(db, () => {
 		const version =
 			db.query<{ user_version: number }, []>("PRAGMA user_version").get()
 				?.user_version ?? NEW_STORE_VERSION;
-		if (version === SCHEMA_VERSION) return;
-		for (const sql of upgradeFrom(version, path)) db.exec(sql);
-		db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+		if (version !== SCHEMA_VERSION) {
+			for (const sql of upgradeFrom(version, path)) db.exec(sql);
+			db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+		}
+		db.exec(LISTING_INDEXES);
 	})();
 }
 
