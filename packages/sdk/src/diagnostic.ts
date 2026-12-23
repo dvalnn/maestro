@@ -1,14 +1,11 @@
 import { basename, dirname } from "node:path";
-import type { Diagnostic, parseIr, SourceLocation } from "@maestro/ir";
-
-type ParseFailure = Extract<ReturnType<typeof parseIr>, { ok: false }>;
-type IrCode = ParseFailure["diagnostics"][number]["code"];
+import type { Diagnostic, SourceLocation } from "@maestro/ir";
 
 /**
- * The cause of each build error code, `<prefix>.<case>`, those of `parseIr` included, since `extends` alone lists a code
- * without its cause. A host SDK merges in its own (sdk-spec: Host SDK contract).
+ * The cause of each build error code, `<prefix>.<case>`, those of `parseIr` included. A host SDK merges in its own
+ * (sdk-spec: Host SDK contract).
  */
-export interface BuildCodes extends Record<IrCode, unknown> {
+export interface BuildCodes {
 	/** An `assert` on a plain value is false. */
 	"ASSERT.failed": unknown;
 	/** A group's `max` is not a whole number of at least 1. */
@@ -47,7 +44,7 @@ export interface BuildCodes extends Record<IrCode, unknown> {
 	"SCOPE.export": unknown;
 	/** Two items of a group share a key. */
 	"SCOPE.key": unknown;
-	/** A name is malformed or reserved, or no exported composition has it. */
+	/** A name is malformed, reserved or already taken, or no exported composition has it. */
 	"SCOPE.name": unknown;
 	/** A composition with ports is built as the root. */
 	"SCOPE.ports": unknown;
@@ -82,7 +79,7 @@ export type BuildCode = keyof BuildCodes;
 /** A build error, carrying its diagnostic. */
 export class BuildError extends Error {
 	override readonly name = "BuildError";
-	readonly diagnostic: Diagnostic;
+	readonly diagnostic: Diagnostic & { code: BuildCode };
 
 	constructor(
 		diagnostic: Omit<Diagnostic, "code" | "severity" | "source"> & {

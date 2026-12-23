@@ -61,7 +61,8 @@ declare module "@maestro/sdk" {
 }
 
 const diagnostic = { message: "Unsupported region", hint: "Choose a served region" };
-new BuildError({ ...diagnostic, code: "ACME.region" });
+const caught = new BuildError({ ...diagnostic, code: "ACME.region" });
+new BuildError(caught.diagnostic);
 // @ts-expect-error The host lists ACME.region, not ACME.regoin.
 new BuildError({ ...diagnostic, code: "ACME.regoin" });
 // @ts-expect-error The SDK still refuses typos after augmentation.
