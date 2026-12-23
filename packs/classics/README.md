@@ -63,7 +63,8 @@ no tests lens, even where `lenses` names it. `review_change` reaches it as `clas
 
 `fix_findings` finishes a change that a review rejected, with one fix agent and the target's checks. It forks the lane
 version `--change` names, so that lane stays as it was and can take several fixes. The agent runs in a fresh session. It
-reads the whole `--findings` file, as each repair does. A finding it leaves unfixed is in its report, with the reason.
+reads the whole `--findings` file, as each repair does. A finding it leaves unfixed is in its report, with the reason:
+`maestro ls <concert> fix --json | jq .report.gaps`.
 
 The changeset holds the earlier change, the fix and any repairs. When the checks are still red after `maxRepairs`
 repairs, the concert settles `rejected` with no changeset. Set `maxRepairs` and `tests` under `classics.fix_findings`.
@@ -77,6 +78,9 @@ maestro ls <concert> outcome --json | jq .outputs.upheld > findings.md
 maestro perform classics.fix_findings --change "$LANE" --findings findings.md
 ```
 
+`LANE` is `null` when that concert's checks stayed red, as it then has no `result`. An empty list in `findings.md` means
+that no finding is upheld. The fix agent runs on an empty file too, so add what to fix first.
+
 `outcome` gives each upheld finding as JSON, with its location and issue, and the file takes that JSON as it is. You can
 add findings of your own to it. For a finding held for the owner, `.inputs.owner` gives only its id and what it needs.
 Write that finding, its location and your ruling into the file in your own words.
@@ -85,7 +89,7 @@ A `resume` with a higher `maxFixes` fits better when a finding is still upheld a
 It takes no text of yours. When only findings held for the owner remain, it starts no round.
 
 No review runs on the fix. To review the result, run `review_change` with the new lane as `--change` and what the change
-must do as `--request`.
+must do as `--request`. The `LANE` command above gives the new lane from the `fix_findings` concert.
 
 ### Tasks, checks and other entries
 
