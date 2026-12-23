@@ -1020,6 +1020,9 @@ describe("what the host seals", () => {
 	test("a sparse lane seals a file the sparse set leaves out once it is present, and keeps the absent ones", async () => {
 		const target = toyTarget();
 		commitTo(target, { "keep/k": "k\n", "out/x": "x\n", "out/y": "y\n" });
+		git(target, "clone", "-q", toyTarget(), "out/sub");
+		git(target, "add", "out/sub");
+		git(target, "commit", "-qm", "submodule");
 		const lanes = openLanes({ target, root: tmp("root"), sparse: ["keep"] });
 		const lane = await lanes.fresh("main", "c1.sparse");
 		expect(existsSync(join(lane.dir, "out"))).toBe(false);
@@ -1193,6 +1196,71 @@ describe("what the host seals", () => {
 		expect(patch).not.toContain("root:");
 	});
 
+	test("changes and seal run no command that a nested repository's config names", async () => {
+		const source = toyTarget();
+		const target = toyTarget();
+		git(target, "clone", "-q", source, "sub");
+		git(target, "add", "sub");
+		git(target, "commit", "-qm", "submodule");
+		const lane = await openLanes({ target, root: tmp("root") }).fresh(
+			"main",
+			"c1.nested",
+		);
+		const marker = join(tmp("marker"), "ran");
+		// git reads a nested repository's status only while its HEAD is the commit the index holds.
+		const nested = (name: string) => {
+			git(lane.dir, "clone", "-q", source, name);
+			git(
+				join(lane.dir, name),
+				"config",
+				"core.fsmonitor",
+				`touch '${marker}'`,
+			);
+		};
+		nested("sub");
+		nested("made");
+		// A name that is not UTF-8.
+		renameSync(
+			join(lane.dir, "made"),
+			Buffer.concat([Buffer.from(`${lane.dir}/made`), Buffer.from([0xff])]),
+		);
+
+		// The first staging records the new repository, and the next one finds it in the index.
+		await lane.changes();
+		await expect(lane.seal()).rejects.toThrow(/nested repository at made/);
+		expect(existsSync(marker)).toBe(false);
+	});
+
+	test("seals a submodule's new commit, its removal, and a symlink put where its parent was", async () => {
+		const source = toyTarget();
+		const target = toyTarget();
+		for (const name of ["moved", "gone", "deps/linked"])
+			git(target, "clone", "-q", source, name);
+		git(target, "add", "moved", "gone", "deps/linked");
+		git(target, "commit", "-qm", "submodules");
+		const lane = await openLanes({ target, root: tmp("root") }).fresh(
+			"main",
+			"c1.moves",
+		);
+		rmSync(join(lane.dir, "moved"), { recursive: true });
+		git(lane.dir, "clone", "-q", source, "moved");
+		commitTo(join(lane.dir, "moved"), { "c.txt": "c\n" });
+		const head = git(join(lane.dir, "moved"), "rev-parse", "HEAD");
+		rmSync(join(lane.dir, "gone"), { recursive: true });
+		rmSync(join(lane.dir, "deps"), { recursive: true });
+		symlinkSync("a.txt", join(lane.dir, "deps"));
+
+		expect((await lane.changes()).sort()).toEqual([
+			"deps",
+			"deps/linked",
+			"gone",
+			"moved",
+		]);
+		// A gitlink among the changes is refused as a nested repository, so the moved one is read from the changeset.
+		const patch = (await lane.changeset()).patches.join("");
+		expect(patch).toContain(`+Subproject commit ${head}`);
+	});
+
 	test("a nested repository is refused, not silently dropped", async () => {
 		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
 		const lane = await lanes.fresh("main", "c1.nested");
@@ -1202,6 +1270,10 @@ describe("what the host seals", () => {
 		writeFileSync(join(sub, "s.txt"), "s\n");
 		git(sub, "add", "s.txt");
 		git(sub, "commit", "-qm", "s");
+		writeFileSync(
+			join(lane.dir, ".gitmodules"),
+			'[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n',
+		);
 		await expect(lane.seal()).rejects.toThrow(/nested repository at sub/);
 	});
 });

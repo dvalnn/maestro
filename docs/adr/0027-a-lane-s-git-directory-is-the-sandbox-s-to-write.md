@@ -16,9 +16,10 @@ The rule is:
   own `objects`, never in the store. The store's refs stay unmounted.
 - **The host never reads or follows what a sandbox left there.** Each lane keeps a third part, `host`, which no sandbox
   sees. It holds the index the host seals through, and the sparse set. Sealing runs `add -A` with that index against
-  `--git-dir=<store>`. The lane's index, config, hooks and alternates play no part. A file the lane's index hides from
-  git is sealed all the same. A version records the working copy against the lane's commit, whatever the agent
-  committed.
+  `--git-dir=<store>`, and records its gitlinks with `update-index`, so that no git runs inside a nested repository
+  under that repository's config. The lane's index, config, hooks and alternates play no part. A file the lane's index
+  hides from git is sealed all the same. A version records the working copy against the lane's commit, whatever the
+  agent committed.
 - **The host remakes the lane's git directory at each open and seal.** It does so before each check or prepare line too.
   No line's git writes then mislead the next. It removes the old one, following no link in it, and takes back a
   directory a sandbox locked. Then it writes `HEAD`, the alternates and the files `host` keeps. `git status` in a fresh

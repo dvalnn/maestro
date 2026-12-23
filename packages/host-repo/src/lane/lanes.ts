@@ -224,10 +224,6 @@ const HOST_FILES = [
 	"info/sparse-checkout",
 ];
 
-// Every file with a working copy's change. With sparse checkout on, git takes a file the sparse set leaves out as
-// changed when it is present, and still leaves out one that is absent.
-const ADD = ["-c", "core.sparseCheckout=true", "add", "-A"];
-
 // Removes `path` whole, even where a sandbox took a directory's permissions away; the host owns every file in a lane.
 function removeTree(path: string) {
 	try {
@@ -261,15 +257,18 @@ async function spawnGit(
 	args: string[],
 	env: Record<string, string | undefined> = {},
 	stdin?: string,
+	encoding: "utf8" | "latin1" = "utf8",
 ) {
 	const p = Bun.spawn(["git", ...args], {
 		env: { ...GIT_ENV, ...env },
-		stdin: stdin === undefined ? "ignore" : new TextEncoder().encode(stdin),
+		stdin: stdin === undefined ? "ignore" : Buffer.from(stdin, encoding),
 		stdout: "pipe",
 		stderr: "pipe",
 	});
 	const [out, err, code] = await Promise.all([
-		new Response(p.stdout).text(),
+		new Response(p.stdout)
+			.arrayBuffer()
+			.then((bytes) => Buffer.from(bytes).toString(encoding)),
 		new Response(p.stderr).text(),
 		p.exited,
 	]);
@@ -314,7 +313,9 @@ async function git(...a: Parameters<typeof spawnGit>): Promise<string> {
 	const { out, err, code } = await spawnGit(...a);
 	const [args] = a;
 	if (code !== 0) {
-		const cmd = args.find((a, i) => !a.startsWith("-") && args[i - 1] !== "-C");
+		const cmd = args.find(
+			(a, i) => !a.startsWith("-") && !/^-c$/i.test(args[i - 1] ?? ""),
+		);
 		throw new GitError(cmd, err.trim(), ranAgainst(args));
 	}
 	return out;
@@ -657,42 +658,16 @@ export function openLanes(options: LanesOptions): Lanes {
 		const absent = new Set(
 			entries.filter((e) => e.tag === SKIPPED).map((e) => e.path),
 		);
-		const links = entries.filter((e) => e.mode === GITLINK).map((e) => e.path);
+		const links = await gitlinks(reading);
 		const present = staged.filter((e) => !absent.has(e.path));
 		// Read before any write to the index, which can drop stat data.
 		const stats = indexStats(
 			await git([...wt, "ls-files", "--debug", "-z"], reading.idx),
 		);
 		await setEntries(reading, present.flatMap(unstaged));
-		// `add` runs a git status in each submodule, with the filters and hooks of the submodule's own config, which no
-		// override here names. `update-index` runs none.
-		await git(
-			[
-				...wt,
-				"add",
-				"-A",
-				"--sparse",
-				"--pathspec-from-file=-",
-				"--pathspec-file-nul",
-			],
-			writing.idx,
-			[".", ...links.map((path) => `:(exclude,literal)${path}`)].join("\0"),
-		);
+		await addExcept(writing, links, "--sparse");
 		await keepCommitted(writing, base, staged, stats);
-		await git(
-			[
-				...wt,
-				"update-index",
-				"--add",
-				"--remove",
-				"--replace",
-				"--ignore-skip-worktree-entries",
-				"-z",
-				"--stdin",
-			],
-			writing.idx,
-			links.map((path) => `${path}\0`).join(""),
-		);
+		await recordLinks(writing, links);
 		await setEntries(
 			writing,
 			staged.filter((e) => absent.has(e.path)).map(committed),
@@ -971,12 +946,14 @@ export function openLanes(options: LanesOptions): Lanes {
 		const lg: LaneGit = { dir, wt: G(`--work-tree=${dir}`), idx, at };
 		const { wt } = lg;
 		const staged = async () => {
-			await git([...wt, ...ADD], idx);
+			await stage(lg);
 			const tree = await value([...wt, "write-tree"], idx);
 			const fields = await nulFields(lg, [
 				"diff-tree",
 				"-r",
 				"--no-renames",
+				// The lane's own `.gitmodules` can tell git to leave a submodule out.
+				"--ignore-submodules=none",
 				head,
 				tree,
 			]);
@@ -1265,6 +1242,75 @@ const diffEntries = (fields: string[]): DiffEntry[] =>
 		return [{ oldMode, mode, oldSha, sha, status, path: fields[i + 1] ?? "" }];
 	});
 
+// A gitlink's path goes to git and back as latin1, a character for each byte, so that a name which is not UTF-8 is still
+// the one git excludes.
+async function gitlinks({ wt, idx }: IndexGit) {
+	const args = [...wt, "ls-files", "-s", "-t", "-z"];
+	const out = await git(args, idx, undefined, "latin1");
+	return indexEntries(nulSplit(out))
+		.filter((e) => e.mode === GITLINK)
+		.map((e) => e.path);
+}
+
+// `add` runs a git status in each repository the index holds as a gitlink, under that repository's own config, which can
+// name any command. So `add` leaves the gitlinks out, and `recordLinks` takes them, which runs none.
+const addExcept = (
+	{ wt, idx }: IndexGit,
+	links: string[],
+	...flags: string[]
+) =>
+	git(
+		[
+			...wt,
+			"add",
+			"-A",
+			...flags,
+			"--pathspec-from-file=-",
+			"--pathspec-file-nul",
+		],
+		idx,
+		links.map((path) => `:(exclude,literal)${path}`).join("\0"),
+		"latin1",
+	);
+
+const recordLinks = ({ wt, idx }: IndexGit, links: string[]) =>
+	git(
+		[
+			...wt,
+			"update-index",
+			"--add",
+			"--remove",
+			"--replace",
+			"--ignore-skip-worktree-entries",
+			"-z",
+			"--stdin",
+		],
+		idx,
+		links.map((path) => `${path}\0`).join(""),
+		"latin1",
+	);
+
+// Whether a directory above `path`, a latin1 path in `dir`, is a symlink.
+function beyondSymlink(dir: string, path: string) {
+	let at = Buffer.from(dir);
+	for (const name of path.split("/").slice(0, -1)) {
+		at = Buffer.concat([at, Buffer.from(`/${name}`, "latin1")]);
+		const found = lstatSync(at, { throwIfNoEntry: false });
+		if (!found?.isDirectory()) return found?.isSymbolicLink() ?? false;
+	}
+	return false;
+}
+
+// Stages every file with a working copy's change. With sparse checkout on, git takes a file the sparse set leaves out as
+// changed when it is present, and still leaves out one that is absent.
+async function stage({ dir, wt, idx }: LaneGit) {
+	const l = { wt: [...wt, "-c", "core.sparseCheckout=true"], idx };
+	// git refuses to be given a path beyond a symlink, and `add` drops that entry itself.
+	const links = (await gitlinks(l)).filter((path) => !beyondSymlink(dir, path));
+	await addExcept(l, links);
+	await recordLinks(l, links);
+}
+
 // `ls-files -t` tags so an entry the working copy leaves out, as a sparse set does.
 const SKIPPED = "S";
 
@@ -1368,7 +1414,7 @@ async function applyChangeset(
 	cs: Changeset,
 	strategy: ApplyStrategy,
 ): Promise<string[]> {
-	await git([...l.wt, ...ADD], l.idx);
+	await stage(l);
 	const before = await value([...l.wt, "write-tree"], l.idx);
 	const restore = () =>
 		git([...l.wt, "read-tree", "--reset", "-u", before], l.idx);
