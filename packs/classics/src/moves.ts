@@ -28,6 +28,7 @@ import {
 import {
 	concertOf,
 	copyMarkdown,
+	groupPorts,
 	heldOf,
 	type LensGroup,
 	type Member,
@@ -361,10 +362,13 @@ function findingsOf(groups: Record<string, Group>, earlierRound?: Ref<number>) {
 		}),
 	);
 	const fed = Object.fromEntries(
-		entries.flatMap(([g, { results, names }]) => [
-			[`${g}Results`, results],
-			[`${g}Names`, names],
-		]),
+		entries.flatMap(([name, { results, names }]) => {
+			const { resultsPort, namesPort } = groupPorts(name);
+			return [
+				[resultsPort, results],
+				[namesPort, names],
+			];
+		}),
 	);
 	return code(heldOf, {
 		in: { earlierRound, groups: fixed, ...fed },
@@ -380,18 +384,17 @@ function findingsOf(groups: Record<string, Group>, earlierRound?: Ref<number>) {
 
 type HeldFindings = ReturnType<typeof findingsOf>;
 
-type Consolidated = {
-	verdict?: Ref<ValueOf<typeof Verdict>>;
-	ruled?: Ref<Settled<Ruled>[]>;
-	sightings?: Ref<ValueOf<typeof Passed>[]>;
-};
+type Consolidated = { sightings: Ref<ValueOf<typeof Passed>[]> } & (
+	| { verdict: Ref<ValueOf<typeof Verdict>> }
+	| { ruled: Ref<Settled<Ruled>[]> }
+);
 
 function tallied(
 	{ change, brief, earlier }: Reads,
 	{ held, delivered }: HeldFindings,
 	{ label = "tally", lensed, tier }: TallySettles,
 	session?: Ref<string>,
-	consolidated: Consolidated = {},
+	consolidated?: Consolidated,
 ) {
 	return code(tallyOf, {
 		in: {
@@ -411,7 +414,7 @@ function tallied(
 		},
 		out: {
 			...Tally,
-			...((consolidated.verdict || consolidated.ruled) && {
+			...(consolidated && {
 				review: Markdown(),
 				verdict: Verdict,
 				unchecked: Unchecked,

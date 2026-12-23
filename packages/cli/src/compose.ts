@@ -314,9 +314,9 @@ function rowsOf({ values, sources }: Composed): ConfigRow[] {
 			key: path.join("."),
 			value: valueAt(values, path),
 			layer: source.layer,
-			...(source.file !== undefined && { file: source.file }),
-			...(source.line !== undefined && { line: source.line }),
-			...(source.flag !== undefined && { flag: source.flag.name }),
+			file: source.file,
+			line: source.line,
+			flag: source.flag?.name,
 		}));
 }
 
@@ -333,14 +333,13 @@ const isConcertName = (target: string | undefined): target is string =>
 const configTarget = (args: readonly string[]) =>
 	splitFirst(COMMON, args).first;
 
-// `moduleDir` is the directory its modules load from, `file` a bare file's name in it.
 type Invocation = {
 	presets: readonly string[];
 	flags: readonly string[];
 	limits?: ConcertLimits;
 	params: Readonly<Record<string, unknown>>;
 	moduleDir?: string;
-	file?: string;
+	bareFileName?: string;
 };
 
 const CONFIG_VALUE_FLOOR = 12;
@@ -354,7 +353,8 @@ function printConfig(
 	invocation: Invocation | undefined,
 ): number {
 	if (json) {
-		deps.stdout(jsonOf({ values: rows, ...invocation }, deps));
+		const { bareFileName: file, ...performed } = invocation ?? {};
+		deps.stdout(jsonOf({ values: rows, ...performed, file }, deps));
 		return EXIT.ok;
 	}
 	const dim = (text: string) => paint("dim", text, color);
@@ -432,7 +432,7 @@ async function configOfConcert(
 				limits: row.limits,
 				params: row.params ?? {},
 				moduleDir: row.moduleDir || undefined,
-				file: row.file,
+				bareFileName: row.file,
 			},
 		);
 	});

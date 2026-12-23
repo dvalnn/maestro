@@ -115,9 +115,9 @@ export function configDiagnostic(
 		severity: "error",
 		message: source ? withFlag(message, source) : message,
 		hint: source?.fix ?? hint,
-		...(location && { source: location }),
-		...(source && { layer: source.layer }),
-		...(source?.concert !== undefined && { concert: source.concert }),
+		source: location,
+		layer: source?.layer,
+		concert: source?.concert,
 	};
 }
 

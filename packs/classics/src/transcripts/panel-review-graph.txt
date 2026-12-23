@@ -1,0 +1,100 @@
+## piped maestro compose --graph of panel_review
+───────────────────────────────────────────────────┐
+flowchart TD
+  start((start))
+  stop(((end)))
+  subgraph s0["panel"]
+    subgraph gn2["lenses"]
+      n2[["parMap<br/>correctness, spec, tests"]]
+      n3["task<br/>code lookup"]
+      n4(["lens<br/>repo.agent"])
+      n5["checklist<br/>code lookup"]
+      n6["has_findings<br/>code not"]
+      n7["numbered<br/>code concertOf"]
+      n8(["skeptic<br/>repo.agent"])
+      n9[/"rulings<br/>fan-in allSettled"/]
+      n10[/"skeptic_report<br/>fan-in allSettled"/]
+      n11["ruled<br/>code ruledOf"]
+      f4@{ shape: fork, label: " " }
+      f8@{ shape: fork, label: " " }
+      f7@{ shape: fork, label: " " }
+      f5@{ shape: fork, label: " " }
+      f6@{ shape: fork, label: " " }
+      j4@{ shape: join, label: " " }
+      j8@{ shape: join, label: " " }
+      j11@{ shape: join, label: " " }
+      j7@{ shape: join, label: " " }
+    end
+    n1(["patches<br/>repo.changeset"])
+    n12["findings<br/>code heldOf"]
+    n13["sightings<br/>code passedOf"]
+    n14(["consolidator<br/>repo.agent"])
+    n15["tally<br/>code tallyOf"]
+    f1@{ shape: fork, label: " " }
+    f12@{ shape: fork, label: " " }
+    f13@{ shape: fork, label: " " }
+    f14@{ shape: fork, label: " " }
+    j13@{ shape: join, label: " " }
+    j14@{ shape: join, label: " " }
+    j15@{ shape: join, label: " " }
+  end
+  n0["request<br/>code toMarkdown"]
+  f0@{ shape: fork, label: " " }
+  start --> n0
+  start --> n1
+  n2 -->|"item to key"| n3
+  n3 -->|"value to prompt"| j4
+  n1 --> f1
+  f1 -->|"changeset to patches"| j4
+  n0 --> f0
+  f0 -->|"file to spec"| j4
+  j4 --> n4
+  n2 -->|"item to key"| n5
+  n4 --> f4
+  f4 -->|"ok to value"| n6
+  f4 -->|"findings"| j7
+  n2 -->|"item to lens"| n7
+  f4 -.->|"after, tolerates rejected"| j7
+  j7 --> n7
+  f1 -->|"changeset to patches"| j8
+  f0 -->|"file to spec"| j8
+  n7 --> f7
+  f7 -->|"findings"| j8
+  n5 --> f5
+  f5 -->|"value to checklist"| j8
+  n6 --> f6
+  f6 -.->|"when value, else skip"| j8
+  f1 -.->|"after, tolerates rejected"| j8
+  f0 -.->|"after, tolerates rejected"| j8
+  f7 -.->|"after, tolerates rejected"| j8
+  f5 -.->|"after, tolerates rejected"| j8
+  f6 -.->|"after, tolerates rejected"| j8
+  j8 --> n8
+  n8 --> f8
+  f8 -->|"rulings to in0"| n9
+  f8 -->|"report to in0"| n10
+  n9 -->|"value to rulings"| j11
+  n10 -->|"value to report"| j11
+  j11 --> n11
+  n2 ==>|"collect"| n12
+  f1 -->|"changeset"| j13
+  n12 --> f12
+  f12 -->|"sightings to held"| j13
+  j13 --> n13
+  f1 -->|"changeset to patches"| j14
+  f0 -->|"file to spec"| j14
+  f12 -->|"held to findings, unreviewed"| j14
+  n13 --> f13
+  f13 -->|"sightings"| j14
+  j14 --> n14
+  n14 --> f14
+  f14 -->|"session, verdict"| j15
+  f12 -->|"held, delivered"| j15
+  f13 -->|"sightings"| j15
+  f14 -.->|"after, tolerates rejected"| j15
+  f12 -.->|"after, tolerates rejected"| j15
+  f13 -.->|"after, tolerates rejected"| j15
+  j15 --> n15
+  n4 -.-> n2
+  n11 -.-> n2
+  n15 --> stop

@@ -1,0 +1,20 @@
+## piped maestro ls of a lens_fusion concert, lens seat a and b failing, the rows of its lenses and tally
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance                  status    stale  agent        reason
+a_lenses[a]/lens          failed                        MAESTRO_STUB_OUTPUTS file 'verdict' holds 'garbage', not 'ok' or 'rejected <reason>'
+b_lenses[b]/lens          failed                        MAESTRO_STUB_OUTPUTS file 'verdict' holds 'garbage', not 'ok' or 'rejected <reason>'
+tally                     rejected                      no lens that counts delivered a review
+
+## piped maestro ls of a lens_fusion concert, lens seat a failing, the rows of its lenses and tally
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance                  status   stale  agent        reason
+a_lenses[a]/lens          failed                       MAESTRO_STUB_OUTPUTS file 'verdict' holds 'garbage', not 'ok' or 'rejected <reason>'
+b_lenses[b]/lens          ok              stub · stub
+tally                     ok
+
+## piped maestro ls of a lens_fusion concert, lens seat b failing, the rows of its lenses and tally
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance                  status   stale  agent        reason
+a_lenses[a]/lens          ok              stub · stub
+b_lenses[b]/lens          failed                       MAESTRO_STUB_OUTPUTS file 'verdict' holds 'garbage', not 'ok' or 'rejected <reason>'
+tally                     ok

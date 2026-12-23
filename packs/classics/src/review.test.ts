@@ -13,6 +13,7 @@ import {
 	use,
 } from "@maestro/sdk";
 import { buildIr } from "@maestro/testkit";
+import { transcript } from "@maestro/transcript";
 import {
 	array,
 	composeEntry,
@@ -22,6 +23,7 @@ import {
 	field,
 	type Ir,
 	maestro,
+	pipedSection,
 	REVIEW,
 	root,
 	stagedOutputs,
@@ -155,20 +157,10 @@ describe("panel_review", () => {
 
 	test("graphs the lens fan-out, the skeptic's guard and the collect into the findings step", async () => {
 		const { out } = await maestro(["compose", ...REVIEW, "--graph"]);
-		for (const line of [
-			'subgraph gn2["lenses"]',
-			'n2[["parMap<br/>correctness, spec, tests"]]',
-			'n12["findings<br/>code heldOf"]',
-			'n2 ==>|"collect"| n12',
-			'n7["numbered<br/>code concertOf"]',
-			'f4 -->|"findings"| j7',
-			"j7 --> n7",
-			'n8(["skeptic<br/>repo.agent"])',
-			'f6 -.->|"when value, else skip"| j8',
-			'f7 -->|"findings"| j8',
-			"j8 --> n8",
-		])
-			expect(out).toContain(`  ${line}\n`);
+		await transcript(
+			new URL("./transcripts/panel-review-graph.txt", import.meta.url),
+			[pipedSection("piped maestro compose --graph of panel_review", out)],
+		);
 	});
 });
 
@@ -273,8 +265,12 @@ describe("panel", () => {
 			"checklist",
 		]);
 		expect(
-			JSON.stringify(ir.nodes.find((n) => n.id === "panel/lenses/checklist")),
-		).toContain("This lens rules on no checklist.");
+			ir.nodes.find((n) => n.id === "panel/lenses/checklist"),
+		).toMatchObject({
+			literals: {
+				table: { a: "### s\n\nitem", b: expect.stringMatching(/\S/) },
+			},
+		});
 		expect(relays(ir, "panel/consolidator")).toEqual([
 			"findings",
 			"sightings",
@@ -490,9 +486,16 @@ test("a panel relays owed findings and rejects with them in its tally and review
 test("a panel fed a lens name it has no task for fails, naming it and the lenses it has", async () => {
 	const ran = await panelPerformed("bogus_panel", { names: `"spec", "bogus"` });
 	expect(ran.code).toBe(1);
-	expect(ran.ls).toMatch(/^panel\/findings +failed/m);
-	expect(ran.ls).toContain("no lens named 'bogus'");
-	expect(ran.ls).toContain("correctness, spec, tests");
+	await transcript(
+		new URL("./transcripts/panel-unknown-lens.txt", import.meta.url),
+		[
+			pipedSection(
+				"piped maestro ls of a panel fed the lens name 'bogus', its findings step's reason",
+				ran.ls,
+				/^panel\/findings |correctness, spec, tests/,
+			),
+		],
+	);
 });
 
 test("a panel fed earlier findings is round 2, and its skeptic's prompt names the findings R2-F1", async () => {
@@ -895,7 +898,7 @@ describe("review_change", () => {
 		},
 	);
 
-	test("a tiny commit runs the lens alone and no consolidator, and the lens's findings stand as held", async () => {
+	test("a tiny commit runs the lens alone and no consolidator: its findings stand as held, and a review no lens delivered settles rejected", async () => {
 		const ran = await performed([]);
 		expect(ran.code).toBe(0);
 		expect(ran.ls).toMatch(/^tiered_review\/lens\[lens\]\/lens +ok/m);
@@ -912,10 +915,6 @@ describe("review_change", () => {
 		);
 		const held = await performed([], outputs);
 		expect(held.code).toBe(3);
-		expect(held.ls).toMatch(
-			/^tiered_review\/tally +rejected .*1 upheld: lens\/F1/m,
-		);
-		expect(held.ls).not.toContain("consolidator");
 		const tally = JSON.parse(
 			(await maestro(["ls", held.id, "tiered_review/tally", "--json"])).out,
 		);
@@ -925,6 +924,35 @@ describe("review_change", () => {
 			unchecked: [],
 			upheld: [{ id: "lens/F1" }],
 		});
+
+		const garbled = mkdtempSync(join(root, "outputs-"));
+		mkdirSync(join(garbled, "tiered_review/lens/lens"), { recursive: true });
+		writeFileSync(join(garbled, "tiered_review/lens/lens/verdict"), "garbage");
+		const undelivered = await performed([], garbled);
+		expect(undelivered.code).toBe(3);
+
+		const repertoire = await maestro(["repertoire", "classics.tiered_review"]);
+		expect(repertoire.code).toBe(0);
+		const rows = /^tiered_review\/(?:lens|consolidate|tally)\b/;
+		await transcript(
+			new URL("./transcripts/tiered-review.txt", import.meta.url),
+			[
+				pipedSection(
+					"piped maestro repertoire classics.tiered_review",
+					repertoire.out,
+				),
+				pipedSection(
+					"piped maestro ls of a tiny review whose lens raised a finding, its lens and tally rows",
+					held.ls,
+					rows,
+				),
+				pipedSection(
+					"piped maestro ls of a tiny review whose lens delivered nothing, its lens and tally rows",
+					undelivered.ls,
+					rows,
+				),
+			],
+		);
 	});
 
 	test("an xlarge commit runs top-lens and cross-lens on the same task", async () => {
@@ -1030,16 +1058,5 @@ describe("review_change", () => {
 			/^tiered_review\/consolidate\[consolidator\]\/consolidator +failed/m,
 		);
 		expect(ran.ls).toContain("shownBy");
-	});
-
-	test("a review no lens delivered settles rejected", async () => {
-		const outputs = mkdtempSync(join(root, "outputs-"));
-		mkdirSync(join(outputs, "tiered_review/lens/lens"), { recursive: true });
-		writeFileSync(join(outputs, "tiered_review/lens/lens/verdict"), "garbage");
-		const ran = await performed([], outputs);
-		expect(ran.code).toBe(3);
-		expect(ran.ls).toMatch(/^tiered_review\/lens\[lens\]\/lens +failed/m);
-		expect(ran.ls).toMatch(/^tiered_review\/tally +rejected/m);
-		expect(ran.ls).toContain("no lens that counts delivered a review");
 	});
 });

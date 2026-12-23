@@ -926,15 +926,16 @@ async function executeIn(
 ): Promise<Ending> {
 	const clock = Date.now();
 	start(c, instance, clock, wiredInputs(node, inputs));
+	const groups = c.index
+		.groupsOf(instance.node)
+		.map((g) => c.index.nodes.get(g))
+		.filter(isGroup)
+		.map((g) => g.kind);
 	const call = callOf(c.kit, node, instance, inputs, {
 		scratch,
 		clock,
 		id: shown(c, instance),
-		groups: c.index
-			.groupsOf(instance.node)
-			.map((g) => c.index.nodes.get(g))
-			.filter(isGroup)
-			.map((g) => g.kind),
+		groups,
 		innermostComposition: c.index.compositionOf(instance.node),
 		rootPack: c.index.pack,
 	});

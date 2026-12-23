@@ -21,7 +21,6 @@ import {
 	ResultImpl,
 	type StdlibName,
 	schemaOf,
-	sourceOf,
 	stdlib,
 	visible,
 } from "./graph";
@@ -39,7 +38,7 @@ export function when<T>(
 ): Ref<T> {
 	const schema =
 		value instanceof RefImpl ? value.type.schema : schemaOf([value]);
-	return lift("when", `${sourceOf(value)}_when`, { value }, schema, {
+	return lift("when", value, { value }, schema, {
 		...common,
 		when: cond,
 	}) as Ref<T>;
@@ -48,7 +47,7 @@ export function when<T>(
 export function not(value: Ref<boolean>, common: Common = {}): Ref<boolean> {
 	return lift(
 		"not",
-		`${sourceOf(value)}_not`,
+		value,
 		{ value },
 		{ type: "boolean" },
 		common,
@@ -82,7 +81,7 @@ export function lookup<V>(
 		isPlainObject(table) || Array.isArray(table) ? Object.values(table) : [];
 	return lift(
 		"lookup",
-		`${sourceOf(key)}_lookup`,
+		key,
 		{ key, table },
 		schemaOf(entries),
 		common,
@@ -198,15 +197,12 @@ export function readJson<T>(
 			`readJson reads a ${CORE_TYPES.jsonFile} artifact, and this Ref is ${type === undefined ? "not an artifact" : `a ${String(type)}`}`,
 			"Pass an output typed JsonFile(type), such as an agent's JsonOut",
 		);
-	const port =
+	const idSuffix =
 		file instanceof RefImpl && file.source.kind === "port"
-			? `${file.source.port}_`
-			: "";
-	return lift(
-		"readJson",
-		`${sourceOf(file)}_${port}json`,
-		{ file, schema: content },
-		content,
-		common,
-	) as Ref<T>;
+			? `${file.source.port}_json`
+			: "json";
+	return lift("readJson", file, { file, schema: content }, content, {
+		...common,
+		idSuffix,
+	}) as Ref<T>;
 }

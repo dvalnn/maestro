@@ -482,7 +482,76 @@ describe("compose", () => {
 		literals: task,
 		session: from,
 	});
-	type Row = [string, NodeSpec[], string, string | undefined, string[][]];
+	const SESSION = { type: "string", "x-maestro-type": "repo.session" };
+	const sessionEdge = (from: string, to: string, port: string): IrEdge => ({
+		kind: "data",
+		from: { node: from, port: "session" },
+		to: { node: to, port },
+	});
+	const codeNode = (id: string, ports: Pick<IrNode, "in" | "out">): IrNode => ({
+		id,
+		kind: "code",
+		worker: {
+			runtime: TS_RUNTIME,
+			module: "m.ts",
+			export: "pick",
+			codeHash: `sha256:${"0".repeat(64)}`,
+		},
+		...ports,
+	});
+	const picker =
+		(rootPort: string) =>
+		(ir: Ir): void => {
+			ir.nodes.push(
+				codeNode("pick", {
+					in: { [rootPort]: SESSION, spare: SESSION },
+					out: { session: SESSION },
+				}),
+			);
+			ir.edges = [
+				...ir.edges.filter((e) => e.to.node !== "r"),
+				sessionEdge("root", "pick", rootPort),
+				sessionEdge("w", "pick", "spare"),
+				sessionEdge("pick", "r", "session"),
+			];
+		};
+	const startsOnRoot = (ir: Ir): void => {
+		const loop = ir.nodes.find((n) => n.id === "lp");
+		delete loop?.literals?.session;
+		ir.edges.push(sessionEdge("root", "lp", "session"));
+	};
+	const endsOnStepOrRoot = (ir: Ir): void => {
+		startsOnRoot(ir);
+		const step = ir.nodes.find((n) => n.id === "lp/step");
+		const loop = ir.nodes.find((n) => n.id === "lp");
+		const { session: _, ...others } = step?.out ?? {};
+		ir.nodes.push(
+			codeNode("lp/end", {
+				in: { ...others, current: SESSION, start: SESSION },
+				out: step?.out,
+			}),
+		);
+		Object.assign(loop ?? {}, { members: { result: "lp/end" } });
+		ir.edges.push(
+			...Object.keys(others).map(
+				(port): IrEdge => ({
+					kind: "data",
+					from: { node: "lp/step", port },
+					to: { node: "lp/end", port },
+				}),
+			),
+			sessionEdge("lp/step", "lp/end", "current"),
+			sessionEdge("root", "lp/end", "start"),
+		);
+	};
+	type Row = [
+		string,
+		NodeSpec[],
+		string,
+		string | undefined,
+		string[][],
+		((ir: Ir) => void) | undefined,
+	];
 	test.each([
 		[
 			"two agents continue one session",
@@ -490,6 +559,7 @@ describe("compose", () => {
 			"b",
 			undefined,
 			[["'b'", "'root'", "'a'"]],
+			undefined,
 		],
 		[
 			"a chain continues one session, each from the one before",
@@ -497,6 +567,7 @@ describe("compose", () => {
 			"b",
 			undefined,
 			[],
+			undefined,
 		],
 		[
 			"a loop's step continues a session from outside the loop, once per iteration in order",
@@ -504,6 +575,7 @@ describe("compose", () => {
 			"lp",
 			"w",
 			[],
+			undefined,
 		],
 		[
 			"an agent on another harness continues the session of a loop's step",
@@ -511,10 +583,54 @@ describe("compose", () => {
 			"r",
 			"w",
 			[["'r'", "other", "'other'", "'lp/step'", "builder", "'stub'"]],
+			undefined,
+		],
+		[
+			"an agent on another harness continues a loop that starts on an outside session",
+			[writer, continuer("lp/step", "w"), continuer("r", "lp", "other")],
+			"r",
+			"w",
+			[
+				["'r'", "'root'"],
+				["'r'", "'lp/step'"],
+			],
+			startsOnRoot,
+		],
+		[
+			"two agents continue a loop that may end on its step's session or the one it started on",
+			[
+				writer,
+				continuer("lp/step", "w"),
+				continuer("a", "lp"),
+				continuer("b", "lp"),
+			],
+			"b",
+			"w",
+			[["'b'", "'lp/step'", "'a'"]],
+			endsOnStepOrRoot,
+		],
+		[
+			"a code node passes on its session input of the output's name",
+			[writer, continuer("r", "root", "other")],
+			"r",
+			undefined,
+			[["'r'", "'root'"]],
+			picker("session"),
+		],
+		[
+			"a code node has no session input of the output's name, so any may pass",
+			[writer, continuer("r", "root", "other")],
+			"r",
+			undefined,
+			[
+				["'r'", "'root'"],
+				["'r'", "'w'"],
+			],
+			picker("given"),
 		],
 	] as Row[])(
 		"when %s, compose rules on the session",
-		async (_, nodes, result, start, needles) => {
+		async (_, nodes, result, start, needles, edit) => {
 			const { host } = stubHost(() => [OK]);
 			const specs: NodeSpec[] = [
 				{
@@ -525,8 +641,15 @@ describe("compose", () => {
 				},
 				...nodes,
 			];
+			const ir = irOf(
+				host,
+				specs,
+				result,
+				start ? { id: "lp", start } : undefined,
+			);
+			edit?.(ir);
 			const composed = await compose({
-				ir: irOf(host, specs, result, start ? { id: "lp", start } : undefined),
+				ir,
 				config: configOf(toyTarget()),
 				roots: ROOTS,
 				core: CORE_CONFIG,

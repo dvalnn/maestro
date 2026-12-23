@@ -359,10 +359,10 @@ async function recordedCheckout(
 	return { repo, env: deps.env };
 }
 
-function storedObjects({ files }: Located, row: ConcertRecord) {
+function storedObjects({ dataPaths }: Located, row: ConcertRecord) {
 	const target = row.facts?.[HOST_NAME]?.target;
 	if (typeof target !== "string") return undefined;
-	const dir = targetGitDir(hostStore(files.root, HOST_NAME), target);
+	const dir = targetGitDir(hostStore(dataPaths.root, HOST_NAME), target);
 	return dir && join(dir, "objects");
 }
 

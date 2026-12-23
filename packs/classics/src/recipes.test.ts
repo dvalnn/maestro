@@ -9,6 +9,7 @@ import {
 	field,
 	maestro,
 	ok,
+	pipedSection,
 	root,
 	type rulings,
 	stagedOutputs,
@@ -124,9 +125,9 @@ describe("recipes", () => {
 			const ran = await performed("fix_ladder", "fixLadder", scripted);
 			expect(ran.code).toBe(0);
 			for (const node of ["strong", "strong_gate/check", "again/tally"])
-				expect(rows(ran.ls, node)[0]).toMatch(
-					new RegExp(`^${node} +${strong}`),
-				);
+				expect(await recipeStep(ran.id, node)).toMatchObject({
+					status: strong,
+				});
 			const tally = await recipeStep(ran.id, finalTally);
 			const lane = field(field(tally, "outputs"), "lane");
 			expect(lane).toEqual(expect.any(String));
@@ -239,7 +240,9 @@ describe("recipes", () => {
 	test("fix_ladder: owner-only findings stop the ladder and are named in its rejection", async () => {
 		const ran = await performed("fix_ladder", "fixLadder", ownerFindings);
 		for (const node of ["strong", "strong_gate/check", "again/tally"]) {
-			expect(rows(ran.ls, node)[0]).toMatch(new RegExp(`^${node} +skipped\\b`));
+			expect(await recipeStep(ran.id, node)).toMatchObject({
+				status: "skipped",
+			});
 		}
 		expect(ran.code).toBe(3);
 		const result = await maestro(["wait", ran.id, "--json"]);
@@ -299,17 +302,14 @@ describe("recipes", () => {
 		const result = await maestro(["wait", ran.id, "--json"]);
 		expect(result.code).toBe(3);
 		expect(field(JSON.parse(result.out), "reason")).toBe(reason);
-		const shownRows = ran.ls
-			.split("\n")
-			.filter((l, i) => i === 0 || /\/tally /.test(l));
 		await transcript(
 			new URL("./transcripts/fix-ladder-reasons.txt", import.meta.url),
 			[
-				{
-					name: "piped maestro ls of a fix_ladder concert, the rows of each round's tally",
-					columns: Math.max(...shownRows.map((l) => l.length)) + 1,
-					shown: shownRows.join("\n"),
-				},
+				pipedSection(
+					"piped maestro ls of a fix_ladder concert, the rows of each round's tally",
+					ran.ls,
+					/\/tally /,
+				),
 			],
 		);
 		const prompt = await maestro([
@@ -323,48 +323,39 @@ describe("recipes", () => {
 		expect(prompt.out).toMatch(/^(?:- | {2})id: correctness\/R3-F1$/m);
 	});
 
-	test.each([
-		[
-			"both lens seats",
-			["a", "b"],
-			3,
-			/^tally +rejected .*no lens that counts delivered a review/m,
-		],
-		["lens seat a", ["a"], 0, /^tally +ok/m],
-		["lens seat b", ["b"], 0, /^tally +ok/m],
-	])(
-		"lens_fusion: %s failing, the tally counts what the other delivered",
-		async (_, failing, code, tallied) => {
+	test("lens_fusion: the tally counts what the lens seats that did not fail delivered", async () => {
+		const failing = async (seats: string[]) => {
 			const ran = await performed(
 				"lens_fusion",
 				"lensFusion",
 				Object.fromEntries(
-					failing.map((f) => [`${f}_lenses/lens/verdict`, "garbage"]),
+					seats.map((s) => [`${s}_lenses/lens/verdict`, "garbage"]),
 				),
 			);
-			expect(ran.ls).toMatch(
-				new RegExp(
-					`^${failing[0]}_lenses\\[${failing[0]}\\]/lens +failed`,
-					"m",
-				),
+			const section = pipedSection(
+				`piped maestro ls of a lens_fusion concert, lens seat ${seats.join(" and ")} failing, the rows of its lenses and tally`,
+				ran.ls,
+				/^(?:[ab]_lenses\[[ab]\]\/lens|tally) /,
 			);
-			expect(ran.code).toBe(code);
-			expect(ran.ls).toMatch(tallied);
-		},
-	);
+			return { code: ran.code, section };
+		};
+		const both = await failing(["a", "b"]);
+		const a = await failing(["a"]);
+		const b = await failing(["b"]);
+		expect([both.code, a.code, b.code]).toEqual([3, 0, 0]);
+		await transcript(
+			new URL("./transcripts/lens-fusion-failing.txt", import.meta.url),
+			[both.section, a.section, b.section],
+		);
+	});
 
-	test.each([
-		["both families", ["a", "b"], "2 upheld: a/F1, b/F1"],
-		["family a alone", ["a"], "1 upheld: a/F1"],
-		["family b alone", ["b"], "1 upheld: b/F1"],
-	])(
-		"lens_fusion: %s raising a finding, the one tally upholds it",
-		async (_, raising, reason) => {
+	test("lens_fusion: the one tally upholds the findings of whichever families raised them", async () => {
+		const raising = async (families: string[]) => {
 			const ran = await performed(
 				"lens_fusion",
 				"lensFusion",
 				Object.fromEntries(
-					raising.flatMap((f) => [
+					families.flatMap((f) => [
 						...Object.entries(raised(`${f}_lenses/lens`)),
 						[
 							`${f}_lenses/skeptic/rulings.json`,
@@ -373,10 +364,22 @@ describe("recipes", () => {
 					]),
 				),
 			);
-			expect(ran.code).toBe(3);
-			expect(ran.ls).toContain(reason);
-		},
-	);
+			const section = pipedSection(
+				`piped maestro ls of a lens_fusion concert, lens seat ${families.join(" and ")} raising a finding, the row of its tally`,
+				ran.ls,
+				/^tally /,
+			);
+			return { code: ran.code, section };
+		};
+		const both = await raising(["a", "b"]);
+		const a = await raising(["a"]);
+		const b = await raising(["b"]);
+		expect([both.code, a.code, b.code]).toEqual([3, 3, 3]);
+		await transcript(
+			new URL("./transcripts/lens-fusion-raising.txt", import.meta.url),
+			[both.section, a.section, b.section],
+		);
+	});
 
 	test.each([
 		["two of three hold it, it stands", ["a", "b"], 3],
@@ -405,8 +408,15 @@ describe("recipes", () => {
 			"lenses[correctness]/lens/verdict": "garbage",
 		});
 		expect(ran.code).toBe(3);
-		expect(ran.ls).toMatch(
-			/^tally +rejected .*no lens that counts delivered a review/m,
+		await transcript(
+			new URL("./transcripts/ruling-vote-undelivered.txt", import.meta.url),
+			[
+				pipedSection(
+					"piped maestro ls of a ruling_vote concert whose lens failed, the row of its tally",
+					ran.ls,
+					/^tally /,
+				),
+			],
 		);
 	});
 

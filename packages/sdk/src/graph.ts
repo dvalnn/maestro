@@ -260,22 +260,19 @@ export class RefImpl<T> implements Ref<T> {
 	): Ref<At<T, P>> {
 		return lift(
 			"get",
-			`${sourceOf(this)}_${path}`,
+			this,
 			{ value: this, path },
 			pathSchema(this.type.schema, path),
-			common,
+			{ ...common, idSuffix: path },
 		) as Ref<At<T, P>>;
 	}
 
 	or(fallback: T, common: Common = {}): Ref<T> {
 		checkOr(this, fallback);
-		return lift(
-			"or",
-			`${sourceOf(this)}_or`,
-			{ value: this, fallback },
-			this.type.schema,
-			{ ...common, fanin: true },
-		) as Ref<T>;
+		return lift("or", this, { value: this, fallback }, this.type.schema, {
+			...common,
+			fanin: true,
+		}) as Ref<T>;
 	}
 
 	[Symbol.toPrimitive](): never {
@@ -551,6 +548,8 @@ type StdlibOptions = Common & {
 	derived?: string;
 };
 
+type LiftOptions = Common & { fanin?: boolean; idSuffix?: string };
+
 export function stdlib(
 	name: StdlibName,
 	inputs: Record<string, unknown>,
@@ -578,7 +577,7 @@ export function stdlib(
 	);
 }
 
-export const sourceOf = (ref: unknown): string =>
+const sourceOf = (ref: unknown): string =>
 	ref instanceof RefImpl && ref.source.kind === "port"
 		? lastSegment(ref.source.node)
 		: "literal";
@@ -590,17 +589,13 @@ const described = (value: unknown) =>
 			: { literal: value.source.value }
 		: { literal: value };
 
-/**
- * Its id is `derived` unless a label is given: `readJson(planner.out.plan)` is `planner_plan_json`, so two JSON outputs of
- * one node need no labels.
- * @throws `SCOPE.duplicate` when an identical lift already holds the id, saying to reuse the earlier Ref.
- */
+/** @throws `SCOPE.duplicate` when an identical lift already holds the id, saying to reuse the earlier Ref. */
 export function lift(
 	name: StdlibName,
-	derived: string,
+	source: unknown,
 	inputs: Record<string, unknown>,
 	value: JsonSchema,
-	opts: StdlibOptions = {},
+	{ idSuffix = name, ...opts }: LiftOptions = {},
 ): RefImpl<unknown> {
 	const s = current();
 	const what = canonicalJson({
@@ -611,6 +606,7 @@ export function lift(
 		when: opts.when === undefined ? undefined : described(opts.when),
 		tolerate: opts.tolerate,
 	});
+	const derived = `${sourceOf(source)}_${idSuffix}`;
 	const id = idOf(derived);
 	if (opts.label === undefined && s.lifts.get(id) === what)
 		throw fail(

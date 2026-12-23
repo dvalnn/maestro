@@ -51,6 +51,20 @@ export function stagedOutputs(scripted: Record<string, unknown>) {
 	return outputs;
 }
 
+/** What a command prints to a pipe, or those of its lines `kept` matches under a table's header, as one transcript section. */
+export function pipedSection(name: string, out: string, kept?: RegExp) {
+	const lines = out
+		.trimEnd()
+		.split("\n")
+		.filter((line, i) => i === 0 || !kept || kept.test(line));
+	const columns = Math.max(...lines.map((line) => line.length)) + 1;
+	return {
+		name,
+		columns,
+		shown: lines.join("\n"),
+	};
+}
+
 export const stubPreset = () =>
 	Bun.write(
 		join(root, ".maestro/presets/stub.yaml"),

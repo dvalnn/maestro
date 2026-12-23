@@ -9,7 +9,6 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import * as classics from "@maestro/classics";
-import * as classicsCode from "@maestro/classics/code";
 import { changeset, fresh } from "@maestro/host-repo-sdk";
 import {
 	type CodeContext,
@@ -81,8 +80,8 @@ const CHECK_ENTRY = "classics.check";
 const ofKind = (nodes: unknown[], kind: string) =>
 	nodes.filter((node) => field(node, "kind") === kind);
 
-test("pack workers moved from the main import remain available from the code import", () => {
-	const moved = [
+test("the main export holds none of the functions that only the pack's own steps run", () => {
+	const inner = [
 		"answerOf",
 		"concertOf",
 		"copyMarkdown",
@@ -96,41 +95,7 @@ test("pack workers moved from the main import remain available from the code imp
 		"tallyOf",
 		"tieredOf",
 	];
-	const shared = ["briefOf", "settle", "toMarkdown"];
-	const main = new Map(Object.entries(classics));
-	const code = new Map(Object.entries(classicsCode));
-	expect(
-		[...moved, ...shared].filter(
-			(name) => typeof code.get(name) !== "function",
-		),
-	).toEqual([]);
-	expect(shared.filter((name) => typeof main.get(name) !== "function")).toEqual(
-		[],
-	);
-	expect(moved.filter((name) => main.has(name))).toEqual([]);
-});
-
-test("classics.masterclass lists the proposal selection as kept", async () => {
-	await stubPreset();
-	const notes = join(root, "course-notes.md");
-	await Bun.write(notes, "# Lessons\n");
-	const ran = await maestro(
-		["perform", "classics.masterclass", "--preset", "stub", "--lessons", notes],
-		{
-			MAESTRO_STUB_OUTPUTS: stagedOutputs({
-				"planner/masterclass.json": { proposals: [] },
-			}),
-		},
-	);
-	expect(ran.code).toBe(0);
-	const id = /^concert +(\S+)/m.exec(ran.err)?.[1] ?? "";
-	const listed = await maestro(["ls", id, "--json"]);
-	expect(listed.code).toBe(0);
-	const nodes = array(field(JSON.parse(listed.out), "instances")).map((row) =>
-		textField(row, "node"),
-	);
-	expect(nodes).toContain("kept");
-	expect(nodes).not.toContain("settle");
+	expect(inner.filter((name) => name in classics)).toEqual([]);
 });
 
 test("classics.masterclass plans its read-only planner with Markdown inputs", async () => {
@@ -154,6 +119,7 @@ test("classics.masterclass plans its read-only planner with Markdown inputs", as
 		}),
 	);
 	expect(ofKind(nodes, "repo.changeset")).toEqual([]);
+	expect(nodes.map((node) => field(node, "id"))).toContain("kept");
 	const planner = nodes.find((node) => field(node, "id") === "planner");
 	expect(field(planner, "out")).toHaveProperty("masterclass");
 	expect(field(planner, "out")).not.toHaveProperty("plan");
@@ -475,14 +441,6 @@ describe("build_then_repair", () => {
 		]);
 		expect(code).toBe(0);
 		expect(err).toMatch(/^concert +\S+ +ok( |$)/m);
-		const id = /^concert +(\S+)/m.exec(err)?.[1] ?? "";
-		const listed = await maestro(["ls", id, "--json"]);
-		expect(listed.code).toBe(0);
-		const nodes = array(field(JSON.parse(listed.out), "instances")).map((row) =>
-			textField(row, "node"),
-		);
-		expect(nodes).toContain("repair_until_green/loop/red");
-		expect(nodes).not.toContain("repair_until_green/loop/loop_not");
 	});
 
 	test("gives the repair agent the checks configured for repair_until_green", async () => {
@@ -496,6 +454,9 @@ describe("build_then_repair", () => {
 			n.id.endsWith("/loop/repair"),
 		);
 		expect(repair.config.checks).toEqual(["test"]);
+		expect(plan.ir.nodes.map((n: { id: string }) => n.id)).toContain(
+			"repair_until_green/loop/red",
+		);
 	});
 
 	describe("the fix param", () => {

@@ -155,7 +155,9 @@ function requireSlug(milestone: string): void {
 const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
 // How a slice's agent reports it blocked (ADR 0012).
 const BLOCKED = "blocked:";
+// A settle parks on an issue the owner moved elsewhere.
 const SETTLE_STATES: readonly State[] = ["in-progress", "ready-for-agent"];
+// `in-review`: a tick cut before it recorded the PR.
 const PUBLISH_STATES: readonly (State | undefined)[] = [
 	"in-progress",
 	"in-review",

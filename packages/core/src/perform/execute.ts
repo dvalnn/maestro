@@ -128,7 +128,7 @@ function hostCall(
 	};
 	const context: HostContext = {
 		concert: kit.concert,
-		...(kit.encore !== undefined && { encore: kit.encore }),
+		encore: kit.encore,
 		clock,
 		scratch,
 		path: (ref) => join(kit.dirs.artifacts, ref.path),

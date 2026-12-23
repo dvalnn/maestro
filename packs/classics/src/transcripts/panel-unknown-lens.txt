@@ -1,0 +1,5 @@
+## piped maestro ls of a panel fed the lens name 'bogus', its findings step's reason
+──────────────────────────────────────────────────────────────────────────────────────┐
+instance                            status   stale  agent        reason
+panel/findings                      failed                       no lens named 'bogus'
+Name one of correctness, spec, tests

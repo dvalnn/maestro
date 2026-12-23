@@ -2,7 +2,7 @@
 	{
 		"file": "packages/core/src/perform/record.ts",
 		"symbol": "SCHEMA",
-		"reason": "the record schema's column semantics, which no other place states"
+		"reason": "the record schema's column semantics, which no other place states; NOT NULL defaults cannot replace it, as NULL in a row from an older store means not recorded"
 	},
 	{
 		"file": "packages/host-repo/src/sandbox/plan.ts",

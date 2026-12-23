@@ -365,22 +365,30 @@ export type LensGroup = {
 	counts: boolean;
 };
 
-/** Each group `g` brings its members as `gResults` and their lens names, in the same order, as `gNames`. Throws on a lens name the group does not allow, and on a skeptic's ruling that matches no finding. */
+type ResultsPort = `${string}Results`;
+type NamesPort = `${string}Names`;
+
+export const groupPorts = (group: string) => ({
+	resultsPort: `${group}Results` satisfies ResultsPort,
+	namesPort: `${group}Names` satisfies NamesPort,
+});
+
+/**
+ * One node reads every group, as a node per group would add instances to each review, which its bounds count.
+ * @throws on a lens name the group does not allow, or a ruling that matches no finding.
+ */
 export function heldOf(inputs: {
 	earlierRound?: number;
 	groups: LensGroup[];
-	[results: `${string}Results`]: Settled<Member>[];
-	[names: `${string}Names`]: string[];
+	[results: ResultsPort]: Settled<Member>[];
+	[names: NamesPort]: string[];
 }): HeldIn {
-	const per = inputs.groups.map(({ name, known, counts }) => ({
-		counts,
-		...heldIn(
-			inputs[`${name}Results`] ?? [],
-			inputs[`${name}Names`] ?? [],
-			inputs.earlierRound,
-			known,
-		),
-	}));
+	const per = inputs.groups.map(({ name, known, counts }) => {
+		const { resultsPort, namesPort } = groupPorts(name);
+		const results = inputs[resultsPort] ?? [];
+		const names = inputs[namesPort] ?? [];
+		return { counts, ...heldIn(results, names, inputs.earlierRound, known) };
+	});
 	const delivered = per
 		.filter((p) => p.counts)
 		.reduce((sum, p) => sum + p.delivered, 0);

@@ -1000,9 +1000,9 @@ export function sourceWords(source: ValueSource): string | undefined {
 
 const valueSource = ({ layer, file, line, flag }: Source): ValueSource => ({
 	layer,
-	...(file !== undefined && { file }),
-	...(line !== undefined && { line }),
-	...(flag !== undefined && { flag: flag.name }),
+	file,
+	line,
+	flag: flag?.name,
 });
 
 const inside = (root: string | undefined, path: string) =>

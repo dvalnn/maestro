@@ -158,7 +158,7 @@ async function measured(
 	concert: ConcertRecord,
 ): Promise<DiskUse> {
 	const use = await diskUseOf(
-		session.files.concerts,
+		session.dataPaths.concerts,
 		concert.id,
 		session.deps.hosts,
 		await setupsOf(session, openRecorded(session, store, concert)),
@@ -273,7 +273,7 @@ const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
 	claimed(stored, id, async (row) => {
 		const kept = await released(stored, row, RELEASE);
 		if (kept) return { id, ...kept };
-		const dir = join(stored.session.files.concerts, id);
+		const dir = join(stored.session.dataPaths.concerts, id);
 		try {
 			await rm(dir, { recursive: true, force: true });
 		} catch (error) {

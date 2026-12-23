@@ -1,0 +1,14 @@
+## piped maestro ls of a lens_fusion concert, lens seat a and b raising a finding, the row of its tally
+────────────────────────────────────────────────────────────────────────────┐
+instance                  status    stale  agent        reason
+tally                     rejected                      2 upheld: a/F1, b/F1
+
+## piped maestro ls of a lens_fusion concert, lens seat a raising a finding, the row of its tally
+──────────────────────────────────────────────────────────────────────┐
+instance                  status    stale  agent        reason
+tally                     rejected                      1 upheld: a/F1
+
+## piped maestro ls of a lens_fusion concert, lens seat b raising a finding, the row of its tally
+──────────────────────────────────────────────────────────────────────┐
+instance                  status    stale  agent        reason
+tally                     rejected                      1 upheld: b/F1

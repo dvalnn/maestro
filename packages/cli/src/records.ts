@@ -839,7 +839,7 @@ export const wait: Command = {
 // The read is what settles a concert failed once its process is gone. `isMaestro` keeps a reused pid from counting
 // as alive.
 function reap(session: Located, id: string) {
-	const reader = openRecord(session.files.record, { alive: isMaestro });
+	const reader = openRecord(session.dataPaths.record, { alive: isMaestro });
 	try {
 		reader.find(id);
 	} finally {

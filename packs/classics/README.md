@@ -269,16 +269,10 @@ The moves are in `src/moves.ts`: `challenged` (a lens and its `challenge` as one
 take the fix seat's `answers`, the `owed` findings and the `excused` declines only inside the `earlier` round, and
 refuse them outside it.
 
-`tally` adds the `findings` step first and the tally itself last, named `tally` unless `label` renames it. With a
-`consolidator`, two steps come between them: `sightings`, which picks the sightings to pass on, and the `consolidator`
-seat. Given `consolidators`, that seat runs inside a `parMap` named `consolidate`.
-
-The `groups` of `tally` map a group name to a `Group` of lenses. The `findings` step runs `heldOf`, whose ports are:
-
-- `groups`: what is fixed when the graph is built. Each entry holds a group's `name`, the lens names it allows as
-  `known`, any when absent, and `counts`, whether its lenses add to `delivered`.
-- `<name>Results` and `<name>Names`, one pair per group: its settled lenses, and their lens names in the same order.
-- `earlierRound`: the round before this one, absent in the first.
+`tally` adds the `findings` step first, which gathers what its groups of lenses found, and the tally itself last, named
+`tally` unless `label` renames it. With a `consolidator`, two steps come between them: `sightings`, which picks the
+sightings to pass on, and the `consolidator` seat. Given `consolidators`, that seat runs inside a `parMap` named
+`consolidate`.
 
 ## Contracts
 
@@ -303,11 +297,12 @@ Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outpu
 
 `toMarkdown`, `briefOf` and `settle` are code-node functions for a composition's own nodes, in both exports. In
 `@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`,
-`heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`. `classOf` tells a test
-path from a source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern
-a proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's
-task, `ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1.
-`maxRepairs` and `maxFixes` are the params of those names, for a composition built on the pack to reuse.
+`heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`, and `groupPorts`, which
+names the two ports a group of `heldOf` takes. `classOf` tells a test path from a source path, `lensLead` opens a lens's
+task, and `gated` is the param of that name. `TARGET` is the pattern a proposal's `target` matches, and `KINDS` its
+`kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role and
+its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and `maxFixes` are the params of those
+names, for a composition built on the pack to reuse.
 
 ## Seats and profiles
 

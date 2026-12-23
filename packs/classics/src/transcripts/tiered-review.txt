@@ -1,0 +1,36 @@
+## piped maestro repertoire classics.tiered_review
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+classics.tiered_review  Review a lane version through the behaviour and standards lenses its size picks, each ruling on its half of a checklist assembled from the paths it touches, then, above tiny, a consolidator, and a Tally.
+Params
+  --tiny <integer>    20                                                                                                                                                                 The most changed lines of a tiny change, below small, at least 1
+  --small <integer>   200                                                                                                                                                                The most changed lines of a small change, above tiny and below medium, at least 1
+  --medium <integer>  800                                                                                                                                                                The most changed lines of a medium change, above small and below large
+  --large <integer>   2000                                                                                                                                                               The most changed lines of a large change, above medium; a bigger one is xlarge
+  --ignore <list>     --ignore **/*.lock --ignore **/*.lockb --ignore **/package-lock.json --ignore **/pnpm-lock.yaml --ignore **/dist/** --ignore **/*.generated.* --ignore **/*.min.*  Globs of paths whose changed lines do not count
+  --floor <text>      optional                                                                                                                                                           The tier a review is at least, however small the change
+  --grounds <text>    ""                                                                                                                                                                 The rules a finding must cite, held by the lenses and the consolidator; a tiny change's lens reads them too
+  --checks <list>                                                                                                                                                                        The target checks the lenses may run, by name
+  --gated             false                                                                                                                                                              Whether the target's checks already passed on the change: its lenses then run none and are told so
+  --ran <text>        optional                                                                                                                                                           What else passed on the change, besides the target's checks: its lenses are told so
+  --tests             true                                                                                                                                                               Whether the target has a test suite; false seats a builder with no test-driven text, and no tester even under testFirst, and a review rules on no tests
+  --evidence <list>                                                                                                                                                                      The target checks whose output the lenses and the consolidator read instead of running them, by name; any name attaches the whole check output, when the review is given one
+
+  maestro perform classics.tiered_review
+
+## piped maestro ls of a tiny review whose lens raised a finding, its lens and tally rows
+──────────────────────────────────────────────────────────────────────────────────┐
+instance                           status    stale  agent        reason
+tiered_review/lens                 ok
+tiered_review/lens[lens]/lens      rejected         stub · none  F1
+tiered_review/lens-standards       ok
+tiered_review/consolidate          ok
+tiered_review/tally                rejected                      1 upheld: lens/F1
+
+## piped maestro ls of a tiny review whose lens delivered nothing, its lens and tally rows
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance                           status    stale  agent  reason
+tiered_review/lens                 ok
+tiered_review/lens[lens]/lens      failed                  MAESTRO_STUB_OUTPUTS file 'verdict' holds 'garbage', not 'ok' or 'rejected <reason>'
+tiered_review/lens-standards       ok
+tiered_review/consolidate          ok
+tiered_review/tally                rejected                no lens that counts delivered a review

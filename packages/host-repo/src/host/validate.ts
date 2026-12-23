@@ -227,8 +227,14 @@ const isSession = (schema: unknown) =>
 
 const inside = (id: string, group: string) => id.startsWith(`${group}/`);
 
-// A group's port carries what feeds it and what its members leave there. A code node's session output carries its
-// session input of the same name, else every session input it has.
+function sessionInputsCarriedBy(node: IrNode, output: string): string[] {
+	if (!isSession(node.out?.[output])) return [];
+	const inputs = Object.keys(node.in ?? {}).filter((p) =>
+		isSession(node.in?.[p]),
+	);
+	return inputs.includes(output) ? [output] : inputs;
+}
+
 function sessionProducers(
 	graph: GraphIndex,
 	id: string,
@@ -240,7 +246,7 @@ function sessionProducers(
 	if (!node || seen.has(key)) return [];
 	seen.add(key);
 	if (node.kind === AGENT_KIND && isHostNode(node)) return [node];
-	const fed = (p: string) => {
+	const fromInput = (p: string) => {
 		const source = inputSource(graph, node, p);
 		return source && "node" in source
 			? sessionProducers(graph, source.node, source.port, seen)
@@ -248,16 +254,13 @@ function sessionProducers(
 	};
 	if (isGroup(node))
 		return [
-			...fed(port),
+			...fromInput(port),
 			...Object.values(node.members).flatMap((m) =>
 				sessionProducers(graph, m, port, seen),
 			),
 		];
-	if (isHostNode(node) || !isSession(node.out?.[port])) return [];
-	const inputs = Object.keys(node.in ?? {}).filter((p) =>
-		isSession(node.in?.[p]),
-	);
-	return (inputs.includes(port) ? [port] : inputs).flatMap(fed);
+	if (isHostNode(node)) return [];
+	return sessionInputsCarriedBy(node, port).flatMap(fromInput);
 }
 
 const nextOf = (graph: GraphIndex, n: string) => [

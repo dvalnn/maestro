@@ -1,0 +1,4 @@
+## piped maestro ls of a ruling_vote concert whose lens failed, the row of its tally
+───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance                               status    stale  agent        reason
+tally                                  rejected                      no lens that counts delivered a review

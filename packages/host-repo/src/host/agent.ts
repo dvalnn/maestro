@@ -134,7 +134,8 @@ const SESSION = { type: "string", [MAESTRO_TYPE]: SESSION_TYPE };
 
 type AgentLimits = ProfileFields["limits"];
 
-// An agent built before profiles keeps its own ports, so that `validate` can refuse it by name.
+// Compose asks for ports before it runs `validate`. An agent built before profiles keeps its own, as an error here would
+// hide the refusal by name that `validate` gives.
 function agentPorts(node: HostNode): { in: Ports; out: Ports } {
 	if (isLegacyAgent(node.config))
 		return { in: node.in ?? {}, out: node.out ?? {} };
@@ -1050,14 +1051,15 @@ async function execute(
 			);
 			const { kind, out: outputs } = told;
 			const attachments = digests(extras.sources);
+			const given = Object.entries(attachments).filter(
+				([name]) => !extras.own.has(name),
+			);
 			const tasks = tasksOf(
 				{
 					prompt: textInput(inputs, "prompt"),
 					relayed: relayedOf(config, inputs, context),
 					attached: extras.attached,
-					given: Object.entries(attachments).filter(
-						([name]) => !extras.own.has(name),
-					),
+					given,
 				},
 				setup.encore,
 				{
@@ -1069,11 +1071,12 @@ async function execute(
 					handed: typeof inputs[SESSION_PORT] === "string",
 				},
 			);
+			const replyHash = sha256Hex(reply(told).join("\n\n"));
 			const now: Turn = {
 				task: tasks.kept,
 				attachments,
 				commit: lane.head(),
-				reply: sha256Hex(reply(told).join("\n\n")),
+				reply: replyHash,
 			};
 			const opened = () =>
 				tasks.chat
@@ -1110,13 +1113,13 @@ async function execute(
 				),
 				outbox: staging.outbox,
 				outputs,
-				...(config.reply && { reply: config.reply }),
+				reply: config.reply,
 				session: { dir: session.dir, id: session.harnessId },
 				verdict: config.verdict,
 				instance: instance.id,
 				context: policy.context,
 				window: policy.window,
-				...(session.extras !== undefined && { extras: session.extras }),
+				extras: session.extras,
 			};
 			// A handoff keeps the run's request, so its session keeps the extras that request carries.
 			const mint = (index: number, from: Session) =>

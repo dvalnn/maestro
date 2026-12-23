@@ -92,9 +92,7 @@ export type StackFix = {
 /** `build` is the concert that made the landing's `commit`; `concert` publishes it once started. */
 export type Publish = { commit: string; build: string; concert?: string };
 
-/** The tick's state for one issue, stored in its spec comment (factory.md, Forge surfaces: Data). */
-export type Data = {
-	concert?: string;
+type TriageData = {
 	triage?: string;
 	read?: number;
 	version?: number;
@@ -103,6 +101,9 @@ export type Data = {
 	result?: Triage;
 	pending?: true;
 	filed?: number[];
+};
+
+type BuildData = {
 	slice?: string;
 	attempts?: number;
 	failure?: string;
@@ -110,17 +111,29 @@ export type Data = {
 	encore?: string;
 	review?: number;
 	revisionBase?: string;
+};
+
+type LandingData = {
 	conflicted?: string[];
 	conflict?: LandingConflict;
 	checked?: string;
+	publish?: Publish;
+	unresolved?: true;
+};
+
+type StackData = {
 	stackReview?: string;
 	reviewHead?: string;
 	findings?: string;
 	restack?: Restack;
 	stackFix?: StackFix;
-	publish?: Publish;
-	unresolved?: true;
 };
+
+/** The tick's state for one issue, stored flat in its spec comment (factory.md, Forge surfaces: Data). */
+export type Data = { concert?: string } & TriageData &
+	BuildData &
+	LandingData &
+	StackData;
 
 export const VERDICT_STATE: Record<Verdict, State> = {
 	"ready-for-agent": "ready-for-agent",

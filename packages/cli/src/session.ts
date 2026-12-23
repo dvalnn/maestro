@@ -68,13 +68,15 @@ export const selfCommandOf = (
 ): string[] =>
 	stem(executable) === RUNTIME && script ? [executable, script] : [executable];
 
+type DataPaths = {
+	root: string;
+	record: string;
+	concerts: string;
+};
+
 export type Located = {
 	deps: Deps;
-	files: {
-		root: string;
-		record: string;
-		concerts: string;
-	};
+	dataPaths: DataPaths;
 };
 
 export type Session = Located & { config: LoadedConfig };
@@ -83,7 +85,7 @@ function locate(deps: Deps): Located {
 	const root = placesOf(deps.env).dataRoot;
 	return {
 		deps,
-		files: {
+		dataPaths: {
 			root,
 			record: join(root, "record.db"),
 			concerts: join(root, "concerts"),
@@ -92,7 +94,7 @@ function locate(deps: Deps): Located {
 }
 
 export const artifactsOf = (located: Located, id: string) =>
-	concertDirs(resolve(located.files.concerts), id).artifacts;
+	concertDirs(resolve(located.dataPaths.concerts), id).artifacts;
 
 export const overridesOf = (values: Values): Overrides => ({
 	presets: textsOf(values, "preset"),
@@ -241,8 +243,8 @@ export async function withRecord<T>(
 	located: Located,
 	body: (store: Records) => Promise<T>,
 ): Promise<T> {
-	await mkdir(located.files.root, { recursive: true });
-	const store = openRecord(located.files.record);
+	await mkdir(located.dataPaths.root, { recursive: true });
+	const store = openRecord(located.dataPaths.record);
 	try {
 		return await body(store);
 	} finally {
