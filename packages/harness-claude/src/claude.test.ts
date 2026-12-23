@@ -19,7 +19,7 @@ import {
 import type { SandboxBackend, SandboxSpec } from "@maestro/host-repo/sandbox";
 import { claudeHarness, declared } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/2.1.355");
+const FIXTURES = join(import.meta.dir, "../fixtures/2.1.356");
 const TOKEN = "fake-setup-token";
 const dirs: string[] = [];
 const tmp = (name: string) => {
@@ -71,7 +71,7 @@ const read = (req: HarnessRequest, file: string) =>
 	readFileSync(join(req.outbox, file), "utf8");
 
 describe("stand-in claude", () => {
-	test("the recorded 2.1.355 run is read into tools, usage, prompt sizes, its model's window and a reply", async () => {
+	test("the recorded 2.1.356 run is read into tools, usage, prompt sizes, its model's window and a reply", async () => {
 		const req = request("write hello.txt");
 		const unknown = '{"type":"future_event","extra":{"a":1}}';
 		const compacted =
@@ -95,20 +95,20 @@ describe("stand-in claude", () => {
 		expect(result.reply).not.toBe("");
 		expect(result.metrics).toEqual({
 			tokens_in: 4,
-			tokens_out: 93,
-			tokens_cache_read: 9922,
-			tokens_cache_write: 2644,
+			tokens_out: 110,
+			tokens_cache_read: 9954,
+			tokens_cache_write: 2709,
 		});
 		expect(seen.filter((e) => e.kind === "tool")).toContainEqual({
 			kind: "tool",
 			name: "Write",
-			input: { file_path: "/out/note.txt", content: "hello" },
-			id: "toolu_01WLxGp1NZrwM114VQSGxReq",
+			input: { file_path: "/out/note.txt", content: "hello\n" },
+			id: "toolu_01RJ9ivJgbA8BecJK13zGDbL",
 		});
 		expect(seen.filter((e) => e.kind === "tool_result")).toEqual([
 			{
 				kind: "tool_result",
-				id: "toolu_01WLxGp1NZrwM114VQSGxReq",
+				id: "toolu_01RJ9ivJgbA8BecJK13zGDbL",
 				bytes: expect.any(Number),
 				error: false,
 			},
@@ -116,8 +116,8 @@ describe("stand-in claude", () => {
 		expect(
 			seen.filter((e) => e.kind === "context" || e.kind === "compaction"),
 		).toEqual([
-			{ kind: "context", used: 6204 },
-			{ kind: "context", used: 6366 },
+			{ kind: "context", used: 6236 },
+			{ kind: "context", used: 6431 },
 			{ kind: "compaction" },
 		]);
 		expect(seen.filter((e) => e.kind === "window")).toEqual([
@@ -172,7 +172,7 @@ describe("stand-in claude", () => {
 			expect(reported).toEqual([
 				{
 					kind: "environment",
-					version: "2.1.355",
+					version: "2.1.356",
 					model: "claude-haiku-5-5",
 					tools: [subagent, "Bash", "Read", "Write", "Workflow"],
 					subagents: [subagent],
@@ -477,7 +477,7 @@ describe("stand-in claude", () => {
 			tokens_in: 2,
 			tokens_out: 3,
 			tokens_cache_read: 5324,
-			tokens_cache_write: 841,
+			tokens_cache_write: 857,
 		});
 		const projects = join(req.session.dir, "claude/projects/-lane");
 		mkdirSync(projects, { recursive: true });
@@ -485,7 +485,7 @@ describe("stand-in claude", () => {
 		expect(await metricsOf(fixture("session-2"))).toEqual({
 			tokens_in: 2,
 			tokens_out: 3,
-			tokens_cache_read: 6164,
+			tokens_cache_read: 6180,
 			tokens_cache_write: 39,
 		});
 	});
@@ -573,8 +573,8 @@ describe("stand-in claude", () => {
 		expect(result.metrics).toEqual({
 			tokens_in: 4,
 			tokens_out: 20,
-			tokens_cache_read: 9922,
-			tokens_cache_write: 2644,
+			tokens_cache_read: 9954,
+			tokens_cache_write: 2709,
 		});
 	});
 
