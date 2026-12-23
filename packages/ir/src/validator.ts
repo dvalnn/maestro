@@ -1,4 +1,7 @@
-import Ajv2020, { type ValidateFunction } from "ajv/dist/2020";
+import Ajv2020, {
+	type ErrorObject,
+	type ValidateFunction,
+} from "ajv/dist/2020";
 import { pointerSegments, registerMaestroType } from "./maestro-type";
 import type { JsonSchema } from "./types";
 
@@ -6,6 +9,9 @@ export const messageOf = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
 
 export type Validator = Ajv2020;
+
+/** The annotation beside a `pattern` that says its rule in words, as the rest of "must be …". */
+export const PATTERN_RULE = "x-maestro-rule";
 
 // The one schema validator of the process, as each instance compiles the meta-schema anew. It registers no schema by
 // `$id`, so two with one `$id` do not clash. `format` is an annotation only: neither compose nor perform validates it.
@@ -16,15 +22,22 @@ export function validator(): Validator {
 	shared ??= registerMaestroType(
 		new Ajv2020({
 			allErrors: true,
+			// An error then carries its schema, where the rule of a pattern sits.
+			verbose: true,
 			strictTypes: false,
 			strictTuples: false,
 			validateFormats: false,
 			addUsedSchema: false,
 			// Each validator is called a few times, so optimizing its code never pays back.
 			code: { optimize: false },
-		}),
+		}).addKeyword({ keyword: PATTERN_RULE, schemaType: "string" }),
 	);
 	return shared;
+}
+
+function ruleOf({ keyword, parentSchema }: ErrorObject) {
+	const rule = keyword === "pattern" && parentSchema?.[PATTERN_RULE];
+	return rule ? `must be ${rule}` : undefined;
 }
 
 /** A key off its `propertyNames` is named by its own path, once. */
@@ -43,14 +56,17 @@ export function violations(
 		];
 	}
 	if (validate(data)) return [];
-	return (validate.errors ?? [])
-		.filter((e) => e.propertyName === undefined)
-		.map((e) => {
-			const segments = pointerSegments(e.instancePath);
-			const { additionalProperty: extra, propertyName: key } = e.params;
-			if (typeof key === "string")
-				return `${subject([...segments, key])} is not an allowed name`;
-			const detail = typeof extra === "string" ? ` ('${extra}')` : "";
-			return `${subject(segments)} ${e.message}${detail}`;
-		});
+	return (
+		(validate.errors ?? [])
+			// An "if" error only repeats the more precise error of the branch it applies.
+			.filter((e) => e.propertyName === undefined && e.keyword !== "if")
+			.map((e) => {
+				const segments = pointerSegments(e.instancePath);
+				const { additionalProperty: extra, propertyName: key } = e.params;
+				if (typeof key === "string")
+					return `${subject([...segments, key])} is not an allowed name`;
+				const detail = typeof extra === "string" ? ` ('${extra}')` : "";
+				return `${subject(segments)} ${ruleOf(e) ?? e.message}${detail}`;
+			})
+	);
 }

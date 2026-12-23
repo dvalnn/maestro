@@ -41,3 +41,8 @@ error: relay 'brief' needs a Ref from a node output, got a plain value
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 error: attachments 'brief' needs a Ref from a node output, got a plain value
   Read a file param in a code node with `ctx.path`; wrap any other value in `literal(value, type)`
+
+## maestro compose refused.ts --request request.md, a `writes` pattern with a `..` segment
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: config 'writes.0' of node 'agent' must be a path pattern relative to the repository root, with no empty, `.` or `..` segment and no `\`
+  Change the config of 'agent' to match the config schema of kind 'repo.agent'

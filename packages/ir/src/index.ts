@@ -91,6 +91,7 @@ export {
 export type * from "./types";
 export {
 	messageOf,
+	PATTERN_RULE,
 	type Validator,
 	validator,
 	violations,

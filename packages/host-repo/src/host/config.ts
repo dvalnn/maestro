@@ -6,6 +6,7 @@ import {
 	durationMs,
 	irSchema,
 	type JsonSchema,
+	PATTERN_RULE,
 	validator,
 	violations,
 } from "@maestro/ir";
@@ -50,6 +51,8 @@ const LINES = {
 } as const;
 const PORT_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
 const ENV_NAME = "^[A-Za-z_][A-Za-z0-9_]*$";
+const IDENTIFIER_RULE =
+	"a name of letters, digits and `_` that does not start with a digit";
 const ENV = {
 	type: "object",
 	propertyNames: { pattern: ENV_NAME },
@@ -81,9 +84,22 @@ const PREPARE = {
 					required: ["path", "at", "env"],
 					additionalProperties: false,
 					properties: {
-						path: { type: "string", pattern: "^(/|~/)" },
-						at: { type: "string", pattern: "^/(?!lane(/|$))[^\\n]+$" },
-						env: { type: "string", pattern: ENV_NAME },
+						path: {
+							type: "string",
+							pattern: "^(/|~/)",
+							[PATTERN_RULE]: "an absolute path or one under `~/`",
+						},
+						at: {
+							type: "string",
+							pattern: "^/(?!lane(/|$))[^\\n]+$",
+							[PATTERN_RULE]:
+								"an absolute path on one line that is not `/`, `/lane` or inside `/lane`",
+						},
+						env: {
+							type: "string",
+							pattern: ENV_NAME,
+							[PATTERN_RULE]: IDENTIFIER_RULE,
+						},
 					},
 				},
 			},
@@ -137,7 +153,11 @@ export const HOST_CONFIG = {
 						properties: {
 							patterns: {
 								type: "array",
-								items: { type: "string", pattern: "^[^\\n]+$" },
+								items: {
+									type: "string",
+									pattern: "^[^\\n]+$",
+									[PATTERN_RULE]: "a non-empty pattern on one line",
+								},
 								minItems: 1,
 							},
 						},
@@ -193,6 +213,8 @@ const LANE_INPUT = laneInput(["fork", "extend", "read"]);
 const OUTBOX_FILE = {
 	type: "string",
 	pattern: "^[A-Za-z0-9_][A-Za-z0-9_.-]*$",
+	[PATTERN_RULE]:
+		"a file name of letters, digits, `_`, `.` and `-` that does not start with `.` or `-`",
 };
 
 // Bun's glob matches an empty, `.` or `..` segment against no changed path, and reads `\` as an escape. `[^/]` rather
@@ -200,6 +222,8 @@ const OUTBOX_FILE = {
 const WRITE_PATTERN = {
 	type: "string",
 	pattern: "^(?!([^/]+/)*\\.\\.?(/|$))[^/\\\\]+(/[^/\\\\]+)*$",
+	[PATTERN_RULE]:
+		"a path pattern relative to the repository root, with no empty, `.` or `..` segment and no `\\`",
 } as const;
 
 const CURRENT_AGENT_CONFIG = {
@@ -207,8 +231,18 @@ const CURRENT_AGENT_CONFIG = {
 	required: ["profile", "seat", "lane"],
 	additionalProperties: false,
 	properties: {
-		profile: { type: "string", pattern: PROFILE_NAME.source },
-		seat: { type: "string", pattern: irSchema.$defs.name.pattern },
+		profile: {
+			type: "string",
+			pattern: PROFILE_NAME.source,
+			[PATTERN_RULE]:
+				"a profile name, as <name> or <owner>/<name>, each a lowercase letter then lowercase letters, digits, `_` or `-`",
+		},
+		seat: {
+			type: "string",
+			pattern: irSchema.$defs.name.pattern,
+			[PATTERN_RULE]:
+				"a lowercase letter then lowercase letters, digits, `_` or `-`",
+		},
 		lane: LANE_INPUT,
 		verdict: { type: "boolean" },
 		encore: { type: "boolean" },
@@ -234,7 +268,11 @@ const CURRENT_AGENT_CONFIG = {
 				required: ["name", "schema"],
 				additionalProperties: false,
 				properties: {
-					name: { type: "string", pattern: PORT_NAME },
+					name: {
+						type: "string",
+						pattern: PORT_NAME,
+						[PATTERN_RULE]: IDENTIFIER_RULE,
+					},
 					schema: { type: ["object", "boolean"] },
 				},
 			},

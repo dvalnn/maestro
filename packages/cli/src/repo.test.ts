@@ -346,7 +346,7 @@ test("perform loads saved shared plan IR and its inline twin with the same recor
 	expect(sharedRefusal).toEqual(inlineRefusal);
 });
 
-test("compose prints the plan, its graph and its flow, and refuses a param in a seat input", async () => {
+test("compose prints the plan, its graph and its flow, and refuses a param in a seat input and a bad `writes` pattern", async () => {
 	const w = await repoWorld();
 	const view = async (flag: string) => {
 		const shown = await w.call(["compose", join(REPO, "mark.ts"), flag]);
@@ -366,12 +366,20 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 			shown: shown.err,
 		};
 	};
+	const badWrites = await w.call(
+		await refusedCompose(w, 'writes: ["docs/../README.md"]'),
+	);
 	await transcript(new URL("./transcripts/compose.txt", import.meta.url), [
 		await view("--plan"),
 		await view("--graph"),
 		await view("--flow"),
 		await refused("relay"),
 		await refused("attachments"),
+		{
+			name: "maestro compose refused.ts --request request.md, a `writes` pattern with a `..` segment",
+			columns: 100,
+			shown: badWrites.err,
+		},
 	]);
 });
 

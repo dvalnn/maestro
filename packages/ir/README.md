@@ -306,6 +306,11 @@ value is an `ArtifactRef`: every core type. `artifactsAsRefs(schema)` replaces e
 
 Refs: ADR 0007.
 
+### Pattern rules
+
+`violations` words a failed `pattern` as `must be <rule>` when the same subschema carries an `x-maestro-rule` string
+(`PATTERN_RULE`), and otherwise quotes the regex. `validator()` registers the annotation.
+
 ## Emitted formats
 
 ### Plan
