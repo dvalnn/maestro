@@ -84,12 +84,12 @@ so you can click or copy them. The later lines of an error of three or more line
 prints as `\t`.
 
 When `TERM` is set and not `dumb`, a command that prints a finished document and nothing after it pages it on a
-terminal, as `git` does, but not under `--json`. `perform`, `resume`, `encore`, `wait`, `kill`, `prune`, `tour`,
-`agent ls`, and `changeset apply` and `drop` are never paged: they stream progress, ask, or print a line after their
-output. `watch` is paged only for the event lines of a concert that had settled, its closing row going to stderr after
-the pager closes. The pager is `$PAGER` run as a shell command, `less -FRX` when `PAGER` is unset; an empty `PAGER` or
-`cat` turns paging off. When the shell cannot find it (exit 127), maestro names `PAGER` on stderr and prints the output
-as it is, the exit code staying the command's. A pipe is never paged, so
+terminal, as `git` does, but not under `--json`. `perform`, `resume`, `encore`, `wait`, `kill`, `prune`, `tour set` and
+`clear`, `agent ls`, and `changeset apply` and `drop` are never paged: they stream progress, ask, or print a line after
+their output. `watch` is paged only for the event lines of a concert that had settled, its closing row going to stderr
+after the pager closes. The pager is `$PAGER` run as a shell command, `less -FRX` when `PAGER` is unset; an empty
+`PAGER` or `cat` turns paging off. When the shell cannot find it (exit 127), maestro names `PAGER` on stderr and prints
+the output as it is, the exit code staying the command's. A pipe is never paged, so
 `maestro art show <concert> <instance> review.md | glow -p` works.
 
 ## Performing
@@ -224,6 +224,15 @@ leaves older concerts out, a dim line names the command that shows more; piped o
     there only when a listed concert has a wait to show, and is blank for a concert with none.
 - **Concert list.** `disk` is the size the record holds, measured as the concert settled, and `-` for a running concert
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
+- **Tour list.** `maestro tour` lists the tours, the one with the newest concert first: 20 of them, or as `--limit` or
+  `--all` says. `maestro ls --tour <slug>` then lists the concerts of one.
+  - A row counts the concerts set to that exact slug. `ls --tour epic` also lists the tours under `epic`, so it can show
+    more.
+  - `concerts` counts them by status, and `newest` is the local time at which the newest one started.
+  - `time` is the sum of their elapsed times, less every held and stopped time the record can tell. It can be a little
+    less than the times `ls` shows, which include short waits.
+  - `disk` is the sum of the sizes the record holds, and `-` when it holds none.
+  - On a narrow terminal `newest`, `time`, `tokens` and `disk` are cut, and the slug and the counts stay whole.
 - **Notes.** `ls` marks a concert whose instances have notes with `•` after its status. Under its table, `ls <concert>`
   lists the notes its hosts give the current instances, such as an agent's `Obstacles` and `Lessons`.
 - **Reports.** `ls --report <field>`, such as `ls --tour epic --report sightings`, lists each entry of that field across
@@ -283,6 +292,12 @@ which are `null` then:
     concert's artifact directory, which `wait --json` names.
   - An agent adds `session`, `{id, dir}`, and `environment`, `{faults}`: the faults of its latest environment report, by
     part.
+- `tour --json` is a list with one row per tour the table shows, in its order: `tour`, `statuses`, `newestAt`,
+  `elapsedMs`, `heldMs`, `stoppedMs`, `tokens` and `diskUse`.
+  - `statuses` is the number of concerts by status, as `{"running": 1, "ok": 2}`, without a status no concert has.
+  - The times, `tokens` and `diskUse` are sums over the concerts of the tour. Working time is
+    `elapsedMs - heldMs - stoppedMs`.
+  - `heldMs` and `stoppedMs` are always there. A concert whose split the record cannot tell adds nothing to them.
 - `ls --report <field> --json` is a list with one `{concert, node, instance, entry}` item per entry of that report
   field. It reads the reports of the concerts `ls` with the same filters, `--limit` or `--all` lists. Items are newest
   concert first, then instances in graph order, then report order. `concert` is the concert's `id`, `instance` the

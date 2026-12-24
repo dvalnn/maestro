@@ -18,7 +18,7 @@ Commands:
   prune              Delete settled concerts and what they hold
   changeset   (cs)   Show a concert's changeset, or apply it to a checkout or drop it
   artifact    (art)  List a concert's artifacts, or show an instance's files
-  tour        (t)    Put concerts on a tour, or take them off
+  tour        (t)    List the tours, put concerts on one, or take them off
 
 Flags:
   --version    Print the maestro, SDK, IR and Bun versions
@@ -443,9 +443,37 @@ Common flags: --color, --debug, -h/--help (see 'maestro --help')
 
 ## maestro tour --help
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-Put concerts on a tour, or take them off
+List the tours, put concerts on one, or take them off
 
-Usage: maestro tour set <slug> <concert>... [flags]  (alias: t)
+Usage: maestro tour [flags]  (alias: t)
+       maestro tour set <slug> <concert>... [flags]
+       maestro tour clear <concert>... [flags]
+
+Arguments:
+  <slug>     The tour, such as epic or epic.story
+  <concert>  A concert, as 'maestro ls' lists it
+
+Flags:
+      --json           Print one JSON document on stdout
+      --limit <count>  Show at most this many, newest first (default 20)
+      --all            Show every tour, newest first
+
+Examples:
+  # Which tours are there?
+  maestro tour
+  # Put two concerts on a tour
+  maestro tour set epic.story 7f3c2a 9b1d04
+  # Take a concert off its tour
+  maestro tour clear 7f3c2a
+
+Common flags: --color, --debug, -h/--help (see 'maestro --help')
+
+## maestro tour set --help
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+List the tours, put concerts on one, or take them off
+
+Usage: maestro tour [flags]  (alias: t)
+       maestro tour set <slug> <concert>... [flags]
        maestro tour clear <concert>... [flags]
 
 Arguments:
@@ -456,6 +484,8 @@ Flags:
       --json  Print one JSON document on stdout
 
 Examples:
+  # Which tours are there?
+  maestro tour
   # Put two concerts on a tour
   maestro tour set epic.story 7f3c2a 9b1d04
   # Take a concert off its tour
@@ -516,9 +546,9 @@ Commands:
   artifact    (art)  List a concert's
                      artifacts, or show
                      an instance's files
-  tour        (t)    Put concerts on a
-                     tour, or take them
-                     off
+  tour        (t)    List the tours, put
+                     concerts on one, or
+                     take them off
 
 Flags:
   --version    Print the maestro, SDK,

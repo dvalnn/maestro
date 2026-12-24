@@ -366,6 +366,14 @@ export function formatBytes(bytes: number): string {
 	return `${shown} ${BYTE_UNITS[unit]}`;
 }
 
+/** `ms` since the epoch as `2026-12-24 15:40` in the local time zone. */
+export const localTime = (ms: number): string =>
+	// Swedish is the locale that writes a date in ISO order.
+	new Date(ms).toLocaleString("sv-SE", {
+		dateStyle: "short",
+		timeStyle: "short",
+	});
+
 export function parseDuration(flag: string, text: string): number {
 	const ms = durationMs(text);
 	if (ms === undefined)

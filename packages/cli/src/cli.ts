@@ -138,7 +138,7 @@ const VERBS: readonly Verb[] = [
 	{
 		name: "tour",
 		alias: "t",
-		summary: "Put concerts on a tour, or take them off",
+		summary: "List the tours, put concerts on one, or take them off",
 		load: async () => (await import("./records")).tour,
 	},
 ];

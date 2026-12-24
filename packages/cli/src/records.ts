@@ -86,6 +86,7 @@ import {
 	jsonOf,
 	laidOut,
 	listedOf,
+	localTime,
 	NAME_CONCERT,
 	orAbsent,
 	paint,
@@ -95,6 +96,7 @@ import {
 	printClosing,
 	resolveInstanceName,
 	resultDoc,
+	STATUSES,
 	staleCell,
 	table,
 	usageError,
@@ -207,6 +209,9 @@ const listRow = (
 const tokenCell = (tokens: number, color: boolean) =>
 	tokens > 0 ? compact(tokens) : absent(color);
 
+const diskCell = (diskUse: number | undefined, color: boolean) =>
+	diskUse === undefined ? absent(color) : formatBytes(diskUse);
+
 const NOTED_MARK = "•";
 
 const NOTED_HELP = `${NOTED_MARK} after a status: its instances left notes ('maestro ls <concert>' shows them)`;
@@ -301,16 +306,19 @@ function lsChecked(
 	if (id === undefined && instance !== undefined)
 		throw new ArgumentError("takes an instance after a concert", NAME_CONCERT);
 	const report = reportFieldOf(values, id, hosts);
-	const query = { ...filterOf(values), limit: limitOf(values) };
+	const query = { ...filterOf(values), limit: limitOf(values, "concert") };
 	return { id, instance, report, query };
 }
 
-function limitOf(values: Values): number | undefined {
+function limitOf(
+	values: Values,
+	listed: "concert" | "tour",
+): number | undefined {
 	const limit = textOf(values, "limit");
 	if (isSet(values, "all") && limit !== undefined)
 		throw usageError(
 			"--all and --limit cannot be used together",
-			"Drop --limit to list every concert, or drop --all to list at most that many",
+			`Drop --limit to list every ${listed}, or drop --all to list at most that many`,
 		);
 	if (isSet(values, "all")) return undefined;
 	return limit === undefined ? LIST_LIMIT : parseCount("--limit", limit);
@@ -466,7 +474,7 @@ function listed(stored: Stored, query: ConcertFilter) {
 				orAbsent(r.workspace, color),
 				`${r.pack}.${r.composition}`,
 				tokenCell(r.tokens, color),
-				r.diskUse === undefined ? absent(color) : formatBytes(r.diskUse),
+				diskCell(r.diskUse, color),
 			]),
 		],
 		color,
@@ -1154,18 +1162,41 @@ export const kill: Command = {
 		),
 };
 
+const TOUR_OPTIONS = {
+	...RECORDED,
+	limit: LS_OPTIONS.limit,
+	all: { type: "boolean", desc: "Show every tour, newest first" },
+} as const satisfies Options;
+
 const TOUR_HELP = "Give set a slug and a concert, or clear a concert";
 
 const TOUR_FIX =
-	"Write maestro tour set <slug> <concert>..., or maestro tour clear <concert>...";
+	"Write maestro tour to list the tours, maestro tour set <slug> <concert>..., or maestro tour clear <concert>...";
 
-function tourAndConcerts(_values: Values, positionals: readonly string[]) {
+const isTourChange = (word: string | undefined): word is "set" | "clear" =>
+	word === "set" || word === "clear";
+
+type TourAsk =
+	| { action: "list"; limit: number | undefined }
+	| { action: "set"; slug: string; ids: readonly string[] }
+	| { action: "clear"; ids: readonly string[] };
+
+function tourChecked(values: Values, positionals: readonly string[]): TourAsk {
 	const [action, ...rest] = positionals;
-	if (action !== "set" && action !== "clear")
+	if (action === undefined)
+		return { action: "list", limit: limitOf(values, "tour") };
+	if (!isTourChange(action))
+		throw usageError(`expected set or clear, got '${action}'`, TOUR_FIX);
+	const refused = ["limit", "all"].find((flag) => values[flag] !== undefined);
+	if (refused !== undefined)
 		throw usageError(
-			`expected set or clear, got ${action === undefined ? "nothing" : `'${action}'`}`,
-			TOUR_FIX,
+			`tour ${action} takes no --${refused}`,
+			`Drop --${refused}; only the list that a bare 'maestro tour' prints takes it`,
 		);
+	return tourChange(action, rest);
+}
+
+function tourChange(action: "set" | "clear", rest: readonly string[]): TourAsk {
 	const [first, ...named] = rest;
 	const ids = action === "clear" ? rest : named;
 	if (ids.length === 0)
@@ -1173,16 +1204,15 @@ function tourAndConcerts(_values: Values, positionals: readonly string[]) {
 			`${action} needs ${action === "set" ? "a slug and " : ""}at least one concert`,
 			TOUR_HELP,
 		);
-	return {
-		slug:
-			action === "clear" ? undefined : parseTour("the tour slug", first ?? ""),
-		ids,
-	};
+	return action === "clear"
+		? { action, ids }
+		: { action, slug: parseTour("the tour slug", first ?? ""), ids };
 }
 
 async function toured(
 	{ session: { deps }, store, json }: Stored,
-	{ slug, ids: prefixes }: ReturnType<typeof tourAndConcerts>,
+	slug: string | undefined,
+	prefixes: readonly string[],
 ) {
 	const ids = concertsOf(store, prefixes).map((c) => c.id);
 	for (const id of ids) store.setTour(id, slug);
@@ -1191,28 +1221,141 @@ async function toured(
 	return EXIT.ok;
 }
 
+const sumOf = (values: readonly number[]) =>
+	values.reduce((sum, value) => sum + value, 0);
+
+function statusCounts(concerts: readonly ConcertRecord[]) {
+	const counts = STATUSES.map(
+		(status) =>
+			[status, concerts.filter((c) => c.status === status).length] as const,
+	);
+	return Object.fromEntries(counts.filter(([, count]) => count > 0));
+}
+
+function tourRow(
+	store: Records,
+	slug: string,
+	concerts: readonly ConcertRecord[],
+) {
+	const times = concerts.map((c) => store.times(c.id));
+	const splits = times.flatMap(({ split }) => split ?? []);
+	const sizes = concerts.flatMap(({ diskUse }) => diskUse ?? []);
+	const spent = concerts.map((c) => tokensOf(store.metrics(c.id)));
+	const newestAt = Math.max(...concerts.map((c) => c.startedAt));
+	const elapsedMs = sumOf(times.map((t) => t.elapsedMs));
+	const heldMs = sumOf(splits.map((s) => s.heldMs));
+	const stoppedMs = sumOf(splits.map((s) => s.stoppedMs));
+	return {
+		tour: slug,
+		statuses: statusCounts(concerts),
+		newestAt,
+		elapsedMs,
+		heldMs,
+		stoppedMs,
+		tokens: sumOf(spent),
+		diskUse: sizes.length > 0 ? sumOf(sizes) : undefined,
+	};
+}
+
+// The record gives the newest concert first, so a tour's place is that of its newest concert.
+function toursListed(store: Records, limit: number | undefined) {
+	const tours = [...Map.groupBy(store.concerts(), (c) => c.tour)].flatMap(
+		([slug, concerts]) => (slug === undefined ? [] : [{ slug, concerts }]),
+	);
+	const rows = tours
+		.slice(0, limit)
+		.map(({ slug, concerts }) => tourRow(store, slug, concerts));
+	return { rows, older: tours.length > rows.length };
+}
+
+const TOUR_HEADER = ["tour", "concerts", "newest", "time", "tokens", "disk"];
+
+const TOUR_SHRINKING = ["newest", "time", "tokens", "disk"].map((name) => ({
+	column: TOUR_HEADER.indexOf(name),
+	floor: LISTED_FLOOR,
+}));
+
+const tourCells = (row: ReturnType<typeof tourRow>, color: boolean) => [
+	row.tour,
+	Object.entries(row.statuses)
+		.map(([status, count]) => `${count} ${stateWord(status, color)}`)
+		.join(", "),
+	localTime(row.newestAt),
+	duration(row.elapsedMs - row.heldMs - row.stoppedMs),
+	tokenCell(row.tokens, color),
+	diskCell(row.diskUse, color),
+];
+
+function tourHints(limit: number | undefined, older: boolean, color: boolean) {
+	const more =
+		older && limit !== undefined
+			? [hintLine(`Older tours: maestro tour --limit ${limit * 2}`, color)]
+			: [];
+	return [
+		...more,
+		hintLine("Concerts of a tour: maestro ls --tour <slug>", color),
+	];
+}
+
+function tourList(
+	{ session: { deps }, store, values, json }: Stored,
+	limit: number | undefined,
+) {
+	const { rows, older } = toursListed(store, limit);
+	if (json) {
+		deps.stdout(jsonOf(rows, deps));
+		return EXIT.ok;
+	}
+	if (rows.length === 0) {
+		deps.stderr("no concert is on a tour");
+		deps.stderr("Put one on a tour with 'maestro tour set <slug> <concert>'");
+		return EXIT.ok;
+	}
+	const color = colorOf(deps, values).out;
+	const bound = limit === undefined ? "--all" : `--limit ${limit}`;
+	const text = fittedTable(
+		[TOUR_HEADER, ...rows.map((row) => tourCells(row, color))],
+		color,
+		giving(columnsOf(deps), TOUR_SHRINKING),
+		`Full values: maestro tour ${bound} --json`,
+	);
+	const hints = deps.terminal ? tourHints(limit, older, color) : [];
+	deps.stdout([text, ...hints].join("\n"));
+	return EXIT.ok;
+}
+
 export const tour: Command = {
+	pages: (args) => splitFirst(TOUR_OPTIONS, args).first === undefined,
 	usage:
-		"tour set <slug> <concert>... [flags]  (alias: t)\n       maestro tour clear <concert>... [flags]",
+		"tour [flags]  (alias: t)\n       maestro tour set <slug> <concert>... [flags]\n       maestro tour clear <concert>... [flags]",
 	arguments: [
 		["<slug>", "The tour, such as epic or epic.story"],
 		["<concert>", "A concert, as 'maestro ls' lists it"],
 	],
-	options: RECORDED,
+	options: TOUR_OPTIONS,
+	formOptions: (args) =>
+		isTourChange(splitFirst(TOUR_OPTIONS, args).first)
+			? RECORDED
+			: TOUR_OPTIONS,
 	examples: [
+		["Which tours are there?", "maestro tour"],
 		["Put two concerts on a tour", "maestro tour set epic.story 7f3c2a 9b1d04"],
 		["Take a concert off its tour", "maestro tour clear 7f3c2a"],
 	],
 	execute: (args, deps) =>
 		withStore(
 			{
-				options: RECORDED,
+				options: TOUR_OPTIONS,
 				fix: "Flags are listed in 'maestro tour --help'",
-				check: tourAndConcerts,
+				check: tourChecked,
 			},
 			args,
 			deps,
-			toured,
+			async (stored, ask) => {
+				if (ask.action === "list") return tourList(stored, ask.limit);
+				const slug = ask.action === "set" ? ask.slug : undefined;
+				return toured(stored, slug, ask.ids);
+			},
 		),
 };
 

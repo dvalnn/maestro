@@ -90,4 +90,5 @@ the freed size is unknown and `--json` has no `freed`.
 
 Give one task's concerts a tour at perform time, so `ls --tour <slug>` finds them (and tours under it, `epic` matching
 `epic.story`) and `prune --tour <slug> --yes` clears them. `maestro tour set <slug> <id>...` and
-`maestro tour clear <id>...` change it later.
+`maestro tour clear <id>...` change it later. `maestro tour` lists the tours, newest first, when you do not know the
+slug; `--limit`, `--all` and `--json` work as on `ls`.

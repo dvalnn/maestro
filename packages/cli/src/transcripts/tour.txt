@@ -1,0 +1,48 @@
+## maestro tour, no concert on a tour
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+no concert is on a tour
+Put one on a tour with 'maestro tour set <slug> <concert>'
+
+## maestro tour, 100 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+tour          concerts                               newest            time    tokens  disk
+epic-9.i1534  1 running, 2 ok, 1 failed, 1 rejected  2026-01-05 10:00  35m00s  7.2M    0 B
+epic-8.s17    1 ok                                   2026-01-05 09:00  0.0s    1.8M    0 B
+Concerts of a tour: maestro ls --tour <slug>
+
+## maestro tour --all, 80 columns
+───────────────────────────────────────────────────────────────────────────────┐
+tour          concerts                               newest  time    toke…  disk
+epic-9.i1534  1 running, 2 ok, 1 failed, 1 rejected  2026-…  35m00s  7.2M   0 B
+epic-8.s17    1 ok                                   2026-…  0.0s    1.8M   0 B
+Full values: maestro tour --all --json
+Concerts of a tour: maestro ls --tour <slug>
+
+## maestro tour --limit 1, 80 columns
+───────────────────────────────────────────────────────────────────────────────┐
+tour          concerts                               newest  time    toke…  disk
+epic-9.i1534  1 running, 2 ok, 1 failed, 1 rejected  2026-…  35m00s  7.2M   0 B
+Full values: maestro tour --limit 1 --json
+Older tours: maestro tour --limit 2
+Concerts of a tour: maestro ls --tour <slug>
+
+## maestro tour, 60 columns
+───────────────────────────────────────────────────────────┐
+tour          concerts                               new…  time  tok…  disk
+epic-9.i1534  1 running, 2 ok, 1 failed, 1 rejected  202…  35m…  7.2M  0 B
+epic-8.s17    1 ok                                   202…  0.0s  1.8M  0 B
+Full values: maestro tour --limit 20 --json
+Concerts of a tour: maestro ls --tour <slug>
+
+## the shape of maestro tour --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+[].diskUse: number
+[].elapsedMs: number
+[].heldMs: number
+[].newestAt: number
+[].statuses.failed: number
+[].statuses.ok: number
+[].statuses.rejected: number
+[].stoppedMs: number
+[].tokens: number
+[].tour: string

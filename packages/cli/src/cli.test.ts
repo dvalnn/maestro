@@ -2884,6 +2884,38 @@ describe("usage errors", () => {
 		expect(refused.err).toContain("maestro ls <concert> <instance> --json");
 	});
 
+	test("tour refuses conflicting list flags and list flags on tour changes", async () => {
+		const w = await world();
+		for (const [args, flags] of [
+			[[], ["--all", "--limit=1"]],
+			[["set", "epic", "abc"], ["--all"]],
+			[["set", "epic", "abc"], ["--limit=1"]],
+			[["clear", "abc"], ["--all"]],
+			[["clear", "abc"], ["--limit=1"]],
+		] as const) {
+			const refused = await w.call(["tour", ...args, ...flags]);
+			expect(refused).toMatchObject({ code: 2, out: "" });
+			expect(refused.err.match(/--[a-z][a-z-]*/g)).toEqual(
+				expect.arrayContaining(flags.map((flag) => flag.split("=")[0])),
+			);
+		}
+	});
+
+	test("an unknown tour action points to the bare list, set and clear", async () => {
+		const w = await world();
+		const refused = await w.call(["tour", "ls"]);
+		expect(refused).toMatchObject({ code: 2, out: "" });
+		const fix = refused.err
+			.split("\n")
+			.filter((line) => !/^usage:/i.test(line.trim()))
+			.join("\n");
+		expect(fix).toMatch(
+			/\bmaestro tour\b(?![ \t]+(?:set\b|clear\b|ls\b|--|<))/,
+		);
+		expect(fix).toMatch(/\bset\b/);
+		expect(fix).toMatch(/\bclear\b/);
+	});
+
 	test("ls refuses --all with --limit and names both flags", async () => {
 		const w = await world();
 		for (const flags of [
@@ -3370,6 +3402,7 @@ describe("usage errors", () => {
 		const sections = [root];
 		for (const verb of verbsOf(stripVTControlCharacters(root.shown)))
 			sections.push(await help(100, verb));
+		sections.push(await help(100, "tour", "set"));
 		// At 40 columns the tables wrap their descriptions under their column.
 		sections.push(await help(40), await help(40, "prune"));
 		const reporting: Host = {
@@ -3901,6 +3934,19 @@ describe("--version", () => {
 	});
 });
 
+async function inZone<T>(zone: string, body: () => Promise<T>): Promise<T> {
+	const original = process.env.TZ;
+	process.env.TZ = zone;
+	try {
+		return await body();
+	} finally {
+		if (original === undefined) delete process.env.TZ;
+		else process.env.TZ = original;
+	}
+}
+
+const tourCells = (line: string) => line.trim().split(/ {2,}/);
+
 describe("the record", () => {
 	test("ls --all lists every match newest first without an older-concerts hint", async () => {
 		const w = await world();
@@ -4027,6 +4073,208 @@ describe("the record", () => {
 		expect(shown.code).toBe(0);
 		expect(shown.out).toBe(plan.out);
 		expect(shown.err).toContain("snapshot");
+	});
+
+	test("tour lists exact slugs newest first with their concert totals", async () => {
+		const w = await world();
+		const parent = "release-recorded-before-the-new-season";
+		const child = `${parent}.story`;
+		const perform = async (slug: string | undefined, reply: object) => {
+			const flags = slug === undefined ? [] : ["--tour", slug];
+			return idOf(
+				await w.call(["perform", ...GREET, ...flags], {
+					hosts: [hostOf(reply)],
+				}),
+			);
+		};
+		const a = await perform(parent, { ...ECHO, metrics: { tokens_in: 12 } });
+		const b = await perform(parent, { ...ECHO, metrics: { tokens_out: 8 } });
+		const c = await perform(child, ECHO);
+		const off = await perform(undefined, ECHO);
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		try {
+			// NULL wait times model a record whose split was lost before a resume.
+			const sizeAndTimes = db.prepare(`UPDATE concerts
+				SET started_at = ?, settled_at = ?, disk_use = ?, held_ms = ?, stopped_ms = ? WHERE id = ?`);
+			sizeAndTimes.run(START, START + 10_000, 1024, 900, 2600, a);
+			sizeAndTimes.run(START + 1000, START + 11_000, 2048, null, null, b);
+			sizeAndTimes.run(START + 2000, START + 6000, null, null, null, c);
+			sizeAndTimes.run(START + 3000, START + 8000, 4096, 0, 0, off);
+			db.run("UPDATE concerts SET status = 'failed' WHERE id = ?", [b]);
+		} finally {
+			db.close();
+		}
+
+		const table = await w.call(["tour"]);
+		expect(table.code).toBe(0);
+		const [head = [], ...rows] = table.out.split("\n").map(tourCells);
+		expect(head).toEqual([
+			"tour",
+			"concerts",
+			"newest",
+			"time",
+			"tokens",
+			"disk",
+		]);
+		expect(rows.map(([slug]) => slug)).toEqual([child, parent]);
+		expect(rows[0]?.[1]).toBe("1 ok");
+		expect(rows[0]?.[5]).toBe("-");
+		expect(rows[1]?.[1]?.split(", ").sort()).toEqual(["1 failed", "1 ok"]);
+		expect(rows[1]?.slice(3)).toEqual(["16s", "52", "3.0 KiB"]);
+
+		const document = await w.call(["tour", "--json"]);
+		expect(document.code).toBe(0);
+		expect(json(document)).toStrictEqual([
+			{
+				tour: child,
+				statuses: { ok: 1 },
+				newestAt: START + 2000,
+				elapsedMs: 4000,
+				heldMs: 0,
+				stoppedMs: 0,
+				tokens: 0,
+			},
+			{
+				tour: parent,
+				statuses: { ok: 1, failed: 1 },
+				newestAt: START + 1000,
+				elapsedMs: 20_000,
+				heldMs: 900,
+				stoppedMs: 2600,
+				tokens: 52,
+				diskUse: 3072,
+			},
+		]);
+		const concerts = await w.call([
+			"ls",
+			"--tour",
+			rows[0]?.[0] ?? "",
+			"--json",
+		]);
+		expect(concerts.code).toBe(0);
+		expect(json(concerts)).toEqual([expect.objectContaining({ id: c })]);
+	});
+
+	test("tour shows the newest start in local time", async () => {
+		const w = await world();
+		await fixed(async () => {
+			const performed = await w.call(["perform", ...GREET, "--tour", "epic"], {
+				hosts: [hostOf()],
+			});
+			expect(performed.code).toBe(0);
+		});
+		const newest = async () => {
+			const command = w.spawn(["tour"]);
+			const out = await new Response(command.stdout).text();
+			expect(await command.exited).toBe(0);
+			return tourCells(out.split("\n")[1] ?? "")[2];
+		};
+		const utc = await inZone("UTC", newest);
+		const other = await inZone("Pacific/Honolulu", newest);
+		expect(utc).toBeTruthy();
+		expect(other).toBeTruthy();
+		expect(other).not.toBe(utc);
+	});
+
+	test("tour lists the newest 20 tours, as many as --limit says, or every one with --all", async () => {
+		const w = await world();
+		const slugs = Array.from({ length: 22 }, (_, i) => `release-${22 - i}`);
+		await fixed(async (run) => {
+			const failures: string[] = [];
+			for (const [i, slug] of slugs.entries()) {
+				run.at(i * 1000);
+				const result = await w.call(["perform", ...GREET, "--tour", slug], {
+					hosts: [hostOf()],
+				});
+				if (result.code !== 0) failures.push(result.err);
+			}
+			expect(failures).toEqual([]);
+		});
+		const newestFirst = slugs.toReversed();
+		const listed = async (flags: string[]) => {
+			const result = await w.call(["tour", ...flags]);
+			expect(result.code).toBe(0);
+			return result.out
+				.split("\n")
+				.slice(1)
+				.map((line) => tourCells(line)[0]);
+		};
+		expect(await listed([])).toEqual(newestFirst.slice(0, 20));
+		expect(await listed(["--limit", "2"])).toEqual(["release-1", "release-2"]);
+		expect(await listed(["--all"])).toEqual(newestFirst);
+	});
+
+	test("tour prints its list as transcripts/tour.txt shows", async () => {
+		const w = await world();
+		const draw = async (run: ReturnType<typeof fixedRun>) => {
+			const shown = async (columns: number, ...flags: string[]) => {
+				const { out, err } = await w.call(["tour", ...flags], {
+					env: { PAGER: "" },
+					...terminals(columns),
+				});
+				return {
+					name: `${["maestro tour", ...flags].join(" ")}, ${columns} columns`,
+					columns,
+					shown: out || err,
+				};
+			};
+			const none = {
+				...(await shown(100)),
+				name: "maestro tour, no concert on a tour",
+			};
+			const metrics = { tokens_in: 1_800_000 };
+			const perform = (slug: string, reply: object) =>
+				w.call(["perform", ...GREET, "--tour", slug], {
+					hosts: [hostOf({ ...ECHO, metrics, ...reply })],
+				});
+			await perform("epic-8.s17", {});
+			run.at(3_600_000);
+			const mixed = "epic-9.i1534";
+			await perform(mixed, {});
+			await perform(mixed, {});
+			await perform(mixed, { outcome: "failed", reason: "flaky" });
+			await perform(mixed, { outcome: "rejected", reason: "no" });
+			const live = await held(w, ["perform", ...GREET, "--tour", mixed], {
+				block: false,
+			});
+			run.at(3_600_000 + 35 * 60_000);
+			const drawn = [
+				none,
+				await shown(100),
+				await shown(80, "--all"),
+				await shown(80, "--limit", "1"),
+				await shown(60),
+			];
+			live.finish();
+			await live.running;
+			const document = json(await w.call(["tour", "--json"]));
+			return [
+				...drawn,
+				{
+					name: "the shape of maestro tour --json",
+					columns: 100,
+					shown: shapeOf(document).join("\n"),
+				},
+			];
+		};
+		const sections = await inZone("UTC", () => fixed(draw));
+		await transcript(
+			new URL("./transcripts/tour.txt", import.meta.url),
+			sections,
+		);
+	});
+
+	test("tour tells an operator when no concert has a tour and gives scripts an empty array", async () => {
+		const w = await world();
+		expect(
+			(await w.call(["perform", ...GREET], { hosts: [hostOf()] })).code,
+		).toBe(0);
+		const plain = await w.call(["tour"]);
+		expect(plain).toMatchObject({ code: 0, out: "" });
+		expect(plain.err.trim()).not.toBe("");
+		const document = await w.call(["tour", "--json"]);
+		expect(document.code).toBe(0);
+		expect(json(document)).toEqual([]);
 	});
 
 	test("tours and titles are set at perform, changed by tour, filtered by ls, and the flag beats MAESTRO_TOUR", async () => {
@@ -7378,6 +7626,27 @@ describe("exit codes and error states", () => {
 			const help = fakePager();
 			await w.call(["--help"], { terminal, env, ...help });
 			expect(help.seen.text).toContain("Commands:");
+		});
+
+		test("tour sends its terminal table to the pager", async () => {
+			const w = await world();
+			const performed = await w.call(["perform", ...GREET, "--tour", "epic"], {
+				hosts: [hostOf()],
+			});
+			expect(performed.code).toBe(0);
+			const pager = fakePager();
+			const shown = await w.call(["tour", "--no-color"], {
+				terminal,
+				env,
+				...pager,
+			});
+			expect(shown.code).toBe(0);
+			const header = ["tour", "concerts", "newest", "time", "tokens", "disk"];
+			expect(pager.seen.text.split("\n").map(tourCells)).toContainEqual(header);
+			expect(
+				pager.seen.text.split("\n").map((line) => tourCells(line)[0]),
+			).toContain("epic");
+			expect(shown.out.split("\n").map(tourCells)).not.toContainEqual(header);
 		});
 
 		test("nothing pages off a terminal, under --json, for a streaming command, for PAGER empty or cat, for TERM unset or dumb, or for a command that prints nothing", async () => {
