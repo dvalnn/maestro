@@ -9,6 +9,7 @@ import {
 	commentOf,
 	type Data,
 	dataOf,
+	isReview,
 	type Option,
 	questionOf,
 	relabelled,
@@ -103,13 +104,30 @@ export const waitsForHand = ({ say }: Pick<Deps, "say">, pull: Pull) =>
 		`PR #${pull.number} of the split conflicts with main, so it waits for a rebase by hand`,
 	);
 
-/** `head` is the open batch PR's; `revises` when that PR already holds the child's section, so the build is cut there. */
+// A retry with a review to answer is cut at the PR under review, else it can find its work done.
+async function startOfLone(tick: Tick, { issue, data }: Entry) {
+	const pull = data.told?.some(isReview)
+		? pullOf(await tick.forge.pulls(), issue.number, undefined)
+		: undefined;
+	return {
+		base: pull?.sha ?? tick.main,
+		head: undefined,
+		revises: pull !== undefined,
+	};
+}
+
+/**
+ * `head` is the open batch PR's. `revises` when the build is cut at an open PR: a batch PR that holds the child's
+ * section, or a lone PR whose review was told.
+ */
 export async function startOf(
 	tick: Tick,
-	number: number,
+	entry: Entry,
 	split: Split | undefined,
 ) {
-	const pull = split && pullOf(await tick.forge.pulls(), number, split);
+	if (!split) return startOfLone(tick, entry);
+	const { number } = entry.issue;
+	const pull = pullOf(await tick.forge.pulls(), number, split);
 	return {
 		base: pull?.sha ?? tick.main,
 		head: pull?.sha,

@@ -109,6 +109,8 @@ type BuildData = {
 	parked?: string;
 	encore?: string;
 	review?: number;
+	/** The reviews and replies builds were told that no PR has taken yet, which a fresh slice is told again. */
+	told?: Change[];
 	revisionBase?: string;
 	/** The batch PR head the last build stands on, which its push takes as its lease. */
 	head?: string;
@@ -169,6 +171,15 @@ function field<T>(
 	if (!is(o[key])) throw new Error(`${key} is not ${what}`);
 	return o[key];
 }
+
+const isChanges = (v: unknown): v is Change[] =>
+	Array.isArray(v) &&
+	v.every(
+		(c) =>
+			isJson(c) &&
+			isString(c.heading) &&
+			(c.body === undefined || isString(c.body)),
+	);
 
 const isLandingConflict = (v: unknown): v is LandingConflict =>
 	isJson(v) &&
@@ -352,6 +363,7 @@ function parseData(data: unknown): Data {
 		parked: optional(data, "parked", isString, "a concert id"),
 		encore: optional(data, "encore", isString, "a concert id"),
 		review: optional(data, "review", isNumber, "a review id"),
+		told: optional(data, "told", isChanges, "a list of told changes"),
 		revisionBase: optional(data, "revisionBase", isString, "a commit"),
 		head: optional(data, "head", isString, "a commit"),
 		conflicted: optional(data, "conflicted", isStrings, "a list of paths"),
@@ -867,6 +879,11 @@ export const stackFixComment = (id: string, commit: string, notice?: string) =>
 		.join("\n");
 
 export type Change = { heading: string; body?: string };
+
+export const reviewHeading = (author: string) => `Review by ${author}`;
+
+export const isReview = ({ heading }: Change) =>
+	heading.startsWith(reviewHeading(""));
 
 /** The encore's request (factory.md, Rules, Build: Encore). */
 export const encoreRequest = (request: string, changes: readonly Change[]) =>

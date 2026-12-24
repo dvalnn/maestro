@@ -3164,6 +3164,119 @@ describe("a review", () => {
 	});
 });
 
+describe("a retry of a rejected encore", () => {
+	const REPLY = `## Reply by ${OWNER}\n\n@forge-bot go on\n`;
+	const REVIEW =
+		"## Review by ann\n\nRename it.\n\n- `greet.sh:3`: use printf\n  not echo\n";
+	type Factory = ReturnType<typeof setup> & {
+		concerts: Recorded[];
+		results: Record<string, Result>;
+	};
+	const factory = (stored: Stored): Factory => {
+		const concerts: Recorded[] = [sliceConcert("s1", 7)];
+		const results: Record<string, Result> = {};
+		const t = setup([stored], concerts, results);
+		t.pulls.push(pullOf(31, 7));
+		// Each start takes its own id, so a second settle is routed.
+		const { start } = t.maestro;
+		t.maestro.start = async (...args) => {
+			await start(...args);
+			return `n${t.starts.length}`;
+		};
+		return { ...t, concerts, results };
+	};
+	const settles = async (t: Factory, result: Result) => {
+		const id = `n${t.starts.length}`;
+		t.concerts.unshift(sliceConcert(id, 7, result.status));
+		t.results[id] = result;
+		await t.run();
+	};
+	const replied = (data: Data = {}) =>
+		factory(
+			answeredOnce(
+				specced(7, "ready-for-agent", {
+					slice: "s1",
+					concert: "s1",
+					encore: "s1",
+					...data,
+				}),
+			),
+		);
+	const lastStart = (t: Factory) => {
+		const args = t.starts.at(-1);
+		return [started(args), argAfter(args ?? [], "--request"), configsOf(args)];
+	};
+	const retryOf = (feedback: string, base: string) => [
+		"perform slice.ts",
+		`${requestFor(7)}\n${feedback}`,
+		[`target.base=${base}`],
+	];
+
+	test("is told the review and cut at the lone PR's head, and the build after its PR is told it no more", async () => {
+		const t = factory(specced(7, "in-review", { slice: "s1", concert: "s1" }));
+		t.reviews[31] = [review(5)];
+		await t.run();
+		await settles(t, rejected("still red"));
+		expect(lastStart(t)).toEqual(retryOf(REVIEW, "sha7"));
+		await settles(t, { status: "ok", outputs: {} });
+		t.concerts.unshift(publishConcert(`n${t.starts.length}`, 7));
+		t.results[`n${t.starts.length}`] = { status: "ok", outputs: {} };
+		await t.run();
+		expect(t.writes).toContain("request review of #31 from ann");
+		t.reviews[31] = [review(6, { body: "And quote it.", comments: [] })];
+		await t.run();
+		await settles(t, failed("no workspace"));
+		t.find(100).open = false;
+		await t.run();
+		expect(lastStart(t)).toEqual(
+			retryOf("## Review by ann\n\nAnd quote it.\n", "abc123"),
+		);
+	});
+
+	test("after an infra halt is told the reply, cut at main though a lone PR is open", async () => {
+		const t = replied();
+		await t.run();
+		await settles(t, failed("no workspace"));
+		t.find(100).open = false;
+		await t.run();
+		expect(lastStart(t)).toEqual(retryOf(REPLY, "sha-main"));
+	});
+
+	test("after a ticket out of attempts is relabelled with no reply is told the reply", async () => {
+		const t = replied({ attempts: 1 });
+		await t.run();
+		await settles(t, rejected("still red"));
+		t.find(7).labels = [
+			"kind/enhancement",
+			"risk/low",
+			"state/ready-for-agent",
+		];
+		await t.run();
+		expect(lastStart(t)).toEqual(retryOf(REPLY, "sha-main"));
+	});
+
+	test("is told the replies of every encore no PR took", async () => {
+		const t = replied();
+		await t.run();
+		await settles(t, failed("blocked: which name?"));
+		t.find(7).comments.push({
+			id: 2000,
+			body: "@forge-bot the first",
+			author: OWNER,
+		});
+		t.find(7).labels = [
+			"kind/enhancement",
+			"risk/low",
+			"state/ready-for-agent",
+		];
+		await t.run();
+		await settles(t, rejected("still red"));
+		expect(argAfter(t.starts.at(-1) ?? [], "--request")).toBe(
+			`${requestFor(7)}\n${REPLY}\n## Reply by ${OWNER}\n\n@forge-bot the first\n`,
+		);
+	});
+});
+
 describe("a PR that conflicts with main", () => {
 	const conflicted = async (base: string) => {
 		const concerts: Recorded[] = [sliceConcert("s1", 7)];

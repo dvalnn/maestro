@@ -680,6 +680,7 @@ async function record(
 		...data,
 		...UNCONTINUED,
 		concert,
+		told: undefined,
 		failure: undefined,
 		attempts: left ? (data.attempts ?? 0) + 1 : data.attempts,
 		unresolved: isInterim(upheld, data.attempts) || undefined,
@@ -878,7 +879,7 @@ async function foldsInto(
 async function startsOn(tick: Tick, entry: Entry, split: Split | undefined) {
 	const { revisionBase } = entry.data;
 	if (revisionBase) return { base: revisionBase, on: entry };
-	const { base, head } = await startOf(tick, entry.issue.number, split);
+	const { base, head } = await startOf(tick, entry, split);
 	return { base, on: { ...entry, data: { ...entry.data, head } } };
 }
 

@@ -99,6 +99,7 @@ import {
 	requestOf,
 	restackComment,
 	reviewComment,
+	reviewHeading,
 	reviewRequest,
 	runsOf,
 	type Spec,
@@ -1221,6 +1222,12 @@ const conflictChanges = ({ conflict, conflicted = [] }: Data): Change[] =>
 			]
 		: [];
 
+// The reviews and replies no PR has taken yet, with those this build is the first to be told.
+const toldWith = ({ told = [] }: Data, changes: readonly Change[]) => {
+	const all = [...told, ...changes];
+	return all.length ? all : undefined;
+};
+
 // With no change to tell an encore of, a fresh slice runs instead (factory.md, Rules, Build: Encore).
 async function performOf(
 	tick: Tick,
@@ -1230,14 +1237,15 @@ async function performOf(
 ): Promise<Perform> {
 	const request = requestOf(issue, spec);
 	const fresh = {
-		request,
+		request: encoreRequest(request, data.told ?? []),
 		data: { ...data, ...UNCONTINUED, encore: data.encore },
 	};
 	if (!data.encore) return fresh;
 	const considered = repliesOf(comments, data.read);
-	const changes: Change[] = considered
+	const replies: Change[] = considered
 		.filter((c) => isReply(c, tick.login))
 		.map((c) => ({ heading: `Reply by ${c.author}`, body: c.body }));
+	const changes = [...replies];
 	// A failed landing check is told whatever the owner replied: its encore is cut at the merge that failed.
 	if (data.checked)
 		changes.push({ heading: "Check on main", body: data.checked });
@@ -1254,6 +1262,7 @@ async function performOf(
 		data: {
 			...kept,
 			read: considered.at(-1)?.id ?? data.read,
+			told: toldWith(data, replies),
 			// Fed once: an empty tail still marks a ticket with no PR yet.
 			checked: data.checked === undefined ? undefined : "",
 		},
@@ -1270,7 +1279,7 @@ const requested = (reviews: readonly Review[], { review = 0 }: Data) =>
 	);
 
 const reviewChange = (r: Review): Change => ({
-	heading: `Review by ${r.author}`,
+	heading: reviewHeading(r.author),
 	body: [
 		r.body.trim(),
 		r.comments
@@ -1393,6 +1402,7 @@ async function revision(
 			review: reviews.length
 				? Math.max(...reviews.map((r) => r.id))
 				: data.review,
+			told: toldWith(data, reviews.map(reviewChange)),
 			unresolved: undefined,
 			revisionBase: conflicts?.commit ?? pull.sha,
 			conflicted: conflicts?.paths,
@@ -1439,7 +1449,7 @@ async function revise(tick: Tick, entries: Entry[]) {
 		if (inFlight(tick, entries, split)) continue;
 		const perform = await revision(tick, entry, pulls, split);
 		if (!perform) continue;
-		const start = await startOf(tick, entry.issue.number, split);
+		const start = await startOf(tick, entry, split);
 		await startBuild(tick, entry, perform, start);
 		return false;
 	}
@@ -1703,7 +1713,7 @@ async function build(tick: Tick, entries: Entry[]) {
 		const split = await splitOf(tick, entry.issue);
 		if (await held(tick, entry, entries, split)) continue;
 		// Read once, so what the build is told and the head it records agree.
-		const start = await startOf(tick, entry.issue.number, split);
+		const start = await startOf(tick, entry, split);
 		const perform = await performOf(tick, entry, spec, start);
 		if (!perform.encore && (await retriage(tick, entry, spec))) continue;
 		await startBuild(tick, entry, perform, start);
