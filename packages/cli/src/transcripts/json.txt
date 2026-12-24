@@ -398,9 +398,12 @@ init                        ok
 rounds                      running
 rounds[0]/fan               running
 rounds[0]/fan[lens]/worker  running
+rounds[0]/fan[risk]/worker  running
 
 Running
 rounds[0]/fan[lens]/worker  5.0s
+  5s ago  running
+rounds[0]/fan[risk]/worker  5.0s
   5s ago  running
 
 ## maestro ls <concert> of a running agent

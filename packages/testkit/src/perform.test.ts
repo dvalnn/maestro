@@ -1200,6 +1200,78 @@ test("a stopping parMap takes the cancelled cause of its first worst member", as
 	]);
 });
 
+test("the members of a parMap that start together are started in item order", async () => {
+	const items = ["a", "b", "c", "d", "e", "f", "g", "h"];
+	const ir = graph(
+		[
+			{
+				id: "m",
+				kind: "parMap",
+				items,
+				cardinality: { exact: items.length },
+				onError: "stop",
+				inner: { item: STRING },
+				out: { results: settledList },
+				members: { result: "m/t" },
+			},
+			task("m/t", { in: { prompt: STRING } }),
+		],
+		[data("m.item", "m/t.prompt")],
+		"m",
+	);
+	const { record, concert } = await play(ir, { concurrency: items.length });
+	const started = record
+		.events(concert)
+		.filter((e) => e.type === "running" && e.node === "m/t")
+		.map((e) => e.expansion);
+	expect(started).toEqual(items.map((item) => `[${item}]`));
+});
+
+test("a member halted while its scratch directory is created settles as started, without running its call", async () => {
+	const ir = graph(
+		[
+			{
+				id: "m",
+				kind: "parMap",
+				items: [true, false],
+				cardinality: { exact: 2 },
+				onError: "stop",
+				inner: { item: { type: "boolean" } },
+				out: { results: settledList },
+				members: { result: "m/t" },
+			},
+			{
+				id: "m/pre",
+				kind: "assert",
+				in: { cond: { type: "boolean" } },
+				onFail: "rejected",
+				message: "no",
+			},
+			task("m/t"),
+		],
+		[
+			data("m.item", "m/pre.cond"),
+			{ kind: "control", from: { node: "m/pre" }, to: { node: "m/t" } },
+		],
+		"m",
+	);
+	let calls = 0;
+	const { record, concert } = await play(ir, {
+		script: {
+			steps: {
+				"m/t": () => {
+					calls++;
+					return pending();
+				},
+			},
+		},
+	});
+	const halted = byInstance(record.instances(concert))["m/t[true]"];
+	expect(halted?.startedAt).toBeNumber();
+	expect(halted?.status).toBe("skipped");
+	expect(calls).toBe(0);
+});
+
 const doneOkLoop = (at: "start" | "end") =>
 	graph(
 		[
@@ -1578,12 +1650,8 @@ test("an instance settling past limits.tokens cancels its running siblings, and 
 	});
 	const reason = `passed limits.tokens (${TOKENS_SPENT - 1}): ${TOKENS_SPENT} tokens`;
 	expect(await playing.done).toEqual({ outcome: "failed", reason });
-	// a and b start together, so their start order is a race.
 	expect(
-		record
-			.instances(playing.id)
-			.map((i) => [i.node, i.status, i.reason])
-			.sort(),
+		record.instances(playing.id).map((i) => [i.node, i.status, i.reason]),
 	).toEqual([
 		["a", "ok", undefined],
 		["b", "failed", reason],

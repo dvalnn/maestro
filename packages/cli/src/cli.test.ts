@@ -1613,9 +1613,7 @@ async function loopSection(): Promise<Section> {
 		fakeHost({ steps: { init: [ECHO], "rounds/fan/worker": worker } }),
 	];
 	return fixed(async (run) => {
-		// Members that run together start in no fixed order, and `ls` lists them as they started.
-		const oneAtATime = ["-c", "concurrency=1"];
-		const args = ["perform", join(FIXTURES, "loop-fan.ts"), ...oneAtATime];
+		const args = ["perform", join(FIXTURES, "loop-fan.ts")];
 		const performing = w.call(args, { hosts });
 		await Promise.race([started.promise, performing]);
 		run.at(5_000);
@@ -4864,12 +4862,9 @@ export const differingReasons = composition(
 		await performing;
 
 		expect(listed.code).toBe(0);
-		// The members of a parMap start in no fixed order.
-		const running = json(listed)
-			.instances.filter((i: { status: string }) => i.status === "running")
-			.sort((a: { name: string }, b: { name: string }) =>
-				a.name < b.name ? -1 : 1,
-			);
+		const running = json(listed).instances.filter(
+			(i: { status: string }) => i.status === "running",
+		);
 		const row = (name: string, tokens: number) => ({
 			name,
 			tokens,
