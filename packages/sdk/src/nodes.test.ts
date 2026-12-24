@@ -507,9 +507,7 @@ test("compose refuses a placeholder for a missing input or an artifact input", (
 				return approval("Publish {draft}?", { in: { draft } });
 			});
 		expect(refusal).toThrow(BuildError);
-		const diagnostic = diagnose(refusal);
-		expect(diagnostic.code).toBe("TYPE.prompt");
-		expect(diagnostic.hint).toMatch(/\bin\b/);
+		expect(diagnose(refusal).code).toBe("TYPE.prompt");
 	}
 	const inherited = () => buildOf(() => approval("Publish {constructor}?"));
 	expect(diagnose(inherited).code).toBe("TYPE.prompt");

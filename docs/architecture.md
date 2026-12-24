@@ -510,8 +510,9 @@ latest approval request of each approval instance, with its ruling. The tables a
   the events of its current attempt.
 - **Scratch.** An instance's scratch directory is removed when it settles, except a failed code node's, which is kept
   and logged. What lasts is in artifacts, lanes and events.
-- **Rulings.** One write rules on a request, and the first ruling wins. It refuses a request that was ruled, replaced
-  under another resume key, or whose instance or concert has settled.
+- **Rulings.** One write rules on a request, and the first ruling wins. It refuses a request that was ruled, or was
+  replaced under another resume key. It also refuses one that no longer holds. A request can hold
+  [with no process](#holds-with-no-process).
 - **Artifacts** are files under the concert's area, referenced by content hash and provenance (the node instance that
   produced them). Large values are artifacts, not inline.
 
