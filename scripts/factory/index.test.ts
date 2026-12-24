@@ -5259,6 +5259,7 @@ describe("a split's children", () => {
 		expect(t.starts.map(started)).toEqual(["perform landing-check.ts"]);
 		expect(t.writes).toContain(REBASED);
 		expect(t.writes).toContain("arm #31");
+		expect(dataAt(t.find(9)).reviewHead).toBe("rebased-sha9");
 	});
 
 	test.each([
@@ -5626,6 +5627,253 @@ describe("a split's children", () => {
 		expect(stateOf(t.find(7))).toBe("in-review");
 		expect(t.starts).toEqual([]);
 	});
+
+	// Fails the nth label or comment write from here, once, as a tick cut short would.
+	function cutWrite({ forge }: ReturnType<typeof setup>, nth: number) {
+		let seen = 0;
+		const count = () => {
+			if (++seen === nth) throw new Error("cut");
+		};
+		const { setLabels, editComment } = forge;
+		forge.setLabels = async (...args) => {
+			count();
+			return setLabels(...args);
+		};
+		forge.editComment = async (...args) => {
+			count();
+			return editComment(...args);
+		};
+	}
+
+	type Scene = ReturnType<typeof setup> & {
+		concerts: Recorded[];
+		results: Record<string, Result>;
+	};
+	function scene(
+		issues: Stored[],
+		concerts: Recorded[],
+		results: Record<string, Result> = {},
+	): Scene {
+		return { ...setup(issues, concerts, results), concerts, results };
+	}
+
+	const sentBack = (): Scene => {
+		const concerts = [publishConcert("p7", 7), ...tour];
+		const results = { p7: { status: "ok", outputs: {} } };
+		const t = scene(
+			[
+				epicOf([5, 7, 8]),
+				child(8, "needs-info"),
+				landed(5),
+				child(7, "in-progress", {
+					slice: "s7",
+					concert: "s7",
+					revisionBase: "sha9",
+					head: "sha9",
+					publish: { commit: "abc123", build: "s7", concert: "p7" },
+				}),
+			],
+			concerts,
+			results,
+		);
+		t.pulls.push({ ...batchPull(both), sha: "moved" });
+		return t;
+	};
+	const failedRebase = (): Scene => {
+		const t = scene(
+			[specced(7, "in-review", { slice: "s7", concert: "s7" })],
+			[sliceConcert("s7", 7)],
+		);
+		t.pulls.length = 0;
+		t.pulls.push(pullOf(37, 7));
+		t.behind.add("sha7");
+		t.settleCheck({ status: "rejected", tail: "CHECK_FAILED_TAIL" });
+		return t;
+	};
+	const revisionStart = (): Scene => {
+		const t = scene(
+			[specced(7, "in-review", { slice: "s7", concert: "s7" })],
+			[sliceConcert("s7", 7)],
+		);
+		t.pulls.length = 0;
+		t.pulls.push(pullOf(37, 7));
+		t.reviews[37] = [review(3)];
+		return t;
+	};
+	// Sent back for a moved head, so it still holds that publish.
+	const childStart = (): Scene => {
+		const t = scene(
+			[
+				epicOf([5, 7]),
+				landed(5),
+				child(7, "ready-for-agent", {
+					slice: "s7",
+					concert: "s7",
+					encore: "s7",
+					head: "sha9",
+					publish: { commit: "abc123", build: "s7", concert: "p7" },
+				}),
+			],
+			[publishConcert("p7", 7), ...tour],
+			{ p7: { status: "ok", outputs: {} } },
+		);
+		t.pulls.push({ ...batchPull(), sha: "moved" });
+		return t;
+	};
+
+	// The next build, and what its landing does once it settles.
+	async function buildAndLand(arrange: () => Scene, cut = 0) {
+		const t = arrange();
+		if (cut) cutWrite(t, cut);
+		const failed = await t.run().then(
+			() => false,
+			() => true,
+		);
+		expect(failed).toBe(cut > 0);
+		const builds = () => t.starts.filter((a) => a[0] === "encore");
+		if (!builds().length) await t.run();
+		const [build = []] = builds();
+		const base = configsOf(build).at(-1)?.replace("target.base=", "");
+		const slice = { ...sliceConcert("started", 7, "running"), base };
+		t.concerts.unshift(slice);
+		await t.run();
+		t.steps.length = 0;
+		slice.status = "ok";
+		t.results.started = { status: "ok", outputs: {} };
+		await t.run();
+		return {
+			build: [
+				configsOf(build),
+				argAfter(build, "--request"),
+				argAfter(build, "--revises"),
+			],
+			landing: t.steps,
+			publish: dataAt(t.find(7)).publish?.commit,
+			state: stateOf(t.find(7)),
+		};
+	}
+
+	test.each([
+		["a moved-head send-back", sentBack, 2],
+		["a failed rebase check", failedRebase, 2],
+		["a revision's start", revisionStart, 3],
+		["a child's start", childStart, 3],
+	])(
+		"%s cut at any one write builds and lands as an uncut one does",
+		async (_, arrange, writes) => {
+			const uncut = await buildAndLand(arrange);
+			for (let cut = 1; cut <= writes; cut++)
+				expect(await buildAndLand(arrange, cut)).toEqual(uncut);
+		},
+	);
+
+	// A revision whose start was cut once its slice ran, the slice since settled ok.
+	async function settledCutRevision() {
+		const t = revisionStart();
+		cutWrite(t, 2);
+		await expect(t.run()).rejects.toThrow("cut");
+		t.concerts.unshift({ ...sliceConcert("started", 7), base: "sha7" });
+		t.results.started = { status: "ok", outputs: {} };
+		t.options.routeOnly = true;
+		return t;
+	}
+
+	test("a parked slice whose start was cut lands with what it was built on", async () => {
+		const t = await settledCutRevision();
+		const ticket = t.find(7);
+		const moveTo = (state: string) => {
+			ticket.labels = ticket.labels.map((l) =>
+				l.startsWith("state/") ? `state/${state}` : l,
+			);
+		};
+		moveTo("needs-info");
+		await t.run();
+		expect(dataAt(ticket).parked).toBe("started");
+		moveTo("in-progress");
+		await t.run();
+		expect(dataAt(ticket)).toMatchObject({
+			slice: "started",
+			revisionBase: "sha7",
+		});
+		expect(t.steps).toContain(`open factory-i7 at ${CACHED} on sha7`);
+	});
+
+	test("the tick says what it did with a settled slice whose start was cut", async () => {
+		const t = await settledCutRevision();
+		await t.run();
+		await transcript(
+			new URL("./transcripts/factory-cut-start.txt", import.meta.url),
+			[
+				{
+					name: "a revision's slice settles after its start was cut",
+					columns: 120,
+					shown: t.said.join("\n"),
+				},
+			],
+		);
+	});
+
+	test("a start that left no slice is computed afresh, the routed slice before it not taken for its own", async () => {
+		const t = setup(
+			[
+				specced(7, "ready-for-agent", {
+					slice: "s0",
+					concert: "s7",
+					starting: { revisionBase: "stale" },
+				}),
+			],
+			[sliceConcert("s7", 7)],
+		);
+		await t.run();
+		expect(t.steps).toEqual([]);
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(dataAt(t.find(7)).revisionBase).toBeUndefined();
+		expect(dataAt(t.find(7)).starting).toBeUndefined();
+	});
+
+	const STALE = { revisionBase: "stale" };
+	test.each([
+		["a recorded one, whatever a later start left", { starting: STALE }],
+		[
+			"a parked recorded one, whatever a later start left",
+			{ starting: STALE, parked: "s7" },
+		],
+		[
+			"a parked one that neither `slice` nor `starting` records",
+			{ slice: "s0", concert: "s7", parked: "s7" },
+		],
+	])(
+		"a slice settles with the ticket's own data when it is %s",
+		async (_, held) => {
+			const t = setup(
+				[specced(7, "in-progress", { slice: "s7", concert: "c0", ...held })],
+				[sliceConcert("s7", 7)],
+				{ s7: { status: "ok", outputs: {} } },
+			);
+			t.options.routeOnly = true;
+			await t.run();
+			expect(t.steps[0]).toBe(`open factory-i7 at ${CACHED} on sha-main`);
+			expect(dataAt(t.find(7)).publish?.commit).toBe("abc123");
+		},
+	);
+
+	test.each([
+		["its ticket was moved", "needs-info", sliceConcert("s7", 7)],
+		["it is a triage", "ready-for-agent", triageConcert("c7", 7)],
+	])(
+		"an unrecorded concert is not routed as a cut start when %s",
+		async (_, state, concert) => {
+			const t = setup(
+				[specced(7, state, { starting: { revisionBase: "stale" } })],
+				[concert],
+				{ [concert.id]: { status: "ok", outputs: { triage: ready } } },
+			);
+			t.options.routeOnly = true;
+			await t.run();
+			expect(t.steps).toEqual([]);
+			expect(stateOf(t.find(7))).toBe("needs-info");
+		},
+	);
 
 	test("a child keeps its saved cut while no batch PR is open to hold a head", async () => {
 		const t = setup(

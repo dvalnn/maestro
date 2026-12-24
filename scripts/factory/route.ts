@@ -131,7 +131,11 @@ type StackData = {
 };
 
 /** The tick's state for one issue, stored flat in its spec comment (factory.md, Forge surfaces: Data). */
-export type Data = { concert?: string } & TriageData &
+export type Data = {
+	concert?: string;
+	/** What a build whose slice is starting will record, for a tick cut before it recorded it. */
+	starting?: Data;
+} & TriageData &
 	BuildData &
 	LandingData &
 	StackData;
@@ -326,6 +330,10 @@ export function dataOf(comment: string): Data {
 	const line = matches.at(-1)?.[1];
 	if (line === undefined) return {};
 	const data: unknown = JSON.parse(line);
+	return parseData(data);
+}
+
+function parseData(data: unknown): Data {
 	if (!isJson(data))
 		throw new Error("the maestro-tm-data line is not an object");
 	return {
@@ -361,6 +369,8 @@ export function dataOf(comment: string): Data {
 		stackFix: optional(data, "stackFix", isStackFix, "a stack fix"),
 		publish: optional(data, "publish", isPublish, "a publish"),
 		unresolved: data.unresolved === true || undefined,
+		starting:
+			data.starting === undefined ? undefined : parseData(data.starting),
 	};
 }
 

@@ -1,0 +1,4 @@
+## a revision's slice settles after its start was cut
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7's slice landed as abc123, to publish
+route-only: routed and synced, started nothing

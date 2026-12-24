@@ -158,6 +158,8 @@ const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
 const BLOCKED = "blocked:";
 // A settle parks on an issue the owner moved elsewhere.
 const SETTLE_STATES: readonly State[] = ["in-progress", "ready-for-agent"];
+// `in-review`: a revision's start cut before its label.
+const CUT_START_STATES: readonly State[] = [...SETTLE_STATES, "in-review"];
 // `in-review`: a tick cut before it recorded the PR.
 const PUBLISH_STATES: readonly (State | undefined)[] = [
 	"in-progress",
@@ -473,10 +475,14 @@ const onTour = (tick: Tick, issue: Issue) => {
 };
 
 // A split epic builds no slice of its own, so its slices are stack fixes, routed by `settleFix`.
-function unrouted(tick: Tick, { issue, data }: Entry) {
-	const concert = onTour(tick, issue).find(
+const newestOnTour = (tick: Tick, { issue, data }: Entry) =>
+	onTour(tick, issue).find(
 		(c) => (isSlice(c) && !data.filed) || isTriage(c) || isStackReview(c),
 	);
+
+function unrouted(tick: Tick, entry: Entry) {
+	const { data } = entry;
+	const concert = newestOnTour(tick, entry);
 	if (concert?.status === "running") return undefined;
 	return concert?.id === data.concert ? undefined : concert;
 }
@@ -520,13 +526,20 @@ async function dropped(tick: Tick, id: string): Promise<Data> {
 	return { result: undefined, ...(ok ? { triage: id } : {}) };
 }
 
+// A slice that `slice` does not name had its start cut, so `starting` holds what it was built on.
+const asStarted = (entry: Entry, id: string): Entry => {
+	const { starting, slice } = entry.data;
+	if (!starting || id === slice) return entry;
+	return { ...entry, data: { ...starting, slice: id } };
+};
+
 async function unpark(tick: Tick, entry: Entry, parked: string) {
 	const { issue } = entry;
 	const state = stateOf(issue) ?? "needs-triage";
 	if (state === "needs-info") return true;
 	const data = { ...entry.data, parked: undefined };
 	if (state === "in-progress")
-		return settleSlice(tick, { ...entry, data }, parked);
+		return settleSlice(tick, asStarted({ ...entry, data }, parked), parked);
 	await writeSpec(tick, issue.number, state, data);
 	tick.say(`cleared #${issue.number}'s parked concert ${parked}`);
 	return true;
@@ -937,12 +950,29 @@ async function publishOf(tick: Tick, issue: Issue, publish: Publish) {
 	return undefined;
 }
 
+// A slice whose start a tick was cut before recording, with the entry as that start would have recorded it.
+function settleCutStart(tick: Tick, entry: Entry) {
+	const { starting, slice, concert: routed } = entry.data;
+	const state = stateOf(entry.issue);
+	if (!starting || !state || !CUT_START_STATES.includes(state))
+		return undefined;
+	const concert = newestOnTour(tick, entry);
+	if (!concert || !isSlice(concert)) return undefined;
+	if (concert.id === slice || concert.id === routed) return undefined;
+	if (concert.status === "running") return true;
+	return settleSlice(tick, asStarted(entry, concert.id), concert.id);
+}
+
+// A cut start comes ahead of the entry's publish: one a moved head left behind is not this build's.
+const settleStarted = (tick: Tick, entry: Entry, entries: readonly Entry[]) =>
+	settleCutStart(tick, entry) ?? settleBatchWork(tick, entry, entries);
+
 async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (entry.data.parked) return unpark(tick, entry, entry.data.parked);
-	const batch = settleBatchWork(tick, entry, entries);
-	if (batch) return batch;
+	const started = settleStarted(tick, entry, entries);
+	if (started) return started;
 	const { publish } = entry.data;
-	const started = publish && (await publishOf(tick, entry.issue, publish));
+	const publishing = publish && (await publishOf(tick, entry.issue, publish));
 	// A publish left behind by a ticket the owner moved is no one's to route.
 	// An `in-review` ticket still holds its publish only when a tick was cut after it moved the ticket, whether or not a
 	// publish concert ran.
@@ -950,9 +980,9 @@ async function routeOne(tick: Tick, entry: Entry, entries: Entry[]) {
 	if (
 		publish &&
 		PUBLISH_STATES.includes(state) &&
-		(started || state === "in-review")
+		(publishing || state === "in-review")
 	)
-		return settlePublish(tick, entry, { ...publish, concert: started });
+		return settlePublish(tick, entry, { ...publish, concert: publishing });
 	const concert = unrouted(tick, entry);
 	if (!concert) return true;
 	if (isStackReview(concert))
@@ -1143,6 +1173,18 @@ async function startBuild(
 		: perform.data.revisionBase;
 	// A PR that holds the child holds its last good landing, so a retry is cut at its head, as a revision is.
 	const revisionBase = saved ?? (start.revises ? start.base : undefined);
+	const building: Data = {
+		...perform.data,
+		revisionBase,
+		head: start.head,
+		publish: undefined,
+		starting: undefined,
+	};
+	// Recorded first, so a tick cut after the slice starts routes it with what it was built on.
+	await writeSpec(tick, issue.number, stateOf(issue) ?? "ready-for-agent", {
+		...data,
+		starting: building,
+	});
 	const id = await startSlice(tick, issue, {
 		request: perform.request,
 		risk: result.risk,
@@ -1153,11 +1195,8 @@ async function startBuild(
 	if (id === undefined) return;
 	await move(tick, issue.number, "in-progress");
 	await writeSpec(tick, issue.number, "in-progress", {
-		...perform.data,
-		revisionBase,
-		head: start.head,
+		...building,
 		slice: id,
-		publish: undefined,
 	});
 	tick.say(`building #${issue.number}: concert ${id}`);
 }

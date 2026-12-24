@@ -552,7 +552,7 @@ async function pushBuild(
 
 // No attempt is spent, and the recorded `head` stays, so the next build sees the move.
 async function requeue(tick: Tick, { issue, data }: Entry, build: string) {
-	await move(tick, issue.number, "ready-for-agent");
+	// Data first, with `publish` kept: a tick cut before the label settles the publish again and lands here.
 	await writeSpec(tick, issue.number, "ready-for-agent", {
 		...data,
 		...UNCONTINUED,
@@ -561,7 +561,9 @@ async function requeue(tick: Tick, { issue, data }: Entry, build: string) {
 		concert: build,
 		encore: build,
 		failure: undefined,
+		publish: data.publish,
 	});
+	await move(tick, issue.number, "ready-for-agent");
 	tick.say(
 		`#${issue.number}'s batch PR head moved, back to ready-for-agent to build on it`,
 	);
@@ -813,26 +815,50 @@ async function routeConflict(
 	return true;
 }
 
-/** The encore is cut at the merge, with its attempts kept (factory.md, Rules, Landing and PRs). */
-export async function reencore(
+// The encore is cut at the merge, with its attempts kept (factory.md, Rules, Landing and PRs).
+const checkEncore = (
+	data: Data,
+	id: string,
+	{ commit, output }: CheckFailure,
+): Data => ({
+	...data,
+	...UNCONTINUED,
+	concert: id,
+	failure: `just check failed on the slice merged onto main:\n${output}`,
+	encore: id,
+	revisionBase: commit,
+	checked: output,
+});
+
+const sayCheckFailed = (tick: Tick, number: number) =>
+	tick.say(
+		`#${number}'s slice failed just check on main, back to ready-for-agent`,
+	);
+
+// Label first: data first would leave a cut ticket `in-progress` with nothing to pick it up.
+async function requeueLanding(
 	tick: Tick,
 	{ issue, data }: Entry,
 	id: string,
-	{ commit, output }: CheckFailure,
+	failed: CheckFailure,
 ) {
 	await move(tick, issue.number, "ready-for-agent");
-	await writeSpec(tick, issue.number, "ready-for-agent", {
-		...data,
-		...UNCONTINUED,
-		concert: id,
-		failure: `just check failed on the slice merged onto main:\n${output}`,
-		encore: id,
-		revisionBase: commit,
-		checked: output,
-	});
-	tick.say(
-		`#${issue.number}'s slice failed just check on main, back to ready-for-agent`,
-	);
+	const next = checkEncore(data, id, failed);
+	await writeSpec(tick, issue.number, "ready-for-agent", next);
+	sayCheckFailed(tick, issue.number);
+}
+
+// Data first: a tick cut before the label leaves the ticket `in-review`, where it is rebased again.
+async function requeueRebase(
+	tick: Tick,
+	{ issue, data }: Entry,
+	id: string,
+	failed: CheckFailure,
+) {
+	const next = checkEncore(data, id, failed);
+	await writeSpec(tick, issue.number, "ready-for-agent", next);
+	await move(tick, issue.number, "ready-for-agent");
+	sayCheckFailed(tick, issue.number);
 }
 
 // A revision folds into the commit it revises, but on a batch only into the child's own, or into the tick's merge for
@@ -873,7 +899,7 @@ export async function land(tick: Tick, entry: Entry, id: string) {
 			on.data.result?.spec?.subject ?? "",
 			base,
 		);
-	if ("failed" in landed) await reencore(tick, on, id, landed.failed);
+	if ("failed" in landed) await requeueLanding(tick, on, id, landed.failed);
 	else await recordLanding(tick, on, id, landed.commit);
 	return true;
 }
@@ -884,7 +910,7 @@ async function recordLanding(
 	id: string,
 	commit: string,
 ) {
-	// A cut slice start leaves the ticket in `ready-for-agent`, where the publish step would skip it.
+	// A cut slice start can leave the ticket in `ready-for-agent`, where the publish step would skip it.
 	await move(tick, issue.number, "in-progress");
 	await writeSpec(tick, issue.number, "in-progress", {
 		...data,
@@ -1125,7 +1151,7 @@ export async function rebase(
 	if (typeof done === "string") return "conflicted";
 	if ("failed" in done) {
 		const data = { ...entry.data, head: split && pull.sha };
-		await reencore(tick, { ...entry, data }, id, done.failed);
+		await requeueRebase(tick, { ...entry, data }, id, done.failed);
 		return true;
 	}
 	await carryReview(tick, split, pull.sha, done.commit);
