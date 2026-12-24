@@ -93,7 +93,11 @@ export { carriedStart, cutsFresh, outdatedLanes, targetCommit } from "./encore";
 export { REPORT } from "./frame";
 export { changeList } from "./lane-input";
 export { type Probed, probe, probeRequest } from "./probe";
-export { targetGitDir } from "./store";
+export {
+	findPartial,
+	holdingGitDir,
+	targetGitDir,
+} from "./store";
 export { extrasFindings } from "./validate";
 export { keepWindow, windowOf } from "./windows";
 

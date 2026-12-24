@@ -12,7 +12,9 @@ import type {
 import {
 	BASE_FILE,
 	CHANGESET_PORT,
+	findPartial,
 	HOST_NAME,
+	holdingGitDir,
 	LANE_PORT,
 	MESSAGE_FILE,
 	patchFiles,
@@ -219,17 +221,24 @@ const partialOf = (instance: InstanceRecord) => {
 };
 
 function named(
-	store: Records,
+	{ session, store }: Pick<Stored, "session" | "store">,
 	row: ConcertRecord,
-	artifacts: string,
 	node: string,
 	partial: boolean,
 ) {
 	const names = new Map(instancesInOrder(store, row).map((i) => [i.name, i]));
 	const name = resolveInstanceName(node, names.keys(), row.id);
 	const instance = names.get(name);
-	const kept = instance && partialOf(instance);
 	if (partial) {
+		// A resume deletes the row that names the partial, not the partial.
+		const kept =
+			instance &&
+			(partialOf(instance) ??
+				findPartial(
+					hostStore(session.dataPaths.root, HOST_NAME),
+					row.id,
+					name,
+				));
 		if (!instance || !kept)
 			throw new CliError(
 				`instance '${name}' of concert ${row.id} kept no partial work\nPick a failed agent from 'maestro ls ${row.id}'`,
@@ -241,7 +250,7 @@ function named(
 		throw new CliError(
 			`instance '${name}' of concert ${row.id} made no changeset\nName a changeset node from 'maestro ls ${row.id}'`,
 		);
-	return { instance, dir: join(artifacts, ref.path) };
+	return { instance, dir: join(artifactsOf(session, row.id), ref.path) };
 }
 
 // The changesets `maestro changeset show` can take, the one it takes by default first. Only instances `maestro ls` lists
@@ -356,19 +365,19 @@ export function earlierWork(
 }
 
 function chosen(
-	store: Records,
+	{ session, store }: Pick<Stored, "session" | "store">,
 	row: ConcertRecord,
-	artifacts: string,
 	node?: string,
 	partial = false,
 ) {
-	if (node !== undefined) return named(store, row, artifacts, node, partial);
+	if (node !== undefined) return named({ session, store }, row, node, partial);
 	const found = defaultChoice(store, row);
 	if (!found)
 		throw new CliError(
 			`concert ${row.id} made no changeset\nPick a concert that ends in a changeset node, from 'maestro ls'`,
 		);
-	return { instance: found.instance, dir: join(artifacts, found.ref.path) };
+	const dir = join(artifactsOf(session, row.id), found.ref.path);
+	return { instance: found.instance, dir };
 }
 
 const repoOf = (values: Readonly<Record<string, unknown>>) => {
@@ -429,10 +438,18 @@ async function recordedCheckout(
 	return { repo, env: deps.env };
 }
 
-function storedObjects({ dataPaths }: Located, row: ConcertRecord) {
+function storedObjects(
+	{ dataPaths }: Located,
+	row: ConcertRecord,
+	changeset: string,
+) {
+	const store = hostStore(dataPaths.root, HOST_NAME);
 	const target = row.facts?.[HOST_NAME]?.target;
-	if (typeof target !== "string") return undefined;
-	const dir = targetGitDir(hostStore(dataPaths.root, HOST_NAME), target);
+	// A resume clears the facts while it starts. The store that holds a partial also holds its base.
+	const dir =
+		typeof target === "string"
+			? targetGitDir(store, target)
+			: holdingGitDir(store, changeset);
 	return dir && join(dir, "objects");
 }
 
@@ -462,9 +479,8 @@ async function picked(stored: StoredRead, prefix: string): Promise<Picked> {
 	const { session, store, values } = stored;
 	const row = concertOf(store, prefix);
 	const { instance, dir } = chosen(
-		store,
+		stored,
 		row,
-		artifactsOf(session, row.id),
 		textOf(values, "node"),
 		isSet(values, "partial"),
 	);
@@ -472,7 +488,7 @@ async function picked(stored: StoredRead, prefix: string): Promise<Picked> {
 	return {
 		...(await readChangeset(dir, short)),
 		checkout: await recordedCheckout(stored, row, short),
-		stored: storedObjects(session, row),
+		stored: storedObjects(session, row, dir),
 		row,
 		short,
 		instance: instance.name,

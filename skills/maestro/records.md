@@ -74,4 +74,4 @@ checks it out again.
     An agent's session is `sessions/<concert>.<instance>/`, URL-encoded, and `<concert>.<instance>#<k>` for session k a
     handoff started, its transcript under `harness/` and its last turn in `turn.json`; `latest/<concert>/<instance>`
     names the latest session each agent instance ran, which an encore continues; a failed agent's partial work is
-    `partials/<concert>.<instance>`, read with `cs --partial`.
+    `partials/<concert>.<instance>/<n>/`, read with `cs --partial`.

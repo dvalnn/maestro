@@ -65,8 +65,9 @@ Either resumes, and an open approval of either still takes a ruling. A concert t
 process, exits 0 and says so on stderr.
 
 Run `maestro ls <id>` first: it shows each running agent's spend, last events and lane changes. After the stop, `kill`
-names each instance with partial work and the changeset with changes, with the command that shows each. It gives the
-same account for a concert already `failed` or `rejected`. `--json` has it as `kept`, `{partials, changeset}`.
+names each instance whose record names partial work and the changeset with changes, with the command that shows each.
+After a resume, `cs show --partial` can still read an earlier partial that `kill` does not list. `kill` gives the same
+account for a concert already `failed` or `rejected`. `--json` has it as `kept`, `{partials, changeset}`.
 
 ## Prune and tours
 

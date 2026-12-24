@@ -4,10 +4,11 @@ import {
 	readdirSync,
 	readFileSync,
 	realpathSync,
+	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { sha256Hex } from "@maestro/core";
 import { isPlainObject } from "@maestro/ir";
 import {
@@ -134,9 +135,67 @@ export function latestOf(root: string, concert: string): Latest[] {
 	});
 }
 
-/** A changeset directory under the target store, outside the lane chain. */
-export const partialDir = (root: string, v: Version) =>
+// The partial being written, under its instance's directory, which no lookup gives.
+const ASIDE = "writing";
+// Pads a partial's number, so that names sort as numbers do.
+const PARTIAL_DIGITS = 10;
+
+const partialsOf = (root: string, v: Version) =>
 	join(root, PARTIALS, encodeURIComponent(v));
+
+/**
+ * Keeps what `write` puts in its directory as the partial of `v`, a changeset outside the lane chain, in place of the
+ * earlier one. A stop at any point leaves one of the two whole.
+ */
+export function replacePartial(
+	root: string,
+	v: Version,
+	write: (dir: string) => void,
+): string {
+	const dir = partialsOf(root, v);
+	const aside = join(dir, ASIDE);
+	write(aside);
+	// Numbered over every target's store, not timed: the clock can step back between two writes.
+	const earlier = targetRoots(dirname(root)).flatMap((r) =>
+		wholePartials(r, v),
+	);
+	const next = Math.max(0, ...earlier.map((p) => Number(p.name))) + 1;
+	const name = String(next).padStart(PARTIAL_DIGITS, "0");
+	const kept = join(dir, name);
+	renameSync(aside, kept);
+	for (const other of readdirSync(dir))
+		if (other !== name)
+			rmSync(join(dir, other), { recursive: true, force: true });
+	return kept;
+}
+
+// An older store wrote its patches straight into the instance's directory, so only a directory in it is known whole.
+function wholePartials(root: string, v: Version) {
+	const dir = partialsOf(root, v);
+	if (!existsSync(dir)) return [];
+	return readdirSync(dir, { withFileTypes: true })
+		.filter((entry) => entry.isDirectory() && entry.name !== ASIDE)
+		.map(({ name }) => ({ name, path: join(dir, name) }));
+}
+
+/** The git directory of the target's store that holds `path`, or `undefined` when none does. */
+export function holdingGitDir(store: string, path: string): string | undefined {
+	const root = targetRoots(store).find((r) => path.startsWith(`${r}${sep}`));
+	const dir = root && gitDirOf(root);
+	return dir && existsSync(dir) ? dir : undefined;
+}
+
+/** The newest complete partial any target's store keeps of `instance`, named as `ls` shows it. */
+export function findPartial(
+	store: string,
+	concert: string,
+	instance: string,
+): string | undefined {
+	return targetRoots(store)
+		.flatMap((root) => wholePartials(root, `${concert}.${instance}`))
+		.sort((a, b) => a.name.localeCompare(b.name))
+		.at(-1)?.path;
+}
 
 function concertPartials(root: string, concert: string): string[] {
 	const dir = join(root, PARTIALS);

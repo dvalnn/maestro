@@ -46,7 +46,7 @@ import {
 	type Runtime,
 	SESSION_DIR,
 } from "../harness/index";
-import type { Lane } from "../lane/index";
+import type { Lane, Version } from "../lane/index";
 import {
 	attachmentPath,
 	mountedName,
@@ -111,7 +111,7 @@ import {
 	mintSession,
 	openSession,
 	openTarget,
-	partialDir,
+	replacePartial,
 	type Session,
 } from "./store";
 import { type Attached, askedOf, type Relayed, taskOf } from "./task";
@@ -765,11 +765,15 @@ function withEnvironment(
 async function keepPartial(
 	result: HostNodeResult,
 	lane: Lane,
-	dir: string,
+	root: string,
+	version: Version,
 ): Promise<HostNodeResult> {
 	if (result.outcome !== "failed" || !(await lane.changes()).length)
 		return result;
-	const partial = writeChangeset(dir, await lane.changeset(), undefined);
+	const changeset = await lane.changeset();
+	const partial = replacePartial(root, version, (dir) =>
+		writeChangeset(dir, changeset, undefined),
+	);
 	return { ...result, enrichment: { ...result.enrichment, partial } };
 }
 
@@ -1215,7 +1219,8 @@ async function execute(
 			return keepPartial(
 				settled,
 				lane,
-				partialDir(store.root, versionAt(context.concert, instance)),
+				store.root,
+				versionAt(context.concert, instance),
 			);
 		},
 	);

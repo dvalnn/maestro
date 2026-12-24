@@ -1,0 +1,17 @@
+## maestro changeset show --partial, after a resume
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+rrsrssxk (node build, concert ok) on base 4797bd3 one
+diff --git a/a.txt b/a.txt
+new file mode 100644
+index 0000000..a50bcb6
+--- /dev/null
++++ b/a.txt
+@@ -0,0 +1 @@
++lost
+
+## maestro changeset apply --partial, after a resume
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+ a.txt | 1 +
+ 1 file changed, 1 insertion(+)
+applied rrsrssxk (node build, concert ok) on 4797bd3, staged
+Next: commit it, or 'maestro cs drop'

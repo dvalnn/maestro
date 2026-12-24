@@ -2,11 +2,13 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
 	renameSync,
+	rmdirSync,
 	rmSync,
 	statSync,
 	symlinkSync,
@@ -15,15 +17,15 @@ import {
 } from "node:fs";
 import { cp } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
-import { repoHost } from "@maestro/host-repo";
+import { findPartial, repoHost } from "@maestro/host-repo";
 import { type Harness, stubHarness } from "@maestro/host-repo/harness";
 import { canonicalJson, parseIr } from "@maestro/ir";
 import { shellArg } from "@maestro/render-text/live";
-import { transcript, until } from "@maestro/transcript";
+import { fixedRun, transcript, until } from "@maestro/transcript";
 import { cleanup, FIXTURES, scratch } from "./fixtures/packs";
 import {
 	GIT_ENV,
@@ -2870,8 +2872,12 @@ describe("changeset --partial", () => {
 		],
 	});
 
-	async function failed(file = join(REPO, "failing.ts")) {
+	async function failed(
+		file = join(REPO, "failing.ts"),
+		prepare: (w: Awaited<ReturnType<typeof repoWorld>>) => void = () => {},
+	) {
 		const w = await repoWorld(SMOKE_RUNTIME("stub"));
+		prepare(w);
 		const done = await w.call(["perform", file], {
 			hosts: [failer],
 		});
@@ -2937,6 +2943,127 @@ export const expanded = composition("expanded", { examples: [{}] }, () =>
 			await w.cs("apply", w.id, "--node", "build", "--partial"),
 		).toMatchObject({ code: 0 });
 		expect(readFileSync(join(w.target, "a.txt"), "utf8")).toBe("lost\n");
+	});
+
+	async function resumedOk(w: Awaited<ReturnType<typeof failed>>) {
+		const done = JSON.stringify({ report: { summary: "done" } });
+		const passer = repoHost({
+			harnesses: [stubHarness([{ emit: { type: "text", text: done } }])],
+		});
+		expect(await w.call(["resume", w.id], { hosts: [passer] })).toMatchObject({
+			code: 0,
+		});
+	}
+
+	test("after a resume ends the agent ok, show and apply print as transcripts/partial-resumed.txt shows", async () => {
+		const run = fixedRun(Date.UTC(2026, 0, 1));
+		try {
+			const w = await failed(undefined, ({ target }) => {
+				// The transcript names the base commit, so its dates are fixed.
+				const date = "2026-01-01T00:00:00Z";
+				const env = {
+					...GIT_ENV,
+					GIT_AUTHOR_DATE: date,
+					GIT_COMMITTER_DATE: date,
+				};
+				const amend = ["--amend", "--no-edit", "--reset-author"];
+				Bun.spawnSync(["git", "commit", "--allow-empty", ...amend], {
+					cwd: target,
+					env,
+				});
+			});
+			await resumedOk(w);
+			const columns = 100;
+			const sections = [];
+			for (const action of ["show", "apply"]) {
+				const command = ["cs", action, w.id, "--node", "build", "--partial"];
+				const done = await w.callRaw(command, {
+					hosts: [failer],
+					env: GIT_ENV,
+					terminal: () => ({ columns, rows: 24 }),
+					stderrTerminal: () => ({ columns }),
+				});
+				expect(done.code).toBe(0);
+				sections.push({
+					name: `maestro changeset ${action} --partial, after a resume`,
+					columns,
+					shown: done.shown.trimEnd(),
+				});
+			}
+			await transcript(
+				new URL("./transcripts/partial-resumed.txt", import.meta.url),
+				sections,
+			);
+			expect(gitIn(w.target, "diff", "--cached")).toContain("+lost");
+		} finally {
+			run.restore();
+		}
+	});
+
+	const keptIn = (w: Awaited<ReturnType<typeof failed>>) => {
+		const store = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
+		return findPartial(store, w.id, "build") ?? "";
+	};
+	const SHOW = ["--node", "build", "--partial"];
+
+	// A copy of the partial `kept`, as a later failed run that wrote "newer" leaves it at `newer`.
+	function publish(kept: string, newer: string) {
+		cpSync(kept, newer, { recursive: true, verbatimSymlinks: true });
+		const patch = join(newer, "0001.patch");
+		writeFileSync(
+			patch,
+			readFileSync(patch, "utf8").replace("+lost", "+newer"),
+		);
+	}
+
+	test("show keeps the partial the row names over a newer one in another target's store", async () => {
+		const w = await failed();
+		const kept = keptIn(w);
+		const other = join(kept, "../../../..", "0".repeat(16), "partials");
+		publish(kept, join(other, basename(dirname(kept)), "0000000002"));
+		expect(await w.cs("show", w.id, ...SHOW)).toMatchObject({
+			code: 0,
+			out: expect.stringContaining("+lost"),
+		});
+	});
+
+	test("show takes a partial on seeded work while a resume has cleared the facts", async () => {
+		const w = await failed(undefined, ({ cwd, target }) => {
+			const config = join(cwd, ".maestro/config.yaml");
+			const text = readFileSync(config, "utf8");
+			writeFileSync(config, text.replace("base: main", "seed: working-copy"));
+			writeFileSync(join(target, "a.txt"), "seeded\n");
+		});
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET facts = NULL");
+		db.close();
+		expect(await w.cs("show", w.id, ...SHOW)).toMatchObject({
+			code: 0,
+			out: expect.stringContaining("-seeded"),
+		});
+	});
+
+	test("a partial in the old layout is shown while its row names it, and refused after", async () => {
+		const w = await failed();
+		const store = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
+		const kept = findPartial(store, w.id, "build") ?? "";
+		const old = dirname(kept);
+		for (const file of readdirSync(kept))
+			renameSync(join(kept, file), join(old, file));
+		rmdirSync(kept);
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE instances SET enrichment = replace(enrichment, ?, ?)", [
+			kept,
+			old,
+		]);
+		db.close();
+		const show = ["show", w.id, "--node", "build", "--partial"];
+		expect(await w.cs(...show)).toMatchObject({
+			code: 0,
+			out: expect.stringContaining("+lost"),
+		});
+		await resumedOk(w);
+		expect(await w.cs(...show)).toMatchObject({ code: 1 });
 	});
 
 	test("--partial without --node is a usage error, and an instance with no partial is refused", async () => {

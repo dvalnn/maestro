@@ -108,7 +108,8 @@ another program that now has the pid. An open approval stays open after a `kill`
 
 After either, `kill` names the work a `failed` or `rejected` concert kept, each with the command that shows it:
 
-- the partial work of each instance that `changeset show --partial` can read;
+- the partial work each instance's record names. `changeset show --partial` can also read an earlier one, which a resume
+  left behind;
 - the changeset with changes that `changeset show` would pick first, with empty ones skipped;
 - that neither was saved, when so;
 - `maestro resume`, which goes on from the settled steps and their sealed lane versions. It discards what the unfinished
@@ -385,7 +386,8 @@ resets its tracked files.
 - The changeset is the result node's when it made one, else the last `ok` instance's that did; `--node <id>` names one.
   Only instances `maestro ls <concert>` lists count. A concert that is not `ok` is warned of on stderr.
 - `--partial` (with `--node`, else a usage error) takes the work a failed, blocked or cancelled agent kept, not a
-  changeset; an instance with none is refused (exit 1).
+  changeset; an instance with none is refused (exit 1). It stays readable after a resume, until a new one replaces it
+  ([Partials](../host-repo/README.md#partials)).
 - `show` and `apply` exit 1 for a concert with no changeset or an empty one. They look for the base in the checkout,
   then in the store of the concert's target. When neither holds it, they exit 1 (fetch it first). `apply` exits 1 on
   uncommitted tracked changes and 3 when a patch leaves conflicts.

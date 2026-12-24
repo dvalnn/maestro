@@ -449,9 +449,14 @@ An untracked file git does not ignore, such as a stray `.env`, enters too, and a
 
 An agent that fails, is blocked or is cancelled after changing a lane it does not `read` first keeps those changes as a
 changeset directory (no message) under `partials/` in the target's store, named as `partial` in its enrichment. It is no
-lane version, so a re-run starts from its input; a later failed run replaces it, and
-`maestro cs show|apply --node <instance> --partial` reads it for manual recovery. An agent that changes a path outside
-its write scope fails, so it keeps a partial too.
+lane version, so a re-run starts from its input. A later failed run that changed its lane replaces it; one that changed
+nothing leaves it. `maestro cs show|apply --node <instance> --partial` reads it for manual recovery, and a resume alone
+keeps it within reach. An agent that changes a path outside its write scope fails, so it keeps a partial too.
+
+Each partial has its own directory, `partials/<concert>.<instance>/<n>/`, written aside and then moved there whole. Its
+number is higher than that of any earlier one in any target's store. The command takes the path the instance's record
+names, else the newest whole partial in any target's store. A partial an older maestro wrote straight into
+`partials/<concert>.<instance>/` is read only while the record names it.
 
 ### Lane refs
 

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
 	existsSync,
+	mkdirSync,
 	readdirSync,
 	readFileSync,
 	rmSync,
@@ -14,7 +15,14 @@ import { OUTBOX, stubHarness } from "../harness/index";
 import { resolveProfile } from "../profile/index";
 import { LAST_TURN } from "./frame";
 import { probe, probeRequest } from "./probe";
-import { concertUsage, openSession, openTarget, releaseConcert } from "./store";
+import {
+	concertUsage,
+	findPartial,
+	openSession,
+	openTarget,
+	releaseConcert,
+	replacePartial,
+} from "./store";
 import {
 	agentOn,
 	changed,
@@ -1044,7 +1052,7 @@ describe("agent partial work", () => {
 		expect(partialOf(look)).toBeUndefined();
 	});
 
-	test("a re-run starts from its input and leaves the partial, a later failed run replaces it, and prune removes it", async () => {
+	test("a re-run starts from its input and leaves the partial, a later failed run with changes replaces it, and prune removes it", async () => {
 		const config = configOf(toyTarget());
 		const first = await attempt(() => [edit("first\n"), fault(false)], config);
 		const partial = String(partialOf(first.instances));
@@ -1060,6 +1068,9 @@ describe("agent partial work", () => {
 			first.id,
 		);
 		expect(again.result).toMatchObject({ outcome: "failed" });
+		const { store } = setupOf(config);
+		const found = () => findPartial(store, first.id, "x");
+		expect(found()).toBe(partial);
 		expect(patchesOf(partial)).toContain("+first");
 		expect(patchesOf(partial)).not.toContain("leaked");
 		const second = await attempt(
@@ -1067,11 +1078,38 @@ describe("agent partial work", () => {
 			config,
 			first.id,
 		);
-		expect(partialOf(second.instances)).toBe(partial);
-		expect(patchesOf(partial)).toContain("+second");
-		expect(patchesOf(partial)).not.toContain("+first");
-		await releaseConcert(setupOf(config).store, first.id);
+		const replaced = String(partialOf(second.instances));
+		expect(found()).toBe(replaced);
+		expect(patchesOf(replaced)).toContain("+second");
+		expect(patchesOf(replaced)).not.toContain("+first");
 		expect(existsSync(partial)).toBe(false);
+		await releaseConcert(store, first.id);
+		expect(existsSync(replaced)).toBe(false);
+	});
+
+	test("a partial is found in any target's store, the newest one, and never one half written or in the old layout", async () => {
+		const store = tmp("host-store");
+		const dir = (target: string, name: string) => {
+			const path = join(store, target, "partials", "c.build", name);
+			mkdirSync(path, { recursive: true });
+			return path;
+		};
+		const [one, other] = ["0".repeat(16), "1".repeat(16)];
+		writeFileSync(join(dir(one, "."), "0001.patch"), "old layout");
+		dir(one, "writing");
+		expect(findPartial(store, "c", "build")).toBeUndefined();
+		mkdirSync(join(store, "2".repeat(16)));
+		const second = dir(one, "0000000002");
+		dir(other, "0000000001");
+		expect(findPartial(store, "c", "build")).toBe(second);
+		const written = replacePartial(join(store, one), "c.build", (path) =>
+			mkdirSync(path, { recursive: true }),
+		);
+		expect(findPartial(store, "c", "build")).toBe(written);
+		const elsewhere = replacePartial(join(store, other), "c.build", (path) =>
+			mkdirSync(path, { recursive: true }),
+		);
+		expect(findPartial(store, "c", "build")).toBe(elsewhere);
 	});
 });
 
