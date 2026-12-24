@@ -281,7 +281,8 @@ which are `null` then:
   no such field, gives none, and none at all gives `[]`.
 - `ls <concert>`, `wait`, `watch` and `perform` carry `metrics`, each metric name's total over the concert, and
   `tokens`, the concert's total as the `tokens` column counts it. `ls <concert>` also carries `elapsedMs`,
-  `settledAt - startedAt`, or the time since `startedAt` while the concert runs.
+  `settledAt - startedAt`, or the time since `startedAt` while the concert runs. It has `heldMs` and `stoppedMs` beside
+  it, as a row of `ls` has.
 - `ls`, `wait`, `watch`, `kill`, `approval`, `tour`, `prune`, `artifact` and `config <concert>` read no config file, and
   take no `--preset` or `-c`. `prune` measures a concert's disk use and releases what its hosts hold under its snapshot.
 
