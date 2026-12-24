@@ -353,6 +353,7 @@ export const reasonOf = (result: ConcertResult | undefined) =>
 export const UNFRAMED = { columns: 0, rows: 0, tokens: 0, unique: 0 };
 
 export const viewOf = (
+	store: Records,
 	row: ConcertRecord,
 	color: boolean,
 	{ unique, tokens, ...size } = UNFRAMED,
@@ -364,7 +365,7 @@ export const viewOf = (
 		status: row.status,
 		unique,
 		startedAt: row.startedAt,
-		settledAt: row.settledAt,
+		times: store.times(row.id),
 	},
 	tokens,
 	now: Date.now(),
@@ -383,7 +384,7 @@ export function printClosing(
 ) {
 	const { terminal, stderrTerminal } = deps;
 	const short = shortIds(store.ids());
-	const view = viewOf(row, color.err, {
+	const view = viewOf(store, row, color.err, {
 		rows: 0,
 		columns: stderrTerminal?.().columns ?? 0,
 		tokens: tokensOf(store.metrics(row.id)),

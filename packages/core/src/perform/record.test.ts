@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -40,7 +40,7 @@ const IR_FIXTURE = join(
 );
 const A = { node: "a", expansion: "" };
 const V4 = 4;
-const CURRENT_VERSION = 13;
+const CURRENT_VERSION = 14;
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -109,7 +109,10 @@ CREATE INDEX events_by_concert ON events (concert, seq);
 `;
 
 let dir = "";
-afterEach(() => rm(dir, { recursive: true, force: true }));
+afterEach(() => {
+	setSystemTime();
+	return rm(dir, { recursive: true, force: true });
+});
 
 async function v4Store(path: string): Promise<void> {
 	const db = new Database(path);
@@ -1797,3 +1800,196 @@ test.each([
 		}
 	},
 );
+
+const HOLD = { node: "hold", expansion: "" };
+const HOLD_REQUEST = { key: "k", prompt: "Go?", inputs: {} };
+
+async function timing(file: string) {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	return {
+		ir: file === "hold" ? await approvalIr() : await fixtureIr(file),
+		record: openWriter(path),
+		live: openRecord(path),
+		// Reads as if the process performing the concert were gone.
+		lost: openRecord(path, { alive: () => false }),
+		at: (ms: number) => setSystemTime(new Date(ms)),
+	};
+}
+
+test("time is held from when only approvals are left until the last of them is ruled on, then stopped until the resume", async () => {
+	const { ir, record, live, lost, at } = await timing(
+		join(import.meta.dir, "../../../ir/fixtures/approval.json"),
+	);
+	const plan = { node: "plan", expansion: "" };
+	const [a, b] = ["[a]", "[b]"].map((expansion) => ({
+		node: "each/approve",
+		expansion,
+	})) as [NodeInstance, NodeInstance];
+	record.begin({ id: "c", ir, startedAt: 1_000 });
+	record.start("c", plan, 1_000);
+	record.settle("c", plan, { outcome: "ok", outputs: {} }, 1_010);
+	record.start("c", { node: "each", expansion: "" }, 1_015);
+	for (const hold of [a, b]) {
+		record.start("c", hold, 1_020);
+		record.ask("c", hold, HOLD_REQUEST, 1_020);
+	}
+	at(1_050);
+	expect(live.times("c")).toEqual({
+		elapsedMs: 50,
+		split: { heldMs: 30, stoppedMs: 0 },
+	});
+	live.rule({ concert: "c", ...a, key: "k" }, { outcome: "ok" });
+	record.note("c", b, { type: "log", line: "still here" }, 1_060);
+	at(1_100);
+	expect(lost.times("c").split).toEqual({ heldMs: 80, stoppedMs: 0 });
+	at(1_110);
+	lost.rule({ concert: "c", ...b, key: "k" }, { outcome: "ok" });
+	at(1_130);
+	record.resume({ id: "c", ir });
+	at(1_135);
+	expect(live.times("c")).toEqual({
+		elapsedMs: 135,
+		split: { heldMs: 90, stoppedMs: 20 },
+	});
+});
+
+test("a resume lost before its first event adds no work, and the gap goes on from its start", async () => {
+	const { ir: approval, record, lost, at } = await timing("hold");
+	const { nodes } = await fixtureIr(
+		join(import.meta.dir, "../../../ir/fixtures/minimal.json"),
+	);
+	const greet = { node: "greet", expansion: "" };
+	const ir = { ...approval, nodes: [...approval.nodes, ...nodes] };
+	record.begin({ id: "c", ir, startedAt: 0 });
+	record.start("c", greet, 0);
+	record.start("c", HOLD, 0);
+	record.ask("c", HOLD, HOLD_REQUEST, 0);
+	record.note("c", greet, { type: "log", line: "still working" }, 3_720_000);
+	at(4_320_000);
+	expect(lost.times("c")).toEqual({
+		elapsedMs: 4_320_000,
+		split: { heldMs: 600_000, stoppedMs: 0 },
+	});
+	at(36_120_000);
+	lost.rule({ concert: "c", ...HOLD, key: "k" }, { outcome: "ok" });
+	at(43_320_000);
+	record.resume({ id: "c", ir });
+	at(44_520_000);
+	expect(lost.times("c")).toEqual({
+		elapsedMs: 44_520_000,
+		split: { heldMs: 32_400_000, stoppedMs: 8_400_000 },
+	});
+});
+
+test("a gap is stopped from its start when its only ruling came before it", async () => {
+	const { ir, record, live, lost, at } = await timing("hold");
+	record.begin({ id: "c", ir, startedAt: 1_000 });
+	record.start("c", HOLD, 1_020);
+	record.ask("c", HOLD, HOLD_REQUEST, 1_020);
+	at(1_030);
+	live.rule({ concert: "c", ...HOLD, key: "k" }, { outcome: "ok" });
+	record.note("c", HOLD, { type: "log", line: "last" }, 1_040);
+	at(1_100);
+	expect(lost.times("c").split).toEqual({ heldMs: 20, stoppedMs: 60 });
+});
+
+test("a concert that asked nothing splits into work and stopped time, up to its settlement", async () => {
+	const { ir, record, live, lost, at } = await timing(IR_FIXTURE);
+	record.begin({ id: "c", ir, startedAt: 1_000 });
+	at(1_010);
+	expect(lost.times("c").split).toEqual({ heldMs: 0, stoppedMs: 10 });
+	record.resume({ id: "c", ir });
+	record.start("c", A, 1_015);
+	// A step may fail with the reason that a lost process gets.
+	const ended = { outcome: "failed", reason: PROCESS_EXITED } as const;
+	record.settle("c", A, ended, 1_030);
+	record.finish("c", { ...A, ...ended }, 1_030);
+	at(1_100);
+	const settled = { elapsedMs: 30, split: { heldMs: 0, stoppedMs: 10 } };
+	expect(live.times("c")).toEqual(settled);
+	record.resume({ id: "c", ir });
+	expect(live.times("c")).toEqual({
+		elapsedMs: 100,
+		split: { heldMs: 0, stoppedMs: 80 },
+	});
+});
+
+test.each([
+	["during a wait", 1_060, 1_040, undefined, 1_100, 40],
+	["to before a wait that then ends", 1_060, 1_060, 1_040, 1_100, 0],
+	["before the settlement", 1_020, 1_020, 1_060, 1_050, 30],
+])(
+	"a clock set back %s counts no time twice",
+	async (_, start, ask, settle, end, heldMs) => {
+		const { ir, record, live } = await timing("hold");
+		record.begin({ id: "c", ir, startedAt: 1_000 });
+		record.start("c", HOLD, start);
+		record.ask("c", HOLD, HOLD_REQUEST, ask);
+		if (settle)
+			record.settle("c", HOLD, { outcome: "ok", outputs: {} }, settle);
+		record.finish("c", { outcome: "failed", reason: "x" }, end);
+		expect(live.times("c").split).toEqual({ heldMs, stoppedMs: 0 });
+	},
+);
+
+test("a clock set back across a resume counts no earlier event again, and no part passes the elapsed time", async () => {
+	const { ir, record, live, at } = await timing("hold");
+	const failed = { outcome: "failed", reason: "x" } as const;
+	record.begin({ id: "c", ir, startedAt: 1_000 });
+	record.start("c", HOLD, 1_020);
+	record.ask("c", HOLD, HOLD_REQUEST, 1_020);
+	record.settle("c", HOLD, { outcome: "ok", outputs: {} }, 1_060);
+	record.finish("c", failed, 1_100);
+	at(1_050);
+	record.resume({ id: "c", ir });
+	record.finish("c", failed, 1_080);
+	expect(live.times("c").split).toEqual({ heldMs: 30, stoppedMs: 0 });
+	at(1_200);
+	record.resume({ id: "c", ir });
+	record.finish("c", failed, 1_100);
+	expect(live.times("c")).toEqual({
+		elapsedMs: 100,
+		split: { heldMs: 30, stoppedMs: 70 },
+	});
+	record.resume({ id: "c", ir });
+	record.finish("c", failed, 1_020);
+	expect(live.times("c").split).toEqual({ heldMs: 20, stoppedMs: 0 });
+});
+
+test("an upgrade leaves the split unknown for good where an earlier step is stale, reused or performed again", async () => {
+	const { ir, record, live } = await timing(IR_FIXTURE);
+	const ids = ["stale", "reused", "again", "once"];
+	for (const id of ids) {
+		record.begin({ id, ir, startedAt: 1_000 });
+		record.start(id, A, 1_000);
+		record.settle(id, A, { outcome: "ok", outputs: {} }, 1_010);
+	}
+	record.reuse("reused", A, 1_020);
+	for (const id of ids)
+		record.finish(id, { outcome: "failed", reason: "x" }, 1_030);
+	record.close();
+	live.close();
+	const path = join(dir, "record.db");
+	const old = new Database(path);
+	old.exec(`UPDATE instances SET stale = 1 WHERE concert = 'stale';
+	INSERT INTO events (concert, node, expansion, at, body) VALUES ('again', 'a', '', 1020, '{"type":"running"}');
+	DROP INDEX events_by_change;
+	ALTER TABLE concerts DROP COLUMN held_ms;
+	ALTER TABLE concerts DROP COLUMN stopped_ms;
+	ALTER TABLE concerts DROP COLUMN resumed_at;
+	ALTER TABLE concerts DROP COLUMN resumed_after;
+	PRAGMA user_version = 13`);
+	old.close();
+	const upgraded = openRecord(path);
+	const times = () => ids.map((id) => upgraded.times(id));
+	const known = { elapsedMs: 30, split: { heldMs: 0, stoppedMs: 0 } };
+	const total = { elapsedMs: 30 };
+	expect(times()).toEqual([total, total, total, known]);
+	const writer = openWriter(path);
+	writer.resume({ id: "reused", ir });
+	writer.finish("reused", { outcome: "failed", reason: "x" }, 1_030);
+	expect(times()).toEqual([total, total, total, known]);
+	writer.close();
+	upgraded.close();
+});

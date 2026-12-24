@@ -138,8 +138,9 @@ redraws it on stderr while it waits, as [Performing](../cli/README.md#performing
 
 `frame(ir, seen, view, agents)` is the plain view: a header, `now`, `last`, the rows and a footer of counts and tokens.
 `src/transcripts/watch-frame.txt` holds it whole and at each narrow width. The header cuts its label and title with `…`,
-then leaves them out, keeping the short id, status and elapsed time while they fit. A footer whose counts do not fit in
-words counts by glyph, as `● 1 · ✓ 1 · ! 1`, and drops its leading rule before it cuts a count.
+then leaves them out, keeping the short id, status and time while they fit. The time has the form of the
+[CLI's listing](../cli/README.md#listing), so while the concert is held only its held time advances. A footer whose
+counts do not fit in words counts by glyph, as `● 1 · ✓ 1 · ! 1`, and drops its leading rule before it cuts a count.
 
 `last` is the latest `failed` instance; a later `rejected` one never replaces it.
 

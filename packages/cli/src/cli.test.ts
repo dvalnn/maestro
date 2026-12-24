@@ -84,6 +84,8 @@ const LIST_ROW = [
 	"startedAt",
 	"settledAt",
 	"elapsedMs",
+	"heldMs",
+	"stoppedMs",
 	"tokens",
 	"diskUse",
 	"facts",
@@ -1476,8 +1478,12 @@ const GO = "Apply the migration\u001b[31m to staging?\r";
 async function holding(
 	w: Awaited<ReturnType<typeof world>>,
 	flags: string[] = [],
+	over: Parameters<typeof w.call>[1] = {},
 ) {
-	const performing = w.call(["perform", APPROVE, ...flags], { hosts: [] });
+	const performing = w.call(["perform", APPROVE, ...flags], {
+		hosts: [],
+		...over,
+	});
 	let open: { concert: string }[] = [];
 	await until(async () => {
 		open = json(await w.call(["approval", "--json"]));
@@ -7396,6 +7402,120 @@ describe("approval", () => {
 			await release(w, id);
 			expect((await performing).code).toBe(0);
 		});
+	});
+
+	test("an approval's wait counts as held in both ls JSON forms, up to the settlement alone", async () => {
+		const w = await world();
+		await fixed(async (run) => {
+			const { id, performing } = await holding(w);
+			run.at(1000);
+			const go = ["approval", id, "ok", "--instance", "go"];
+			expect((await w.call(go)).code).toBe(0);
+			run.at(30_000);
+			await release(w, id);
+			expect((await performing).code).toBe(0);
+			run.at(90_000);
+			expect((await w.call(["wait", id])).code).toBe(0);
+			const times = {
+				startedAt: START,
+				settledAt: START + 30_000,
+				elapsedMs: 30_000,
+				heldMs: 30_000,
+				stoppedMs: 0,
+			};
+			expect(json(await w.call(["ls", "--json"]))[0]).toMatchObject(times);
+			expect(json(await w.call(["ls", id, "--json"]))).toMatchObject(times);
+		});
+	});
+
+	test("a concert's waits show beside its time as transcripts/held-time.txt shows", async () => {
+		const sections: Section[] = [];
+		const show = (
+			name: string,
+			columns: number,
+			{ out, err }: { out: string; err: string },
+		) => {
+			const shown = [err, out].filter(Boolean).join("\n");
+			sections.push({ name, columns, shown });
+		};
+		const on = (w: Awaited<ReturnType<typeof world>>, columns: number) => ({
+			env: { HOME: w.root, PAGER: "" },
+			hosts: [],
+			...terminals(columns),
+		});
+		await fixed(async (run) => {
+			const w = await world();
+			const worked = await held(w, ["perform", ...GREET], { block: false });
+			run.at(42_000);
+			worked.finish();
+			await worked.running;
+			show(
+				"maestro ls, 72 columns, a concert that never waited",
+				72,
+				await w.call(["ls"], on(w, 72)),
+			);
+		});
+		await fixed(async (run) => {
+			const w = await world();
+			const title = "A deliberately long title";
+			const flags = ["--title", title, "--tour", "over-night"];
+			const writes: string[] = [];
+			const { id, performing } = await holding(w, flags, {
+				...on(w, 100),
+				env: { HOME: w.root, TERM: "xterm" },
+				stderr: (text) => writes.push(text),
+			});
+			const terminal = () => ({ columns: 100, rows: 14 });
+			for (const seconds of [1, 30]) {
+				run.at(seconds * 1000);
+				show(
+					`maestro watch <concert>, held for ${seconds} s`,
+					100,
+					await w.call(["watch", id, "--frames", ""], {
+						...on(w, 100),
+						terminal,
+					}),
+				);
+			}
+			process.emit("SIGTERM");
+			const { out } = await performing;
+			show("maestro perform, ended while held", 100, {
+				out,
+				err: screenOf(writes).trimEnd(),
+			});
+			run.at(9 * 3_600_000);
+			await release(w, id);
+			run.at(11 * 3_600_000 + 20 * 60_000);
+			const resumed = await w.call(["resume", id], on(w, 100));
+			expect(resumed.code).toBe(0);
+			for (const columns of [150, 110, 90, 72])
+				show(
+					`maestro ls, ${columns} columns, a concert held and stopped`,
+					columns,
+					await w.call(["ls"], on(w, columns)),
+				);
+			show(
+				"maestro wait <concert>",
+				100,
+				await w.call(["wait", id], on(w, 100)),
+			);
+			expect(json(await w.call(["ls", "--json"]))[0]).toMatchObject({
+				elapsedMs: 40_800_000,
+				heldMs: 32_400_000,
+				stoppedMs: 8_400_000,
+			});
+		});
+		// 72 columns is narrower than the table's headings.
+		const overrun = sections.filter(
+			({ columns, shown }) =>
+				columns > 72 &&
+				shown.split("\n").some((line) => Bun.stringWidth(line) > columns),
+		);
+		expect(overrun).toEqual([]);
+		await transcript(
+			new URL("./transcripts/held-time.txt", import.meta.url),
+			sections,
+		);
 	});
 
 	test("ls identifies the oldest open approval and clears it after the rulings", async () => {

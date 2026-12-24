@@ -17,7 +17,7 @@ const viewOf = (settled: boolean, at = MID_S): View => ({
 		status: settled ? "ok" : "running",
 		unique: 3,
 		startedAt: START,
-		...(settled && { settledAt: START + END_S * MS_PER_S }),
+		times: { elapsedMs: (settled ? END_S : at) * MS_PER_S },
 	},
 	tokens: 0,
 	now: START + at * MS_PER_S,

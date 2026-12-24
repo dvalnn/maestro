@@ -105,9 +105,10 @@ const jsonLines =
 	};
 
 const eventLines =
-	(deps: Deps, color: boolean, terminal?: Terminal): Show =>
+	(deps: Deps, store: Records, color: boolean, terminal?: Terminal): Show =>
 	(events, row) => {
-		const view = viewOf(row, color, terminal && { ...UNFRAMED, ...terminal() });
+		const size = terminal && { ...UNFRAMED, ...terminal() };
+		const view = viewOf(store, row, color, size);
 		const graph = indexGraph(row.ir);
 		for (const e of annotated(events, hostTextOf(deps.hosts, row.ir)))
 			deps.stdout(eventLine(row.ir, e, view, true, graph));
@@ -134,7 +135,7 @@ function drawingOf(
 		},
 		read(row: ConcertRecord) {
 			const hostText = hostTextOf(deps.hosts, row.ir);
-			const view = viewOf(row, color, {
+			const view = viewOf(store, row, color, {
 				...terminal(),
 				tokens: tokensOf(store.metrics(row.id)),
 				unique: short.unique(row.id),
@@ -314,7 +315,7 @@ function showOf(
 		return { show: jsonLines(deps, all), live, ending: "json" };
 	return !all && terminal
 		? { show: frames(deps, store, terminal, color), live, ending: "block" }
-		: { show: eventLines(deps, color, terminal), live, ending: "row" };
+		: { show: eventLines(deps, store, color, terminal), live, ending: "row" };
 }
 
 async function polled(

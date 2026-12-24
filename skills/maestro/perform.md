@@ -82,7 +82,8 @@ lists them; every other flag is in `maestro <verb> --help`.
 perform that refuses prints why and exits non-zero.
 
 - Stderr: `concert <id>` once it starts; when it settles, a `concert <short id>  <outcome>  <elapsed>` row, then
-  `at <instance>` and `reason <reason>` when not `ok`.
+  `at <instance>` and `reason <reason>` when not `ok`. `<elapsed>` is the working time, then any wait, as in
+  `1h02m (+11h20m held)`.
 - Stdout, piped: one `<port>  <value>` line per result output. A scalar prints as is, any other value as compact JSON,
   an artifact as its absolute path. A `rejected` concert shows its root cause's outputs, such as a check's `logs` and
   `lane`; a `failed` one shows none.

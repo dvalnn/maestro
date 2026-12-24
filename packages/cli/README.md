@@ -206,6 +206,12 @@ leaves older concerts out, a dim line names the command that shows more; piped o
   - A value can pass its limit, as [host-repo: Limits](../host-repo/README.md#limits) explains.
 - **Held concerts.** Under its table, `ls` has a `Held` section. It shows the instance, the prompt and the age of the
   oldest open approval of each listed concert, and `no process` when the concert lost its own.
+- **Time.** A concert's time reads `1h02m (+9h00m held, +2h20m stopped)`: first the time it worked, then the time it
+  waited, as [architecture](../../docs/architecture.md#working-held-and-stopped-time) defines them.
+  - Held time shows from one second and stopped time from one minute. The first time includes a wait that is not shown.
+  - Where the record cannot tell the split, the time is the whole elapsed time.
+  - The live view and the `concert` row of the closing block use the same form.
+  - A narrow terminal cuts the part in parentheses after the text columns, and never the first time.
 - **Concert list.** `disk` is the size the record holds, measured as the concert settled, and `-` for a running concert
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
 - **Notes.** `ls` marks a concert whose instances have notes with `•` after its status. Under its table, `ls <concert>`
@@ -218,9 +224,12 @@ In `--json` documents a field with no value is left out, except `reason`, `resul
 which are `null` then:
 
 - `ls --json` rows hold what places a concert and tells how it fared: `id`, `short`, `status`, `pack`, `composition`,
-  `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `tokens`, `diskUse`, `facts`, `notes`
-  (a count by heading), `held`, `reason` and `resultNode`. A row composes no snapshot, so a concert whose snapshot is
-  unreadable is still listed.
+  `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `heldMs`, `stoppedMs`, `tokens`,
+  `diskUse`, `facts`, `notes` (a count by heading), `held`, `reason` and `resultNode`. A row composes no snapshot, so a
+  concert whose snapshot is unreadable is still listed.
+- `heldMs` and `stoppedMs` are the exact parts of `elapsedMs` in which the concert was held and stopped, `0` included.
+  Working time is `elapsedMs - heldMs - stoppedMs`. Both are left out where the record cannot tell the split, for a
+  concert resumed before the record kept it.
 - `reason` and `resultNode` are the concert's own verdict, as the last line of `watch --json` gives them: the reason it
   settled `failed` or `rejected` and the node whose result settled it. Both are `null` while it runs and when it settled
   `ok`; `resultNode` is also `null` when the concert had no result node. A step row keeps its own `reason`.

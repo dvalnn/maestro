@@ -68,6 +68,12 @@ export type Annotated = ConcertEvent & {
 
 export type Seen = ReadonlyMap<string, InstanceState>;
 
+// What `split` leaves of `elapsedMs` is working time. It is left out where the record cannot tell it.
+type Times = {
+	elapsedMs: number;
+	split?: { heldMs: number; stoppedMs: number };
+};
+
 /** Times are epoch ms. */
 export type View = {
 	concert: {
@@ -78,7 +84,7 @@ export type View = {
 		/** How many leading letters of `id`'s short id tell it from every other concert's, from `ShortIds.unique`. */
 		unique: number;
 		startedAt: number;
-		settledAt?: number;
+		times: Times;
 	};
 	tokens: number;
 	now: number;
@@ -138,6 +144,27 @@ export function duration(ms: number, tenthsBelow = TENTHS_BELOW_MS): string {
 	if (t < h)
 		return `${Math.floor(t / m)}m${twoDigits(Math.floor((t % m) / s))}s`;
 	return `${Math.floor(t / h)}h${twoDigits(Math.floor((t % h) / m))}m`;
+}
+
+const HELD_SHOWN_FROM_MS = MS_PER_UNIT.s;
+const STOPPED_SHOWN_FROM_MS = MS_PER_UNIT.m;
+
+/** `first` is the elapsed time less the times `beside` shows, as in ` (+11h20m held)`. */
+export function timeCell({ elapsedMs, split }: Times): {
+	first: string;
+	beside: string;
+} {
+	const { heldMs = 0, stoppedMs = 0 } = split ?? {};
+	const held = heldMs >= HELD_SHOWN_FROM_MS ? heldMs : 0;
+	const stopped = stoppedMs >= STOPPED_SHOWN_FROM_MS ? stoppedMs : 0;
+	const beside = [
+		...(held > 0 ? [`+${duration(held)} held`] : []),
+		...(stopped > 0 ? [`+${duration(stopped)} stopped`] : []),
+	].join(", ");
+	return {
+		first: duration(elapsedMs - held - stopped),
+		beside: beside && ` (${beside})`,
+	};
 }
 
 function progressParts(event: HostEvent) {
@@ -513,8 +540,10 @@ export function shortIds(ids: readonly string[]): ShortIds {
 	};
 }
 
-const ranFor = ({ concert, now }: View) =>
-	duration((concert.settledAt ?? now) - concert.startedAt);
+function ranFor({ concert }: View): string {
+	const { first, beside } = timeCell(concert.times);
+	return first + beside;
+}
 
 function headerSegs(view: View): Seg[] {
 	const { concert } = view;

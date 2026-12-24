@@ -234,8 +234,14 @@ or `rejected` with a reason. Not an R-nn entry in `docs/rulings.md`, which is an
 **Stored ruling**: A ruling that has not settled its approval yet, as no process read it. A resume uses it or drops it.
 [Home](docs/architecture.md#holds-with-no-process)
 
-**Held time**: The time in which a concert only holds at approvals and no other leaf instance runs.
-[Home](docs/architecture.md#approval-hold)
+**Held time**: The time in which a concert only holds at approvals and no other leaf instance runs, also with no
+process. [Home](docs/architecture.md#approval-hold)
+
+**Stopped time**: The time in which no process performs a concert and no approval waits for a ruling.
+[Home](docs/architecture.md#working-held-and-stopped-time)
+
+**Working time**: A concert's elapsed time less its held and stopped time.
+[Home](docs/architecture.md#working-held-and-stopped-time)
 
 ### Agents
 

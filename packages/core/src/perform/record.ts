@@ -16,6 +16,7 @@ import type { HostNodeResult, Metrics } from "../host";
 import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
 import type { DiskUse } from "./artifacts";
+import { attemptPhases, gapPhases, type Phase, phaseTotals } from "./clock";
 import {
 	type Attempt,
 	keptOf,
@@ -43,6 +44,21 @@ const APPROVALS_TABLE = `CREATE TABLE approvals (
 ) STRICT`;
 const ANSWER_COLUMNS = `ALTER TABLE approvals ADD COLUMN answer_type TEXT;
 ALTER TABLE approvals ADD COLUMN answer TEXT`;
+// Cut from the text, as a log event's body can be long and SQLite parses no JSON nested over 1000 deep.
+const EVENT_TYPE = `substr(body, 10, instr(substr(body, 10, 20), '"') - 1)`;
+// SQLite reads `events_by_change` only for a query with this same text.
+const IS_CHANGE = `${EVENT_TYPE} IN ('running', 'awaiting', 'settled', 'reused')`;
+const SPLIT_COLUMNS = `ALTER TABLE concerts ADD COLUMN held_ms INTEGER DEFAULT 0;
+ALTER TABLE concerts ADD COLUMN stopped_ms INTEGER DEFAULT 0;
+ALTER TABLE concerts ADD COLUMN resumed_at INTEGER;
+ALTER TABLE concerts ADD COLUMN resumed_after INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX events_by_change ON events (concert, seq) WHERE ${IS_CHANGE}`;
+// A resume before this step saved no split. It shows in a step left stale, reused or performed again.
+const FORGET_RESUMED_SPLITS = `UPDATE concerts SET held_ms = NULL, stopped_ms = NULL WHERE id IN (
+	SELECT concert FROM instances WHERE stale = 1
+	UNION SELECT concert FROM events INDEXED BY events_by_change WHERE ${IS_CHANGE}
+	GROUP BY concert, node, expansion, ${EVENT_TYPE} HAVING ${EVENT_TYPE} = 'reused' OR count(*) > 1
+)`;
 const adding = (sql: string) => (db: Database) => {
 	db.exec(sql);
 };
@@ -58,6 +74,7 @@ const UPGRADE_STEPS: readonly ((db: Database) => void)[] = [
 	adding(APPROVALS_TABLE),
 	compactStore,
 	adding(ANSWER_COLUMNS),
+	adding(`${SPLIT_COLUMNS}; ${FORGET_RESUMED_SPLITS}`),
 ];
 // A listing reads these columns alone, and without an index reads every row to reach them. An index changes no row, so
 // it takes no version step: an older maestro still opens the store.
@@ -111,6 +128,8 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // resume key. `answer_type` is what `ok` must answer (JSON), NULL where it takes
 // none. It holds the options written out, and a list of them from another node is not also in `inputs`. `answer` is what
 // the operator gave.
+// `held_ms` and `stopped_ms` are a concert's split up to its latest resume, both NULL where the record cannot tell it.
+// `resumed_at` is the time of that resume, NULL without one, and `resumed_after` the last event before it.
 const SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -186,6 +205,7 @@ CREATE TABLE events (
 CREATE INDEX events_by_concert ON events (concert, seq);
 ${APPROVALS_TABLE};
 ${ANSWER_COLUMNS};
+${SPLIT_COLUMNS};
 `;
 
 export const TOUR_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -318,6 +338,12 @@ export type ApprovalRequest = NodeInstance & {
 	askedAt: number;
 };
 
+/** `elapsedMs` ends at the latest settlement. What `split` leaves of it is working time; no `split` means unknown. */
+export type Times = {
+	elapsedMs: number;
+	split?: { heldMs: number; stoppedMs: number };
+};
+
 type Asking = Pick<ApprovalRequest, "key" | "prompt" | "inputs" | "answerType">;
 
 export interface Records {
@@ -348,6 +374,8 @@ export interface Records {
 	events(concert: string, after?: number): ConcertEvent[];
 	/** The concert's metrics, each name summed over its instances and over the attempts a resume replaced (CORE-19). */
 	metrics(concert: string): Metrics;
+	/** The concert's times, all read at one instant. */
+	times(concert: string): Times;
 	/** What a resume of the concert goes on from, read as one snapshot. */
 	attempt(concert: string): Attempt;
 	/**
@@ -503,6 +531,10 @@ type ConcertRow = {
 	snapshot: string | null;
 	facts: string | null;
 	notes: string | null;
+	held_ms: number | null;
+	stopped_ms: number | null;
+	resumed_at: number | null;
+	resumed_after: number;
 };
 
 type InstanceStatus = InstanceRecord["status"];
@@ -945,6 +977,12 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			return metricsOf(db, id);
 		},
+		times(id) {
+			const row = rowOf(id);
+			const end = row.settled_at ?? Date.now();
+			const split = db.transaction(() => splitOf(db, row, end))();
+			return { elapsedMs: end - row.started_at, ...(split && { split }) };
+		},
 		attempt(id) {
 			const row = rowOf(id);
 			return db.transaction(() => attemptOf(db, id, irOf(row)))();
@@ -1092,11 +1130,15 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			throw new Error(
 				`concert '${id}' is being pruned by process ${pruner}\nWait for the prune to end, then resume the concert if it is still listed`,
 			);
+		const now = Date.now();
+		const split = splitOf(db, row, now);
 		const kept = keptOf(ir, attemptOf(db, id, irOf(row)), from);
 		db.exec(
 			`UPDATE concerts SET ir_zstd = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, notes = NULL, pruner = NULL, facts = NULL, limits = ?,
-			snapshot = coalesce(?, snapshot), module_dir = coalesce(?, module_dir), config = coalesce(?, config)
+			snapshot = coalesce(?, snapshot), module_dir = coalesce(?, module_dir), config = coalesce(?, config),
+			held_ms = ?, stopped_ms = ?, resumed_at = ?,
+			resumed_after = (SELECT coalesce(max(seq), 0) FROM events WHERE concert = concerts.id)
 			WHERE id = ?`,
 			[
 				packed(JSON.stringify(ir)),
@@ -1105,6 +1147,9 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				json(snapshot),
 				moduleDir ?? null,
 				listColumn(config),
+				split?.heldMs ?? null,
+				split?.stoppedMs ?? null,
+				now,
 				id,
 			],
 		);
@@ -1693,14 +1738,83 @@ const attemptOf = (db: Database, concert: string, ir: Ir): Attempt => ({
 	events: orderedEventsOf(db, concert),
 });
 
-// The type is cut from the text, as a log event's body can be long and SQLite parses no JSON nested over 1000 deep.
-const orderedEventsOf = (db: Database, concert: string) =>
+const orderedEventsOf = (db: Database, concert: string, after = 0) =>
 	db
-		.query<OrderedEvent, [string]>(
-			`SELECT seq, node, expansion, substr(body, 10, instr(substr(body, 10, 20), '"') - 1) AS type FROM events
-			WHERE concert = ? AND type IN ('running', 'awaiting', 'settled', 'reused') ORDER BY seq`,
+		.query<OrderedEvent & { at: number }, [string, number]>(
+			`SELECT seq, node, expansion, at, ${EVENT_TYPE} AS type FROM events INDEXED BY events_by_change
+			WHERE concert = ? AND seq > ? AND ${IS_CHANGE} ORDER BY seq`,
 		)
-		.all(concert);
+		.all(concert, after);
+
+// The split of `row` from its first start to `end`, or `undefined` where the record cannot tell it.
+function splitOf(db: Database, row: ConcertRow, end: number): Times["split"] {
+	if (row.held_ms === null || row.stopped_ms === null) return undefined;
+	const start: Phase = { at: attemptStart(row), as: "working" };
+	const { held, stopped } = phaseTotals(
+		[start, ...phasesOf(db, row, end)],
+		end,
+	);
+	// A clock set back across a resume could leave less elapsed time than the parts add up to.
+	const elapsed = Math.max(0, end - row.started_at);
+	const heldMs = Math.min(row.held_ms + held, elapsed);
+	const stoppedMs = Math.min(row.stopped_ms + stopped, elapsed - heldMs);
+	return { heldMs, stoppedMs };
+}
+
+const attemptStart = (row: ConcertRow) => row.resumed_at ?? row.started_at;
+
+// The phases of the latest attempt of `row`, then of the gap after it when that starts before `end`.
+function phasesOf(db: Database, row: ConcertRow, end: number): Phase[] {
+	const last = lastOf(db, row);
+	const gap = last !== undefined && last.at < end;
+	const requests = db
+		.query<NodeInstance & { ruled_at: number | null }, [string]>(
+			"SELECT node, expansion, ruled_at FROM approvals WHERE concert = ?",
+		)
+		.all(row.id);
+	// Only a request needs the graph, which is slow to read.
+	if (requests.length === 0) return gap ? gapPhases(last.at, []) : [];
+	const ir = irOf(row);
+	const events = orderedEventsOf(db, row.id, row.resumed_after).filter(
+		(e) => last === undefined || e.seq <= last.seq,
+	);
+	const phases = attemptPhases(events, new Map(ir.nodes.map((n) => [n.id, n])));
+	if (!gap) return phases;
+	const holds = new Set(
+		openHoldsOf(attemptOf(db, row.id, ir)).map(instanceKey),
+	);
+	const open = requests.filter((r) => holds.has(instanceKey(r)));
+	return [
+		...phases,
+		...gapPhases(
+			last.at,
+			open.map((r) => r.ruled_at),
+		),
+	];
+}
+
+// Where the latest attempt of a settled `row` ended: at its settlement, or for a lost process at the last event it
+// recorded itself, not one the reader that settled the concert wrote.
+function lastOf(
+	db: Database,
+	row: ConcertRow,
+): { seq: number; at: number } | undefined {
+	if (row.settled_at === null) return undefined;
+	const lost = row.reason === PROCESS_EXITED && row.result_node === null;
+	if (!lost) return { seq: Number.POSITIVE_INFINITY, at: row.settled_at };
+	const settled = {
+		type: "settled",
+		outcome: "failed",
+		reason: PROCESS_EXITED,
+	};
+	const own = db
+		.query<{ seq: number; at: number }, [string, number, number, string]>(
+			`SELECT seq, at FROM events WHERE concert = ? AND seq > ? AND NOT (at = ? AND body = ?)
+			ORDER BY seq DESC LIMIT 1`,
+		)
+		.get(row.id, row.resumed_after, row.settled_at, JSON.stringify(settled));
+	return own ?? { seq: row.resumed_after, at: attemptStart(row) };
+}
 
 function instancesOf(db: Database, concert: string): InstanceRecord[] {
 	const metrics = new Map<string, Record<string, number>>();

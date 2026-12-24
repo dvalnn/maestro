@@ -353,7 +353,9 @@ and it has no timeout of its own.
 
 **Held time** is the time in which at least one approval holds and no other leaf instance runs. A group does not count
 as running. The clock of `limits.timeout` stands still in held time, so a concert that only holds waits until it is
-ruled or killed. While any other leaf runs, the clock runs too, so a stuck agent beside a hold still ends.
+ruled or killed. While any other leaf runs, the clock runs too, so a stuck agent beside a hold still ends. A concert's
+shown time counts held time by the same rule, and also while no process performs it, as
+[Working, held and stopped time](#working-held-and-stopped-time) says.
 
 The request holds the prompt with each `{name}` replaced by the value of that input. A text fills in as it is, and any
 other value as JSON. Before IR 1.7 the prompt stays as written.
@@ -512,6 +514,27 @@ latest approval request of each approval instance, with its ruling. The tables a
   under another resume key, or whose instance or concert has settled.
 - **Artifacts** are files under the concert's area, referenced by content hash and provenance (the node instance that
   produced them). Large values are artifacts, not inline.
+
+### Working, held and stopped time
+
+The record splits a concert's elapsed time, from its first start to its latest settlement or to now, into three parts
+with no remainder. A **gap** is a part of that time in which no process performs the concert.
+
+- **Held time** is [held time](#approval-hold) while a process performs the concert. In a gap it is the time in which an
+  approval request is open without a ruling.
+- **Stopped time** is the rest of a gap. It starts at the last ruling, or with the gap when no such request is open.
+- **Working time** is all other time, with the short time between two steps.
+
+A gap starts where an attempt ended and lasts until the resume. After a lost process it starts at the last event which
+that process recorded, or at the start of an attempt that recorded none. It then ends at the settlement that a later
+reader writes, or goes on to the resume.
+
+- **Resume.** A resume replaces what the split is read from. So it first saves the held and stopped time up to then,
+  with its own time and the last event before it.
+- **Unknown split.** A concert resumed before schema version 14 saved no split. Where its record shows that resume, only
+  its elapsed time is known, and a later resume does not change that.
+- **Cost.** A listing reads only the events that change an instance's state, through the index `events_by_change`. It
+  decodes the graph only of a concert with an approval request.
 
 ### Config snapshot
 

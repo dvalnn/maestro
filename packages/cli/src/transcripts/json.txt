@@ -89,6 +89,7 @@ tokens: number
 [].elapsedMs: number
 [].facts.fake: {}
 [].held: null
+[].heldMs: number
 [].id: string
 [].notes: {}
 [].pack: string
@@ -100,6 +101,7 @@ tokens: number
 [].short: string
 [].startedAt: number
 [].status: string
+[].stoppedMs: number
 [].tokens: number
 [].workspace: string
 
@@ -110,6 +112,7 @@ diskUse: number
 elapsedMs: number
 facts.fake: {}
 held: null
+heldMs: number
 id: string
 instances[].elapsedMs: number
 instances[].expansion: string
@@ -131,6 +134,7 @@ settledAt: number
 short: string
 startedAt: number
 status: string
+stoppedMs: number
 tokens: number
 workspace: string
 
@@ -157,6 +161,7 @@ diskUse: number
 elapsedMs: number
 facts.fake: {}
 held: null
+heldMs: number
 id: string
 instances[].elapsedMs: number
 instances[].expansion: string
@@ -181,6 +186,7 @@ settledAt: number
 short: string
 startedAt: number
 status: string
+stoppedMs: number
 tokens: number
 workspace: string
 
@@ -242,6 +248,7 @@ composition: string
 elapsedMs: number
 facts.fake: {}
 held: null
+heldMs: number
 id: string
 instances[].elapsedMs: number
 instances[].expansion: string
@@ -272,6 +279,7 @@ resultNode: null
 short: string
 startedAt: number
 status: string
+stoppedMs: number
 tokens: number
 workspace: string
 
@@ -313,10 +321,10 @@ Go on from its settled steps and their sealed lane versions: maestro resume upzp
 
 ## maestro ls, one concert held at an approval
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-id        status   time    title  tour  workspace  composition      tokens  disk
-opxpxlyt  running  12m00s  -      -     ws         approve.approve  -       -
-upzpzqwo  failed   0.0s    -      -     ws         demo.greet       -       0 B
-rrsrssxk  ok       1m34s   -      -     ws         demo.greet       -       0 B
+id        status   time                 title  tour  workspace  composition      tokens  disk
+opxpxlyt  running  0.0s (+12m00s held)  -      -     ws         approve.approve  -       -
+upzpzqwo  failed   0.0s                 -      -     ws         demo.greet       -       0 B
+rrsrssxk  ok       1m34s                -      -     ws         demo.greet       -       0 B
 
 Held
 opxpxlyt  fan[eu]/publish  asked 12m00s ago
@@ -325,8 +333,8 @@ Every open approval: maestro approval
 
 ## maestro ls, one concert held with no process
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-id        status  time    title  tour  workspace  composition      tokens  disk
-opxpxlyt  failed  12m00s  -      -     ws         approve.approve  -       0 B
+id        status  time                 title  tour  workspace  composition      tokens  disk
+opxpxlyt  failed  0.0s (+12m00s held)  -      -     ws         approve.approve  -       0 B
 Older concerts: maestro ls --limit 2
 
 Held
@@ -344,6 +352,7 @@ Every open approval: maestro approval
 [].held.instance: string
 [].held.live: boolean
 [].held.prompt: string
+[].heldMs: number
 [].id: string
 [].notes: {}
 [].pack: string
@@ -353,6 +362,7 @@ Every open approval: maestro approval
 [].short: string
 [].startedAt: number
 [].status: string
+[].stoppedMs: number
 [].tokens: number
 [].workspace: string
 

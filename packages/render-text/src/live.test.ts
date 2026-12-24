@@ -18,6 +18,7 @@ import {
 	shortId,
 	shortIds,
 	stateWord,
+	timeCell,
 	type View,
 	wrapText,
 } from "./live";
@@ -90,6 +91,7 @@ const VIEW: View = {
 		status: "running",
 		unique: 3,
 		startedAt: START,
+		times: { elapsedMs: 64_000 },
 	},
 	tokens: 0,
 	now: START + 64_000,
@@ -224,6 +226,13 @@ describe("frame", () => {
 
 	test("draws a header, `now` and `last`, the authored rows with a parMap body aggregated, and a footer of counts", async () => {
 		const long = { ...VIEW.concert, title: "a very long concert title" };
+		const waited = {
+			...VIEW.concert,
+			times: {
+				elapsedMs: 44_520_000,
+				split: { heldMs: 32_400_000, stoppedMs: 8_400_000 },
+			},
+		};
 		const views: [name: string, view: Partial<View> & { columns: number }][] = [
 			["100 columns", { columns: 100 }],
 			[
@@ -240,6 +249,8 @@ describe("frame", () => {
 			["30 columns", { columns: 30 }],
 			["29 columns", { columns: 29 }],
 			["19 columns", { columns: 19 }],
+			["100 columns, held and stopped", { columns: 100, concert: waited }],
+			["40 columns, held and stopped", { columns: 40, concert: waited }],
 			["21 columns and 3 rows", { columns: 21, rows: 3 }],
 			[
 				"100 columns, failed, with tokens",
@@ -248,7 +259,7 @@ describe("frame", () => {
 					concert: {
 						...VIEW.concert,
 						status: "failed",
-						settledAt: START + 4_500,
+						times: { elapsedMs: 4_500 },
 					},
 					tokens: 39_300,
 				},
@@ -344,7 +355,11 @@ describe("frame", () => {
 		]);
 		expect(
 			show(loop, {
-				concert: { ...VIEW.concert, status: "failed", settledAt: START + 60 },
+				concert: {
+					...VIEW.concert,
+					status: "failed",
+					times: { elapsedMs: 60 },
+				},
 			}).slice(2),
 		).toEqual([
 			"  ▾ ! loop    loop       failed       0.0s  29.5k tok  ⟲ 2/2   1✓ 2!",
@@ -764,6 +779,20 @@ describe("agentText", () => {
 	});
 });
 
+test.each([
+	[3_780_000, 999, 60_000, "1h02m (+1m00s stopped)"],
+	[3_721_000, 1_000, 59_999, "1h02m (+1.0s held)"],
+])(
+	"a concert of %d ms, held %d ms and stopped %d ms, shows %s, its first time with the waits not shown",
+	(elapsedMs, heldMs, stoppedMs, shown) => {
+		const { first, beside } = timeCell({
+			elapsedMs,
+			split: { heldMs, stoppedMs },
+		});
+		expect(first + beside).toBe(shown);
+	},
+);
+
 describe("closingBlock", () => {
 	const p = (style: Parameters<typeof styleText>[0], text: string) =>
 		styleText(style, text, { validateStream: false });
@@ -772,7 +801,7 @@ describe("closingBlock", () => {
 		view: Partial<View> = {},
 	) => ({
 		...VIEW,
-		concert: { ...VIEW.concert, status, settledAt: START + 8_200 },
+		concert: { ...VIEW.concert, status, times: { elapsedMs: 8_200 } },
 		columns: 0,
 		...view,
 	});

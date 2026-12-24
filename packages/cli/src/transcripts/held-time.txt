@@ -1,0 +1,75 @@
+## maestro ls, 72 columns, a concert that never waited
+───────────────────────────────────────────────────────────────────────┐
+id        status  time  title  tour  workspace  composition  tokens  disk
+rrsrssxk  ok      42s   -      -     ws         demo.greet   -       0 B
+
+## maestro watch <concert>, held for 1 s
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+● approve.approve  "A deliberately long title"  rrsrssxk   running  0.0s (+1.0s held)
+now   ● go   1.0s   +1 running   awaiting
+last  no failure yet
+>  ● go            approval  running  1.0s  awaiting                                               
+ ▾ ● fan           parMap    running  1.0s  1/1 items · 1 running
+   ▸ ● publish ×1  approval  running  1.0s  eu ●
+
+
+
+
+── 2 running ──────────────────────────────────────────────────────────────────────────────────────
+› go  approval  running  1.0s
+  awaiting
+● follow   j/k move  h/l fold  ⏎ inspect  u/d page  f follow  [ ] round  e last failure  q quit
+
+## maestro watch <concert>, held for 30 s
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+● approve.approve  "A deliberately long title"  rrsrssxk   running  0.0s (+30s held)
+now   ● go   30s   +1 running   awaiting
+last  no failure yet
+>  ● go            approval  running  30s  awaiting                                                
+ ▾ ● fan           parMap    running  30s  1/1 items · 1 running
+   ▸ ● publish ×1  approval  running  30s  eu ●
+
+
+
+
+── 2 running ──────────────────────────────────────────────────────────────────────────────────────
+› go  approval  running  30s
+  awaiting
+● follow   j/k move  h/l fold  ⏎ inspect  u/d page  f follow  [ ] round  e last failure  q quit
+
+## maestro perform, ended while held
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-7ad8-8887-8772f0ceca8e
+Follow it: maestro watch rrsrssxk
+concert    rrsrssxk  failed  0.0s (+30s held)
+reason     the concert was cancelled
+Details: maestro ls rrsrssxk --json
+
+## maestro ls, 150 columns, a concert held and stopped
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+id        status  time                                title                      tour        workspace  composition      tokens  disk
+rrsrssxk  ok      0.0s (+9h00m held, +2h20m stopped)  A deliberately long title  over-night  ws         approve.approve  -       0 B
+
+## maestro ls, 110 columns, a concert held and stopped
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+id        status  time                                title  tour     workspace  composition      tokens  disk
+rrsrssxk  ok      0.0s (+9h00m held, +2h20m stopped)  A de…  over-n…  ws         approve.approve  -       0 B
+Full values: maestro ls --limit 20 --json
+
+## maestro ls, 90 columns, a concert held and stopped
+─────────────────────────────────────────────────────────────────────────────────────────┐
+id        status  time                   title  tour  workspace  composition  tokens  disk
+rrsrssxk  ok      0.0s (+9h00m held, +…  A de…  ove…  ws         approve.ap…  -       0 B
+Full values: maestro ls --limit 20 --json
+
+## maestro ls, 72 columns, a concert held and stopped
+───────────────────────────────────────────────────────────────────────┐
+id        status  time   title  tour  workspace  composition  tokens  disk
+rrsrssxk  ok      0.0s…  A de…  ove…  ws         approve.ap…  -       0 B
+Full values: maestro ls --limit 20 --json
+
+## maestro wait <concert>
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert    rrsrssxk  ok  0.0s (+9h00m held, +2h20m stopped)
+results    [{"outcome":"ok","value":{}}]
+Details: maestro ls rrsrssxk --json

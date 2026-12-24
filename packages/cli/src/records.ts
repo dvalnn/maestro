@@ -37,6 +37,7 @@ import {
 	shellArg,
 	shortIds,
 	stateWord,
+	timeCell,
 	wrapText,
 } from "@maestro/render-text/live";
 import { portedArtifacts } from "./artifact";
@@ -166,7 +167,6 @@ const rowColumns = (concert: ConcertRecord) => {
 		settledAt,
 		diskUse,
 		facts,
-		elapsedMs: elapsedOf(concert),
 	};
 };
 
@@ -179,8 +179,11 @@ const listRow = (
 	short: string,
 	notes: Record<string, number>,
 	held: ApprovalRequest | undefined,
+	{ elapsedMs, split }: ReturnType<Records["times"]>,
 ) => ({
 	...rowColumns(concert),
+	elapsedMs,
+	...split,
 	short,
 	held: held
 		? {
@@ -421,15 +424,15 @@ function listed(stored: Stored, query: ConcertFilter) {
 	const requests = store.openApprovals();
 	// Oldest first, as `openApprovals` gives them.
 	const heldBy = (c: ConcertRecord) => requests.find((r) => r.concert === c.id);
-	const rows = concerts.map((c) =>
-		listRow(
-			store,
-			c,
-			short.label(c.id, false),
-			counts.get(c.id) ?? {},
-			heldBy(c),
-		),
-	);
+	const listing = concerts.map((c) => {
+		const times = store.times(c.id);
+		const label = short.label(c.id, false);
+		const notes = counts.get(c.id) ?? {};
+		const row = listRow(store, c, label, notes, heldBy(c), times);
+		return { row, time: timeCell(times) };
+	});
+	const rows = listing.map(({ row }) => row);
+	const timeWidth = timeFloor(listing.map(({ time }) => time));
 	const text = fittedTable(
 		[
 			[
@@ -443,12 +446,12 @@ function listed(stored: Stored, query: ConcertFilter) {
 				"tokens",
 				"disk",
 			],
-			...rows.map((r) => [
+			...listing.map(({ row: r, time }) => [
 				r.short,
 				marked && Object.keys(r.notes).length
 					? stateWord(r.status, color, `${r.status} ${NOTED_MARK}`)
 					: stateWord(r.status, color),
-				duration(r.elapsedMs),
+				time.first + time.beside,
 				orAbsent(r.title, color),
 				orAbsent(r.tour, color),
 				orAbsent(r.workspace, color),
@@ -464,6 +467,7 @@ function listed(stored: Stored, query: ConcertFilter) {
 			{ column: 4, floor: 4 },
 			{ column: 5, floor: 9 },
 			{ column: 6, floor: 11 },
+			{ column: 2, floor: timeWidth },
 		]),
 		`Full values: ${fullListing(values, limit)}`,
 	);
@@ -487,6 +491,13 @@ function listed(stored: Stored, query: ConcertFilter) {
 	session.deps.stdout([shown + more, ...held].join("\n"));
 	return EXIT.ok;
 }
+
+// The narrowest time column that keeps its heading and each first time whole, with the cut's `…` after it.
+const timeFloor = (times: readonly ReturnType<typeof timeCell>[]) =>
+	Math.max(
+		"time".length,
+		...times.map(({ first, beside }) => first.length + (beside ? 1 : 0)),
+	);
 
 const rulingHint = (marked: boolean, color: boolean) =>
 	marked ? [hintLine("Every open approval: maestro approval", color)] : [];
@@ -721,7 +732,7 @@ function concertListing(
 	const changeset = changesetPointer(store, row);
 	const [held] = store.openApprovals(row.id);
 	return {
-		...listRow(store, row, short, notes, held),
+		...listRow(store, row, short, notes, held, store.times(row.id)),
 		changeset,
 		metrics: store.metrics(row.id),
 		instances: steps.map((i) => stepRow(i, row.ir, hostText)),
