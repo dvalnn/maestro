@@ -152,6 +152,7 @@ const EXIT_MEANINGS: Readonly<Record<keyof typeof EXIT, string>> = {
 	rejected: "The concert settled rejected, or cs apply left conflicts",
 	held: "wait found the concert held at an approval, still running",
 	timeout: "wait --timeout passed, the concert still running",
+	hungUp: "Stopped by SIGHUP",
 	interrupted: "Stopped by Ctrl-C",
 	terminated: "Stopped by SIGTERM",
 };

@@ -95,7 +95,7 @@ With `--detach`, `perform`, `encore` and `resume` run the concert in a process o
 starts, printing its id on stdout, or under `--json` `{"id": <id>, "status": "running"}`. A run that starts no concert
 within 2 minutes is stopped. A run that refuses passes its output and exit code through byte for byte, its `--json`
 document compact even on a terminal. A concert stopped by Ctrl-C (130) or SIGTERM (143) can be resumed. The first signal
-cancels the concert and waits for it to settle; a second kills the process at once.
+cancels the concert and waits for it to settle; a second stop signal of any kind ends the process at once.
 
 `kill` stops a running concert and gives up waiting for it to settle after 10 seconds. `kill` of a settled concert, or
 of one whose process is gone, exits 0 and says `concert <id> already settled <status>` on stderr. It sends no signal to

@@ -29,6 +29,7 @@ const APPROVE = join(import.meta.dir, "fixtures/approve.ts");
 const NONBLOCKING = join(import.meta.dir, "fixtures/nonblocking.ts");
 const ROUNDS = join(import.meta.dir, "fixtures/rounds.ts");
 const TESTKIT = join(import.meta.dir, "../../testkit/src/index");
+const SIGNALS = join(import.meta.dir, "signals");
 const WAIT_LIMIT_MS = 5000;
 const SLOW_READER_MS = 500;
 
@@ -84,6 +85,33 @@ function sessionOf(pid: number) {
 	const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
 	return Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[3]);
 }
+
+test("a second stop signal of another kind ends a process whose stop hangs", async () => {
+	const file = join(await scratch(), "hang.ts");
+	await Bun.write(
+		file,
+		`import { stoppable } from "${SIGNALS}";
+setInterval(() => {}, 1000);
+await stoppable(["SIGINT", "SIGTERM"], (signal) => {
+	signal.addEventListener("abort", () => console.log("stopping"));
+	console.log("ready");
+	return new Promise(() => {});
+});
+`,
+	);
+	const child = Bun.spawn([process.execPath, file], { stdout: "pipe" });
+	const reader = child.stdout.getReader();
+	try {
+		await reader.read();
+		child.kill("SIGINT");
+		await reader.read();
+		child.kill("SIGTERM");
+		await Promise.race([child.exited, Bun.sleep(WAIT_LIMIT_MS)]);
+		expect(child.signalCode).toBe("SIGTERM");
+	} finally {
+		child.kill("SIGKILL");
+	}
+});
 
 test("wait exits 4 at an approval hold, and kill still settles the held concert failed", async () => {
 	const w = await world();

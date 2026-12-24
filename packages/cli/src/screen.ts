@@ -1,7 +1,7 @@
-import { constants } from "node:os";
 import { messageOf } from "@maestro/ir";
 import type { Screen } from "./command";
-import { EXIT, SIGNAL_EXIT_BASE } from "./output";
+import { EXIT } from "./output";
+import { STOP_EXITS } from "./signals";
 
 export type Tty = {
 	stdin: {
@@ -31,7 +31,6 @@ const ERASE_LINE = `${ESC}[K`;
 const ERASE_BELOW = `${ESC}[J`;
 // Raw mode delivers Ctrl-Z as input instead of a stop.
 const SUSPEND_KEY = "\u001a";
-const ENDING = ["SIGTERM", "SIGHUP", "SIGINT"] as const;
 
 function quietly(step: () => unknown): void {
 	try {
@@ -87,13 +86,15 @@ export function fullScreen({ stdin, write, process, stderr }: Tty): Screen {
 		process.exit(EXIT.failed);
 	};
 	const handlers: [event: string, listener: (error: Error) => void][] = [
-		...ENDING.map((signal): [string, () => void] => [
-			signal,
-			() => {
-				leave();
-				process.exit(SIGNAL_EXIT_BASE + constants.signals[signal]);
-			},
-		]),
+		...Object.entries(STOP_EXITS).map(
+			([signal, code]): [string, () => void] => [
+				signal,
+				() => {
+					leave();
+					process.exit(code);
+				},
+			],
+		),
 		["SIGTSTP", suspend],
 		["SIGCONT", resumed],
 		["SIGWINCH", redraw],

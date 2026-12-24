@@ -42,6 +42,7 @@ Exit codes:
   3    The concert settled rejected, or cs apply left conflicts
   4    wait found the concert held at an approval, still running
   124  wait --timeout passed, the concert still running
+  129  Stopped by SIGHUP
   130  Stopped by Ctrl-C
   143  Stopped by SIGTERM
 
@@ -570,6 +571,7 @@ Exit codes:
        approval, still running
   124  wait --timeout passed, the
        concert still running
+  129  Stopped by SIGHUP
   130  Stopped by Ctrl-C
   143  Stopped by SIGTERM
 

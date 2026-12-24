@@ -1,11 +1,17 @@
-import { constants } from "node:os";
-import { SIGNAL_EXIT_BASE } from "./output";
+import { EXIT } from "./output";
 
-type StopSignal = "SIGINT" | "SIGTERM" | "SIGHUP";
+/** The signals that stop a command, each with the code it exits with. */
+export const STOP_EXITS = {
+	SIGINT: EXIT.interrupted,
+	SIGTERM: EXIT.terminated,
+	SIGHUP: EXIT.hungUp,
+} as const;
+
+type StopSignal = keyof typeof STOP_EXITS;
 
 /**
  * Runs `work`, whose signal aborts at the first of `signals`; `stopped` is then the exit code of that one. A second of
- * the same kind finds no handler and kills the process, the way out of a stop that hangs.
+ * any of them finds no handler and kills the process, the way out of a stop that hangs.
  */
 export async function stoppable<T>(
 	signals: readonly StopSignal[],
@@ -15,16 +21,20 @@ export async function stoppable<T>(
 	let stopped: number | undefined;
 	const stops = signals.map((signal) => {
 		const stop = () => {
-			stopped ??= SIGNAL_EXIT_BASE + constants.signals[signal];
+			release();
+			stopped = STOP_EXITS[signal];
 			abort.abort();
 		};
-		process.once(signal, stop);
 		return [signal, stop] as const;
 	});
+	const release = () => {
+		for (const [signal, stop] of stops) process.off(signal, stop);
+	};
+	for (const [signal, stop] of stops) process.on(signal, stop);
 	try {
 		const result = await work(abort.signal);
 		return { result, stopped };
 	} finally {
-		for (const [signal, stop] of stops) process.off(signal, stop);
+		release();
 	}
 }

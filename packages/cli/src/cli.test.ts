@@ -2012,6 +2012,20 @@ describe("perform", () => {
 		expect(code).toBe(130);
 	});
 
+	test("a first Ctrl-C while the settled concert's live block closes exits 130", async () => {
+		const w = await world();
+		const erased = `${ESC}[J${ESC}[1F`;
+		const closing = await w.call(["perform", ...GREET], {
+			hosts: [hostOf()],
+			env: { TERM: "xterm" },
+			stderrTerminal: () => ({ columns: 120 }),
+			stderr: (text) => {
+				if (text.endsWith(erased)) process.emit("SIGINT");
+			},
+		});
+		expect(closing.code).toBe(130);
+	});
+
 	test("ends the live block's poll wait at once when the concert settles", async () => {
 		const sleep = Bun.sleep;
 		let hung = false;

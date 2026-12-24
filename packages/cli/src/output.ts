@@ -40,7 +40,7 @@ import {
 } from "@maestro/render-text/live";
 import type { Colors, Deps } from "./command";
 
-export const SIGNAL_EXIT_BASE = 128;
+const SIGNAL_EXIT_BASE = 128;
 
 export const EXIT = {
 	ok: 0,
@@ -49,6 +49,7 @@ export const EXIT = {
 	rejected: 3,
 	held: 4,
 	timeout: 124,
+	hungUp: SIGNAL_EXIT_BASE + constants.signals.SIGHUP,
 	interrupted: SIGNAL_EXIT_BASE + constants.signals.SIGINT,
 	terminated: SIGNAL_EXIT_BASE + constants.signals.SIGTERM,
 } as const;
