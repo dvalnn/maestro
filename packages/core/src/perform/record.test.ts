@@ -637,14 +637,14 @@ test("a prune refuses a resume and another prune of its concert, lets other writ
 	const ir = await fixtureIr();
 	const body = () => Promise.resolve("done");
 	writer.begin({ id: "c", ir, startedAt: 1 });
-	expect(reader.pruning("c", body)).rejects.toBeInstanceOf(Unprunable);
+	await expect(reader.pruning("c", body)).rejects.toBeInstanceOf(Unprunable);
 	writer.finish("c", { outcome: "failed", reason: "x" }, 2);
 	const settled = reader.find("c");
 	const during = await reader.pruning("c", async (row) => {
 		expect(row).toEqual(settled as ConcertRecord);
 		expect(reader.find("c")).toEqual(row);
 		expect(() => writer.resume({ id: "c", ir })).toThrow("c");
-		expect(reader.pruning("c", body)).rejects.toMatchObject({
+		await expect(reader.pruning("c", body)).rejects.toMatchObject({
 			concert: { id: "c", status: "failed", pid: process.pid },
 		});
 		const other = new Database(path);
@@ -654,7 +654,7 @@ test("a prune refuses a resume and another prune of its concert, lets other writ
 	});
 	expect(during).toBe("done");
 	const failing = () => Promise.reject(new Error("boom"));
-	expect(reader.pruning("c", failing)).rejects.toThrow("boom");
+	await expect(reader.pruning("c", failing)).rejects.toThrow("boom");
 	expect(writer.resume({ id: "c", ir }).concert.status).toBe("running");
 	expect(await reader.pruning("none", body)).toBeUndefined();
 	reader.close();

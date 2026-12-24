@@ -168,7 +168,7 @@ function run(
 		stdin,
 	});
 	return {
-		code: p.exitCode,
+		code: p.exitCode ?? 1,
 		out: p.stdout,
 		err: p.stderr.toString().trim(),
 	};

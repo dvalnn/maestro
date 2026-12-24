@@ -56,11 +56,12 @@ process.exit(
 	return file;
 }
 
+// Bun ends a process that has only an unsettled promise left, so the timer keeps the step running.
 const hanging = () =>
 	fakeMaestro(`{
 	steps: {
 		first: [{ outcome: "ok", outputs: { text: "hi" } }],
-		"echo/echo": [new Promise(() => {})],
+		"echo/echo": [new Promise(() => setInterval(() => {}, 1000))],
 	},
 }`);
 
