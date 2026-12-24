@@ -247,21 +247,31 @@ const MIN_WRAP = 2;
 
 type Rows = readonly (readonly string[])[];
 
+// The widest column that may shrink gives a cell at a time, so none reaches its floor while another stays much wider.
+function shared(
+	whole: readonly number[],
+	columns: number,
+	give: Give,
+): number[] {
+	const widths = [...whole];
+	const gaps = COLUMN_GAP.length * Math.max(0, widths.length - 1);
+	let excess = widths.reduce((sum, w) => sum + w, gaps) - columns;
+	for (; excess > 0; excess--) {
+		const [widest] = give
+			.filter(({ column, floor }) => (widths[column] ?? 0) > floor)
+			.map(({ column }) => column)
+			.sort((a, b) => (widths[b] ?? 0) - (widths[a] ?? 0) || b - a);
+		if (widest === undefined) break;
+		widths[widest] = (widths[widest] ?? 0) - 1;
+	}
+	return widths;
+}
+
 function fitted(
 	rows: Rows,
 	{ columns, give }: Cut,
 ): { rows: Rows; cut: boolean } {
-	const widths = widthsOf(rows);
-	let excess =
-		widths.reduce((sum, w) => sum + w, 0) +
-		COLUMN_GAP.length * Math.max(0, widths.length - 1) -
-		columns;
-	for (const { column, floor } of give) {
-		const width = widths[column] ?? 0;
-		const take = Math.min(Math.max(excess, 0), Math.max(width - floor, 0));
-		widths[column] = width - take;
-		excess -= take;
-	}
+	const widths = shared(widthsOf(rows), columns, give);
 	const cutRows = rows.map((row) =>
 		row.map((cell, i) =>
 			give.some((g) => g.column === i) ? cutTo(cell, widths[i] ?? 0) : cell,

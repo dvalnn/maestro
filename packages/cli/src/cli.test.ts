@@ -167,8 +167,16 @@ const THROWS_AT_LOAD = `throw (
 Error("missing chapter")
 );`;
 
+const ONE_COMPOSITION = `import { composition } from "@maestro/sdk";
+import { hostNode } from "@maestro/sdk/host";
+
+export const solo = composition("solo", { examples: [{}] }, () =>
+	hostNode("fake.task", { label: "write" }),
+);
+`;
+
 describe("compose and config", () => {
-	test("config fits values while keeping their source and location and hints at full values", async () => {
+	test("config fits its values and locations to a terminal and hints at full values", async () => {
 		const w = await world();
 		const value = "long-value-".repeat(12);
 		const host: Host = {
@@ -191,10 +199,6 @@ describe("compose and config", () => {
 			});
 			expect(on.code).toBe(0);
 			const plain = stripVTControlCharacters(on.out);
-			const row =
-				plain.split("\n").find((line) => line.startsWith("mode.token")) ?? "";
-			expect(row).toContain("workspace");
-			expect(row).toContain("~/ws/.maestro/config.yaml:2");
 			const piped = await w.call(args, { hosts: [host], env });
 			expect(piped.out).toContain(value);
 			expect(piped.out).not.toContain("Full values:");
@@ -211,11 +215,29 @@ describe("compose and config", () => {
 			expect(
 				plain.split("\n").every((line) => Bun.stringWidth(line) <= 80),
 			).toBe(true);
-			expect(row).toContain("…");
 			expect(on.out).toContain(
 				`${ESC}[2mFull values: maestro config ${target} --json${ESC}[22m`,
 			);
 		}
+		// A file composition needs no listed pack. Nothing can be created under /proc, so no installed pack reaches this data
+		// home, and no row names a temporary directory.
+		await Bun.write(
+			join(w.cwd, ".maestro/config.yaml"),
+			`mode: { token: ${value} }\n`,
+		);
+		await Bun.write(join(w.cwd, "solo.ts"), ONE_COMPOSITION);
+		const shown = await w.call(["config", "solo.ts", "--color"], {
+			hosts: [host],
+			env: { ...env, XDG_DATA_HOME: "/proc/none" },
+			terminal: () => ({ columns: 70, rows: 24 }),
+		});
+		await transcript(new URL("./transcripts/config-cut.txt", import.meta.url), [
+			{
+				name: "maestro config solo.ts, 70 columns, a long value",
+				columns: 70,
+				shown: [shown.err, shown.out].filter(Boolean).join("\n"),
+			},
+		]);
 	});
 
 	test("config hints at its own invocation when a value is cut and at nothing when none is", async () => {
@@ -4088,7 +4110,7 @@ describe("the record", () => {
 		});
 	});
 
-	test("ls fits a long title before the tour and keeps the remaining concert columns", async () => {
+	test("ls fits a long title and tour on a terminal and keeps them whole when piped or as --json", async () => {
 		const w = await world();
 		const title = "a long concert title ".repeat(8).trim();
 		const tour = "release-one";
@@ -4101,12 +4123,6 @@ describe("the record", () => {
 		const terminal = () => ({ columns: 80, rows: 24 });
 		const on = await w.call(["ls", "--no-color"], { terminal });
 		expect(on.code).toBe(0);
-		const row =
-			on.out.split("\n").find((line) => line.startsWith(shortOf(id))) ?? "";
-		expect(row).toContain(tour);
-		expect(row).toContain("ws");
-		expect(row).toContain("demo.greet");
-		expect(row).toContain("ok");
 		expect((await w.call(["ls"])).out).toContain(title);
 		const document = await w.call(["ls", "--json"], { terminal });
 		expect(json(document)[0]).toMatchObject({ id, title, tour });
@@ -4114,7 +4130,6 @@ describe("the record", () => {
 		expect(
 			on.out.split("\n").every((line) => Bun.stringWidth(line) <= 80),
 		).toBe(true);
-		expect(row).toContain("…");
 	});
 
 	test("ls concert fits agent and reason without cutting instance names", async () => {
@@ -4125,17 +4140,16 @@ describe("the record", () => {
 			...hostOf({ outcome: "failed", reason, enrichment: { session: "s" } }),
 			text: { actor: () => actor },
 		};
-		const performed = await w.call(["perform", ...GREET], { hosts: [host] });
-		const id = idOf(performed);
+		let id = "";
+		await fixed(async () => {
+			id = idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
+		});
 		const terminal = () => ({ columns: 80, rows: 24 });
-		const on = await w.call(["ls", id, "--no-color"], {
+		const on = await w.call(["ls", id], {
 			terminal,
 			hosts: [host],
 		});
 		expect(on.code).toBe(0);
-		const row =
-			on.out.split("\n").find((line) => line.startsWith("echo/echo")) ?? "";
-		expect(row).toContain("failed");
 		const piped = await w.call(["ls", id], { hosts: [host] });
 		expect(piped.out).toContain(actor);
 		expect(piped.out).toContain(reason);
@@ -4146,66 +4160,16 @@ describe("the record", () => {
 		expect(
 			on.out.split("\n").every((line) => Bun.stringWidth(line) <= 80),
 		).toBe(true);
-		expect(row.split("…").length).toBe(3);
-	});
-
-	test("ls cuts the tour only after the title is at its floor, keeps headings, tokens and disk, and hints at full values", async () => {
-		const w = await world();
-		const title = "a long concert title ".repeat(8).trim();
-		const tour = "release-one.build-two.stage-three";
-		const performed = await w.call(
-			["perform", ...GREET, "--title", title, "--tour", tour],
-			{ hosts: [hostOf()] },
+		await transcript(
+			new URL("./transcripts/shared-room.txt", import.meta.url),
+			[
+				{
+					name: "maestro ls <concert>, 80 columns, a long agent text and a long reason",
+					columns: 80,
+					shown: on.out,
+				},
+			],
 		);
-		const id = idOf(performed);
-		const at = async (columns: number) =>
-			(
-				await w.call(["ls", "--no-color"], {
-					terminal: () => ({ columns, rows: 24 }),
-				})
-			).out;
-		const wide = await at(60);
-		const [head = "", ...rest] = wide.split("\n");
-		const row = rest.find((line) => line.startsWith(shortOf(id))) ?? "";
-		expect(head).toContain("title");
-		expect(row).toContain("…");
-		expect(row).toContain("0 B");
-		expect(row).toContain("demo.greet");
-		expect(row).not.toContain(tour);
-		expect(wide).toContain("maestro ls --limit 20 --json");
-		const whole = await at(300);
-		expect(whole).toContain(title);
-		expect(whole).toContain(tour);
-		expect(whole).not.toContain("--json");
-	});
-
-	test("ls cuts the workspace before the composition, each down to its floor", async () => {
-		const w = await world();
-		const name = "greet-with-a-very-long-name";
-		const source = await demoSource((text) =>
-			text.replace('"greet",', `"${name}",`),
-		);
-		await packOf(join(source, "index.ts"), w.pack);
-		const cwd = join(w.root, "a-quite-long-workspace-dir");
-		await mkdir(cwd);
-		await Bun.write(join(cwd, ".maestro/config.yaml"), `packs: [${w.pack}]\n`);
-		const performed = await w.call(["perform", `demo.${name}`, "--name", "x"], {
-			cwd,
-		});
-		const id = idOf(performed);
-		const rowAt = async (columns: number) => {
-			const on = await w.call(["ls", "--no-color"], {
-				terminal: () => ({ columns, rows: 24 }),
-			});
-			return on.out.split("\n").find((l) => l.startsWith(shortOf(id))) ?? "";
-		};
-		const roomy = await rowAt(100);
-		expect(roomy).toContain(`demo.${name}`);
-		expect(roomy).not.toContain("a-quite-long-workspace-dir");
-		expect(roomy).toContain("…");
-		const tight = await rowAt(70);
-		expect(tight).not.toContain(`demo.${name}`);
-		expect(tight.split("…").length).toBe(3);
 	});
 
 	test("ls hints at the listing with its filters and limit, or --all", async () => {
@@ -7770,9 +7734,18 @@ describe("approval", () => {
 			run.at(11 * 3_600_000 + 20 * 60_000);
 			const resumed = await w.call(["resume", id], on(w, 100));
 			expect(resumed.code).toBe(0);
-			for (const columns of [150, 110, 90, 72])
+			run.at(12 * 3_600_000);
+			const long =
+				"by hand: build the release that one held concert must not hide from the listing";
+			const worked = await held(w, ["perform", ...GREET, "--title", long], {
+				block: false,
+			});
+			run.at(12 * 3_600_000 + 355_000);
+			worked.finish();
+			await worked.running;
+			for (const columns of [150, 118, 80, 60])
 				show(
-					`maestro ls, ${columns} columns, a concert held and stopped`,
+					`maestro ls, ${columns} columns, one concert held and stopped, one that never waited`,
 					columns,
 					await w.call(["ls"], on(w, columns)),
 				);
@@ -7781,16 +7754,22 @@ describe("approval", () => {
 				100,
 				await w.call(["wait", id], on(w, 100)),
 			);
-			expect(json(await w.call(["ls", "--json"]))[0]).toMatchObject({
+			show(
+				"maestro ls, piped",
+				150,
+				await w.call(["ls"], { env: { HOME: w.root }, hosts: [] }),
+			);
+			expect(json(await w.call(["ls", "--json"]))[1]).toMatchObject({
 				elapsedMs: 40_800_000,
 				heldMs: 32_400_000,
 				stoppedMs: 8_400_000,
 			});
 		});
-		// 72 columns is narrower than the table's headings.
+		// 60 columns is narrower than the floors, and piped lines are whole.
 		const overrun = sections.filter(
-			({ columns, shown }) =>
-				columns > 72 &&
+			({ name, columns, shown }) =>
+				columns > 60 &&
+				name !== "maestro ls, piped" &&
 				shown.split("\n").some((line) => Bun.stringWidth(line) > columns),
 		);
 		expect(overrun).toEqual([]);

@@ -149,10 +149,14 @@ export function duration(ms: number, tenthsBelow = TENTHS_BELOW_MS): string {
 const HELD_SHOWN_FROM_MS = MS_PER_UNIT.s;
 const STOPPED_SHOWN_FROM_MS = MS_PER_UNIT.m;
 
-/** `first` is the elapsed time less the times `beside` shows, as in ` (+11h20m held)`. */
+/**
+ * `beside` names the waits shown, as in ` (+11h20m held)`, and `waited` is their sum, empty when none shows. `first` is
+ * the elapsed time less them.
+ */
 export function timeCell({ elapsedMs, split }: Times): {
 	first: string;
 	beside: string;
+	waited: string;
 } {
 	const { heldMs = 0, stoppedMs = 0 } = split ?? {};
 	const held = heldMs >= HELD_SHOWN_FROM_MS ? heldMs : 0;
@@ -164,6 +168,7 @@ export function timeCell({ elapsedMs, split }: Times): {
 	return {
 		first: duration(elapsedMs - held - stopped),
 		beside: beside && ` (${beside})`,
+		waited: beside && duration(held + stopped),
 	};
 }
 

@@ -232,6 +232,27 @@ describe("repertoire", () => {
 		expect(on.out).toContain("listed in ~/ws/.maestro/config.yaml");
 	});
 
+	test("a narrow pack header shares its room as transcripts/pack-header.txt shows", async () => {
+		const w = await staffed();
+		await Bun.write(
+			join(w.cwd, ".maestro/config.yaml"),
+			`packs: [${w.staffed}]\n`,
+		);
+		const terminal = () => ({ columns: 60, rows: 24 });
+		const env = { HOME: w.root, TERM: "xterm" };
+		const on = await w.call(["repertoire", "staffed"], { terminal, env });
+		await transcript(
+			new URL("./transcripts/pack-header.txt", import.meta.url),
+			[
+				{
+					name: "maestro repertoire staffed, 60 columns, a listed pack",
+					columns: 60,
+					shown: on.out,
+				},
+			],
+		);
+	});
+
 	test("lists each pack, a listed one with its config file, and each composition with its doc's first line", async () => {
 		const w = await staffed();
 		const listed = await w.call(["rep"]);

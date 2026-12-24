@@ -72,9 +72,11 @@ A tour is a slug of one or more dot-separated segments, each lower-case words jo
 Stdout and stderr are each colored when they are a terminal. `--color` or a non-empty `FORCE_COLOR` colors both;
 `NO_COLOR`, `TERM=dumb` and `--no-color` win over both. `--json` is never colored.
 
-On a terminal, a path in the home directory starts with `~`, and some tables are cut to the terminal's width. A cut
-shows `…` and a dim hint to the command that shows the full values as JSON; the hint repeats the filters given and is
-never cut, so it runs as printed. Ids, statuses and instance names stay whole. Piped output and `--json` are never cut.
+On a terminal, a path in the home directory starts with `~`, and some tables are cut to the terminal's width. The widest
+column that may be cut gives room first, down to a floor. A line that does not fit at the floors runs past the width. A
+cut shows `…` and a dim hint to the command that shows the full values as JSON. The hint repeats the filters given and
+is never cut, so it runs as printed. Ids, statuses and instance names stay whole. So do the times, tokens and disk in
+the list of concerts. Piped output and `--json` are never cut.
 
 On a stderr terminal, some text wraps to its width: the messages of diagnostics and warnings, and the first line of an
 error. Continuation lines are indented two spaces. A diagnostic's file location, hints and usage lines stay on one line,
@@ -218,7 +220,8 @@ leaves older concerts out, a dim line names the command that shows more; piped o
   - Held time shows from one second and stopped time from one minute. The first time includes a wait that is not shown.
   - Where the record cannot tell the split, the time is the whole elapsed time.
   - The live view and the `concert` row of the closing block use the same form.
-  - A narrow terminal cuts the part in parentheses after the text columns, and never the first time.
+  - The list of concerts splits it in two. `waited` holds the sum of the waits shown, and `time` the rest. `waited` is
+    there only when a listed concert has a wait to show, and is blank for a concert with none.
 - **Concert list.** `disk` is the size the record holds, measured as the concert settled, and `-` for a running concert
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
 - **Notes.** `ls` marks a concert whose instances have notes with `•` after its status. Under its table, `ls <concert>`

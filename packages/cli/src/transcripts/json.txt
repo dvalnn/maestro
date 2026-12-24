@@ -349,10 +349,10 @@ Go on from its settled steps and their sealed lane versions: maestro resume upzp
 
 ## maestro ls, one concert held at an approval
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-id        status   time                 title  tour  workspace  composition      tokens  disk
-opxpxlyt  running  0.0s (+12m00s held)  -      -     ws         approve.approve  -       -
-upzpzqwo  failed   0.0s                 -      -     ws         demo.greet       -       0 B
-rrsrssxk  ok       1m34s                -      -     ws         demo.greet       -       0 B
+id        status   time   waited  title  tour  workspace  composition      tokens  disk
+opxpxlyt  running  0.0s   12m00s  -      -     ws         approve.approve  -       -
+upzpzqwo  failed   0.0s           -      -     ws         demo.greet       -       0 B
+rrsrssxk  ok       1m34s          -      -     ws         demo.greet       -       0 B
 
 Held
 opxpxlyt  fan[eu]/publish  asked 12m00s ago
@@ -361,8 +361,8 @@ Every open approval: maestro approval
 
 ## maestro ls, one concert held with no process
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-id        status  time                 title  tour  workspace  composition      tokens  disk
-opxpxlyt  failed  0.0s (+12m00s held)  -      -     ws         approve.approve  -       0 B
+id        status  time  waited  title  tour  workspace  composition      tokens  disk
+opxpxlyt  failed  0.0s  12m00s  -      -     ws         approve.approve  -       0 B
 Older concerts: maestro ls --limit 2
 
 Held

@@ -371,7 +371,6 @@ function printConfig(
 		fittedTable(
 			[...header, ...body],
 			color && header.length > 0,
-			// A flag's text, which a long `-c` makes wide, gives way only after the value.
 			giving(columnsOf(deps), [
 				{ column: 2, floor: CONFIG_VALUE_FLOOR },
 				{ column: 3, floor: CONFIG_VALUE_FLOOR },

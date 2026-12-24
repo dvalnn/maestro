@@ -1,0 +1,8 @@
+## maestro ls <concert>, 80 columns, a long agent text and a long reason
+───────────────────────────────────────────────────────────────────────────────┐
+instance         status  stale  agent                    reason
+first            ok
+helpers_exclaim  ok
+shape            ok
+echo/echo        failed         agent-model-agent-mode…  the failure reason is …
+Full values: maestro ls rrsrssxk --json

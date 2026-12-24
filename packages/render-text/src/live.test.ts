@@ -780,16 +780,18 @@ describe("agentText", () => {
 });
 
 test.each([
-	[3_780_000, 999, 60_000, "1h02m (+1m00s stopped)"],
-	[3_721_000, 1_000, 59_999, "1h02m (+1.0s held)"],
+	[3_780_000, 999, 60_000, "1h02m (+1m00s stopped)", "1m00s"],
+	[3_721_000, 1_000, 59_999, "1h02m (+1.0s held)", "1.0s"],
+	[61_000, 999, 59_999, "1m01s", ""],
 ])(
-	"a concert of %d ms, held %d ms and stopped %d ms, shows %s, its first time with the waits not shown",
-	(elapsedMs, heldMs, stoppedMs, shown) => {
-		const { first, beside } = timeCell({
+	"a concert of %d ms, held %d ms and stopped %d ms, shows %s, having waited '%s'",
+	(elapsedMs, heldMs, stoppedMs, shown, sum) => {
+		const { first, beside, waited } = timeCell({
 			elapsedMs,
 			split: { heldMs, stoppedMs },
 		});
 		expect(first + beside).toBe(shown);
+		expect(waited).toBe(sum);
 	},
 );
 

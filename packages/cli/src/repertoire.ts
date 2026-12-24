@@ -164,7 +164,6 @@ const DESCRIPTION_FLOOR = 12;
 
 type Shown = { text: string; cut: boolean };
 
-// Past `columns` the place it is listed gives way first, then the path.
 function headerText(p: PackEntry, { color, home, columns }: Look): Shown {
 	const cells = [
 		`${paint("bold", p.id, color)} ${paint("dim", p.version, color)}`,
@@ -175,8 +174,8 @@ function headerText(p: PackEntry, { color, home, columns }: Look): Shown {
 		[cells],
 		false,
 		giving(columns, [
-			{ column: 2, floor: 1 },
 			{ column: 1, floor: 1 },
+			{ column: 2, floor: 1 },
 		]),
 	);
 }

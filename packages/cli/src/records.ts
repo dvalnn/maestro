@@ -117,6 +117,8 @@ import {
 import { stoppable } from "./signals";
 
 const LIST_LIMIT = 20;
+// A cut may reach a heading: at this width a row with waits still fits 80 columns.
+const LISTED_FLOOR = 4;
 const KILL_GRACE_S = 10;
 const KILL_GRACE_MS = KILL_GRACE_S * MS_PER_UNIT.s;
 
@@ -433,26 +435,32 @@ function listed(stored: Stored, query: ConcertFilter) {
 		return { row, time: timeCell(times) };
 	});
 	const rows = listing.map(({ row }) => row);
-	const timeWidth = timeFloor(listing.map(({ time }) => time));
+	const waits = listing.some(({ time }) => time.waited !== "");
+	const header = [
+		"id",
+		"status",
+		"time",
+		...(waits ? ["waited"] : []),
+		"title",
+		"tour",
+		"workspace",
+		"composition",
+		"tokens",
+		"disk",
+	];
+	const shrinking = ["title", "tour", "workspace", "composition"].map(
+		(name) => ({ column: header.indexOf(name), floor: LISTED_FLOOR }),
+	);
 	const text = fittedTable(
 		[
-			[
-				"id",
-				"status",
-				"time",
-				"title",
-				"tour",
-				"workspace",
-				"composition",
-				"tokens",
-				"disk",
-			],
+			header,
 			...listing.map(({ row: r, time }) => [
 				r.short,
 				marked && Object.keys(r.notes).length
 					? stateWord(r.status, color, `${r.status} ${NOTED_MARK}`)
 					: stateWord(r.status, color),
-				time.first + time.beside,
+				time.first,
+				...(waits ? [time.waited] : []),
 				orAbsent(r.title, color),
 				orAbsent(r.tour, color),
 				orAbsent(r.workspace, color),
@@ -462,14 +470,7 @@ function listed(stored: Stored, query: ConcertFilter) {
 			]),
 		],
 		color,
-		// Each floor keeps the column's heading whole.
-		giving(columns, [
-			{ column: 3, floor: 5 },
-			{ column: 4, floor: 4 },
-			{ column: 5, floor: 9 },
-			{ column: 6, floor: 11 },
-			{ column: 2, floor: timeWidth },
-		]),
+		giving(columns, shrinking),
 		`Full values: ${fullListing(values, limit)}`,
 	);
 	const shown = color ? highlighted(short, rows, text) : text;
@@ -492,13 +493,6 @@ function listed(stored: Stored, query: ConcertFilter) {
 	session.deps.stdout([shown + more, ...held].join("\n"));
 	return EXIT.ok;
 }
-
-// The narrowest time column that keeps its heading and each first time whole, with the cut's `…` after it.
-const timeFloor = (times: readonly ReturnType<typeof timeCell>[]) =>
-	Math.max(
-		"time".length,
-		...times.map(({ first, beside }) => first.length + (beside ? 1 : 0)),
-	);
 
 const rulingHint = (marked: boolean, color: boolean) =>
 	marked ? [hintLine("Every open approval: maestro approval", color)] : [];

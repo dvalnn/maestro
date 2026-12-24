@@ -1,0 +1,11 @@
+## maestro config solo.ts, 70 columns, a long value
+─────────────────────────────────────────────────────────────────────┐
+key          source     value                   from
+concurrency  default    16
+caps         default    {}
+dataRoot     default    "/proc/none/maestro"
+workspace    default    "ws"
+limits       default    {}
+packs        default    []
+mode.token   workspace  "long-value-long-valu…  ~/ws/.maestro/config.…
+Full values: maestro config solo.ts --json

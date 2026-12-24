@@ -127,28 +127,30 @@ describe("table fit", () => {
 		expect(table(rows, false, fit)).toBe("id  v\na   \u001b[2mabc…\u001b[0m");
 	});
 
-	test("the first named column gives way before the second", () => {
+	test("the widest column that may shrink gives first, whatever order they are named in", () => {
 		const fit = {
-			columns: 30,
+			columns: 22,
 			give: [
-				{ column: 1, floor: 5 },
 				{ column: 2, floor: 5 },
+				{ column: 1, floor: 5 },
 			],
 		};
 		expect(table(rows, false, fit).split("\n")[1]).toBe(
-			"a1  a long title…  release-one",
+			"a1  a long …  release…",
 		);
 	});
 
-	test("a column stops at its floor and the next gives way", () => {
-		const fit = {
-			columns: 20,
-			give: [
-				{ column: 1, floor: 5 },
-				{ column: 2, floor: 5 },
-			],
-		};
-		expect(table(rows, false, fit).split("\n")[1]).toBe("a1  a lo…  release-…");
+	test("a column stops at its floor, the others still give, and then the line runs past", () => {
+		const at = (columns: number) =>
+			table(rows, false, {
+				columns,
+				give: [
+					{ column: 1, floor: 5 },
+					{ column: 2, floor: 9 },
+				],
+			}).split("\n")[1];
+		expect(at(20)).toBe("a1  a lo…  release-…");
+		expect(at(10)).toBe("a1  a lo…  release-…");
 	});
 });
 

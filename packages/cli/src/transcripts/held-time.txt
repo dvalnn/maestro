@@ -1,7 +1,8 @@
 ## maestro ls, 72 columns, a concert that never waited
 ───────────────────────────────────────────────────────────────────────┐
-id        status  time  title  tour  workspace  composition  tokens  disk
-rrsrssxk  ok      42s   -      -     ws         demo.greet   -       0 B
+id        status  time  title  tour  workspace  compositi…  tokens  disk
+rrsrssxk  ok      42s   -      -     ws         demo.greet  -       0 B
+Full values: maestro ls --limit 20 --json
 
 ## maestro watch <concert>, held for 1 s
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
@@ -45,27 +46,32 @@ concert    rrsrssxk  failed  0.0s (+30s held)
 reason     the concert was cancelled
 Details: maestro ls rrsrssxk --json
 
-## maestro ls, 150 columns, a concert held and stopped
+## maestro ls, 150 columns, one concert held and stopped, one that never waited
 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-id        status  time                                title                      tour        workspace  composition      tokens  disk
-rrsrssxk  ok      0.0s (+9h00m held, +2h20m stopped)  A deliberately long title  over-night  ws         approve.approve  -       0 B
-
-## maestro ls, 110 columns, a concert held and stopped
-─────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-id        status  time                                title  tour     workspace  composition      tokens  disk
-rrsrssxk  ok      0.0s (+9h00m held, +2h20m stopped)  A de…  over-n…  ws         approve.approve  -       0 B
+id        status  time   waited  title                                                            tour        workspace  composition      tokens  disk
+upzpzqwo  ok      5m55s          by hand: build the release that one held concert must not hide…  -           ws         demo.greet       -       0 B
+rrsrssxk  ok      0.0s   11h20m  A deliberately long title                                        over-night  ws         approve.approve  -       0 B
 Full values: maestro ls --limit 20 --json
 
-## maestro ls, 90 columns, a concert held and stopped
-─────────────────────────────────────────────────────────────────────────────────────────┐
-id        status  time                   title  tour  workspace  composition  tokens  disk
-rrsrssxk  ok      0.0s (+9h00m held, +…  A de…  ove…  ws         approve.ap…  -       0 B
+## maestro ls, 118 columns, one concert held and stopped, one that never waited
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+id        status  time   waited  title                            tour        workspace  composition      tokens  disk
+upzpzqwo  ok      5m55s          by hand: build the release tha…  -           ws         demo.greet       -       0 B
+rrsrssxk  ok      0.0s   11h20m  A deliberately long title        over-night  ws         approve.approve  -       0 B
 Full values: maestro ls --limit 20 --json
 
-## maestro ls, 72 columns, a concert held and stopped
-───────────────────────────────────────────────────────────────────────┐
-id        status  time   title  tour  workspace  composition  tokens  disk
-rrsrssxk  ok      0.0s…  A de…  ove…  ws         approve.ap…  -       0 B
+## maestro ls, 80 columns, one concert held and stopped, one that never waited
+───────────────────────────────────────────────────────────────────────────────┐
+id        status  time   waited  title    tour     worksp…  compo…  tokens  disk
+upzpzqwo  ok      5m55s          by han…  -        ws       demo.…  -       0 B
+rrsrssxk  ok      0.0s   11h20m  A deli…  over-n…  ws       appro…  -       0 B
+Full values: maestro ls --limit 20 --json
+
+## maestro ls, 60 columns, one concert held and stopped, one that never waited
+───────────────────────────────────────────────────────────┐
+id        status  time   waited  tit…  tour  wor…  com…  tokens  disk
+upzpzqwo  ok      5m55s          by …  -     ws    dem…  -       0 B
+rrsrssxk  ok      0.0s   11h20m  A d…  ove…  ws    app…  -       0 B
 Full values: maestro ls --limit 20 --json
 
 ## maestro wait <concert>
@@ -73,3 +79,9 @@ Full values: maestro ls --limit 20 --json
 concert    rrsrssxk  ok  0.0s (+9h00m held, +2h20m stopped)
 results    [{"outcome":"ok","value":{}}]
 Details: maestro ls rrsrssxk --json
+
+## maestro ls, piped
+─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+id        status  time   waited  title                                                                            tour        workspace  composition      tokens  disk
+upzpzqwo  ok      5m55s          by hand: build the release that one held concert must not hide from the listing  -           ws         demo.greet       -       0 B
+rrsrssxk  ok      0.0s   11h20m  A deliberately long title                                                        over-night  ws         approve.approve  -       0 B

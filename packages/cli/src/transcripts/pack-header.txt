@@ -1,0 +1,5 @@
+## maestro repertoire staffed, 60 columns, a listed pack
+───────────────────────────────────────────────────────────┐
+staffed 1.0.0  ~/data/maestro/packs/…  listed in ~/ws/.maes…
+  draft  Drafts a page.
+Full listing: maestro repertoire staffed --json
