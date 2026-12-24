@@ -17,11 +17,13 @@ import {
 import {
 	type Document,
 	isAlias,
+	isCollection,
 	isMap,
 	isScalar,
 	isSeq,
 	LineCounter,
 	parseDocument,
+	visit,
 	type YAMLMap,
 	type YAMLSeq,
 } from "yaml";
@@ -128,8 +130,19 @@ type Reading = { doc: Document; sourceAt: (offset: number) => Source };
 
 type YamlNode = ReturnType<YAMLMap["get"]>;
 
-const resolved = (node: unknown, { doc }: Reading): unknown =>
-	isAlias(node) ? node.resolve(doc) : node;
+function resolved(node: unknown, { doc, sourceAt }: Reading): unknown {
+	if (!isAlias(node)) return node;
+	const target = node.resolve(doc);
+	if (target !== undefined) return target;
+	throw new ConfigError([
+		configDiagnostic(
+			"CFG.yaml",
+			sourceAt(offsetOf(node) ?? 0),
+			`the alias '*${node.source}' has no anchor before it`,
+			`Write the value out, or set '&${node.source}' earlier in the same file or -c value`,
+		),
+	]);
+}
 
 const tagOf = (node: unknown): string | undefined =>
 	(node as { tag?: string } | null)?.tag;
@@ -157,7 +170,7 @@ function plain(node: unknown, reading: Reading, source: Source): unknown {
 	if (isMap(n))
 		return Object.fromEntries(
 			n.items.map((p) => [
-				keyOf(p.key, source),
+				keyOf(p.key, reading, source),
 				plain(p.value, reading, source),
 			]),
 		);
@@ -167,7 +180,15 @@ function plain(node: unknown, reading: Reading, source: Source): unknown {
 
 const MERGE_KEY = "<<";
 
-function keyOf(key: unknown, source: Source): string {
+function keyOf(node: unknown, reading: Reading, source: Source): string {
+	const key = resolved(node, reading);
+	// A collection key is read as its text, so no other walk looks up the aliases inside it.
+	if (isCollection(key))
+		visit(key, {
+			Alias: (_, alias) => {
+				resolved(alias, reading);
+			},
+		});
 	const text = String(isScalar(key) ? key.value : key);
 	// The parser reads a key tagged `!!merge` as a symbol. A quoted `<<` is a string like any other.
 	const tagged = isScalar(key) && typeof key.value === "symbol";
@@ -193,7 +214,10 @@ function mapOf(
 	for (const pair of node.items) {
 		const offset = offsetOf(pair.key);
 		const own = offset === undefined ? source : reading.sourceAt(offset);
-		entries.set(keyOf(pair.key, own), treeOf(pair.value, reading, own));
+		entries.set(
+			keyOf(pair.key, reading, own),
+			treeOf(pair.value, reading, own),
+		);
 	}
 	return { kind: "map", source, entries, replace };
 }

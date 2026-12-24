@@ -488,7 +488,8 @@ Layers, lowest first: the defaults, `$XDG_CONFIG_HOME/maestro/config.yaml`, the 
 preset each `--preset <name>` names, in order, then each `-c` in order. The full ladder is in
 [architecture: Configuration](../../docs/architecture.md#8-configuration). Maps merge by key and a list is replaced by
 the layer above it. A tag changes that: `!replace` on a map, `!append` on a list (a scalar beneath counts as a one-item
-list), `!delete` to drop a key. `maestro config <composition>` shows where each value came from, naming a preset layer
+list), `!delete` to drop a key. A YAML alias needs its anchor earlier in the same file, preset or `-c` value, and
+maestro refuses one without it. `maestro config <composition>` shows where each value came from, naming a preset layer
 by its name (`preset high`), each value with its layer, file and line or `-c`. A required param of the composition that
 no layer gives shows as an `unset` row, and in `--json` as `layer: "unset"` with `value: null`; `config` runs no
 pre-flight, so it exits 0. Presets combine without a merged file: `--preset high --preset stub` layers `stub` over

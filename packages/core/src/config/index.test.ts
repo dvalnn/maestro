@@ -158,6 +158,44 @@ describe("merge tags", () => {
 		]);
 	});
 
+	test.each([
+		["a list item's later line", "a:\n  - x: 1\n    y: [*nope]\n", 3],
+		["a mapping key", "a:\n  b: 1\n  *nope : 2\n", 3],
+		["a list used as a key", "a:\n  ? [*nope]\n  : 1\n", 2],
+		["a mapping inside a key in a list", "a:\n  - ? {k: *nope}\n    : 1\n", 2],
+	])("refuses %s with no anchor, naming the alias", (_, text, line) => {
+		expect(refusal(() => parse(text))).toEqual([
+			[
+				"CFG.yaml",
+				"the alias '*nope' has no anchor before it",
+				{ file: WORKSPACE, line },
+			],
+		]);
+	});
+
+	test("names the -c key of an alias with no anchor", () => {
+		const flag = {
+			layer: "flag",
+			flag: "-c a.b=*nope",
+			key: "a.b",
+			base: "/w",
+		} as const;
+		expect(refusal(() => parseLayer("a: {b: *nope}", flag))[0]?.[1]).toBe(
+			"the alias '*nope' has no anchor before it (from -c a.b)",
+		);
+	});
+
+	test("reads an alias as its anchor's value, as a key or a value", () => {
+		const text = "a: &k name\nb: {*k : 1}\nc: [{*k : 2}]\nd: &e\ne: *e\n";
+		expect(layered([parse(text)]).values).toEqual({
+			a: "name",
+			b: { name: 1 },
+			c: [{ name: 2 }],
+			d: null,
+			e: null,
+		});
+	});
+
 	test("names a tagged merge key as typed", () => {
 		expect(
 			refusal(() => parse("a: {!!merge foo: {x: 1}}\n"))[0]?.[1],

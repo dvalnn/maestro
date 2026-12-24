@@ -54,7 +54,8 @@ profiles:
     instructions: *reviewing
 ```
 
-maestro refuses the `<<` merge key. An anchor does not reach another config file, a preset or `-c`.
+maestro refuses the `<<` merge key. An anchor does not reach another config file, a preset or `-c`, and maestro refuses
+an alias with no earlier anchor.
 
 `harnessExtras` names one directory, in the harness's own layout, that the harness adapter copies into the config dir it
 owns for the session, such as a provider catalogue. Keep it self-contained: each link in it relative and resolving
