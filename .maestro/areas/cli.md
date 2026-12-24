@@ -15,3 +15,7 @@
   output yet, as with the layout of a `--json` document, add one.
 - A change to human output adds no assertion on how it looks. It moves the assertions that describe that output into the
   transcript, and leaves the tests of output it does not change as they are.
+- To test or reproduce the output of a running concert, start it with `performKept`
+  (`packages/cli/src/fixtures/repo-world.ts`): `just maestro-stub` gives only a settled one. Draw its views in
+  `keptSections` (`packages/cli/src/cli.test.ts`). The host records a `usage` event only when the next event arrives, so
+  script one after it.
