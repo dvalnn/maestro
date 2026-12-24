@@ -13,6 +13,7 @@
         "@maestro/host-repo": "workspace:*",
         "@maestro/host-repo-sdk": "workspace:*",
         "@maestro/ir": "workspace:*",
+        "@maestro/render-text": "workspace:*",
         "@maestro/sdk": "workspace:*",
         "@maestro/transcript": "workspace:*",
         "@types/bun": "1.5.0",

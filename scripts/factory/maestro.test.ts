@@ -487,3 +487,229 @@ test("reads each field the factory's maestro readers need from a concert the rea
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+// Seam: the slice read against a stub that prints what `ls`, `ls <instance>` and `config` recorded of a slice.
+function recordStub(documents: Record<string, unknown>) {
+	const stubDir = mkdtempSync(join(tmpdir(), "factory-slice-stub-"));
+	const stub = join(stubDir, "maestro");
+	const cases = Object.entries(documents).map(([args, doc], i) => {
+		writeFileSync(join(stubDir, `${i}.json`), JSON.stringify(doc));
+		return `"${args}") cat "${stubDir}/${i}.json" ;;`;
+	});
+	writeFileSync(stub, `#!/bin/sh\ncase "$*" in\n${cases.join("\n")}\nesac\n`);
+	chmodSync(stub, 0o755);
+	return maestro(stub);
+}
+
+const ROUND = "fix_until_clean/tiered_review";
+const agent = (
+	name: string,
+	node: string,
+	profile: string,
+	tokens: number,
+) => ({
+	name,
+	node,
+	status: "ok",
+	harness: "pi",
+	model: "m",
+	thinking: "high",
+	profile,
+	tokens,
+});
+const tally = (name: string, startedAt: number) => ({
+	name,
+	node: name.replace(/\[\d+\]/, ""),
+	status: "rejected",
+	startedAt,
+	tokens: 0,
+});
+const finding = (id: string) => ({ id, lens: "lens" });
+const ruledBy = (duplicates: { finding: string; of: string }[]) => [
+	{ outcome: "ok", value: { verdict: { duplicates } } },
+];
+
+test("reads a slice's risk, seats, reviews, fix rounds and the tokens of replaced attempts", async () => {
+	const reader = recordStub({
+		"ls s1 --json": {
+			metrics: { tokens_in: 9_000 },
+			instances: [
+				agent("build/build", "build/build", "classics/builder", 1_000),
+				agent(
+					`${ROUND}/lens[lens]/lens`,
+					`${ROUND}/lens/lens`,
+					"classics/lens",
+					200,
+				),
+				agent(
+					`${ROUND}/consolidate[consolidator]/consolidator`,
+					`${ROUND}/consolidate/consolidator`,
+					"classics/consolidator",
+					300,
+				),
+				// left by an attempt a resume replaced: no seat claims it
+				{
+					...agent("tester", "tester", "classics/tester", 4_000),
+					stale: true,
+				},
+				agent(
+					"fix_until_clean/fixes[0]/fix",
+					"fix_until_clean/fixes/fix",
+					"classics/builder",
+					500,
+				),
+				tally("fix_until_clean/fixes[0]/tiered_review/tally", 2),
+				tally(`${ROUND}/tally`, 1),
+				// a review that passed settles ok
+				{
+					...tally("fix_until_clean/fixes[1]/tiered_review/tally", 3),
+					status: "ok",
+				},
+			],
+		},
+		"config s1 --json": { presets: ["high", "area-cli"] },
+		[`ls s1 ${ROUND}/tally --json`]: {
+			inputs: {
+				delivered: 1,
+				held: ["lens/F1", "lens/F2", "lens/F3"].map(finding),
+				ruled: ruledBy([
+					{ finding: "lens/F2", of: "lens/F1" },
+					{ finding: "lens/F3", of: "lens/F9" },
+				]),
+			},
+			outputs: { upheld: [finding("lens/F1")] },
+		},
+		"ls s1 fix_until_clean/fixes[0]/tiered_review/tally --json": {
+			// no consolidator ruled, so its finding has no ruling
+			inputs: { delivered: 1, held: [finding("lens/R2-F1")], ruled: [] },
+			outputs: { upheld: [finding("lens/R2-F1")] },
+		},
+		"ls s1 fix_until_clean/fixes[1]/tiered_review/tally --json": {
+			inputs: { delivered: 2, held: [], ruled: [] },
+			outputs: { upheld: [] },
+		},
+	});
+	const lens = `${ROUND}/lens[lens]/lens`;
+	expect(await reader.slice("s1")).toMatchObject({
+		risk: "high",
+		fixes: 1,
+		unclaimedTokens: 7_000,
+		seats: [
+			{ profile: "classics/builder", role: "work", tokens: 1_000 },
+			{ profile: "classics/lens", role: "lens", model: "m", thinking: "high" },
+			{ profile: "classics/consolidator", role: "consolidator" },
+			{ profile: "classics/builder", role: "work" },
+		],
+		reviews: [
+			{
+				delivered: 1,
+				upheld: 1,
+				ruled: [
+					{ lens, upheld: true },
+					{ lens, upheld: true },
+					{ lens, upheld: false },
+				],
+			},
+			{ delivered: 1, upheld: 1, ruled: [] },
+			{ delivered: 2, upheld: 0, ruled: [] },
+		],
+	});
+});
+
+test("reads the review of a slice recorded under the earlier node names and finding ids", async () => {
+	const held = (lens: string) => ({ id: "F1", lens });
+	const reader = recordStub({
+		"ls s5 --json": {
+			instances: [
+				agent(
+					`${ROUND}/consolidator`,
+					`${ROUND}/consolidator`,
+					"classics/consolidator",
+					300,
+				),
+				tally(`${ROUND}/upheld`, 1),
+			],
+		},
+		"config s5 --json": { presets: ["low"] },
+		[`ls s5 ${ROUND}/upheld --json`]: {
+			inputs: {
+				delivered: 2,
+				// each lens numbered its own findings
+				held: [held("lens"), held("deep-lens")],
+				verdict: { upholds: ["lens/F1"] },
+			},
+			outputs: { upheld: [held("lens")] },
+		},
+	});
+	expect(await reader.slice("s5")).toMatchObject({
+		seats: [{ role: "consolidator" }],
+		reviews: [
+			{
+				delivered: 2,
+				upheld: 1,
+				ruled: [
+					{ lens: `${ROUND}/lens[lens]/lens`, upheld: true },
+					{ lens: `${ROUND}/deep-lens[deep-lens]/lens`, upheld: false },
+				],
+			},
+		],
+	});
+});
+
+test("reads a revision as one, and a slice whose composition has no tiered review as untiered", async () => {
+	const reader = recordStub({
+		"ls s2 --json": {
+			instances: [{ name: "revised", node: "revised", status: "ok" }],
+		},
+		"ls s3 --json": {
+			instances: [{ name: "review", node: "review", status: "ok" }],
+			pending: [],
+		},
+		"ls s4 --json": {
+			// the one token over is the rounding of the instances' totals
+			metrics: { tokens_in: 11 },
+			instances: [
+				agent("build/build", "build/build", "classics/builder", 10),
+				{ ...tally(`${ROUND}/tally`, 0), status: "skipped" },
+				{ name: "fixes/fix", node: "fixes/fix", status: "skipped" },
+			],
+			pending: [],
+		},
+		"config s4 --json": { presets: ["stub"] },
+		// the process died during the build, so the review is only pending
+		"ls s6 --json": {
+			instances: [
+				{ name: "build/build", node: "build/build", status: "failed" },
+			],
+			pending: [{ id: `${ROUND}/tally`, status: "failed" }],
+		},
+		"config s6 --json": { presets: ["low"] },
+	});
+	expect(await reader.slice("s2")).toBe("revision");
+	expect(await reader.slice("s3")).toBe("untiered");
+	// a review that never ran is still listed
+	expect(await reader.slice("s4")).toMatchObject({
+		reviews: [],
+		fixes: 0,
+		unclaimedTokens: 0,
+	});
+	expect(await reader.slice("s6")).toMatchObject({ reviews: [] });
+});
+
+test("lists every concert of one composition on every tour", async () => {
+	const reader = recordStub({
+		"ls --all --composition slice.slice --json": [
+			{
+				id: "e1",
+				status: "ok",
+				pack: "slice",
+				composition: "slice",
+				tour: "v.i1",
+				encoreOf: "c0",
+			},
+		],
+	});
+	expect(
+		await reader.ofKind({ pack: "slice", composition: "slice" }),
+	).toMatchObject([{ id: "e1", tour: "v.i1", encoreOf: "c0" }]);
+});

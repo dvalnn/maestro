@@ -5,7 +5,7 @@ import type { Issue } from "../../.maestro/forge";
 import type { Risk } from "../../.maestro/triage/risk";
 import { halt } from "./halt";
 import type { Concert, Maestro } from "./maestro";
-import { riskOf } from "./pick";
+import { areaOf, riskOf } from "./pick";
 import { message } from "./text";
 import type { Tick } from "./tick";
 
@@ -110,6 +110,17 @@ export async function listConcerts(
 
 export const tourOf = (milestone: string, issue: number) =>
 	`${milestone}.i${issue}`;
+
+/** The tour the replay bench performs under. */
+export const BENCH_TOUR = "bench";
+const TICKET_TOUR = /^.+\.i(\d+)$/;
+
+/** The ticket whose tour this is; none for a bench replay or a tour of no ticket. */
+export function ticketOf(tour = ""): number | undefined {
+	if (tour.startsWith(`${BENCH_TOUR}.`)) return undefined;
+	const issue = TICKET_TOUR.exec(tour)?.[1];
+	return issue === undefined ? undefined : Number(issue);
+}
 
 export const titleOf = ({ title }: Issue) =>
 	`factory: ${title.length > TITLE_CHARS ? `${title.slice(0, TITLE_CHARS - 1)}…` : title}`;
@@ -319,9 +330,7 @@ export function startSlice(
 	},
 ) {
 	const { revisionBase } = input;
-	const area = issue.labels
-		.find((l) => l.startsWith("area/"))
-		?.slice("area/".length);
+	const area = areaOf(issue);
 	return startConcert(tick, {
 		kind: SLICE,
 		what: `build of #${issue.number}`,

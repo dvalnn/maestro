@@ -1,0 +1,48 @@
+## the seat report, 80 columns
+───────────────────────────────────────────────────────────────────────────────┐
+classics/builder  anthropic/claude-sonnet-5-6  high
+risk  area  slices  tokens  passed  fix rounds  unreviewed
+low   all   25      1k      75%     0.0         5
+low   -     25      1k      75%     0.0         5
+
+classics/lens  anthropic/claude-opus-5-6  high
+risk  area  slices  tokens  upheld
+low   all   25      1k      50%
+low   -     25      1k      50%
+
+classics/lens  anthropic/claude-sonnet-5-6  high
+risk  area  slices  tokens  upheld
+low   all   25      1k      too few runs (0)
+low   -     25      1k      too few runs (0)
+
+Slices read: 25
+Left out with no tiered review: 0
+Tokens of replaced attempts, claimed by no seat: 0
+A preset ties the model to the risk, so a row suggests a choice and does not
+prove one.
+
+## the seat report, 50 columns
+─────────────────────────────────────────────────┐
+classics/builder  anthropic/claude-sonnet-5-6 
+high
+risk  area  slices  tokens  passed  fix r…  unrev…
+low   all   25      1k      75%     0.0     5
+low   -     25      1k      75%     0.0     5
+
+classics/lens  anthropic/claude-opus-5-6  high
+risk  area  slices  tokens  upheld
+low   all   25      1k      50%
+low   -     25      1k      50%
+
+classics/lens  anthropic/claude-sonnet-5-6  high
+risk  area  slices  tokens  upheld
+low   all   25      1k      too few runs (0)
+low   -     25      1k      too few runs (0)
+
+Whole values: bun scripts/factory/report.ts --json
+
+Slices read: 25
+Left out with no tiered review: 0
+Tokens of replaced attempts, claimed by no seat: 0
+A preset ties the model to the risk, so a row
+suggests a choice and does not prove one.

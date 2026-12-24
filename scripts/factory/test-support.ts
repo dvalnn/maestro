@@ -9,7 +9,15 @@ import type {
 	Review,
 } from "../../.maestro/forge";
 import type { Conflicts, Fix, Landing } from "./land";
-import type { Check, Concert, Maestro, Report, Result, Spend } from "./maestro";
+import type {
+	Check,
+	Concert,
+	Maestro,
+	Report,
+	Result,
+	SliceRead,
+	Spend,
+} from "./maestro";
 import type { Tools } from "./tools";
 
 export const MILESTONE = "v0.1.0";
@@ -232,6 +240,7 @@ export function fakeMaestro(
 	results: Record<string, Result>,
 	reports: Record<string, Report>,
 	events: string[] = [],
+	slices: Record<string, SliceRead> = {},
 ) {
 	const starts: string[][] = [];
 	const logs: (string | undefined)[] = [];
@@ -266,6 +275,11 @@ export function fakeMaestro(
 				)
 				.slice(0, limit === "all" ? undefined : limit),
 		running: async () => concerts.filter((c) => c.status === "running"),
+		ofKind: async (kind) =>
+			concerts.filter(
+				(c) => c.pack === kind.pack && c.composition === kind.composition,
+			),
+		slice: async (id) => slices[id] ?? "untiered",
 		base: async (id) => concerts.find((c) => c.id === id)?.base,
 		check: async (id) => {
 			checks.push(id);

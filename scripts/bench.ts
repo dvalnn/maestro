@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { classOf } from "@maestro/classics";
+import { BENCH_TOUR } from "./factory/concerts";
 import {
 	type Concert,
 	maestro,
@@ -15,7 +16,6 @@ const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const USAGE = `usage: bun scripts/bench.ts start <arm> <dir> [<ticket>...] [-- <perform flag>...]
        bun scripts/bench.ts table [--json]`;
-const TOUR = "bench";
 const SLICE_FILE = join(import.meta.dir, "../.maestro/slice.ts");
 const WINDOW = 200;
 
@@ -40,8 +40,8 @@ type Row = {
 	elapsedMs: number;
 };
 
-const tourOf = (arm: string, issue: number) => `${TOUR}.${arm}.i${issue}`;
-const TOUR_PATTERN = new RegExp(`^${TOUR}\\.([^.]+)\\.i(\\d+)$`);
+const tourOf = (arm: string, issue: number) => `${BENCH_TOUR}.${arm}.i${issue}`;
+const TOUR_PATTERN = new RegExp(`^${BENCH_TOUR}\\.([^.]+)\\.i(\\d+)$`);
 
 function recorded(dir: string, issue: number, ext: string) {
 	const file = join(dir, `${issue}.${ext}`);
@@ -132,7 +132,7 @@ export const rowOf = (
 async function rows(): Promise<Row[]> {
 	const m = maestro();
 	const found = await Promise.all(
-		(await m.concerts(TOUR, WINDOW)).map(async (c) => {
+		(await m.concerts(BENCH_TOUR, WINDOW)).map(async (c) => {
 			const tour = TOUR_PATTERN.exec(c.tour ?? "");
 			if (!tour) return undefined;
 			const [spend, report] = await Promise.all([

@@ -62,6 +62,34 @@ workspace of its first concert's commit, each with its own installed dependencie
 `$XDG_CACHE_HOME/maestro-factory/trees/<commit>/maestro-tm/`, so `maestro ls` names their workspace `maestro-tm`
 (`docs/agents/factory.md`, Rules, Landing and PRs: Compositions).
 
+## Seat report
+
+For choosing a preset's models: how each seat did in the recorded builds, by model, thinking level, risk and area.
+
+```sh
+bun scripts/factory/report.ts [--json]
+```
+
+It reads the settled first builds of tickets in every milestone of the data root. It leaves out encores, revisions of a
+PR, fixes of an epic's stack, bench replays and running builds. A build with no tiered review is left out and counted.
+It needs `maestro` on `PATH` and `MAESTRO_TM_TOKEN`, to read each ticket's labels. A narrow terminal cuts the area and
+column names, which `--json` prints whole. It exits 1 when maestro or the forge fails and 2 on a bad flag.
+
+Each seat is named by its profile. Each of its models and thinking levels heads a table with one row per risk and area,
+and one over `all` areas. Every row has the number of builds the seat ran in and its mean tokens per build, weighed as
+`maestro ls` weighs them.
+
+| Column       | Seat | Says                                                                  |
+| ------------ | ---- | --------------------------------------------------------------------- |
+| `passed`     | work | The share of reviewed builds whose first review upheld nothing        |
+| `fix rounds` | work | The mean fix rounds per reviewed build                                |
+| `unreviewed` | work | Builds whose first review never ran or got no behaviour lens          |
+| `upheld`     | lens | The share of its ruled findings that were upheld, duplicates included |
+
+A share with fewer than 20 builds behind it shows as `too few runs` and that number. A review no consolidator ruled on
+gives a lens no findings. The tokens of attempts a resume replaced are totalled apart. A preset ties the model to the
+risk, so a row suggests a choice and does not prove one.
+
 ## Install
 
 The tick runs from its own jj clone, `~/.local/share/maestro-factory/repo`, never from a dev checkout. Each tick moves

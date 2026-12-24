@@ -45,6 +45,11 @@ export async function pick(
 export const riskOf = (issue: Issue, triaged: Risk) =>
 	RISKS.find((r) => issue.labels.includes(`risk/${r}`)) ?? triaged;
 
+export const areaOf = (issue: Issue) =>
+	issue.labels.find((l) => l.startsWith("area/"))?.slice("area/".length);
+
+export const isEpic = (issue: Issue) => issue.labels.includes("kind/epic");
+
 /** Leaves the forge dependencies to the caller. */
 export const buildable = <T extends { issue: Issue; data: Data }>(
 	entries: readonly T[],
@@ -57,7 +62,7 @@ export const buildable = <T extends { issue: Issue; data: Data }>(
 				!data.pending &&
 				data.result?.spec !== undefined &&
 				data.result.children === undefined &&
-				!issue.labels.includes("kind/epic"),
+				!isEpic(issue),
 		)
 		.sort((a, b) => pinnedFirst(pinned)(a.issue.number, b.issue.number));
 

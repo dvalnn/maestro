@@ -13,6 +13,7 @@
 		"@maestro/harness-pi": "workspace:*",
 		"@maestro/host-repo": "workspace:*",
 		"@maestro/ir": "workspace:*",
+		"@maestro/render-text": "workspace:*",
 		"@maestro/host-repo-sdk": "workspace:*",
 		"@maestro/sdk": "workspace:*",
 		"@maestro/transcript": "workspace:*",

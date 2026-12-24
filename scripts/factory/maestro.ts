@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { linesOf } from "@maestro/classics";
+import { tokensOf } from "@maestro/ir";
 import { isJson, type Json } from "../../.maestro/json";
+import { RISKS, type Risk } from "../../.maestro/triage/risk";
 import { unresolvedOf } from "./route";
 
 // The newest concerts of one kind the tick reads: only as many of a kind run at once as it has slots, so its newest
@@ -28,6 +30,8 @@ export type Concert = {
 	pack: string;
 	composition: string;
 	tour?: string;
+	/** The concert it continues. */
+	encoreOf?: string;
 	/** When it started, in milliseconds. */
 	startedAt?: number;
 	/** When it settled, in milliseconds; absent while it runs. */
@@ -85,6 +89,38 @@ export type Reviewer = {
 /** `cites` is the rule or behaviour the defect breaches. */
 export type Sighting = { path: string; cites: string; text: string };
 
+/** One agent instance of a slice. `tokens` are weighed as `maestro ls` weighs them. */
+export type SeatRun = {
+	name: string;
+	role: "work" | "lens" | "consolidator";
+	profile: string;
+	model?: string;
+	thinking?: string;
+	tokens: number;
+};
+
+/** A review that ran, as its tally records it. */
+export type Review = {
+	/** The behaviour lenses that delivered. */
+	delivered: number;
+	upheld: number;
+	/** One entry per lens finding a consolidator ruled on, with the `name` of the lens that raised it. */
+	ruled: { lens: string; upheld: boolean }[];
+};
+
+export type Slice = {
+	/** The risk preset it was performed with. */
+	risk?: Risk;
+	seats: SeatRun[];
+	/** In the order they ran. */
+	reviews: Review[];
+	fixes: number;
+	/** The tokens of attempts a resume replaced. */
+	unclaimedTokens: number;
+};
+
+export type SliceRead = Slice | "revision" | "untiered";
+
 export type Check =
 	| { status: "ok"; patch: boolean }
 	| { status: "rejected"; tail: string }
@@ -97,6 +133,10 @@ export type Maestro = {
 		limit?: number | "all",
 		kind?: { pack: string; composition: string },
 	): Promise<Concert[]>;
+	/** Every concert of one composition on every tour. */
+	ofKind(kind: { pack: string; composition: string }): Promise<Concert[]>;
+	/** A settled slice; `untiered` when its composition has no tiered review. */
+	slice(id: string): Promise<SliceRead>;
 	/** Every running concert on every tour. */
 	running(): Promise<Concert[]>;
 	/** The commit concert `id`'s lane is cut from: its `target.base`, when set and its config can be read. */
@@ -142,6 +182,7 @@ const concertOf = (o: unknown): Concert => {
 		pack: str(o, "pack"),
 		composition: str(o, "composition"),
 		tour: typeof o.tour === "string" ? o.tour : undefined,
+		encoreOf: typeof o.encoreOf === "string" ? o.encoreOf : undefined,
 		startedAt: typeof o.startedAt === "number" ? o.startedAt : undefined,
 		settledAt: typeof o.settledAt === "number" ? o.settledAt : undefined,
 	};
@@ -386,6 +427,147 @@ async function json(
 	}
 }
 
+// The `revised` node is the slice's, built only when it revises a PR.
+const REVISED_NODE = "revised";
+const TIERED_REVIEW = /(^|\/)tiered_review\//;
+// Older records name the tally `upheld`, and seat the consolidator outside `consolidate/`.
+const TALLY = /(^|\/)tiered_review\/(tally|upheld)$/;
+const LENS_NODE = /(^|\/)tiered_review\/.*\/lens$/;
+const CONSOLIDATOR_NODE = /(^|\/)tiered_review\/(consolidate\/)?consolidator$/;
+
+const nodeOf = (i: Json) => (typeof i.node === "string" ? i.node : "");
+
+const roleOf = (node: string): SeatRun["role"] => {
+	if (LENS_NODE.test(node)) return "lens";
+	return CONSOLIDATOR_NODE.test(node) ? "consolidator" : "work";
+};
+
+const optional = (v: unknown) => (typeof v === "string" ? v : undefined);
+
+const seatRunsOf = (instances: readonly Json[]): SeatRun[] =>
+	instances
+		.filter((i) => typeof i.profile === "string")
+		.map((i) => ({
+			name: str(i, "name"),
+			role: roleOf(nodeOf(i)),
+			profile: str(i, "profile"),
+			model: optional(i.model),
+			thinking: optional(i.thinking),
+			tokens: Number(i.tokens ?? 0),
+		}));
+
+// Each instance's total is rounded, so up to a token per instance is no replaced attempt's.
+function unclaimedOf(doc: Json, current: readonly Json[]) {
+	const metrics = isJson(doc.metrics) ? doc.metrics : {};
+	const total = tokensOf(
+		Object.fromEntries(
+			Object.keys(metrics).map((name) => [name, metric(metrics, name)]),
+		),
+	);
+	const claimed = current.reduce((sum, i) => sum + Number(i.tokens ?? 0), 0);
+	return total - claimed > current.length ? total - claimed : 0;
+}
+
+const objectsIn = (list: unknown) =>
+	Array.isArray(list) ? list.filter(isJson) : [];
+
+// The verdict the tally read, in older records as its own input; none when no consolidator was seated or delivered.
+function verdictOf(inputs: Json) {
+	if (isJson(inputs.verdict)) return inputs.verdict;
+	const [first] = objectsIn(inputs.ruled);
+	const value = first?.value;
+	return isJson(value) && isJson(value.verdict) ? value.verdict : undefined;
+}
+
+// Older records number each lens's findings on their own, so their ids lack the lens the verdict names them by.
+function keyOf(finding: Json) {
+	const id = str(finding, "id");
+	return id.includes("/") ? id : `${str(finding, "lens")}/${id}`;
+}
+
+function reviewOf(name: string, doc: unknown): Review {
+	if (!isJson(doc) || !isJson(doc.inputs) || !isJson(doc.outputs))
+		throw new Error(`maestro ls: ${name} records no review`);
+	const upheld = new Set(objectsIn(doc.outputs.upheld).map(keyOf));
+	const verdict = verdictOf(doc.inputs);
+	const duplicates = objectsIn(verdict?.duplicates);
+	const isUpheld = (key: string) =>
+		upheld.has(key) ||
+		duplicates.some((d) => d.finding === key && upheld.has(str(d, "of")));
+	const round = name.slice(0, name.lastIndexOf("/") + 1);
+	return {
+		delivered: metric(doc.inputs, "delivered"),
+		upheld: upheld.size,
+		ruled: (verdict ? objectsIn(doc.inputs.held) : []).map((f) => ({
+			lens: `${round}${str(f, "lens")}[${str(f, "lens")}]/lens`,
+			upheld: isUpheld(keyOf(f)),
+		})),
+	};
+}
+
+const reviewsOf = (bin: string, id: string, current: readonly Json[]) =>
+	Promise.all(
+		current
+			.filter(
+				(i) =>
+					TALLY.test(nodeOf(i)) &&
+					(i.status === "ok" || i.status === "rejected"),
+			)
+			.toSorted((a, b) => started(a) - started(b))
+			.map(async (i) => {
+				const name = str(i, "name");
+				return reviewOf(name, await json(bin, ["ls", id, name]));
+			}),
+	);
+
+async function riskPresetOf(
+	bin: string,
+	id: string,
+): Promise<Risk | undefined> {
+	const doc = await json(bin, ["config", id]);
+	if (!isJson(doc) || !Array.isArray(doc.presets))
+		throw new Error(
+			`maestro config ${id}: ${refusal(doc) || "its record names no presets"}`,
+		);
+	const presets = strings(doc.presets);
+	return RISKS.find((r) => presets.includes(r));
+}
+
+async function listingOf(bin: string, id: string) {
+	const doc = await json(bin, ["ls", id]);
+	if (!isJson(doc) || !Array.isArray(doc.instances))
+		throw new Error(
+			`maestro ls ${id}: ${refusal(doc) || "its listing holds no instances"}`,
+		);
+	return doc;
+}
+
+async function sliceOf(bin: string, id: string): Promise<SliceRead> {
+	const doc = await listingOf(bin, id);
+	const instances = instancesOf(doc);
+	// A node that never ran is listed as pending, under its id.
+	const nodes = [
+		...instances.map(nodeOf),
+		...objectsIn(doc.pending).map((p) => str(p, "id")),
+	];
+	if (nodes.includes(REVISED_NODE)) return "revision";
+	if (!nodes.some((n) => TIERED_REVIEW.test(n))) return "untiered";
+	const current = instances.filter((i) => i.stale !== true);
+	const [risk, reviews] = await Promise.all([
+		riskPresetOf(bin, id),
+		reviewsOf(bin, id, current),
+	]);
+	return {
+		risk,
+		seats: seatRunsOf(current),
+		reviews,
+		fixes: current.filter(
+			(i) => FIX_NODE.test(nodeOf(i)) && i.status !== "skipped",
+		).length,
+		unclaimedTokens: unclaimedOf(doc, current),
+	};
+}
+
 const isRead = (i: Json) =>
 	typeof i.harness === "string" &&
 	typeof i.name === "string" &&
@@ -472,6 +654,16 @@ export function maestro(bin = "maestro"): Maestro {
 			]);
 			return listOf(rows).map(concertOf);
 		},
+		ofKind: async ({ pack, composition }) => {
+			const rows = await json(bin, [
+				"ls",
+				"--all",
+				"--composition",
+				`${pack}.${composition}`,
+			]);
+			return listOf(rows).map(concertOf);
+		},
+		slice: (id) => sliceOf(bin, id),
 		running: async () => {
 			const rows = await json(bin, ["ls", "--status", "running", "--all"]);
 			return listOf(rows).map(concertOf);
@@ -529,12 +721,7 @@ export function maestro(bin = "maestro"): Maestro {
 		},
 		spend: async (id) => spendOf(await json(bin, ["ls", id])),
 		rejected: async (id) => {
-			const doc = await json(bin, ["ls", id]);
-			if (!isJson(doc) || !Array.isArray(doc.instances))
-				throw new Error(
-					`maestro ls ${id}: ${refusal(doc) || "its listing holds no instances"}`,
-				);
-			return instancesOf(doc).filter(
+			return instancesOf(await listingOf(bin, id)).filter(
 				(i) =>
 					i.status === "rejected" &&
 					typeof i.node === "string" &&
