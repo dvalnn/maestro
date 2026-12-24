@@ -104,7 +104,8 @@ cancels the concert and waits for it to settle; a second stop signal of any kind
 
 `kill` stops a running concert and gives up waiting for it to settle after 10 seconds. `kill` of a settled concert, or
 of one whose process is gone, exits 0 and says `concert <id> already settled <status>` on stderr. It sends no signal to
-another program that now has the pid. An open approval stays open after a `kill`.
+another program that now has the pid. An open approval stays open after a `kill`, which names each one with the command
+that rules on it, as `wait` does.
 
 After either, `kill` names the work a `failed` or `rejected` concert kept, each with the command that shows it:
 
@@ -358,6 +359,7 @@ again. To take back a stored ruling, resume with `--from` on the approval. A req
   operator gave one and `reason` only for a rejected ruling. With `live` `false`, the ruling waits for a `resume`.
 - A refused ruling exits 1. The concert settled `ok`, a prune has it, another ruling came first, or it holds at no open
   request. While a resume runs, an approval that it has not reached refuses a ruling.
+- With `--instance`, the refusal for an earlier ruling names its outcome, with the answer or reason on one line.
 
 ## Reading what a concert left
 

@@ -383,6 +383,8 @@ export interface Records {
 	 * no process (ADR 0028).
 	 */
 	openApprovals(concert?: string): ApprovalRequest[];
+	/** The ruling stored for the approval request of `instance`, if it has one. */
+	ruling(concert: string, instance: NodeInstance): Ruling | undefined;
 	/**
 	 * Rules on the open `request` of its resume key.
 	 * @returns whether a process reads the ruling, not a later resume.
@@ -839,6 +841,29 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 	return { rowIf, rowOf, reaped, prunerOf, chainRunning };
 }
 
+function rulingIn(
+	db: Database,
+	concert: string,
+	{ node, expansion }: NodeInstance,
+): Ruling | undefined {
+	const row = db
+		.query<
+			{
+				ruling: Ruling["outcome"] | null;
+				reason: string | null;
+				answer: string | null;
+			},
+			[string, string, string]
+		>(
+			"SELECT ruling, reason, answer FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
+		)
+		.get(concert, node, expansion);
+	if (!row?.ruling) return undefined;
+	return row.ruling === "ok"
+		? { outcome: "ok", ...(row.answer !== null && { answer: row.answer }) }
+		: { outcome: "rejected", reason: row.reason ?? "" };
+}
+
 function readerOf(db: Database, look: Lookup): Records {
 	const { rowIf, rowOf, reaped, prunerOf, chainRunning } = look;
 	const concert = (id: string) => concertOf(rowOf(id));
@@ -988,6 +1013,7 @@ function readerOf(db: Database, look: Lookup): Records {
 			return db.transaction(() => attemptOf(db, id, irOf(row)))();
 		},
 		openApprovals,
+		ruling: (id, instance) => rulingIn(db, id, instance),
 		rule: writing(db, (request: Requested, ruling: Ruling) => {
 			if (ruling.outcome === "rejected" && ruling.reason.trim() === "")
 				throw new Error(
@@ -1066,25 +1092,6 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			);
 	};
 
-	const ruling: RecordWriter["ruling"] = (id, { node, expansion }) => {
-		const row = db
-			.query<
-				{
-					ruling: Ruling["outcome"] | null;
-					reason: string | null;
-					answer: string | null;
-				},
-				[string, string, string]
-			>(
-				"SELECT ruling, reason, answer FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
-			)
-			.get(id, node, expansion);
-		if (!row?.ruling) return undefined;
-		return row.ruling === "ok"
-			? { outcome: "ok", ...(row.answer !== null && { answer: row.answer }) }
-			: { outcome: "rejected", reason: row.reason ?? "" };
-	};
-
 	// The ruling a resume brought to `instance`: one on a request with this `key`.
 	const storedRuling = (id: string, instance: NodeInstance, key: string) => {
 		const { node, expansion } = instance;
@@ -1093,7 +1100,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				"SELECT key FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
 			)
 			.get(id, node, expansion);
-		return earlier?.key === key ? ruling(id, instance) : undefined;
+		return earlier?.key === key ? rulingIn(db, id, instance) : undefined;
 	};
 
 	// Drops what a resume left of `instance` from before, so the write that follows replaces it. Its approval request
@@ -1266,7 +1273,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				insertEvent(db, id, instance, { type: "awaiting" }, at);
 			},
 		),
-		ruling,
+		ruling: (id, instance) => rulingIn(db, id, instance),
 		note: writing(
 			db,
 			(id: string, instance: NodeInstance, body: EventBody, at: number) => {
@@ -1354,7 +1361,7 @@ const pruneRefusal = (
 		? undefined
 		: new Unrulable(
 				{ id, status },
-				`concert '${id}' is being pruned by process ${pruner}, so it takes no ruling\nWait for the prune to end, then rule on it if it is still listed`,
+				`concert '${id}' is being pruned, so it takes no ruling\nWait for the prune to end, then rule on it if it is still listed`,
 			);
 
 // The `answer` and `reason` columns of a ruling.

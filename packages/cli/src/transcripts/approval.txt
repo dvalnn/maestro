@@ -44,8 +44,14 @@ ruled ok: approval 'go' of concert rrsrssxk
 
 ## maestro approval <id> ok --instance go, ruled already
 ───────────────────────────────────────────────────────────────────────────────┐
-error: concert rrsrssxk holds at no open approval 'go'
-  It may be ruled already, or not reached yet. List the open approvals with 'maestro approval'
+error: approval 'go' of concert rrsrssxk is ruled already: ok
+  List the open approvals with 'maestro approval'
+
+## maestro approval <id> ok --instance publish, ruled rejected and settled
+───────────────────────────────────────────────────────────────────────────────┐
+error: approval 'fan[eu]/publish' of concert rrsrssxk is ruled already: rejected
+  with the reason 'notes miss #812\nand\t\u001b[31m\u007f\u009b\u2028\u2029'
+  Go on from what it has with 'maestro resume rrsrssxk'
 
 ## maestro approval <id> ok, the concert settled rejected
 ───────────────────────────────────────────────────────────────────────────────┐
@@ -62,6 +68,12 @@ error: concert upzpzqwo holds at no open approval
 error: concert opxpxlyt holds at no open approval
   It may be ruled already, or not reached yet. List the open approvals with 'maestro approval'
 
+## maestro approval <id> ok, the concert settled ok
+───────────────────────────────────────────────────────────────────────────────┐
+error: concert '01a154df-b99f-77ae-8ba2-a2e1655d6527' settled ok, so it takes no
+  ruling
+  Perform its composition as a new concert to ask again
+
 ## maestro approval, two with no process
 ───────────────────────────────────────────────────────────────────────────────┐
 lvmvmout  fan[eu]/publish  asked 0s ago  no process
@@ -73,6 +85,21 @@ lvmvmout  fan[eu]/publish  asked 0s ago  no process
 lvmvmout  go  asked 0s ago  no process
   Apply the migration\u001b[31m to staging?\r
 
+## maestro kill <id>, two open with no process
+───────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-7573-8e4d-4db56fd16517 already settled failed
+concert lvmvmout holds at 2 approvals: fan[eu]/publish, go
+Rule on each with 'maestro approval lvmvmout ok --instance <name>' or 'maestro approval lvmvmout reject "<reason>" --instance <name>'
+No partial work was saved, and no changeset has changes
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
+Go on from its settled steps and their sealed lane versions: maestro resume lvmvmout
+
+## maestro approval <id> ok --instance go, a prune has the concert
+───────────────────────────────────────────────────────────────────────────────┐
+error: concert '01a154df-b99f-7573-8e4d-4db56fd16517' is being pruned, so it
+  takes no ruling
+  Wait for the prune to end, then rule on it if it is still listed
+
 ## maestro approval <id> ok --instance go, no process
 ───────────────────────────────────────────────────────────────────────────────┐
 ruled ok: approval 'go' of concert lvmvmout
@@ -80,5 +107,30 @@ Go on from the ruling: maestro resume lvmvmout
 
 ## maestro approval <id> ok --instance go, ruled already with no process
 ───────────────────────────────────────────────────────────────────────────────┐
-error: concert lvmvmout holds at no open approval 'go'
+error: approval 'go' of concert lvmvmout is ruled already: ok
   Go on from what it has with 'maestro resume lvmvmout'
+
+## maestro wait <id>, six open
+───────────────────────────────────────────────────────────────────────────────┐
+concert pululyys holds at 6 approvals: fan[af]/publish, fan[ap]/publish,
+  fan[eu]/publish, fan[me]/publish, fan[sa]/publish, fan[us]/publish
+Rule on each with 'maestro approval pululyys ok --instance <name>' or 'maestro approval pululyys reject "<reason>" --instance <name>'
+
+## maestro kill <id>, six open with no process
+───────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-715c-8a5e-5e117f4b7332 already settled failed
+concert pululyys holds at 6 approvals: fan[af]/publish, fan[ap]/publish,
+  fan[eu]/publish, fan[me]/publish, fan[sa]/publish, fan[us]/publish
+Rule on each with 'maestro approval pululyys ok --instance <name>' or 'maestro approval pululyys reject "<reason>" --instance <name>'
+No partial work was saved, and no changeset has changes
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
+Go on from its settled steps and their sealed lane versions: maestro resume pululyys
+
+## maestro kill <id>, one ruled and one open
+───────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-7573-8e4d-4db56fd16517 already settled failed
+concert lvmvmout holds at approval 'fan[eu]/publish'
+Rule on it with 'maestro approval lvmvmout ok' or 'maestro approval lvmvmout reject "<reason>"'
+No partial work was saved, and no changeset has changes
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
+Go on from its settled steps and their sealed lane versions: maestro resume lvmvmout

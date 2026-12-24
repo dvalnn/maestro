@@ -7794,17 +7794,18 @@ describe("approval", () => {
 		const w = await world();
 		const env = { HOME: w.root, PAGER: "", NO_COLOR: "1" };
 		const sections: Section[] = [];
+		const met = { env: { HOME: w.root, PAGER: "" }, ...terminals(80) };
 		const shown = async (
 			name: string,
 			args: string[],
 			code: number,
-			terminal?: () => { columns: number; rows: number },
+			deps: Partial<typeof met> = {},
 		) => {
-			const result = await w.call(args, { env, terminal });
+			const result = await w.call(args, { env, ...deps });
 			expect(result.code).toBe(code);
 			sections.push({
 				name,
-				columns: terminal?.().columns ?? 80,
+				columns: deps.terminal?.().columns ?? 80,
 				shown: result.out || result.err,
 			});
 		};
@@ -7815,10 +7816,9 @@ describe("approval", () => {
 			run.at(3_800);
 			await shown("maestro approval, two open for 3s", ["approval"], 0);
 			run.at(12 * 60_000 + 3_800);
-			await shown("maestro ap at 24 columns, 12 minutes on", ["ap"], 0, () => ({
-				columns: 24,
-				rows: 40,
-			}));
+			await shown("maestro ap at 24 columns, 12 minutes on", ["ap"], 0, {
+				terminal: () => ({ columns: 24, rows: 40 }),
+			});
 			await shown(
 				"maestro approval <id> ok, two open",
 				["approval", short, "ok"],
@@ -7838,12 +7838,13 @@ describe("approval", () => {
 				"maestro approval <id> ok --instance go, ruled already",
 				["approval", short, "ok", "--instance", "go"],
 				1,
+				met,
 			);
 			const rejected = await w.call([
 				"approval",
 				id,
 				"reject",
-				"notes miss #812",
+				"notes miss #812\nand\t\u001b[31m\u007f\u009b\u2028\u2029",
 				"--instance",
 				"publish",
 				"--json",
@@ -7856,10 +7857,16 @@ describe("approval", () => {
 				instance: "fan[eu]/publish",
 				key: expect.any(String),
 				outcome: "rejected",
-				reason: "notes miss #812",
+				reason: "notes miss #812\nand\t\u001b[31m\u007f\u009b\u2028\u2029",
 				live: true,
 			});
 			expect(await performing).toMatchObject({ code: 3 });
+			await shown(
+				"maestro approval <id> ok --instance publish, ruled rejected and settled",
+				["approval", short, "ok", "--instance", "fan[eu]/publish"],
+				1,
+				met,
+			);
 			await shown(
 				"maestro approval <id> ok, the concert settled rejected",
 				["approval", id, "ok"],
@@ -7893,10 +7900,32 @@ describe("approval", () => {
 			);
 			live.finish();
 			await live.running;
+			await shown(
+				"maestro approval <id> ok, the concert settled ok",
+				["approval", running, "ok"],
+				1,
+				met,
+			);
 			const lost = await holding(w);
 			process.emit("SIGTERM");
 			await lost.performing;
 			await shown("maestro approval, two with no process", ["approval"], 0);
+			await shown(
+				"maestro kill <id>, two open with no process",
+				["kill", shortOf(lost.id)],
+				0,
+				met,
+			);
+			const record = openRecord(join(w.root, "data/maestro/record.db"));
+			await record.pruning(lost.id, () =>
+				shown(
+					"maestro approval <id> ok --instance go, a prune has the concert",
+					["approval", shortOf(lost.id), "ok", "--instance", "go"],
+					1,
+					met,
+				),
+			);
+			record.close();
 			await shown(
 				"maestro approval <id> ok --instance go, no process",
 				["approval", shortOf(lost.id), "ok", "--instance", "go"],
@@ -7906,6 +7935,44 @@ describe("approval", () => {
 				"maestro approval <id> ok --instance go, ruled already with no process",
 				["approval", shortOf(lost.id), "ok", "--instance", "go"],
 				1,
+				met,
+			);
+			const file = join(w.cwd, "many.ts");
+			await Bun.write(
+				file,
+				`import { approval, composition, iter } from "@maestro/sdk";
+				export const many = composition("many", { examples: [{}] }, () => iter.parMap(
+					["eu", "us", "ap", "sa", "af", "me"],
+					() => approval("Publish?", { label: "publish" }),
+					{ label: "fan", onError: "continue" }));`,
+			);
+			const wide = w.call(["perform", file], { hosts: [] });
+			let six: { concert: string }[] = [];
+			await until(async () => {
+				six = json(await w.call(["approval", "--json"])).filter(
+					(r: { concert: string }) => r.concert !== lost.id,
+				);
+				return six.length === 6;
+			}, 5000);
+			await shown(
+				"maestro wait <id>, six open",
+				["wait", shortOf(six[0]?.concert ?? "")],
+				4,
+				met,
+			);
+			process.emit("SIGTERM");
+			await wide;
+			await shown(
+				"maestro kill <id>, six open with no process",
+				["kill", shortOf(six[0]?.concert ?? "")],
+				0,
+				met,
+			);
+			await shown(
+				"maestro kill <id>, one ruled and one open",
+				["kill", shortOf(lost.id)],
+				0,
+				met,
 			);
 		});
 		await transcript(
@@ -7918,14 +7985,16 @@ describe("approval", () => {
 		const w = await world();
 		const env = { HOME: w.root, PAGER: "", NO_COLOR: "1" };
 		const sections: Section[] = [];
+		const met = { env: { HOME: w.root, PAGER: "" }, ...terminals(80) };
 		const shown = async (
 			name: string,
 			args: string[],
 			code: number,
 			columns = 80,
+			deps: Partial<typeof met> = {},
 		) => {
 			const terminal = () => ({ columns, rows: 100 });
-			const result = await w.call(args, { env, terminal });
+			const result = await w.call(args, { env, terminal, ...deps });
 			expect(result.code).toBe(code);
 			sections.push({ name, columns, shown: result.out || result.err });
 			return result.err;
@@ -7986,6 +8055,35 @@ describe("approval", () => {
 					results: [{ value: { design: "it's plain", title: "<answer>" } }],
 				},
 			});
+			const lost = w.call(["perform", join(FIXTURES, "answer.ts")], {
+				hosts: [],
+			});
+			await until(async () => {
+				open = json(await w.call(["approval", "--json"]));
+				return open.length === 3;
+			}, 5000);
+			process.emit("SIGTERM");
+			await lost;
+			const gone = shortOf(open[0]?.concert ?? "");
+			const title = [
+				...["approval", gone, "ok", "Notes\non two lines"],
+				"--instance=-title",
+			];
+			expect((await w.call(title)).code).toBe(0);
+			await shown(
+				"maestro approval <id> ok <answer> --instance=-title, ruled already",
+				title,
+				1,
+				80,
+				met,
+			);
+			await shown(
+				"maestro kill <id>, typed approvals left open",
+				["kill", gone],
+				0,
+				80,
+				met,
+			);
 		});
 		await transcript(
 			new URL("./transcripts/typed-approval.txt", import.meta.url),

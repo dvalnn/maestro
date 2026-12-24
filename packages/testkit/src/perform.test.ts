@@ -3868,6 +3868,17 @@ const keyedBy = (key: (item: string) => string) =>
 			}).out.results,
 		},
 	}));
+const skippedOn = (from: "a" | "b") =>
+	ending(() => {
+		const steps = { a: stepOf("a"), b: stepOf("b") };
+		const skipped = stepOf("skipped", {
+			in: { v: steps[from].out.v },
+			when: stepOf("shut").out.more,
+		});
+		const all = allSettled([skipped.out.v]);
+		const reader = stepOf("reader", { in: { all }, tolerate: "rejected" });
+		return { in: { v: reader.out.v, a: steps.a.out.v, b: steps.b.out.v } };
+	});
 // Each edit, the graph before and after it, and what the resume performs.
 const EDITS: [string, Ir, Ir, string[]][] = [
 	[
@@ -3934,6 +3945,12 @@ const EDITS: [string, Ir, Ir, string[]][] = [
 		keyedBy(firstLetter),
 		keyedBy(lastLetter),
 		["all/part[x]", "all/part[y]", "end"],
+	],
+	[
+		"only what a skipped step reads keeps the step that read it",
+		skippedOn("a"),
+		skippedOn("b"),
+		["end"],
 	],
 ];
 

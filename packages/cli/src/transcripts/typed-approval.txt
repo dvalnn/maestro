@@ -67,3 +67,24 @@ error: approval '-title' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes
 ───────────────────────────────────────────────────────────────────────────────┐
 error: approval 'go' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes a plain ok, got 'bold'
   Rule on it with: maestro approval rrsrssxk ok --instance go
+
+## maestro approval <id> ok <answer> --instance=-title, ruled already
+───────────────────────────────────────────────────────────────────────────────┐
+error: approval '-title' of concert upzpzqwo is ruled already: ok with the
+  answer 'Notes\non two lines'
+  Go on from what it has with 'maestro resume upzpzqwo'
+
+## maestro kill <id>, typed approvals left open
+───────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-73be-85a0-a093bd8d72a8 already settled failed
+concert upzpzqwo holds at 2 approvals: fan[eu]/pick, go
+Answer 'fan[eu]/pick' with one of:
+  maestro approval upzpzqwo ok --instance 'fan[eu]/pick' 'it'\''s plain'
+  maestro approval upzpzqwo ok --instance 'fan[eu]/pick' -- -wide
+  maestro approval upzpzqwo ok --instance 'fan[eu]/pick' 'bold, with a margin wider than the terminal'
+Or reject it, saying why:
+  maestro approval upzpzqwo reject --instance 'fan[eu]/pick' -- "<reason>"
+Rule on any other with 'maestro approval upzpzqwo ok --instance <name>' or 'maestro approval upzpzqwo reject "<reason>" --instance <name>'
+No partial work was saved, and no changeset has changes
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
+Go on from its settled steps and their sealed lane versions: maestro resume upzpzqwo

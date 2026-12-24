@@ -81,6 +81,7 @@ import {
 	fittedTable,
 	formatBytes,
 	giving,
+	hung,
 	jsonAgain,
 	jsonOf,
 	laidOut,
@@ -996,7 +997,7 @@ function printHold(
 	const names = held.map((r) => graph.instanceName(r));
 	const at =
 		names.length > 1
-			? `${names.length} approvals: ${listedOf(names)}`
+			? `${names.length} approvals: ${names.join(", ")}`
 			: `approval '${names[0]}'`;
 	const typed = held.flatMap((r) =>
 		r.answerType
@@ -1004,7 +1005,10 @@ function printHold(
 			: [],
 	);
 	const lines = [
-		`concert ${short} holds at ${at}`,
+		hung(
+			`concert ${short} holds at ${at}`,
+			deps.stderrTerminal?.().columns ?? 0,
+		),
 		...typed.flat(),
 		...plainLines(short, held.length - typed.length, held.length),
 	];
@@ -1084,11 +1088,21 @@ function signal(pid: number) {
 	}
 }
 
-async function printKept(
-	{ session, store, values, json }: Stored,
-	id: string,
-	wasRunning: boolean,
+// The open approvals come first, so a ruling is offered before the resume that the kept lines end on.
+function printLeft(
+	{ session: { deps }, store, values }: Stored,
+	row: ConcertRecord,
+	kept: Awaited<ReturnType<typeof keptOf>>,
+	short: string,
 ) {
+	const held = store.openApprovals(row.id);
+	if (held.length > 0) printHold(deps, store, row, held);
+	const { err } = colorOf(deps, values);
+	for (const line of keptLines(kept, short)) deps.stderr(hintLine(line, err));
+}
+
+async function printKept(stored: Stored, id: string, wasRunning: boolean) {
+	const { session, store, json } = stored;
 	const { deps } = session;
 	const row = concertOf(store, id);
 	const short = shortIds(store.ids()).label(id, false);
@@ -1103,10 +1117,7 @@ async function printKept(
 		);
 	if (json)
 		deps.stdout(jsonOf({ ...resultDoc(id, store.result(id)), kept }, deps));
-	else if (row.status !== "ok") {
-		const { err } = colorOf(deps, values);
-		for (const line of keptLines(kept, short)) deps.stderr(hintLine(line, err));
-	}
+	else if (row.status !== "ok") printLeft(stored, row, kept, short);
 	return EXIT.ok;
 }
 
@@ -1394,6 +1405,48 @@ function openListed({ session, store, values, json }: Stored) {
 	return EXIT.ok;
 }
 
+// On one line: U+2028 and U+2029 break it too. JSON.stringify leaves them, DEL and the C1 controls as they are.
+const escaped = (text: string) =>
+	text.replace(/[\p{Cc}\u2028\u2029]/gu, (c) =>
+		c < "\x7f"
+			? JSON.stringify(c).slice(1, -1)
+			: `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+	);
+
+function ruledAs(ruling: Ruling): string {
+	const [field, given] =
+		ruling.outcome === "ok"
+			? ["answer", ruling.answer]
+			: ["reason", ruling.reason];
+	return given === undefined
+		? ruling.outcome
+		: `${ruling.outcome} with the ${field} '${escaped(given)}'`;
+}
+
+// Why `concert` takes no ruling: an earlier one on the instance `named`, or no open approval.
+function notOpen(
+	store: Records,
+	row: ConcertRecord,
+	short: string,
+	named: string | undefined,
+): CliError {
+	const resume = `Go on from what it has with 'maestro resume ${short}'`;
+	const list = "List the open approvals with 'maestro approval'";
+	const found = instancesInOrder(store, row).find((i) => i.name === named);
+	const ruling = found && store.ruling(row.id, found);
+	if (ruling)
+		return failure(
+			`approval '${named}' of concert ${short} is ruled already: ${ruledAs(ruling)}`,
+			isLive(row) ? list : resume,
+		);
+	return failure(
+		`concert ${short} holds at no open approval${named === undefined ? "" : ` '${named}'`}`,
+		isLive(row)
+			? `It may be ruled already, or not reached yet. ${list}`
+			: resume,
+	);
+}
+
 function heldAt(store: Records, row: ConcertRecord, instance?: string) {
 	const short = shortIds(store.ids()).label(row.id, false);
 	const graph = indexGraph(row.ir);
@@ -1410,13 +1463,7 @@ function heldAt(store: Records, row: ConcertRecord, instance?: string) {
 		.map((r) => ({ ...r, name: graph.instanceName(r) }))
 		.filter((r) => named === undefined || r.name === named);
 	const [request, ...more] = held;
-	if (request === undefined)
-		throw failure(
-			`concert ${short} holds at no open approval${named === undefined ? "" : ` '${named}'`}`,
-			isLive(row)
-				? "It may be ruled already, or not reached yet. List the open approvals with 'maestro approval'"
-				: `Go on from what it has with 'maestro resume ${short}'`,
-		);
+	if (request === undefined) throw notOpen(store, row, short, named);
 	if (more.length > 0)
 		throw usageError(
 			`concert ${short} holds at ${held.length} approvals: ${listedOf(held.map((r) => r.name))}`,

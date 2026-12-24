@@ -123,7 +123,7 @@ const INDENT = "  ";
 
 // `used` cells of the first line are taken by what the caller prints before `text`.
 // A terminal advances a tab to its next stop, which `wrapText` counts as no cell. Written `\t`, it stays unlike a space.
-function hung(text: string, columns: number, used = 0): string {
+export function hung(text: string, columns: number, used = 0): string {
 	if (columns === 0) return text;
 	const [first = "", ...later] = text.replaceAll("\t", "\\t").split("\n");
 	const [head = ""] = wrapText(first, Math.max(1, columns - used));
