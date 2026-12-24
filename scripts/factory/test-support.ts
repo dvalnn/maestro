@@ -10,6 +10,7 @@ import type {
 } from "../../.maestro/forge";
 import type { Conflicts, Fix, Landing } from "./land";
 import type { Check, Concert, Maestro, Report, Result, Spend } from "./maestro";
+import type { Tools } from "./tools";
 
 export const MILESTONE = "v0.1.0";
 export const MILESTONE_ID = 11;
@@ -310,6 +311,21 @@ export function fakeMaestro(
 			replies.push(...next),
 		settleCheck: (settle: Check) => (checked = settle),
 	};
+}
+
+/** The directories `fakeTools` gives for a `mise.toml` its `pinned` does not name. */
+export const TOOL_DIRS = ["/tools/bun/bin", "/tools/just"];
+
+export function fakeTools() {
+	const pinned: Record<string, string[]> = {};
+	let refusal: string | undefined;
+	const tools: Tools = {
+		directories: async (config) => {
+			if (refusal) throw new Error(refusal);
+			return pinned[config ?? ""] ?? TOOL_DIRS;
+		},
+	};
+	return { tools, pinned, refuseTools: (r: string) => (refusal = r) };
 }
 
 const SMALL_FIX: Fix = { small: true, diff: "", files: [] };

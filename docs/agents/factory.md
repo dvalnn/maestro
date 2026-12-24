@@ -248,8 +248,8 @@ what code cannot say.
   oldest first; a ticket with an open dependency is skipped, a pinned one included.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage, build, stack review, restack or masterclass that fails to start; a triage that gives malformed output (the
-    ticket keeps its state and is triaged again). A publish maestro refuses to launch files no halt: the PR opens from
-    the build's report;
+    ticket keeps its state and is triaged again). A publish that maestro or a pinned tool refuses files no halt: the PR
+    opens from the build's report;
   - a stack review that settles neither `ok` nor `rejected`, or rejects because no lens delivered a review;
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the ticket is requeued to
     `ready-for-agent` with its attempts kept;
@@ -386,6 +386,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Compositions.** Only what is approved on `main` runs. A fresh concert performs from a jj workspace at the tick's
   `main` commit, with its own installed dependencies, so the graph, config, presets, profiles and packs all come from
   `main`; its lane is still cut at its own base. An encore runs in the tree of its first concert's commit.
+- **Tools.** Each concert's sandboxes get the `bun` and `just` its cut pins in `mise.toml`, installed if missing. An
+  encore gets those of its own cut. The tick passes their directories as `sandbox.path`, in place of the user config's.
+  So no later bump reaches a running concert, and any other tool comes from the system. A pin with no exact version, or
+  a failed install, refuses the start (Policy: Halt). Removing a version a running concert uses breaks it.
 - **Never runs a slice's code.** Not on its own host: it installs only in trees of `main`, and the landing check runs in
   a lane's sandbox.
 - **Landing.** An ok slice lands in a fresh jj workspace on the tick's `main` commit (`maestro cs apply`, then a

@@ -39,6 +39,7 @@ import {
 	fakeForge,
 	fakeLanding,
 	fakeMaestro,
+	fakeTools,
 	MILESTONE,
 	MILESTONE_ID,
 	NO_REPORT,
@@ -166,8 +167,11 @@ const ASK = "Make greet.sh greet by name.";
 const OWNER = "tiago";
 const argAfter = (args: string[], flag: string) =>
 	args[args.indexOf(flag) + 1] ?? "";
+// Without the tool path, which `concerts.test.ts` pins.
 const configsOf = (args: string[] = []) =>
-	args.flatMap((arg, i) => (args[i - 1] === "-c" ? [arg] : []));
+	args.filter(
+		(arg, i) => args[i - 1] === "-c" && !arg.startsWith("sandbox.path="),
+	);
 // Tests come first only on a first build, so an encore sets this before its cut.
 const ENCORE_CONFIG = "classics.build.testFirst=false";
 const started = (args: string[] = []) =>
@@ -274,6 +278,7 @@ function setup(
 ) {
 	const forge = fakeForge(issues, cut, landing.events, milestone);
 	const maestro = fakeMaestro(concerts, results, reports, landing.events);
+	const tools = fakeTools();
 	const said: string[] = [];
 	const files: string[] = [];
 	const options: Options = {
@@ -289,6 +294,7 @@ function setup(
 				forge: forge.forge,
 				maestro: maestro.maestro,
 				landing: landing.landing,
+				tools: tools.tools,
 				lock: () => locked,
 				say: (l) => said.push(l),
 				has: (path) => files.includes(path),
@@ -308,6 +314,7 @@ function setup(
 	return {
 		...forge,
 		...maestro,
+		...tools,
 		published,
 		steps: landing.steps,
 		events: landing.events,
@@ -4621,6 +4628,28 @@ describe("a publish", () => {
 		expect(t.writes.some((w) => w.startsWith("file"))).toBe(false);
 	});
 
+	test("the tick says why a pinned tool stopped a publish, then opens the PR from the build's report", async () => {
+		const t = setup([landed()], [sliceConcert("s1", 7)], {}, undefined, {
+			reports: {
+				s1: { ...NO_REPORT, built: files, prBody: "WRITTEN BODY" },
+			},
+		});
+		t.refuseTools(
+			"mise --no-config install bun@1.5.0 just@1.60.0 exited 1:\nmise ERROR Failed to install core:bun@1.5.0: HTTP status client error (404 Not Found)",
+		);
+		await t.run();
+		await transcript(
+			new URL("./transcripts/factory-tool-refused.txt", import.meta.url),
+			[
+				{
+					name: "a publish whose pinned tool cannot be installed",
+					columns: 120,
+					shown: t.said.join("\n"),
+				},
+			],
+		);
+	});
+
 	test("a landing is not repeated while its publish waits for the second slot", async () => {
 		const t = setup(
 			[specced(7, "in-progress", { slice: "s1" })],
@@ -6342,7 +6371,7 @@ describe("a stack review", () => {
 			`# #9 Greet in two steps\n\n${ASK}\n\n## Children\n\n1. #5 Parse the name\n2. #7 Greet it (after 5)\n\nThe epic's commits end with \`Refs: #5\`, \`Refs: #7\`, \`Refs: #9\`. The range's other commits are other tickets', there as context only.\n`,
 		);
 		expect(argAfter(args, "--revs")).toBe("fork-sha9..sha9");
-		expect(argAfter(args, "-c")).toBe("target.base=fork-sha9");
+		expect(configsOf(args).at(-1)).toBe("target.base=fork-sha9");
 		expect(dataAt(t.find(9)).stackReview).toBe("started");
 		expect(dataAt(t.find(9)).reviewHead).toBe("sha9");
 		expect(specAt(t.find(9))?.body).toContain(
@@ -6616,7 +6645,7 @@ describe("a stack review", () => {
 		await t.run();
 		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
 		const args = t.starts[0] ?? [];
-		expect(argAfter(args, "-c")).toBe("target.base=sha9");
+		expect(configsOf(args).at(-1)).toBe("target.base=sha9");
 		expect(argAfter(args, "--tour")).toBe(`${MILESTONE}.i9`);
 		const request = argAfter(args, "--request") ?? "";
 		expect(request).toContain(ASK);
@@ -6896,7 +6925,7 @@ describe("a stack review", () => {
 		t.starts.length = 0;
 		await t.run();
 		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
-		expect(argAfter(t.starts[0] ?? [], "-c")).toBe("target.base=sha9");
+		expect(configsOf(t.starts[0] ?? []).at(-1)).toBe("target.base=sha9");
 		expect(dataAt(t.find(9)).stackFix).toMatchObject({ attempts: 1 });
 	});
 
@@ -8336,6 +8365,7 @@ process.exit(2);
 					forge,
 					maestro: maestro(bin),
 					landing: landing.landing,
+					tools: fakeTools().tools,
 					lock: () => true,
 					say: (line) => said.push(line),
 					has: () => false,

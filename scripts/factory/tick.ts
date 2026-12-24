@@ -16,6 +16,7 @@ import {
 	specCommentOf,
 	tracked,
 } from "./route";
+import type { Tools } from "./tools";
 import type { State } from "./transitions";
 
 export const REPO = resolve(import.meta.dir, "../..");
@@ -37,6 +38,7 @@ export type Deps = {
 	forge: Forge;
 	maestro: Maestro;
 	landing: Landing;
+	tools: Tools;
 	/** Returns false when another tick holds the lock. */
 	lock: () => boolean;
 	say: (line: string) => void;

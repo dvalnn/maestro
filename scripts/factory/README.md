@@ -10,7 +10,8 @@ The tick imports from `.maestro/`, never the reverse: code a composition shares 
 
 It needs maestro `0.4.0-rc.2` or later on `PATH`, checked before it reads the forge: only from that version does
 `config <concert> --json` print the `moduleDir` the tree reader needs. It also calls `encore`, `artifact ls`, `ls --all`
-and `--detach`. It needs `jj`, `git` and `bun` to land a slice, and no python or `fj`.
+and `--detach`. It needs `jj`, `git` and `bun` to land a slice, `mise` to install and locate each concert's pinned tools
+(`docs/agents/factory.md`, Rules, Landing and PRs: Tools), and no python or `fj`.
 
 It reads `$XDG_CONFIG_HOME/maestro/.env` (`~/.config` by default) if it exists, as maestro does; a variable already set
 wins over the file:

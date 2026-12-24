@@ -34,8 +34,10 @@ import {
 	fakeForge,
 	fakeLanding,
 	fakeMaestro,
+	fakeTools,
 	MILESTONE,
 	MILESTONE_ID,
+	TOOL_DIRS,
 	TREE_COMMIT,
 } from "./test-support";
 import type { Tick } from "./tick";
@@ -62,11 +64,13 @@ function setup({
 	);
 	const maestro = fakeMaestro(concerts, {}, {});
 	const forge = fakeForge([]);
+	const tools = fakeTools();
 	const said: string[] = [];
 	const tick: Tick = {
 		forge: forge.forge,
 		maestro: maestro.maestro,
 		landing: landing.landing,
+		tools: tools.tools,
 		lock: () => true,
 		say: (line) => said.push(line),
 		has: (path) => files.includes(path),
@@ -81,7 +85,7 @@ function setup({
 		main: MAIN,
 		closed: async () => [],
 	};
-	return { tick, said, ...landing, ...maestro, ...forge };
+	return { tick, said, ...landing, ...maestro, ...forge, ...tools };
 }
 type Setup = ReturnType<typeof setup>;
 
@@ -89,7 +93,15 @@ const treeAt = (commit: string, file: string) =>
 	join(TREES, commit, "maestro-tm", ".maestro", file);
 const presets = (...kinds: string[]) =>
 	[...kinds, "stub", "xscout"].flatMap((p) => ["--preset", p]);
-const pinned = (cut: string) => ["-c", `target.base=${cut}`];
+const onPath = (dirs: string[]) => [
+	"-c",
+	`sandbox.path=${JSON.stringify(dirs)}`,
+];
+const pinned = (cut: string) => [
+	...onPath(TOOL_DIRS),
+	"-c",
+	`target.base=${cut}`,
+];
 const NAMED = ["--tour", "v0.1.0.i7", "--title", "factory: Greet by name"];
 const TRIAGE_INPUT = {
 	text: "#7",
@@ -350,11 +362,40 @@ describe("starting a concert", () => {
 			["encore", "c0", GUIDANCE],
 			["encore", "c1", GUIDANCE],
 		]);
-		expect(t.starts.map((a) => a.slice(-2))).toEqual([
+		expect(t.starts.map((a) => a.slice(-4))).toEqual([
 			pinned(MAIN),
 			pinned("rev1"),
 		]);
 		expect(t.starts.flat()).not.toContain("--preset");
+	});
+
+	test("gives each concert, an encore too, the tools its own cut pins", async () => {
+		const t = setup();
+		t.sources["rev1:mise.toml"] = "old pins";
+		t.sources[`${MAIN}:mise.toml`] = "new pins";
+		t.pinned["old pins"] = ["/old/bun", "/old/just"];
+		t.pinned["new pins"] = ["/new/bun", "/new/just"];
+		await startSlice(t.tick, issue, BUILD_INPUT);
+		await startSlice(t.tick, issue, {
+			...BUILD_INPUT,
+			encore: "c1",
+			revisionBase: "rev1",
+		});
+		expect(t.starts.map((a) => a.slice(-4, -2))).toEqual([
+			onPath(["/new/bun", "/new/just"]),
+			onPath(["/old/bun", "/old/just"]),
+		]);
+	});
+
+	test("a pinned tool that cannot be had halts as a refused start and starts nothing", async () => {
+		const t = setup();
+		t.refuseTools("mise install bun@1.5.0 exited 1");
+		expect(await kinds.slice(t)).toBeUndefined();
+		expect(t.starts).toEqual([]);
+		expect(t.writes).toEqual([
+			"file #100 Tour manager halted: build of #7 did not start: maestro-tm:halt",
+		]);
+		expect(t.find(100).body).toContain("mise install bun@1.5.0 exited 1");
 	});
 
 	test("a triage encore leaves sightings and presets to its recorded params and config", async () => {

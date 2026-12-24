@@ -1,7 +1,8 @@
 target:
   repo: .
   base: main
-  # bun and just come from the tool PATH the user config's `sandbox.path` sets, as their install paths are machine-specific.
+  # bun and just come from the tool PATH `sandbox.path` sets, as their install paths are machine-specific: the user
+  # config's, or for a factory concert the two its cut pins (factory.md, Landing and PRs: Tools).
   prepare:
     run: bun install --frozen-lockfile
     cache: { path: ~/.bun/install/cache, at: /cache, env: BUN_INSTALL_CACHE_DIR }

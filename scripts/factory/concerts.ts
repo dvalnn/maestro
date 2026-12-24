@@ -235,7 +235,13 @@ async function treeOf(tick: Tick, run: Run) {
 // What changed is in the params, which hold the whole text for an agent that starts anew.
 const GUIDANCE = "Address the newest instructions in the task.";
 
-function launch(tick: Tick, run: Run, dir: string) {
+// The exact directories, so that no later move of a mise link reaches a running concert.
+async function toolsAt(tick: Tick, cut: string) {
+	const config = await tick.landing.source(cut, "mise.toml");
+	return tick.tools.directories(config, cut);
+}
+
+async function launch(tick: Tick, run: Run, dir: string) {
 	const head = run.encore
 		? ["encore", run.encore, GUIDANCE]
 		: ["perform", join(dir, ".maestro", run.kind.file)];
@@ -249,6 +255,8 @@ function launch(tick: Tick, run: Run, dir: string) {
 		run.tour,
 		"--title",
 		run.title,
+		"-c",
+		`sandbox.path=${JSON.stringify(await toolsAt(tick, run.cut))}`,
 		"-c",
 		`target.base=${run.cut}`,
 	];

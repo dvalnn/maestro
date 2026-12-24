@@ -1,0 +1,5 @@
+## a publish whose pinned tool cannot be installed
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7's publish did not start: mise --no-config install bun@1.5.0 just@1.60.0 exited 1:
+mise ERROR Failed to install core:bun@1.5.0: HTTP status client error (404 Not Found)
+#7 is in review as PR #30

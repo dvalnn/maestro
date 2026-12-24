@@ -202,13 +202,22 @@ const rootFile = (path: string) => `root-file:${JSON.stringify(path)}`;
 // Pins colour off on every jj command, so a template read does not depend on the operator's `ui.color`.
 const NO_COLOR = ["--color", "never"];
 
-async function capture(cwd: string, [program, ...args]: string[]) {
+async function capture(
+	cwd: string,
+	[program, ...args]: string[],
+	env?: Record<string, string>,
+) {
 	const command = [
 		program ?? "",
 		...(program === "jj" ? NO_COLOR : []),
 		...args,
 	];
-	const child = Bun.spawn(command, { cwd, stdout: "pipe", stderr: "pipe" });
+	const child = Bun.spawn(command, {
+		cwd,
+		env: { ...process.env, ...env },
+		stdout: "pipe",
+		stderr: "pipe",
+	});
 	const [out, err, code] = await Promise.all([
 		new Response(child.stdout).text(),
 		new Response(child.stderr).text(),
@@ -217,15 +226,23 @@ async function capture(cwd: string, [program, ...args]: string[]) {
 	return { out, err, tail: `${out}${err}`.trim().slice(-OUTPUT_TAIL), code };
 }
 
-async function exec(cwd: string, command: string[], codes: number[]) {
-	const { out, tail, code } = await capture(cwd, command);
+async function exec(
+	cwd: string,
+	command: string[],
+	codes: number[],
+	env?: Record<string, string>,
+) {
+	const { out, tail, code } = await capture(cwd, command, env);
 	if (!codes.includes(code))
 		throw new Error(`${command.join(" ")} exited ${code}:\n${tail}`);
 	return { out, code };
 }
 
-const run = async (cwd: string, command: string[]) =>
-	(await exec(cwd, command, [0])).out;
+export const run = async (
+	cwd: string,
+	command: string[],
+	env?: Record<string, string>,
+) => (await exec(cwd, command, [0], env)).out;
 
 // The local bookmark a conflicted merge is committed under for jj to import it, then forgotten, so no ref is left while
 // jj still knows the commit.

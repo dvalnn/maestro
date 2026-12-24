@@ -139,6 +139,7 @@ import {
 	whichWay,
 	writeSpec,
 } from "./tick";
+import { tools } from "./tools";
 import type { State } from "./transitions";
 
 export { type Deps, HALT, type Options };
@@ -2192,6 +2193,7 @@ if (import.meta.main) {
 				forge: tm,
 				maestro: maestro(),
 				landing: landing(REPO, account, signingKeyOf(process.env)),
+				tools: tools(),
 				lock: () => lock(join(options.snapshotDir, "lock")),
 				say: console.log,
 				has: (path) => existsSync(join(REPO, path)),
