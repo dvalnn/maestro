@@ -565,8 +565,12 @@ reason names the limit, such as `passed its timeout of 45m`.
 
 Before it ends, the agent gets one last turn in the same session, which asks for its reply now with what it has:
 
-- The turn ends at 5 minutes, or once it spends 10% of the `tokens` limit on top of what was spent. No setting changes
-  either.
+- The turn ends at 5 minutes. With a `tokens` limit it also ends once it spends, on top of what was spent, the larger of
+  10% of that limit and a floor. No setting changes any of these.
+- The floor follows the context size that the turn's first response reports. It is the weighted cost of writing that
+  context to the cache once, reading it from the cache once and 2,000 output tokens. It can pass the limit itself.
+- Until the turn reports a context size above zero, only the 5 minutes bound it.
+- A turn that spends past its allowance hands in nothing, declared files included.
 - The reply is checked as always, declared files included, but gets no correction turn. The agent ends `failed` with the
   limit as its reason, whatever the turn returns.
 - A valid reply's report stays in the record. A read-only agent's outputs also travel with the failure, as the `value`

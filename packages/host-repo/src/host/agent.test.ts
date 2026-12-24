@@ -12,6 +12,7 @@ import { until } from "@maestro/transcript";
 import type { HarnessRequest, StubStep } from "../harness/index";
 import { OUTBOX, stubHarness } from "../harness/index";
 import { resolveProfile } from "../profile/index";
+import { LAST_TURN } from "./frame";
 import { probe, probeRequest } from "./probe";
 import { concertUsage, openSession, openTarget, releaseConcert } from "./store";
 import {
@@ -1139,11 +1140,9 @@ describe("agent limits", () => {
 	});
 
 	test("a token limit ends the agent failed with its reason and keeps the partial", async () => {
-		const { result, instances } = await limited({ tokens: 50 }, () => [
-			edit,
-			usage(100),
-			hang,
-		]);
+		const { result, instances } = await limited({ tokens: 50 }, (n) =>
+			n === 1 ? [edit, usage(100), hang] : [OK],
+		);
 		expect(result).toMatchObject({
 			outcome: "failed",
 			reason: carrying("token limit of 50", "105 spent"),
@@ -1174,10 +1173,11 @@ describe("agent limits", () => {
 	async function limitedReader(
 		lastTurn: StubStep[],
 		out?: Record<string, unknown>,
+		tokens = 50,
 	) {
 		const { host, requests } = stubHost(() => {
 			if (requests.length === 1) return [OK];
-			return requests.length === 2 ? [usage(100), hang] : lastTurn;
+			return requests.length === 2 ? [usage(2 * tokens), hang] : lastTurn;
 		});
 		const ir = irOf(
 			host,
@@ -1192,7 +1192,7 @@ describe("agent limits", () => {
 					id: "look",
 					kind: "agent",
 					config: {
-						...agentOn({ mode: "read" }, limitedProfile({ tokens: 50 })),
+						...agentOn({ mode: "read" }, limitedProfile({ tokens })),
 						reply: { findings: { type: "array", items: { type: "string" } } },
 						...(out && { out }),
 					},
@@ -1226,17 +1226,49 @@ describe("agent limits", () => {
 		expect(reader?.metrics).toMatchObject({ tokens_in: 100, tokens_out: 2 });
 	});
 
-	test("a last turn exceeding its additional token allowance cannot hand in a reply", async () => {
-		const whole = reply({ report, findings });
-		for (const steps of [
-			[usage(5), whole],
-			[whole, { emit: { type: "settled" } }, usage(5)],
-		]) {
-			const { result, reader, requests } = await limitedReader(steps);
-			expect(requests).toHaveLength(3);
-			expect(result.outcome).toBe("failed");
-			expect(reader?.outputs).toBeUndefined();
-		}
+	// A context of 20,000 sets the floor at 37,000: 1.25 and 0.1 times the context, and 2,000 output tokens at 5.
+	// `usage(n)` weighs n + 5.
+	const context = (used: number): StubStep => ({
+		emit: { type: "context", used },
+	});
+	const whole = reply({ report, findings });
+
+	test.each([
+		["spends the floor of its context", 50, [usage(36_995), context(20_000)]],
+		[
+			"spends 10% of a limit above the floor",
+			1_000_000,
+			[context(20_000), usage(99_995)],
+		],
+		["reports no context", 50, [usage(1_000_000)]],
+		["reports an empty context", 50, [context(0), usage(1_000_000)]],
+	])("a last turn that %s hands in its reply", async (_, tokens, steps) => {
+		const { reader } = await limitedReader(
+			[...steps, whole],
+			undefined,
+			tokens,
+		);
+		expect(reader?.outputs).toMatchObject({ report, findings });
+	});
+
+	test.each([
+		[
+			"its first read passes the floor",
+			[usage(36_996), context(20_000), whole],
+		],
+		[
+			"its usage passes the floor after the reply",
+			[context(20_000), whole, { emit: { type: "settled" } }, usage(36_996)],
+		],
+		[
+			"only a later, larger context would make room",
+			[context(0), context(20_000), context(90_000), usage(36_996), whole],
+		],
+	])("a last turn hands in nothing when %s", async (_, steps) => {
+		const { result, reader, requests } = await limitedReader(steps);
+		expect(requests).toHaveLength(3);
+		expect(result.outcome).toBe("failed");
+		expect(reader?.outputs).toBeUndefined();
 	});
 
 	test("a last turn ends at five minutes", async () => {
@@ -1429,12 +1461,12 @@ Change no other file. Your reply is not read.`;
 	type Script = { first: StubStep[]; handoff?: StubStep[]; next?: StubStep[] };
 	const scripted =
 		({ first, handoff = [note], next = [OK] }: Script) =>
-		(req: HarnessRequest) =>
-			req.prompt === HANDOFF_TURN
-				? handoff
-				: req.prompt.startsWith("# Handoff")
-					? next
-					: first;
+		(req: HarnessRequest) => {
+			// A script's hang would hold the last turn for its whole 5 minutes.
+			if (req.prompt === LAST_TURN) return [OK];
+			if (req.prompt === HANDOFF_TURN) return handoff;
+			return req.prompt.startsWith("# Handoff") ? next : first;
+		};
 
 	async function handed(name: string, script: Script, window?: number) {
 		const { host, requests } = stubHost(scripted(script));

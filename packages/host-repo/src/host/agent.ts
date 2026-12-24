@@ -38,6 +38,7 @@ import {
 	type HarnessEvent,
 	type HarnessRequest,
 	type HarnessResult,
+	METRIC,
 	type Metrics,
 	type ObservedEnvironment,
 	OUTBOX,
@@ -128,6 +129,8 @@ const RETRY_WAIT_MS = 30_000;
 const LAST_TURN_MS = 300_000;
 // The last turn's share of the token limit, as a divisor.
 const LAST_TURN_SHARE = 10;
+// Output tokens the floor of the last turn's allowance leaves for writing its files and its reply.
+const LAST_TURN_REPLY = 2_000;
 
 const TEXT = { type: "string" };
 const SESSION = { type: "string", [MAESTRO_TYPE]: SESSION_TYPE };
@@ -239,6 +242,8 @@ export function addMetrics(sum: Metrics, add: Metrics) {
 type Limiter = {
 	usage: (metrics: Metrics) => void;
 	trip: (reason: string) => void;
+	/** Sets the token limit of a limiter given none. A limit once set stays. */
+	bound: (tokens: number) => void;
 	/** Whether the timeout or the token limit stopped the agent, rather than a `trip` from outside. */
 	passed: () => boolean;
 	end: () => void;
@@ -256,7 +261,15 @@ function limiter(limits: AgentLimits, live: Live): Limiter {
 		passed ||= live.limit === undefined;
 		trip(reason);
 	};
-	const { timeout, tokens } = limits;
+	const { timeout } = limits;
+	let { tokens } = limits;
+	const check = () => {
+		const total = tokensOf(spent);
+		if (tokens !== undefined && total > tokens)
+			pass(
+				`passed its token limit of ${compact(tokens)} (${compact(total)} spent)`,
+			);
+	};
 	const timer =
 		timeout === undefined
 			? undefined
@@ -267,13 +280,13 @@ function limiter(limits: AgentLimits, live: Live): Limiter {
 	return {
 		usage(metrics) {
 			addMetrics(spent, metrics);
-			const total = tokensOf(spent);
-			if (tokens !== undefined && total > tokens)
-				pass(
-					`passed its token limit of ${compact(tokens)} (${compact(total)} spent)`,
-				);
+			check();
 		},
 		trip,
+		bound(limit) {
+			tokens ??= limit;
+			check();
+		},
 		passed: () => passed,
 		end: () => clearTimeout(timer),
 	};
@@ -304,6 +317,7 @@ type Talk = {
 	guard: Limiter;
 	handoff?: Handoff;
 	compacted: () => void;
+	sized?: (context: number) => void;
 	window: (tokens: number) => void;
 	environment: (observed: ObservedEnvironment) => void;
 };
@@ -311,6 +325,7 @@ type Talk = {
 function observe(talk: Talk, e: HarnessEvent, at: number | undefined) {
 	if (e.kind === "usage") talk.guard.usage(e.metrics);
 	if (e.kind === "compaction") talk.compacted();
+	if (e.kind === "context") talk.sized?.(e.used);
 	if (e.kind === "window") talk.window(e.tokens);
 	if (e.kind === "environment") {
 		const { kind: _, ...observed } = e;
@@ -513,7 +528,18 @@ const owesLastTurn = (
 ): end is Extract<End, { failure: string }> =>
 	"failure" in end && guard.passed() && !live.cancelled;
 
-// The bounds of a last turn run on its own `Live`, as the agent's holds the limit that stopped it.
+// The larger of the share of `limit` and the cost of two reads of `context`, the first uncached, and a short reply.
+function allowance(limit: number, context: number): number {
+	const floor = tokensOf({
+		[METRIC.tokensCacheWrite]: context,
+		[METRIC.tokensCacheRead]: context,
+		[METRIC.tokensOut]: LAST_TURN_REPLY,
+	});
+	return Math.max(limit / LAST_TURN_SHARE, floor);
+}
+
+// A last turn runs on its own `Live`, as the agent's holds the limit that stopped it. Its token limit is set by the
+// first context size it reports, so until then only its timeout bounds it.
 async function handIn(
 	talk: Talk,
 	state: Talking,
@@ -521,13 +547,15 @@ async function handIn(
 ): Promise<HandedIn | undefined> {
 	const last: Live = { cancelled: false };
 	talk.live.stop = async () => last.stop?.();
-	const bounds = {
-		timeout: LAST_TURN_MS,
-		tokens: tokens === undefined ? undefined : tokens / LAST_TURN_SHARE,
-	};
-	const { result } = await within(bounds, last, (guard) =>
-		turn({ ...talk, live: last, guard }, { ...state.req, prompt: LAST_TURN }),
-	);
+	const bounds = { timeout: LAST_TURN_MS, tokens: undefined };
+	const { result } = await within(bounds, last, (guard) => {
+		const sized = (context: number) => {
+			if (tokens !== undefined && context > 0)
+				guard.bound(allowance(tokens, context));
+		};
+		const req = { ...state.req, prompt: LAST_TURN };
+		return turn({ ...talk, live: last, guard, sized }, req);
+	});
 	addMetrics(state.metrics, result.metrics);
 	if (last.limit !== undefined || result.outcome === "failed") return undefined;
 	const envelope = envelopeOf(result.reply, talk.kind);
