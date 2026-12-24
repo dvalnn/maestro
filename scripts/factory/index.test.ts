@@ -3283,6 +3283,14 @@ describe("a retry of a rejected encore", () => {
 		expect(lastStart(t)).toEqual(retryOf(REPLY, "sha-main"));
 	});
 
+	test("is told a reply once when a failed triage left it unread again", async () => {
+		const told = [{ heading: `Reply by ${OWNER}`, body: "@forge-bot go on" }];
+		const t = factory(answeredOnce(specced(7, "ready-for-agent", { told })));
+		t.concerts.length = 0;
+		await t.run();
+		expect(lastStart(t)).toEqual(retryOf(REPLY, "sha-main"));
+	});
+
 	test("is told the replies of every encore no PR took", async () => {
 		const t = replied();
 		await t.run();
@@ -3302,6 +3310,23 @@ describe("a retry of a rejected encore", () => {
 		expect(argAfter(t.starts.at(-1) ?? [], "--request")).toBe(
 			`${requestFor(7)}\n${REPLY}\n## Reply by ${OWNER}\n\n@forge-bot the first\n`,
 		);
+	});
+
+	test("with no concert to continue is told the reply written after an infra halt, once each time", async () => {
+		const t = factory(
+			specced(7, "ready-for-agent", { slice: "s1", concert: "s1" }),
+		);
+		await t.run();
+		await settles(t, failed("no workspace"));
+		answeredOnce(t.find(7));
+		t.find(100).open = false;
+		await t.run();
+		expect(lastStart(t)).toEqual(retryOf(REPLY, "sha-main"));
+		expect(dataAt(t.find(7)).read).toBe(900);
+		await settles(t, failed("no workspace"));
+		t.find(101).open = false;
+		await t.run();
+		expect(lastStart(t)).toEqual(retryOf(REPLY, "sha-main"));
 	});
 });
 

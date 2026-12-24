@@ -301,7 +301,8 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   - A body that fails the check moves to `needs-info`, and a question comment names each fault and the ways on.
   - The build request leaves By hand out, both the spec's section and the ask's, since no lane can run it. The spec
     comment and a re-triage keep the spec's.
-  - The tick builds the body as written, so label `ready-for-agent` only on a body you wrote or reviewed.
+  - The tick builds the body as written, and tells the build each unread comment that mentions `@<login>`. So label
+    `ready-for-agent` only on a body and comments you wrote or reviewed.
 - **Dependencies.** A dependency is a forge "blocked by" link, a split's children or not, that sets triage and build
   order: a spec is written, and built, against real `main`. Triage skips an intake ticket while any of its dependencies
   is open, and a build skips a ready ticket likewise. A dependency is freed when it closes, merged or not, or when its
@@ -320,8 +321,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   keeps one commit.
   - A rejected encore with an attempt left is retried as a fresh slice. So the tick keeps in `told` each review and
     reply that a build was told, and clears it only when a PR takes the build.
-  - A fresh slice's `--request` holds them under the same headings. While a lone PR is open and `told` holds a review,
-    that slice is cut at the PR's head, so it lands as a revision.
+  - A fresh slice is also told each unread reply that mentions `@<login>`, which the tick records as read and told once
+    the slice starts. With no such reply, `read` stays, so the next triage is still fed an unanswered question.
+  - A fresh slice's `--request` holds all of `told` under the same headings. While a lone PR is open and `told` holds a
+    review, that slice is cut at the PR's head, so it lands as a revision.
 - **Fold on a batch.** A child's revision folds into its `revisionBase` only when that commit is the child's own. The
   tick's account authored it, and its `Refs` line names the child. It also folds into the tick's merge for the child's
   conflict. Over any other commit, such as a stack fix or a hand push, it lands as a new commit on top.
@@ -465,7 +468,7 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | -------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
 | `concert`      | last routed concert                     | a routed settle                                                                                        | not cleared                                                                                                            |
 | `triage`       | last ok triage                          | a routed or dropped ok triage                                                                          | not cleared                                                                                                            |
-| `read`         | newest comment fed                      | a triage or encore, a reply ask                                                                        | a failed triage                                                                                                        |
+| `read`         | newest comment fed                      | a triage or encore, a fresh slice told a reply, a reply ask                                            | a failed triage                                                                                                        |
 | `version`      | spec version                            | a routed triage                                                                                        | not cleared                                                                                                            |
 | `specBase`     | `main` the triage read                  | a routed triage                                                                                        | not cleared                                                                                                            |
 | `approved`     | version a stale bounce took off ready   | a stale bounce                                                                                         | a routed triage                                                                                                        |
@@ -485,7 +488,7 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | `checked`      | failed check tail                       | such a landing, a failed rebase check                                                                  | a landing, a fresh build, a retry, a halt, a re-triage                                                                 |
 | `encore`       | concert to continue                     | a slice blocked or out of attempts, a landing conflict, a failed landing or rebase check, a moved head | a retry, a landing, a parked one, a re-triage, an infra halt                                                           |
 | `review`       | newest review fed                       | an encore of a reviewed PR                                                                             | not cleared                                                                                                            |
-| `told`         | reviews and replies builds were told    | an encore told a review or a reply                                                                     | a PR taking the build                                                                                                  |
+| `told`         | reviews and replies builds were told    | an encore told a review or a reply, a fresh slice told a reply                                         | a PR taking the build                                                                                                  |
 | `stackReview`  | epic's stack review                     | a stack review                                                                                         | a failed review, a pass of a moved head, a batch PR off its review's head, a large restack fix, a landed stack fix     |
 | `reviewHead`   | head the review covers                  | a stack review's start, a push that keeps its review                                                   | a stack review that passed a head that moved, a batch PR off its settled review's head, a restack that keeps no review |
 | `restack`      | last restack                            | a restack, its settle                                                                                  | not cleared; `fixed` when its review starts, and by the next restack                                                   |

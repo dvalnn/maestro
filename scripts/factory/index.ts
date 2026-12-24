@@ -1235,9 +1235,13 @@ const conflictChanges = ({ conflict, conflicted = [] }: Data): Change[] =>
 			]
 		: [];
 
-// The reviews and replies no PR has taken yet, with those this build is the first to be told.
+// The reviews and replies no PR has taken yet, with those this build is the first to be told. A failed triage clears
+// `read`, so a reply already told can be unread again.
 const toldWith = ({ told = [] }: Data, changes: readonly Change[]) => {
-	const all = [...told, ...changes];
+	const added = changes.filter(
+		(c) => !told.some((t) => t.heading === c.heading && t.body === c.body),
+	);
+	const all = [...told, ...added];
 	return all.length ? all : undefined;
 };
 
@@ -1249,15 +1253,18 @@ async function performOf(
 	{ head }: Start,
 ): Promise<Perform> {
 	const request = requestOf(issue, spec);
-	const fresh = {
-		request: encoreRequest(request, data.told ?? []),
-		data: { ...data, ...UNCONTINUED, encore: data.encore },
-	};
-	if (!data.encore) return fresh;
 	const considered = repliesOf(comments, data.read);
 	const replies: Change[] = considered
 		.filter((c) => isReply(c, tick.login))
 		.map((c) => ({ heading: `Reply by ${c.author}`, body: c.body }));
+	// The mark stays with no reply to tell, so the next triage is still fed an unanswered question.
+	const read = replies.length ? considered.at(-1)?.id : data.read;
+	const told = toldWith(data, replies);
+	const fresh = {
+		request: encoreRequest(request, told ?? []),
+		data: { ...data, ...UNCONTINUED, encore: data.encore, read, told },
+	};
+	if (!data.encore) return fresh;
 	const changes = [...replies];
 	// A failed landing check is told whatever the owner replied: its encore is cut at the merge that failed.
 	if (data.checked)
@@ -1275,7 +1282,7 @@ async function performOf(
 		data: {
 			...kept,
 			read: considered.at(-1)?.id ?? data.read,
-			told: toldWith(data, replies),
+			told,
 			// Fed once: an empty tail still marks a ticket with no PR yet.
 			checked: data.checked === undefined ? undefined : "",
 		},
