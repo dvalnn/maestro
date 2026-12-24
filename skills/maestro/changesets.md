@@ -29,6 +29,7 @@ maestro cs apply <id> -C ~/verify/<id>
 - A clone holds no ignored files, so install the dependencies first. Then run the project's full check there.
 - Where the request names guards, remove each one in the clone and see its test fail. The apply left the change staged,
   so `git restore <path>` brings the guard back.
+- Delete the clone once the user has applied the changeset or turned it down.
 
 ## Apply
 
