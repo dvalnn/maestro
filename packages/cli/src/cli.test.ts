@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { chmod, mkdir, readdir, rm } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host, HostSetup } from "@maestro/core/host";
@@ -162,6 +162,10 @@ test("--tour accepts a 64-character tour", async () => {
 	const result = await w.call(["ls", "--tour", "a".repeat(64), "--json"]);
 	expect(result.code).toBe(0);
 });
+
+const THROWS_AT_LOAD = `throw (
+Error("missing chapter")
+);`;
 
 describe("compose and config", () => {
 	test("config fits values while keeping their source and location and hints at full values", async () => {
@@ -869,6 +873,116 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 		const document = json(await w.call(["compose", file, "--json"]));
 		expect(document.ok).toBe(false);
 		expect(document.diagnostics.length).toBeGreaterThan(0);
+	});
+
+	test("compose blames a throw on the author's file as transcripts/compose-throws.txt shows, exiting 1 with BUILD.threw", async () => {
+		const w = await world();
+		// The output names the files, so a scratch directory would change the transcript. Runs that overlap share this one:
+		// it is never removed, and a rename puts each file there whole.
+		const dir = "/tmp/maestro-compose-throws";
+		const broken = join(dir, "broken.ts");
+		const draft = join(dir, "draft.ts");
+		const place = async (file: string, text: string) => {
+			const whole = `${file}.${crypto.randomUUID()}`;
+			await Bun.write(whole, text);
+			await rename(whole, file);
+		};
+		const thrown = async (file: string, name: string) => {
+			const shown = await w.call(["compose", file], {
+				stderrTerminal: () => ({ columns: 100 }),
+			});
+			expect(shown.code).toBe(1);
+			return { name, columns: 100, shown: shown.err };
+		};
+		await place(broken, THROWS_AT_LOAD);
+		await place(
+			join(dir, "chapter.ts"),
+			`export function chapter() {
+	throw (
+Error("missing chapter\\nRestore the outline.\\nThen rerun compose.")
+	);
+}`,
+		);
+		await place(
+			draft,
+			`import { composition } from "@maestro/sdk";
+import { chapter } from "./chapter.ts";
+export const draft = composition("draft", { examples: [{}] }, () => {
+	chapter();
+	return 1;
+});`,
+		);
+		await transcript(
+			new URL("./transcripts/compose-throws.txt", import.meta.url),
+			[
+				await thrown(broken, "maestro compose broken.ts, which throws at load"),
+				await thrown(
+					draft,
+					"maestro compose draft.ts, whose build calls an import that throws a message of three lines",
+				),
+			],
+		);
+		const atLoad = await w.call(["compose", broken, "--json"]);
+		expect(atLoad.code).toBe(1);
+		expect(json(atLoad).diagnostics).toMatchObject([{ code: "BUILD.threw" }]);
+		const inBuild = await w.call(["compose", draft, "--json"]);
+		expect(inBuild.code).toBe(1);
+		expect(json(inBuild).diagnostics).toMatchObject([
+			{
+				code: "BUILD.threw",
+				hint: expect.stringContaining(
+					"Restore the outline.\nThen rerun compose.",
+				),
+			},
+		]);
+	});
+
+	test("compose names the pack and its entry when loading the entry throws", async () => {
+		const w = await world();
+		await Bun.write(join(w.pack, "index.js"), 'throw Error("missing cover");');
+		const shown = await w.call(["compose", ...GREET]);
+		expect(shown.code).toBe(1);
+		for (const part of ["demo", "index.js", "missing cover"])
+			expect(shown.err).toContain(part);
+		expect(shown.err).not.toContain("bug in maestro");
+	});
+
+	test("compose blames a build throw without a stack on its pack", async () => {
+		const w = await world();
+		const source = join(await scratch(), "draft.ts");
+		await Bun.write(
+			source,
+			`import { composition } from "@maestro/sdk";
+export const draft = composition("draft", { examples: [{}] }, () => {
+	throw "missing outline";
+});`,
+		);
+		await packOf(source, w.pack);
+		const shown = await w.call(["compose", "demo.draft"]);
+		expect(shown.code).toBe(1);
+		expect(shown.err).toContain("demo");
+		expect(shown.err).toContain("missing outline");
+		expect(shown.err).not.toContain("bug in maestro");
+	});
+
+	test("compose reports a pack's incompatible SDK and its fix without blaming maestro", async () => {
+		const w = await world();
+		await Bun.write(
+			join(w.pack, "maestro-pack.json"),
+			JSON.stringify({
+				id: "demo",
+				version: "1.0.0",
+				entry: "index.js",
+				sdk: "^99.0.0",
+			}),
+		);
+		const shown = await w.call(["compose", ...GREET]);
+		expect(shown.code).toBe(1);
+		const [refusal, ...fix] = shown.err.split("\n");
+		expect(refusal).toContain("^99.0.0");
+		expect(refusal).toContain(w.pack);
+		expect(fix.join("\n")).toContain(SDK_VERSION);
+		expect(shown.err).not.toContain("bug in maestro");
 	});
 
 	test.each([
@@ -3287,6 +3401,8 @@ describe("usage errors", () => {
 		const unmeasurable = hostOf(ECHO, {
 			usage: () => Promise.reject(new Error("usage unavailable")),
 		});
+		const broken = join(w.root, "broken.ts");
+		await Bun.write(broken, THROWS_AT_LOAD);
 		await transcript(new URL("./transcripts/json.txt", import.meta.url), [
 			await shape("compose demo.greet --name x", "compose", ...GREET),
 			await shape(
@@ -3294,6 +3410,11 @@ describe("usage errors", () => {
 				"compose",
 				...GREET,
 				"--plan",
+			),
+			await shape(
+				"compose broken.ts, which throws at load,",
+				"compose",
+				broken,
 			),
 			await shape("perform demo.greet --name x", "perform", ...GREET),
 			await shape("wait <concert>", "wait", id),
@@ -7080,6 +7201,7 @@ describe("exit codes and error states", () => {
 		expect(outcome.code).toBe(1);
 		expect(outcome.err).toStartWith("error: ");
 		expect(outcome.err).toContain("boom second line");
+		expect(outcome.err).toContain("bug in maestro");
 		expect(outcome.err).toContain("--debug");
 		expect((await w.call(["ls", "--debug"], boom)).err).toContain(
 			"Error: boom",

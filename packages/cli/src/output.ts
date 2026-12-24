@@ -179,7 +179,7 @@ export function renderDiagnostic(d: Diagnostic, look: Look): string {
 	);
 	return d.hint === ""
 		? head
-		: `${head}\n  ${paint("dim", d.hint, look.color)}`;
+		: `${head}\n${INDENT}${paint("dim", d.hint.replaceAll("\n", `\n${INDENT}`), look.color)}`;
 }
 
 /** `diagnostics` rendered one each, a run of identical hints printed once, under the last of the run. */

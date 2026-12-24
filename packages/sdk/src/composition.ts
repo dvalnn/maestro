@@ -3,6 +3,7 @@ import {
 	canonicalJson,
 	IR_VERSION,
 	type Ir,
+	messageOf,
 	type Ports,
 	parseIr,
 } from "@maestro/ir";
@@ -257,9 +258,28 @@ function emitted<P extends Types, R>(
 		);
 	return inBuild(context, (s) => {
 		const all = withDefaults(root.params, params);
-		const returned = frozen(() => root.build(all, {} as PortRefs<Types>));
+		const returned = frozen(() =>
+			authored(root.name, () => root.build(all, {} as PortRefs<Types>)),
+		);
 		return canonicalJson(emit(root, s, returned));
 	});
+}
+
+// Marks what the author's build function throws, so the loader can tell it from an SDK error (sdk-spec: Diagnostics
+// catalogue). The mark's `cause` is the thrown value.
+function authored<T>(name: string, fn: () => T): T {
+	try {
+		return fn();
+	} catch (thrown) {
+		if (thrown instanceof BuildError) throw thrown;
+		const marked = fail(
+			"BUILD.threw",
+			`the build of '${name}' threw: ${messageOf(thrown)}`,
+			"Fix the composition's build function",
+		);
+		marked.cause = thrown;
+		throw marked;
+	}
 }
 
 function emit(

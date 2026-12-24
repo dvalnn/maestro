@@ -24,7 +24,7 @@ import {
 	rewriteModules,
 	withCurrentHashes,
 } from "./loader";
-import { type CliError, EXIT } from "./output";
+import { CliError, EXIT } from "./output";
 
 const GOLDEN = join(FIXTURES, "../../../ir/fixtures");
 const SHA256 = /^sha256:[0-9a-f]{64}$/;
@@ -219,6 +219,11 @@ describe("a pack", () => {
 			"pack 'demo' at <dir>: cannot load its entry 'broken.js'",
 		],
 		[
+			"an entry that is a directory",
+			{ entry: "dist" },
+			"pack 'demo' at <dir>: cannot load its entry 'dist'",
+		],
+		[
 			"an entry without the SDK's glue",
 			{ entry: "plain.js" },
 			"pack 'demo' at <dir>: its entry exports no describe() and build()",
@@ -239,6 +244,7 @@ describe("a pack", () => {
 			join(await scratch(), "pack"),
 			over,
 		);
+		await mkdir(join(dir, "dist"));
 		await Bun.write(join(dir, "broken.js"), "export const = ;");
 		await Bun.write(join(dir, "plain.js"), "export const x = 1;");
 		await Bun.write(
@@ -250,7 +256,8 @@ describe("a pack", () => {
 		const error = await openPack(
 			{ dir: join(dir, how.at ?? ".") },
 			how.sdk,
-		).catch((e: Error) => e.message);
+		).catch((e: Error) => e);
+		expect(error).toBeInstanceOf(CliError);
 		expect(String(error).replaceAll(dir, "<dir>")).toContain(message);
 	});
 
@@ -280,6 +287,24 @@ export const build = () => '{"irVersion":"1.0"}';`,
 				message: expect.stringContaining("missing required property 'nodes'"),
 			}),
 		);
+	});
+
+	test("gives a throw of its entry as a diagnostic, with a fix when the message holds none", async () => {
+		const dir = await packOf(join(DEMO, "index.ts"), await scratch());
+		await Bun.write(join(dir, "index.js"), 'throw new Error("no cover");');
+		await expect(openPack({ dir })).rejects.toMatchObject({
+			diagnostics: [
+				{
+					code: "BUILD.threw",
+					hint: expect.stringContaining(`remove ${dir}`),
+				},
+			],
+		});
+	});
+
+	test("rethrows an error of maestro's own from before the build function runs", async () => {
+		const pack = await demoPack();
+		expect(() => pack.build("greet", { name: () => "x" })).toThrow("cloned");
 	});
 
 	test("refuses two packs that share an id, naming both", async () => {
@@ -404,10 +429,90 @@ export const solo = composition("solo", { examples: [{}] }, () => code(one));`,
 		]);
 	});
 
+	test.each([
+		[
+			"the author's line when the SDK crashes in a call",
+			"const node = code(undefined as never);\nreturn node;",
+			{ hint: "Fix the file", source: { line: 3, column: 14 } },
+		],
+		[
+			"no line when the stack holds no author frame",
+			"return code(undefined as never);",
+			{ code: "BUILD.threw", source: undefined },
+		],
+		[
+			"the author's line when the message names lines of other files",
+			'throw new Error([1, 2, 3, 4, 5, 6].map((n) => "outline.yaml:" + n + ":1").join("\\n"));',
+			{ source: { line: 3, column: 11 } },
+		],
+		[
+			"no line for a thrown value without a stack",
+			'throw "no outline";',
+			{ message: expect.stringMatching(/no outline$/), source: undefined },
+		],
+		[
+			"the error's name when it has no message",
+			"throw new RangeError();",
+			{ message: expect.stringMatching(/threw: RangeError$/) },
+		],
+		[
+			"the diagnostic of another SDK copy as it is",
+			'throw Object.assign(new Error(), { diagnostic: { code: "ACME.region", message: "no region" } });',
+			{ code: "ACME.region", message: "no region" },
+		],
+	])("a build throw gives %s", async (_, body, expected) => {
+		const entry = join(await scratch(), "draft.ts");
+		await Bun.write(
+			entry,
+			`import { code, composition } from "@maestro/sdk";
+export const draft = composition("draft", { examples: [{}] }, () => {
+${body}
+});`,
+		);
+		const result = (await openFile(entry)).build("draft", {});
+		expect(result.ok ? [] : result.diagnostics).toMatchObject([expected]);
+	});
+
+	test("locates a throw in a file or helper reached through a symlinked directory", async () => {
+		const dir = await scratch();
+		await Bun.write(
+			join(dir, "real/lib/util.ts"),
+			'export function fail() {\n\tthrow new Error("helper");\n}',
+		);
+		await Bun.write(
+			join(dir, "real/t.ts"),
+			`import { composition } from "@maestro/sdk";
+import { fail } from "./lib/util.ts";
+export const own = composition("own", { examples: [{}] }, () => {
+	throw new Error("entry");
+});
+export const helped = composition("helped", { examples: [{}] }, () => {
+	fail();
+	return 1;
+});`,
+		);
+		await symlink(join(dir, "real"), join(dir, "link"));
+		const file = await openFile(join(dir, "link/t.ts"));
+		const sourceOf = (name: string) => {
+			const result = file.build(name, {});
+			return result.ok ? undefined : result.diagnostics[0]?.source;
+		};
+		expect(sourceOf("own")).toMatchObject({
+			file: join(dir, "real/t.ts"),
+			line: 4,
+		});
+		expect(sourceOf("helped")).toMatchObject({
+			file: join(dir, "real/lib/util.ts"),
+			line: 2,
+		});
+	});
+
 	test("keeps the text it bundled, which its codeHash names", async () => {
 		const file = await openFile(join(FIXTURES, "hello.ts"));
 		const ir = built(file.build("hello", {}));
 		expect(file.text).toBeDefined();
+		expect(file.text).not.toContain("sourceMappingURL=");
+		expect(file.text).not.toContain("debugId=");
 		expect(workerOf(ir, "exclaim").codeHash).toBe(codeHashOf(file.text ?? ""));
 	});
 

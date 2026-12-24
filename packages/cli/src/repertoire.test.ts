@@ -395,6 +395,32 @@ export const lists = composition(
 		]);
 	});
 
+	test("repertoire lists a composition whose build throws, without config keys", async () => {
+		const w = await staffed(
+			STAFFED.replace(
+				'() => hostNode("fake.task", { label: "write", config: { seat: "writer" } })',
+				'() => { throw Error("missing outline"); }',
+			),
+		);
+		const shown = await w.call(["repertoire", "staffed.draft", "--json"], {
+			hosts: [needy],
+		});
+		expect(shown.code).toBe(0);
+		const entry = json(shown).packs[0]?.compositions[0];
+		expect(entry).toMatchObject({ id: "staffed.draft" });
+		expect(entry).not.toHaveProperty("config");
+	});
+
+	test("repertoire reports an entry's load-time throw with a fix and lists the other packs", async () => {
+		const w = await staffed(
+			'throw Error("missing cover\\nRestore the cover file.");',
+		);
+		const shown = await w.call(["repertoire"]);
+		expect(shown.err).toContain("missing cover");
+		expect(shown.err).toContain("Restore the cover file.");
+		expect(shown.out).toMatch(/^demo\b/m);
+	});
+
 	test("a broken pack: rep names it with its fix on stderr, lists the rest and exits 1; compose fails on it", async () => {
 		const w = await world();
 		const broken = join(w.env.XDG_DATA_HOME, "maestro/packs/broken");

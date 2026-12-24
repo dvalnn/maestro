@@ -315,7 +315,10 @@ suggested next step. Severity is `error` or `warning`, and any error stops befor
 - `CFG` unclaimed or unreached key, a key a `use` overrides (a warning), schema violation, missing key or examples,
   params refused together.
 - `HOST` anything a host `validate` hook reports, such as a lane extended twice.
-- `BUILD` an ambient read during build (SDK-11), or two builds with different IR (SDK-12).
+- `BUILD` an ambient read during build (SDK-11), two builds with different IR (SDK-12), or an error of the author's own
+  code (`BUILD.threw`). That code covers a throw while the file or pack loads and one in the build function. For a bare
+  file, the location is the innermost line of the file or of a relative import, where the stack holds one. The hint is
+  the thrown message after its first line, if it has more.
 - `ASSERT` an `assert` that fails at build.
 - `SCOPE` duplicate ids or item keys, an unresolved subcomposition, a code node function not exported.
 

@@ -59,6 +59,17 @@ plan.nodes[].inputs[].kind: string
 plan.nodes[].inputs[].node: string
 plan.nodes[].kind: string
 
+## the shape of maestro compose broken.ts, which throws at load, --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+diagnostics[].code: string
+diagnostics[].hint: string
+diagnostics[].message: string
+diagnostics[].severity: string
+diagnostics[].source.column: number
+diagnostics[].source.file: string
+diagnostics[].source.line: number
+ok: boolean
+
 ## the shape of maestro perform demo.greet --name x --json
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 artifacts: string

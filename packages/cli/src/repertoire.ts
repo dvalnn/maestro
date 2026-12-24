@@ -19,6 +19,7 @@ import { flagUsage, type ParamEntry, paramEntries, paramsBlock } from "./flags";
 import { type Bundle, claimsOf, openPack } from "./loader";
 import {
 	ArgumentError,
+	diagnosticsOf,
 	EXIT,
 	giving,
 	jsonAgain,
@@ -123,8 +124,13 @@ async function loaded(pack: PackDir, deps: Deps): Promise<Loaded> {
 	};
 }
 
+const reasonOf = (error: unknown): string =>
+	diagnosticsOf(error)
+		?.map((d) => `${d.message}\n${d.hint}`)
+		.join("\n") ?? messageOf(error);
+
 function failure(dir: string, error: unknown): string {
-	const message = messageOf(error);
+	const message = reasonOf(error);
 	return message.includes(dir) ? message : `${dir}: ${message}`;
 }
 

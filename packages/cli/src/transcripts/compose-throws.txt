@@ -1,0 +1,12 @@
+## maestro compose broken.ts, which throws at load
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+/tmp/maestro-compose-throws/broken.ts:2:1: error: composition file
+  /tmp/maestro-compose-throws/broken.ts: cannot load it: missing chapter
+  Fix the file
+
+## maestro compose draft.ts, whose build calls an import that throws a message of three lines
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+/tmp/maestro-compose-throws/chapter.ts:3:1: error: composition file
+  /tmp/maestro-compose-throws/draft.ts: the build of 'draft' threw: missing chapter
+  Restore the outline.
+  Then rerun compose.

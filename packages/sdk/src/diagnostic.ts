@@ -14,6 +14,8 @@ export interface BuildCodes {
 	"BOUND.timeout": unknown;
 	/** The build read the environment, the clock or randomness. */
 	"BUILD.ambient": unknown;
+	/** A composition's own code threw an error that carries no diagnostic, while it loaded or in its build function. */
+	"BUILD.threw": unknown;
 	/** Two builds with the same params gave different IR. */
 	"BUILD.unstable": unknown;
 	/** A composition without ports declares no examples, or one with ports declares some. */
