@@ -41,6 +41,8 @@ import {
 	unsure,
 	yagniFinding,
 } from "./triage/fixtures";
+import DIAGNOSE from "./triage/prompts/diagnose.md" with { type: "text" };
+import SCOUT from "./triage/prompts/scout.md" with { type: "text" };
 import { Checked, Proposal, Question, Ruling, Triage } from "./triage/schemas";
 
 function rejectsExtraField(file: string) {
@@ -238,7 +240,9 @@ async function performed(
 		const area = join(data, "maestro/concerts", concert.id, "artifacts");
 		return readFileSync(join(area, String(path)), "utf8");
 	};
-	return { concert, statuses, artifact };
+	const staged = (seat: string) =>
+		maestro(["art", "show", concert.id, seat, "staged/prompt.md"], data);
+	return { concert, statuses, artifact, staged };
 }
 
 const direct: Ruling = {
@@ -360,6 +364,22 @@ test.each(verdicts)(
 	},
 );
 
+test("a stub perform gives the reproduction instructions to the scout of a diagnose group only", async () => {
+	const [diagnose] = diagnosing.groups;
+	const [, feature] = planning.groups;
+	if (!diagnose || !feature) throw new Error("fixture groups not found");
+	const { staged } = await performed(
+		{ ...diagnosing, groups: [diagnose, feature] },
+		ready,
+	);
+	const diagnosed = await staged("scouts[G1]/scout");
+	expect(diagnosed).toContain(SCOUT.trim());
+	expect(diagnosed).toContain(DIAGNOSE.trim());
+	const read = await staged("scouts[G2]/scout");
+	expect(read).toContain(SCOUT.trim());
+	expect(read).not.toContain(DIAGNOSE.trim());
+});
+
 const offShape = "Greet.sh shall greet the name.";
 
 test.each([
@@ -441,7 +461,7 @@ test("a stub perform of a bug runs its diagnose group's scout and hands the answ
 	expect(concert.status).toBe("ok");
 	expect(statuses("scouts/scout")).toEqual(["ok"]);
 	const answers = artifact("answers", "answers");
-	expect(answers).toContain("## G1: Diagnose: greet.sh crashes without a name");
+	expect(answers).toContain("## G1: greet.sh crashes without a name");
 	expect(answers).toContain("unbound variable");
 	expect(concert.outputs.triage).toMatchObject({ verdict: "ready-for-agent" });
 });
@@ -1042,6 +1062,14 @@ const outputs: [string, Type<unknown>, object, boolean][] = [
 		false,
 	],
 	["a ruling with more groups than maxGroups", Ruling(1), planning, false],
+	...[undefined, "run"].map(
+		(kind): [string, Type<unknown>, object, boolean] => [
+			`a ruling with a group of kind ${kind}`,
+			Ruling(4),
+			{ ...planning, groups: [{ ...groups[0], kind }] },
+			false,
+		],
+	),
 	...triages.map((triage): [string, Type<unknown>, object, boolean] => [
 		`a ${triage.verdict} triage`,
 		Triage,

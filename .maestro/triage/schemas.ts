@@ -260,6 +260,7 @@ export type Proposal = ValueOf<typeof Proposal>;
 export const Group = Struct({
 	id: Text(),
 	area: Text(),
+	kind: Enum(["read", "diagnose"]),
 	questions: Json<string[]>({
 		type: "array",
 		items: Text().schema,

@@ -59,8 +59,18 @@ export const medium: Pick<Triage, "risk" | "area" | "reasons"> = {
 };
 
 export const groups: Group[] = [
-	{ id: "G1", area: "the flag", questions: ["Where are flags parsed?"] },
-	{ id: "G2", area: "the tests", questions: ["Which test covers greet?"] },
+	{
+		id: "G1",
+		area: "the flag",
+		kind: "read",
+		questions: ["Where are flags parsed?"],
+	},
+	{
+		id: "G2",
+		area: "the tests",
+		kind: "read",
+		questions: ["Which test covers greet?"],
+	},
 ];
 export const planning: Ruling = {
 	verdict: "plan",
@@ -77,7 +87,8 @@ export const diagnosing: Ruling = {
 	groups: [
 		{
 			id: "G1",
-			area: "Diagnose: greet.sh crashes without a name",
+			area: "greet.sh crashes without a name",
+			kind: "diagnose",
 			questions: [
 				"Which command fails, with what output?",
 				"Which file:line holds the cause?",

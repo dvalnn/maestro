@@ -12,7 +12,9 @@ Then give the `ruling` reply field in exactly this shape, leaving out `what`, `r
 {
   "verdict": "plan",
   "files": ["path/to/file.ts"],
-  "groups": [{ "id": "G1", "area": "the line of inquiry", "questions": ["a question the target's code answers"] }],
+  "groups": [
+    { "id": "G1", "area": "the line of inquiry", "kind": "read", "questions": ["a question the target's code answers"] }
+  ],
   "questions": [],
   "what": "the change to make",
   "requirements": ["When <trigger>, the <system> shall <response>."],
@@ -42,7 +44,7 @@ the issue's ask now goes against, ask the owner about it.
   - `plan` otherwise.
 - A bug is an issue whose text reports broken behaviour: what happens against what should. Never rule `direct` on a bug,
   whatever its size: only `plan` runs the scouts that reproduce it. Plan a bug with a diagnose group as `G1`, whose
-  `area` starts with "Diagnose:" and names the broken behaviour, and whose questions ask the scout to reproduce it with
+  `kind` is `diagnose`, whose `area` names the broken behaviour, and whose questions ask the scout to reproduce it with
   a failing command and to find the cause.
 - `files`: the repo-relative paths you expect the change to create or edit.
 - `what`, for `direct`: the brief, a short paragraph by Plain English below. The builder reads the ask beside it, so the
@@ -59,7 +61,7 @@ the issue's ask now goes against, ask the owner about it.
 - `subject`, for `direct`: the commit subject, as `<type>(<scope>): <summary>`.
 - `groups`, for `plan`: at most {maxGroups}, one per line of inquiry, not per file. Put the most decisive first,
   numbered G1 on, each of at most {groupSize} questions. Ask only what changes the plan, and settle yourself what one
-  line settles; no group when nothing needs asking.
+  line settles; no group when nothing needs asking. Each group's `kind` is `read`, but for the diagnose group of a bug.
 - `questions`, for `needs-info`: shaped as the reply schema gives.
 - `ahead`, for `needs-info`: one line on what waits for the next round, beside `questions`.
 - `related`: the backlog issues it relates to.

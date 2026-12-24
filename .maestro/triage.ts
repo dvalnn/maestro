@@ -27,6 +27,7 @@ import { MAX_REQUIREMENT_WORDS } from "./triage/ears";
 import GATE from "./triage/prompts/_gate.md" with { type: "text" };
 import SHAPE from "./triage/prompts/_shape.md" with { type: "text" };
 import CHECKER from "./triage/prompts/checker.md" with { type: "text" };
+import DIAGNOSE from "./triage/prompts/diagnose.md" with { type: "text" };
 import PLANNER from "./triage/prompts/planner.md" with { type: "text" };
 import REVISE from "./triage/prompts/revise.md" with { type: "text" };
 import SCOUT from "./triage/prompts/scout.md" with { type: "text" };
@@ -60,7 +61,7 @@ const TASKS = {
 			PLAIN,
 			GATE,
 		),
-	scout: task(SCOUT),
+	scout: { read: task(SCOUT), diagnose: task(SCOUT, DIAGNOSE) },
 	planner: task(
 		fill(PLANNER, {
 			maxWords: MAX_REQUIREMENT_WORDS,
@@ -247,7 +248,9 @@ export const triage = composition(
 				});
 				return scout({
 					label: "scout",
-					task: TASKS.scout,
+					task: lookup(TASKS.scout, slot.get("group").get("kind"), {
+						label: "task",
+					}),
 					lane: read(base),
 					attachments: {
 						group: {

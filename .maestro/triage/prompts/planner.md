@@ -95,9 +95,9 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
 - `kept`: `true` only when the issue holds a spec the owner approved and it still holds against current main as written.
   The tour manager then builds the approved spec itself, and yours is not read. Leave it out whenever the spec needs any
   change.
-- `questions`: only in a revision, and for a diagnose group (its area starts with "Diagnose:") whose answer is `unsure`
-  or missing from the answers, where you ask at once. Ask what the scout could not establish: the reproduction, or the
-  cause once the bug reproduced.
+- `questions`: only in a revision, and for a diagnose group (its `kind` in the ruling is `diagnose`) whose answer is
+  `unsure` or missing from the answers, where you ask at once. Ask what the scout could not establish: the reproduction,
+  or the cause once the bug reproduced.
 
 You do not ask the owner, outside a revision or an unsure or unanswered diagnose group: the triager has. Settle what the
 ask, the replies and the code leave open with the simplest option that meets the ask, and record it as a decision the
