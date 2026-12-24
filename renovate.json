@@ -12,7 +12,7 @@
 			"matchManagers": ["mise"],
 			"matchDepNames": ["pi", "claude"],
 			"prBodyNotes": [
-				"Before merging: re-record `packages/harness-{{depName}}/fixtures/` from the new release, and run the gated live test, `MAESTRO_PI=1` or `MAESTRO_CLAUDE=1 bun test packages/cli/src/repo.test.ts`."
+				"Before merging: run `just record-fixtures {{depName}}` on the new release and review the diff, and run the gated live test, `MAESTRO_PI=1` or `MAESTRO_CLAUDE=1 bun test packages/cli/src/repo.test.ts`."
 			]
 		},
 		{

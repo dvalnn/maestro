@@ -14,7 +14,9 @@ import { join } from "node:path";
 import type { HarnessEvent, HarnessRequest } from "@maestro/host-repo/harness";
 import { declared, piHarness } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/1.11.0");
+// `just record-fixtures pi` leaves one folder, named for the release it recorded.
+const [VERSION = ""] = readdirSync(join(import.meta.dir, "../fixtures"));
+const FIXTURES = join(import.meta.dir, "../fixtures", VERSION);
 const dirs: string[] = [];
 const tmp = (name: string) => {
 	const d = mkdtempSync(join(tmpdir(), `pi-${name}-`));
@@ -61,8 +63,62 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 	return seen;
 }
 
+type Usage = {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	reasoning: number;
+};
+type Part = { type: string; text?: string; thinking?: string };
+
+// The recorded events of one `type`, so an expected value is the recording's own. A release that renames one fails here.
+function recorded(lines: string[], type: string) {
+	const found = lines.map((l) => JSON.parse(l)).filter((e) => e.type === type);
+	if (found.length === 0) throw new Error(`no ${type} event in the recording`);
+	return found;
+}
+
+// A field the adapter reads, so a release that renames it fails by name rather than matching `undefined`.
+function field<T>(of: unknown, key: string, event: string): T {
+	const value = (of as Record<string, unknown> | undefined)?.[key];
+	if (value === undefined)
+		throw new Error(`the recorded ${event} event has no ${key}`);
+	return value as T;
+}
+
+const assistantMessages = (lines: string[]) =>
+	recorded(lines, "message_end")
+		.map((e) => field(e, "message", "message_end"))
+		.filter((m) => field(m, "role", "message_end") === "assistant")
+		.map((m) => ({
+			content: field<Part[]>(m, "content", "message_end"),
+			usage: field<Usage>(m, "usage", "message_end"),
+		}));
+
+function sumOf(usages: Usage[], key: keyof Usage): number {
+	return usages.reduce((n, u) => {
+		if (typeof u[key] !== "number")
+			throw new Error(`a recorded message_end event has no number ${key}`);
+		return n + u[key];
+	}, 0);
+}
+
+const textOf = (parts: Part[], event = "message_end") =>
+	parts
+		.filter((p) => p.type === "text")
+		.map((p) => field<string>(p, "text", event))
+		.join("");
+
+const reportedWindow = (lines: string[]) => {
+	const [appended] = recorded(lines, "entry_appended");
+	const entry = field(appended, "entry", "entry_appended");
+	const data = field(entry, "data", "entry_appended");
+	return field<number>(data, "window", "entry_appended");
+};
+
 describe("stand-in pi", () => {
-	test("the recorded 1.11.0 run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
+	test("the recorded run is read into tools, their result sizes and errors, usage, prompt sizes and a reply", async () => {
 		const req = request("write hello.txt");
 		const unknown = '{"type":"future_event","extra":{"a":1}}';
 		const compactions = [
@@ -71,77 +127,88 @@ describe("stand-in pi", () => {
 			'{"type":"compaction_end","aborted":false,"errorMessage":"summary failed"}',
 		];
 		// Pi's usage reports fresh input, cache reads and cache writes separately.
-		const usage = fixture().map((line) =>
-			line.startsWith('{"type":"message_end"')
-				? line.replace(
-						'"input":2311,"output":31,"cacheRead":0,"cacheWrite":0,"totalTokens":2342',
-						'"input":111,"output":31,"cacheRead":2100,"cacheWrite":100,"totalTokens":2342',
-					)
-				: line,
+		const cached = { input: 111, cacheRead: 2100, cacheWrite: 100 };
+		const source = fixture();
+		const last = source.findLastIndex(
+			(l) =>
+				l.startsWith('{"type":"message_end"') &&
+				l.includes('"role":"assistant"'),
 		);
+		const usage = source.map((line, i) => {
+			if (i !== last) return line;
+			const e = JSON.parse(line);
+			const message = field(e, "message", "message_end");
+			Object.assign(field<Usage>(message, "usage", "message_end"), cached);
+			return JSON.stringify(e);
+		});
+		const [start] = recorded(source, "tool_execution_start");
+		const [end] = recorded(source, "tool_execution_end");
+		const id = field<string>(start, "toolCallId", "tool_execution_start");
 		// Synthetic: an OpenAI model's call id carries the provider's item id after a `|`.
 		const lines = usage.map((line) =>
-			line.replaceAll(
-				'"toolu_01JTA7zU1MrMCadxST8QELcF"',
-				'"toolu_01JTA7zU1MrMCadxST8QELcF|fc_0a1b"',
-			),
+			line.replaceAll(`"${id}"`, `"${id}|fc_0a1b"`),
 		);
-		const recorded = lines.find((l) => l.includes('"tool_execution_end"'));
-		if (recorded === undefined) throw new Error("no tool_execution_end line");
+		const isError = field<boolean>(end, "isError", "tool_execution_end");
 		// Synthetic: the recorded run has no failed tool.
-		const failed = recorded
-			.replace(
-				'"toolu_01JTA7zU1MrMCadxST8QELcF|fc_0a1b"',
-				'"toolu_01JTA7zU1MrMCadxST8QELcF_2"',
-			)
-			.replace('"isError":false', '"isError":true');
+		const failed = JSON.stringify({
+			...end,
+			toolCallId: `${id}_2`,
+			isError: true,
+		});
 		const run = piHarness(
 			standIn([...lines, failed, ...compactions, unknown]),
 		).run(req);
 		const seen = await drain(run.events);
 		const result = await run.result;
 
+		const input = field(start, "args", "tool_execution_start");
+		const messages = assistantMessages(usage);
+		const usages = messages.map((m) => m.usage);
+		const reply = textOf(messages.at(-1)?.content ?? []);
+		expect(reply).not.toBe("");
 		expect(result).toEqual({
 			outcome: "ok",
-			reply: "done",
+			reply,
 			metrics: {
-				tokens_in: 2266,
-				tokens_out: 162,
-				tokens_cache_read: 2100,
-				tokens_cache_write: 100,
-				tokens_reasoning: 83,
+				tokens_in: sumOf(usages, "input"),
+				tokens_out: sumOf(usages, "output"),
+				tokens_cache_read: sumOf(usages, "cacheRead"),
+				tokens_cache_write: sumOf(usages, "cacheWrite"),
+				tokens_reasoning: sumOf(usages, "reasoning"),
 			},
 		});
 		expect(seen.filter((e) => e.kind === "raw")).toHaveLength(1);
 		expect(seen.filter((e) => e.kind === "tool")).toEqual([
-			{
-				kind: "tool",
-				name: "write",
-				input: { path: "hello.txt", content: "hi" },
-				id: "toolu_01JTA7zU1MrMCadxST8QELcF",
-			},
+			{ kind: "tool", name: "write", input, id },
 		]);
+		const output = field(end, "result", "tool_execution_end");
+		const answered = textOf(
+			field<Part[]>(output, "content", "tool_execution_end"),
+			"tool_execution_end",
+		);
+		const bytes = Buffer.byteLength(answered);
 		const results = seen.filter((e) => e.kind === "tool_result");
 		expect(results).toEqual([
-			{
-				kind: "tool_result",
-				id: "toolu_01JTA7zU1MrMCadxST8QELcF",
-				bytes: 31,
-				error: false,
-			},
-			{
-				kind: "tool_result",
-				id: "toolu_01JTA7zU1MrMCadxST8QELcF_2",
-				bytes: 31,
-				error: true,
-			},
+			{ kind: "tool_result", id, bytes, error: isError },
+			{ kind: "tool_result", id: `${id}_2`, bytes, error: true },
 		]);
-		expect(JSON.stringify(results)).not.toContain("Successfully");
+		expect(JSON.stringify(results)).not.toContain(answered);
+		const kinds = seen.map((e) => e.kind);
+		expect(
+			kinds
+				.slice(kinds.indexOf("tool"), kinds.lastIndexOf("text") + 1)
+				.filter((k) => ["tool", "tool_result", "text"].includes(k)),
+		).toEqual(["tool", "tool_result", "text"]);
 		expect(
 			seen.filter((e) => e.kind === "context" || e.kind === "compaction"),
 		).toEqual([
-			{ kind: "context", used: 2155 },
-			{ kind: "context", used: 2311 },
+			...usages.map((u) => ({
+				kind: "context" as const,
+				used:
+					sumOf([u], "input") +
+					sumOf([u], "cacheRead") +
+					sumOf([u], "cacheWrite"),
+			})),
 			{ kind: "compaction" },
 		]);
 		expect(seen.at(-1)).toEqual({
@@ -149,8 +216,8 @@ describe("stand-in pi", () => {
 			data: { type: "future_event", extra: { a: 1 } },
 		});
 		expect(seen.map((e) => e.kind)).toContain("settled");
-		// only the two assistant messages count, and every ignored event type stays out of the stream
-		expect(seen.filter((e) => e.kind === "usage")).toHaveLength(2);
+		// only the assistant messages count, and every ignored event type stays out of the stream
+		expect(seen.filter((e) => e.kind === "usage")).toHaveLength(usages.length);
 		expect(seen.filter((e) => e.kind === "raw")).toHaveLength(1);
 	});
 
@@ -221,7 +288,7 @@ describe("stand-in pi", () => {
 				skills: [],
 				contextFiles: [],
 			},
-			{ kind: "window", tokens: 200_000 },
+			{ kind: "window", tokens: reportedWindow(lines) },
 		]);
 		expect(seen.filter((e) => e.kind === "raw")).toEqual([]);
 		expect(readFileSync(target, "utf8")).toBe("kept");
@@ -571,11 +638,18 @@ describe("stand-in pi", () => {
 			piHarness(standIn(fixture())).run(request("x")).events,
 		);
 		const said = seen.filter((e) => e.kind === "thinking" || e.kind === "text");
-		expect(said.map((e) => e.kind)).toEqual(["thinking", "thinking", "text"]);
-		expect(said.at(-2)).toEqual({
-			kind: "thinking",
-			text: 'The write operation was successful. Now I need to reply with exactly "done" as requested.',
-		});
+		const expected = assistantMessages(fixture()).flatMap(({ content }) => [
+			...content
+				.filter((p) => p.type === "thinking")
+				.map((p) => field<string>(p, "thinking", "message_end"))
+				.filter((text) => text !== "")
+				.map((text) => ({ kind: "thinking" as const, text })),
+			...(textOf(content).trim()
+				? [{ kind: "text" as const, text: textOf(content) }]
+				: []),
+		]);
+		expect(expected.map((e) => e.kind)).toContain("thinking");
+		expect(said).toEqual(expected);
 	});
 
 	test("reply is the last assistant message's text, empty when it has none", async () => {
@@ -586,7 +660,9 @@ describe("stand-in pi", () => {
 		const lines = source.map((l, i) => {
 			if (!assistantEnd(l)) return l;
 			const e = JSON.parse(l);
-			e.message.content = i === last ? [] : [{ type: "text", text: "early" }];
+			Object.assign(field<object>(e, "message", "message_end"), {
+				content: i === last ? [] : [{ type: "text", text: "early" }],
+			});
 			return JSON.stringify(e);
 		});
 		const result = await piHarness(standIn(lines)).run(request("x")).result;

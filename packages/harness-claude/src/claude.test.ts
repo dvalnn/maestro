@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	existsSync,
 	lstatSync,
 	mkdirSync,
 	mkdtempSync,
@@ -19,7 +20,9 @@ import {
 import type { SandboxBackend, SandboxSpec } from "@maestro/host-repo/sandbox";
 import { claudeHarness, declared } from "./index";
 
-const FIXTURES = join(import.meta.dir, "../fixtures/2.1.357");
+// `just record-fixtures claude` leaves one folder, named for the release it recorded.
+const [VERSION = ""] = readdirSync(join(import.meta.dir, "../fixtures"));
+const FIXTURES = join(import.meta.dir, "../fixtures", VERSION);
 const TOKEN = "fake-setup-token";
 const dirs: string[] = [];
 const tmp = (name: string) => {
@@ -67,11 +70,100 @@ async function drain(events: AsyncIterable<HarnessEvent>) {
 	return seen;
 }
 
+type Usage = {
+	input_tokens: number;
+	output_tokens: number;
+	cache_read_input_tokens: number;
+	cache_creation_input_tokens: number;
+};
+type Block = { type: string; [key: string]: unknown };
+
+// The recorded events of one `type`, so an expected value is the recording's own. A release that renames one fails here.
+function recorded(lines: string[], type: string) {
+	const found = lines.map((l) => JSON.parse(l)).filter((e) => e.type === type);
+	if (found.length === 0) throw new Error(`no ${type} event in the recording`);
+	return found;
+}
+
+// A field the adapter reads, so a release that renames it fails by name rather than matching `undefined`.
+function field<T>(of: unknown, key: string, event: string): T {
+	const value = (of as Record<string, unknown> | undefined)?.[key];
+	if (value === undefined)
+		throw new Error(`the recorded ${event} event has no ${key}`);
+	return value as T;
+}
+
+function numberOf(of: unknown, key: string, event: string): number {
+	const value = field(of, key, event);
+	if (typeof value !== "number")
+		throw new Error(`the recorded ${event} event has no number ${key}`);
+	return value;
+}
+
+const initOf = (lines: string[]) => {
+	const init = recorded(lines, "system").find((e) => e.subtype === "init");
+	if (!init) throw new Error("no system/init event in the recording");
+	return init;
+};
+
+const closingOf = (lines: string[]) => recorded(lines, "result").at(-1);
+
+const replyOf = (lines: string[]) =>
+	field<string>(closingOf(lines), "result", "result");
+
+// The run's own usage in its closing result, which a resumed session's `modelUsage` is not.
+function totalsOf(lines: string[]) {
+	const models = Object.values<object>(
+		closingOf(lines).model_usage_since_last_result ?? {},
+	);
+	if (models.length === 0)
+		throw new Error("the recorded result event has no usage since the last");
+	const sum = (key: string) =>
+		models.reduce<number>((n, m) => n + numberOf(m, key, "result"), 0);
+	return {
+		tokens_in: sum("inputTokens"),
+		tokens_out: sum("outputTokens"),
+		tokens_cache_read: sum("cacheReadInputTokens"),
+		tokens_cache_write: sum("cacheCreationInputTokens"),
+	};
+}
+
+// Each message's usage once, as claude repeats it on every content block.
+function messageUsages(lines: string[]): Usage[] {
+	const byId = new Map(
+		recorded(lines, "assistant").map((e) => {
+			const message = field(e, "message", "assistant");
+			return [
+				field<string>(message, "id", "assistant"),
+				field<Usage>(message, "usage", "assistant"),
+			];
+		}),
+	);
+	return [...byId.values()];
+}
+
+const promptSize = (u: Usage) =>
+	numberOf(u, "input_tokens", "assistant") +
+	numberOf(u, "cache_read_input_tokens", "assistant") +
+	numberOf(u, "cache_creation_input_tokens", "assistant");
+
+const blocksOf = (lines: string[], type: "assistant" | "user"): Block[] =>
+	recorded(lines, type).flatMap((e) =>
+		field<Block[]>(field(e, "message", type), "content", type),
+	);
+
+function blockOf(lines: string[], from: "assistant" | "user", type: string) {
+	const block = blocksOf(lines, from).find((b) => b.type === type);
+	if (!block)
+		throw new Error(`no ${type} block in the recorded ${from} events`);
+	return block;
+}
+
 const read = (req: HarnessRequest, file: string) =>
 	readFileSync(join(req.outbox, file), "utf8");
 
 describe("stand-in claude", () => {
-	test("the recorded 2.1.357 run is read into tools, usage, prompt sizes, its model's window and a reply", async () => {
+	test("the recorded run is read into tools, usage, prompt sizes, its model's window and a reply", async () => {
 		const req = request("write hello.txt");
 		const unknown = '{"type":"future_event","extra":{"a":1}}';
 		const compacted =
@@ -80,48 +172,68 @@ describe("stand-in claude", () => {
 		const first = lines.findIndex((l) => l.includes('"type":"assistant"'));
 		// A second content block of the same message, which claude streams with that message's usage again.
 		const block = JSON.parse(lines[first] as string);
-		block.message.content = [{ type: "thinking", thinking: "List first." }];
+		Object.assign(field<object>(block, "message", "assistant"), {
+			content: [{ type: "thinking", thinking: "List first." }],
+		});
 		lines.splice(first + 1, 0, JSON.stringify(block));
 		// A side model beside the one system/init named, whose window is not the run's.
 		const last = lines.findIndex((l) => l.includes('"type":"result"'));
 		const closing = JSON.parse(lines[last] as string);
-		closing.modelUsage["claude-side"] = { contextWindow: 200_000 };
+		Object.assign(field<object>(closing, "modelUsage", "result"), {
+			"claude-side": { contextWindow: 200_000 },
+		});
 		lines[last] = JSON.stringify(closing);
 		const run = claudeHarness(standIn([...lines, compacted, unknown])).run(req);
 		const seen = await drain(run.events);
 		const result = await run.result;
 
+		const recording = fixture();
+		const call = blockOf(recording, "assistant", "tool_use");
+		const answer = blockOf(recording, "user", "tool_result");
+		const id = field<string>(call, "id", "assistant");
+		const window = field(
+			field(closingOf(recording), "modelUsage", "result"),
+			field(initOf(recording), "model", "system/init"),
+			"result",
+		);
 		expect(result.outcome).toBe("ok");
+		expect(result.reply).toBe(replyOf(recording));
 		expect(result.reply).not.toBe("");
-		expect(result.metrics).toEqual({
-			tokens_in: 4,
-			tokens_out: 111,
-			tokens_cache_read: 9958,
-			tokens_cache_write: 2716,
-		});
+		expect(result.metrics).toEqual(totalsOf(recording));
 		expect(seen.filter((e) => e.kind === "tool")).toContainEqual({
 			kind: "tool",
 			name: "Write",
-			input: { file_path: "/out/note.txt", content: "hello" },
-			id: "toolu_01UeGA22j4hkbx3eetHVymRq",
+			input: field(call, "input", "assistant"),
+			id,
 		});
 		expect(seen.filter((e) => e.kind === "tool_result")).toEqual([
 			{
 				kind: "tool_result",
-				id: "toolu_01UeGA22j4hkbx3eetHVymRq",
-				bytes: expect.any(Number),
+				id,
+				bytes: Buffer.byteLength(field<string>(answer, "content", "user")),
 				error: false,
 			},
 		]);
+		const kinds = seen.map((e) => e.kind);
+		expect(
+			kinds
+				.slice(kinds.indexOf("tool"))
+				.filter((k) => ["tool", "tool_result", "text"].includes(k)),
+		).toEqual(["tool", "tool_result", "text"]);
 		expect(
 			seen.filter((e) => e.kind === "context" || e.kind === "compaction"),
 		).toEqual([
-			{ kind: "context", used: 6240 },
-			{ kind: "context", used: 6438 },
+			...messageUsages(recording).map((u) => ({
+				kind: "context" as const,
+				used: promptSize(u),
+			})),
 			{ kind: "compaction" },
 		]);
 		expect(seen.filter((e) => e.kind === "window")).toEqual([
-			{ kind: "window", tokens: 1_000_000 },
+			{
+				kind: "window",
+				tokens: numberOf(window, "contextWindow", "result"),
+			},
 		]);
 		expect(seen.at(-1)).toEqual({
 			kind: "raw",
@@ -169,11 +281,14 @@ describe("stand-in claude", () => {
 				claudeHarness(standIn(lines)).run(request("x")).events,
 			);
 			const reported = seen.filter((e) => e.kind === "environment");
+			const init = initOf(fixture());
+			const version = field<string>(init, "claude_code_version", "system/init");
+			const model = field<string>(init, "model", "system/init");
 			expect(reported).toEqual([
 				{
 					kind: "environment",
-					version: "2.1.357",
-					model: "claude-haiku-5-5",
+					version,
+					model,
 					tools: [subagent, "Bash", "Read", "Write", "Workflow"],
 					subagents: [subagent],
 					skills: ["jj", "deploy", "review"],
@@ -473,21 +588,15 @@ describe("stand-in claude", () => {
 		const req = request("x");
 		const metricsOf = async (lines: string[]) =>
 			(await claudeHarness(standIn(lines)).run(req).result).metrics;
-		expect(await metricsOf(fixture("session-1"))).toEqual({
-			tokens_in: 2,
-			tokens_out: 3,
-			tokens_cache_read: 5324,
-			tokens_cache_write: 859,
-		});
+		expect(await metricsOf(fixture("session-1"))).toEqual(
+			totalsOf(fixture("session-1")),
+		);
 		const projects = join(req.session.dir, "claude/projects/-lane");
 		mkdirSync(projects, { recursive: true });
 		writeFileSync(join(projects, `${req.session.id}.jsonl`), "{}\n");
-		expect(await metricsOf(fixture("session-2"))).toEqual({
-			tokens_in: 2,
-			tokens_out: 3,
-			tokens_cache_read: 6182,
-			tokens_cache_write: 39,
-		});
+		expect(await metricsOf(fixture("session-2"))).toEqual(
+			totalsOf(fixture("session-2")),
+		);
 	});
 
 	test("the token reaches claude as a masked secret, never argv, and no login file is bound", async () => {
@@ -570,11 +679,14 @@ describe("stand-in claude", () => {
 		const run = claudeHarness(standIn(lines)).run(request("x"));
 		const result = await run.result;
 		expect(result.outcome).toBe("failed");
+		const used = messageUsages(lines);
+		const sum = (key: keyof Usage) =>
+			used.reduce((n, u) => n + numberOf(u, key, "assistant"), 0);
 		expect(result.metrics).toEqual({
-			tokens_in: 4,
-			tokens_out: 20,
-			tokens_cache_read: 9958,
-			tokens_cache_write: 2716,
+			tokens_in: sum("input_tokens"),
+			tokens_out: sum("output_tokens"),
+			tokens_cache_read: sum("cache_read_input_tokens"),
+			tokens_cache_write: sum("cache_creation_input_tokens"),
 		});
 	});
 
@@ -583,10 +695,21 @@ describe("stand-in claude", () => {
 			standIn(fixture("error-not-logged-in")),
 		).run(request("x")).result;
 		expect(result.outcome).toBe("failed");
-		expect(result.reason).toContain("Not logged in");
+		expect(result.reason).toContain(replyOf(fixture("error-not-logged-in")));
 		expect(result.reason).toEndWith("in your shell profile or in .env");
 		expect(result.reason).toContain("`claude setup-token`");
 	});
+
+	test.skipIf(!existsSync(join(FIXTURES, "compaction.jsonl")))(
+		"the recorded compaction run reports its compaction",
+		async () => {
+			const run = claudeHarness(standIn(fixture("compaction"))).run(
+				request("x"),
+			);
+			const seen = await drain(run.events);
+			expect(seen).toContainEqual({ kind: "compaction" });
+		},
+	);
 
 	test.each([
 		[{ api_error_status: 408, result: "API Error: 408 request timeout" }, true],

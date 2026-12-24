@@ -53,6 +53,11 @@ fmt:
     bunx biome format --write .
     bunx prettier --write "**/*.md"
 
+# re-record <harness>'s fixtures (claude or pi) from the pinned release; run by hand, since a real harness spends
+[positional-arguments]
+record-fixtures harness:
+    bun scripts/record-fixtures.ts "$@"
+
 # build the release artifacts into dist/ and smoke-test them
 release: check pack
     scripts/release.sh
