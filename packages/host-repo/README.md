@@ -398,14 +398,16 @@ keeps its output. An extend of a version whose working copy is gone checks the v
 `ls <concert>` shows how many files and lines a running agent's lane has changed since it opened. The host records the
 commit a lane it can write opened at, and a resume records it again.
 
-The read stages the working copy into a copy of the host's index and an object directory, and then deletes both. So it
-changes neither the lane nor the version sealed from it. It runs no command, filter or hook that a nested repository
-names.
+The read works on a copy of the host's index, which it deletes once git has ended, also when a signal stops it. It
+records new files there by name alone, then compares the working copy with that commit. So it copies no file's content,
+and changes neither the lane nor the version sealed from it. Its time still grows with the size of the changed files. It
+runs no command, filter or hook that the lane or a nested repository names.
 
 - A new file counts with its lines, unless git ignores it.
 - A binary file counts as a file with no lines. So does a nested repository that is new, removed or at another commit.
 - Uncommitted edits inside a nested repository do not count.
 - A lane that an older maestro opened has no recorded commit, so it has no count.
+- A read that fails gives `lane: null`, and the text says that the lane could not be read. The read does not retry.
 
 ### Seeds
 

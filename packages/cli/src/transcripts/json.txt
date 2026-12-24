@@ -350,6 +350,21 @@ build  1m34s of 45m00s  1.2k of 20.0k tok
   1m34s ago  tool   bash {"command":"just test"}
   1m34s ago  tool   bash {"command":"just test"}
 
+## maestro ls <concert> of a running agent whose lane cannot be read
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance   status   stale  agent                  reason
+edit       ok
+changeset  ok
+build      running         stub · none  1.2k tok
+
+Running
+build  1m34s of 45m00s  1.2k of 20.0k tok
+  lane  could not be read
+  repeated 2 times  bash {"command":"just test"}
+  1m34s ago  agent  stub · none
+  1m34s ago  tool   bash {"command":"just test"}
+  1m34s ago  tool   bash {"command":"just test"}
+
 ## maestro kill <concert> of a running concert that kept work
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 concert 01a154df-b99f-7abc-8def-0123456789ab stopped

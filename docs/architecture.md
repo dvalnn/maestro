@@ -162,7 +162,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `bounds(node)`        | Core, at compose, per node of the host's kinds.                         | Named counts per instance.            |
 | `environment(s)`      | Core, at perform start, once per concert.                               | Facts for code nodes' `env`.          |
 | `resume?(concert, s)` | Core, as a concert resumes, after `environment`, before any instance.   | Nothing; a throw fails the concert.   |
-| `running?(i, s)`      | CLI, for `ls <concert>`, per running instance.[^running]                | Usage, limits, repeats, own fields.   |
+| `running?(i, s, sig)` | CLI, for `ls <concert>`, per running instance.[^running]                | Usage, limits, repeats, own fields.   |
 | `param?(type, text)`  | CLI: reads a param of one of the host's `types`.                        | A value, or diagnostics.              |
 | `resources?.release`  | CLI, for `prune`, on a settled concert.                                 | Nothing.                              |
 | `resources?.usage`    | Core, as a concert settles, and its encore's; CLI, for `prune` if none. | Bytes on disk.                        |
@@ -176,7 +176,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 
 [^running]:
     It gets the events of the current attempt and only reads. The CLI passes the host's own fields on unread, except a
-    name the row already has.
+    name the row already has. Ctrl-C, SIGTERM or SIGHUP aborts `sig`, and the CLI waits for the read to clean up.
 
 `HostSetup`, `HostContext` and the naming rule are in the `Host` TSDoc.
 

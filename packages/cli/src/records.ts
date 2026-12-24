@@ -112,6 +112,7 @@ import {
 	setupsOf,
 	withStore,
 } from "./session";
+import { stoppable } from "./signals";
 
 const LIST_LIMIT = 20;
 const KILL_GRACE_S = 10;
@@ -738,7 +739,11 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 					read.instances.map((i) => i.name),
 					row.id,
 				);
-	const every = await withActivity(stored, row, read, chosen);
+	const { result: every, stopped } = await stoppable(
+		["SIGINT", "SIGTERM", "SIGHUP"],
+		(signal) => withActivity(stored, row, read, chosen, signal),
+	);
+	if (stopped !== undefined) return stopped;
 	if (json) {
 		const step = every.find((i) => i.name === chosen);
 		session.deps.stdout(
@@ -806,6 +811,7 @@ async function withActivity(
 	row: ConcertRecord,
 	{ instances, events }: ReturnType<typeof readInOrder>,
 	chosen: string | undefined,
+	signal: AbortSignal,
 ): Promise<Step[]> {
 	const runs = (i: Step) =>
 		i.status === "running" && (chosen === undefined || i.name === chosen);
@@ -817,6 +823,7 @@ async function withActivity(
 		hosts,
 		hostText: hostTextOf(hosts, row.ir),
 		setupOf: await setupsOf(session, openRecorded(session, store, row)),
+		signal,
 	};
 	return Promise.all(
 		instances.map(async (i) => {

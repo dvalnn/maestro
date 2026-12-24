@@ -45,6 +45,8 @@ The shape is:
   - It gets every running instance, of any kind, so a host can give its own field as `null`. A host catches its own
     failure, since the CLI cannot name a field it does not know.
   - The CLI calls it also when the concert's snapshot no longer composes. A host then has its store, not its config.
+  - It gets an abort signal, since the CLI owns the process signals. A host stops its own processes and removes its
+    temporary files once the signal aborts, and handles no process signal itself.
 - **`paths` is optional and lists the `config` keys that hold file paths**, namespace first, `*` matching any one key,
   which the CLI anchors to the workspace root, or to the user file's directory for a value in the user file.
 - **`deferred` is optional and lists the `config` keys whose base arrives later**, such as `profiles.*`, whose base is a

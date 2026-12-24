@@ -272,9 +272,14 @@ export async function concertUsage(
 }
 
 /** What the running instance's lane holds beyond where it opened; undefined when it opened none for writing since `since`. */
-export async function changedLane(store: string, at: Version, since: number) {
+export async function changedLane(
+	store: string,
+	at: Version,
+	since: number,
+	signal: AbortSignal,
+) {
 	for (const root of targetRoots(store)) {
-		const changed = await lanesAt(root).changed(at, since);
+		const changed = await lanesAt(root).changed(at, since, signal);
 		if (changed) return changed;
 	}
 	return undefined;

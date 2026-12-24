@@ -197,10 +197,14 @@ export interface Host {
 	 */
 	resume?(concert: string, setup: HostSetup): Awaitable<void>;
 	/**
-	 * What `ls <concert>` shows of a running instance beyond the record. Called for every one, of any kind, so a host can
-	 * give its own fields as `null`. It only reads, and a host catches its own failure.
+	 * What `ls <concert>` shows of a running instance, of any kind, beyond the record. It only reads, and a host catches
+	 * its own failure. Once `signal` aborts, it ends its processes, removes its temporary files, then settles.
 	 */
-	running?(instance: RunningInstance, setup: HostSetup): Awaitable<RunningRead>;
+	running?(
+		instance: RunningInstance,
+		setup: HostSetup,
+		signal: AbortSignal,
+	): Awaitable<RunningRead>;
 	readonly resources?: HostResources;
 	/** How the host's records read as text, for hosts that say more than the generic line. */
 	readonly text?: HostText;

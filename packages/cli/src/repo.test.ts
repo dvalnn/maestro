@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -9,6 +10,7 @@ import {
 	rmSync,
 	statSync,
 	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { cp } from "node:fs/promises";
@@ -20,7 +22,8 @@ import { openRecord } from "@maestro/core/perform";
 import { repoHost } from "@maestro/host-repo";
 import { type Harness, stubHarness } from "@maestro/host-repo/harness";
 import { canonicalJson, parseIr } from "@maestro/ir";
-import { transcript } from "@maestro/transcript";
+import { shellArg } from "@maestro/render-text/live";
+import { transcript, until } from "@maestro/transcript";
 import { cleanup, FIXTURES, scratch } from "./fixtures/packs";
 import {
 	GIT_ENV,
@@ -642,10 +645,23 @@ test("ls counts changed nested repositories without running their config or stag
 			added: 2,
 			removed: 1,
 		});
+		const stamp = new Date(Date.now() + 60_000);
+		utimesSync(join(dir, ".gitmodules"), stamp, stamp);
+		await Bun.write(
+			join(dir, "large.txt"),
+			`${"x".repeat(16 * 1024 * 1024)}\nlast\n`,
+		);
+		expect(await read()).toHaveProperty("lane", {
+			files: 5,
+			added: 4,
+			removed: 1,
+		});
 		const away = `${dir}.away`;
 		renameSync(dir, away);
 		try {
 			expect(await read()).toHaveProperty("lane", null);
+			const listed = await call(["ls", concert.id]);
+			expect(runningDetails(listed.out, "build").length).toBeGreaterThan(0);
 		} finally {
 			renameSync(away, dir);
 		}
@@ -654,6 +670,188 @@ test("ls counts changed nested repositories without running their config or stag
 		await performing;
 	}
 });
+
+function runningDetails(out: string, instance: string) {
+	const running = out.split("\nRunning\n")[1]?.split("\n") ?? [];
+	const head = running.findIndex((line) => line.split(/\s+/)[0] === instance);
+	expect(head).toBeGreaterThanOrEqual(0);
+	const next = running.findIndex((line, i) => i > head && /^\S/.test(line));
+	return running
+		.slice(head + 1, next < 0 ? undefined : next)
+		.filter((line) => line.trim() !== "" && !/^\s+\S+ ago {2}/.test(line));
+}
+
+test("ls shows no lane line for an agent that only opened a lane to read", async () => {
+	const w = await repoWorld(SMOKE_RUNTIME("stub"));
+	const file = join(await scratch(), "readonly.ts");
+	await Bun.write(
+		file,
+		`import { check, fresh, read, seat } from "@maestro/host-repo-sdk";
+import { composition } from "@maestro/sdk";
+export const readonly = composition("readonly", { examples: [{}] }, () => {
+	const seed = check(fresh(), { run: "true" });
+	return seat("smoke")({ label: "reader", task: "read", lane: read(seed.out.lane) });
+});
+`,
+	);
+	const live = beforeSettlement(stubHarness([]));
+	const host = repoHost({ harnesses: [live.harness] });
+	const call = (args: string[]) => w.call(args, { hosts: [host] });
+	const performing = call(["perform", file]);
+	try {
+		expect(
+			await Promise.race([live.ready.then(() => "running"), performing]),
+		).toBe("running");
+		const [concert] = json(await call(["ls", "--json"]));
+		const listed = await call(["ls", concert.id]);
+		expect(listed.code).toBe(0);
+		expect(runningDetails(listed.out, "reader")).toEqual([]);
+	} finally {
+		live.release();
+		await performing;
+	}
+});
+
+const CLI_SCRIPT = join(import.meta.dir, "maestro.ts");
+
+async function laneReadGate(concert: string) {
+	const bin = await scratch();
+	const gate = join(bin, "gate");
+	const marker = join(bin, "pid");
+	const mode = join(bin, "mode");
+	const realGit = shellArg(Bun.which("git") ?? "");
+	const fifo = Bun.spawnSync(["mkfifo", gate]);
+	expect(fifo.exitCode).toBe(0);
+	const git = join(bin, "git");
+	await Bun.write(
+		git,
+		`#!/bin/sh
+case "$PWD \${GIT_WORK_TREE-} $*" in
+	*"/${concert}/build/work"*)
+		read -r mode <${shellArg(mode)}
+		if [ "$mode" = fail ]; then exit 1; fi
+		if [ "$mode" = pause ]; then
+			exec 3<>${shellArg(gate)}
+			printf '%s\\n' "$$" >${shellArg(marker)}
+			exec ${realGit} hash-object --stdin <&3
+		fi
+		;;
+esac
+exec ${realGit} "$@"
+`,
+	);
+	chmodSync(git, 0o755);
+	return { marker, mode, path: `${bin}:${GIT_ENV.PATH}` };
+}
+
+async function withListedLane(
+	run: (
+		list: (mode: "read" | "pause" | "fail") => ReturnType<typeof spawnListing>,
+		marker: string,
+		temp: string,
+	) => Promise<void>,
+) {
+	const w = await repoWorld(SMOKE_RUNTIME("stub"));
+	const { id, stop } = await performKept(w, Date.now());
+	try {
+		const gate = await laneReadGate(id);
+		const temp = await scratch();
+		await run(
+			(mode) => {
+				writeFileSync(gate.mode, `${mode}\n`);
+				return spawnListing(w, id, { PATH: gate.path, TMPDIR: temp });
+			},
+			gate.marker,
+			temp,
+		);
+	} finally {
+		await stop();
+	}
+}
+
+function spawnListing(
+	w: Awaited<ReturnType<typeof repoWorld>>,
+	id: string,
+	env: Record<string, string>,
+) {
+	return Bun.spawn([process.execPath, CLI_SCRIPT, "ls", id, "--json"], {
+		cwd: w.cwd,
+		env: { ...process.env, ...w.env, ...env },
+		stdout: "pipe",
+		stderr: "pipe",
+		timeout: 5000,
+		killSignal: "SIGKILL",
+	});
+}
+
+test("ls leaves no temporary files after a successful or failed lane read", async () => {
+	await withListedLane(async (list, _, temp) => {
+		for (const mode of ["read", "fail"] as const) {
+			const child = list(mode);
+			const [out, code] = await Promise.all([
+				new Response(child.stdout).text(),
+				child.exited,
+			]);
+			expect(code).toBe(0);
+			const { instances } = JSON.parse(out);
+			expect(instances).toContainEqual(
+				expect.objectContaining({
+					name: "build",
+					status: "running",
+					lane: mode === "read" ? { files: 1, added: 2, removed: 1 } : null,
+				}),
+			);
+			expect(readdirSync(temp)).toEqual([]);
+		}
+	});
+});
+
+test.each([
+	["SIGINT", 130],
+	["SIGTERM", 143],
+	["SIGHUP", 129],
+] as const)(
+	"%s stops ls during a lane read without printing a listing or leaving work behind",
+	async (signal, status) => {
+		await withListedLane(async (list, marker, temp) => {
+			const child = list("pause");
+			const out = new Response(child.stdout).text();
+			let gitPid = 0;
+			try {
+				await until(
+					() =>
+						existsSync(marker) && readFileSync(marker, "utf8").endsWith("\n"),
+					3000,
+				);
+				gitPid = Number(readFileSync(marker, "utf8"));
+				expect(gitPid).toBeGreaterThan(1);
+				child.kill(signal);
+				const code = await child.exited;
+				const left = {
+					code,
+					out: await out,
+					gitRunning: existsSync(`/proc/${gitPid}`),
+					temporary: readdirSync(temp),
+				};
+				expect(left).toEqual({
+					code: status,
+					out: "",
+					gitRunning: false,
+					temporary: [],
+				});
+			} finally {
+				try {
+					if (gitPid > 1) process.kill(gitPid, "SIGKILL");
+				} catch {
+					// Git already exited.
+				}
+				child.kill("SIGKILL");
+				await child.exited;
+			}
+		});
+	},
+	10_000,
+);
 
 test("watch records profile limits on the agent start event", async () => {
 	const w = await repoWorld(
@@ -2644,15 +2842,51 @@ describe("changeset --partial", () => {
 		],
 	});
 
-	async function failed() {
+	async function failed(file = join(REPO, "failing.ts")) {
 		const w = await repoWorld(SMOKE_RUNTIME("stub"));
-		const done = await w.call(["perform", join(REPO, "failing.ts")], {
+		const done = await w.call(["perform", file], {
 			hosts: [failer],
 		});
 		expect(done).toMatchObject({ code: 1 });
 		const cs = (...args: string[]) => w.call(["cs", ...args], { env: GIT_ENV });
 		return { ...w, id: idOf(done), cs };
 	}
+
+	test("kill prints a shell command that names an expanded instance as one word", async () => {
+		const file = join(await scratch(), "expanded.ts");
+		await Bun.write(
+			file,
+			`import { fresh, seat } from "@maestro/host-repo-sdk";
+import { composition, iter } from "@maestro/sdk";
+export const expanded = composition("expanded", { examples: [{}] }, () =>
+	iter.parMap(["west"], () => seat("smoke")({ label: "build", task: "edit", lane: fresh() }), { label: "fan", onError: "stop" }),
+);
+`,
+		);
+		const w = await failed(file);
+		const stopped = await w.call(["kill", w.id]);
+		expect(stopped.code).toBe(0);
+		const commands = stopped.err.split("\n").flatMap((line) => {
+			const start = line.search(/\bmaestro (?:changeset|cs) /);
+			return start === -1 ? [] : [line.slice(start)];
+		});
+		expect(commands).toHaveLength(1);
+		// An unquoted bracket expression would expand to this other name in the operator's shell.
+		for (const glob of ["fanw", "--node=fanw"]) {
+			mkdirSync(join(w.cwd, glob));
+			await Bun.write(join(w.cwd, glob, "build"), "");
+		}
+		const shell = Bun.spawnSync(
+			["sh", "-c", `maestro() { printf '%s\\n' "$@"; }\n${commands[0]}`],
+			{ cwd: w.cwd },
+		);
+		expect(shell.exitCode).toBe(0);
+		const args = shell.stdout.toString().trimEnd().split("\n");
+		expect(await w.call(args)).toMatchObject({
+			code: 0,
+			out: expect.stringContaining("+lost"),
+		});
+	});
 
 	test("partial show resolves a live instance beside a dropped group", async () => {
 		const w = await failed();

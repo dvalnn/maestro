@@ -106,11 +106,12 @@ type Asked = {
 	hosts: readonly Host[];
 	hostText: TextLookup;
 	setupOf: (host: Host) => HostSetup;
+	signal: AbortSignal;
 };
 
 export async function activityOf(
 	instance: Running,
-	{ concert, events, hosts, hostText, setupOf }: Asked,
+	{ concert, events, hosts, hostText, setupOf, signal }: Asked,
 ): Promise<Activity> {
 	const attempt = attemptOf(events, instance);
 	const [state] = seen(new Map(), annotated(attempt, hostText)).values();
@@ -119,6 +120,7 @@ export async function activityOf(
 			host.running?.(
 				{ concert, id: instance.name, events: attempt },
 				setupOf(host),
+				signal,
 			),
 		),
 	);

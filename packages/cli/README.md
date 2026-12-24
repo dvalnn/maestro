@@ -197,7 +197,9 @@ leaves older concerts out, a dim line names the command that shows more; piped o
   [architecture: Record and events](../../docs/architecture.md#10-record-and-events) sets out.
 - **Running instances.** Under its table, `ls <concert>` has a `Running` section for the leaf instances that run now:
   - It shows the elapsed time and the tokens of the current attempt, each beside its limit where the profile sets one.
-  - It shows what the host adds, such as the lane's changed files and lines.
+  - It shows what the host adds, such as the lane's changed files and lines, or that the lane could not be read.
+  - Ctrl-C, SIGTERM or SIGHUP while it reads them stops `ls` with exit 130, 143 or 129. It then prints no listing, and
+    leaves no temporary file and no process.
   - It shows a tool call made twice or more in a row, with its count.
   - It shows the last three events and the age of each. Tool results, usage and context lines are left out.
   - A value can pass its limit, as [host-repo: Limits](../host-repo/README.md#limits) explains.

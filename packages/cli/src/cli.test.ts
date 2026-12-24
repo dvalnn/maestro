@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -1607,6 +1607,26 @@ async function loopSection(): Promise<Section> {
 	});
 }
 
+async function unreadable<T>(
+	w: Awaited<ReturnType<typeof repoWorld>>,
+	id: string,
+	body: () => Promise<T>,
+): Promise<T> {
+	const lanes = new Bun.Glob(`maestro/hosts/**/lanes/${id}/build/work`);
+	const [lane = ""] = lanes.scanSync({
+		cwd: w.env.XDG_DATA_HOME,
+		absolute: true,
+		onlyFiles: false,
+	});
+	const file = join(lane, "locked.txt");
+	writeFileSync(file, "x\n", { mode: 0 });
+	try {
+		return await body();
+	} finally {
+		rmSync(file);
+	}
+}
+
 async function keptSections(): Promise<Section[]> {
 	const w = await repoWorld(
 		`${SMOKE_RUNTIME("stub")}    limits: { timeout: 45m, tokens: 20000 }\n`,
@@ -1624,6 +1644,13 @@ async function keptSections(): Promise<Section[]> {
 		try {
 			const sections = [
 				await shown("maestro ls <concert> of a running agent", "ls", id),
+				await unreadable(w, id, () =>
+					shown(
+						"maestro ls <concert> of a running agent whose lane cannot be read",
+						"ls",
+						id,
+					),
+				),
 				await shown(
 					"maestro kill <concert> of a running concert that kept work",
 					"kill",
@@ -1747,6 +1774,7 @@ async function shrunk(run: ReturnType<typeof fixedRun>) {
 async function interrupted() {
 	const w = await world();
 	const before = process.listenerCount("SIGINT");
+	const terms = process.listenerCount("SIGTERM");
 	const live = await held(w, ["perform", ...GREET], {
 		env: { TERM: "xterm" },
 	});
@@ -1755,7 +1783,14 @@ async function interrupted() {
 	const left = process.listenerCount("SIGINT") - before;
 	live.finish();
 	const result = await live.running;
-	return { code: result.code, during, left, screen: screenOf(live.writes) };
+	const kept = process.listenerCount("SIGTERM") - terms;
+	return {
+		code: result.code,
+		during,
+		left,
+		kept,
+		screen: screenOf(live.writes),
+	};
 }
 
 // Stops before the `concert <id>` line, whose id differs between runs.
@@ -1944,9 +1979,10 @@ describe("perform", () => {
 	});
 
 	test("a Ctrl-C ends the foreground perform with exit 130 and leaves a second one to kill", async () => {
-		const { code, during, left } = await interrupted();
+		const { code, during, left, kept } = await interrupted();
 		expect(during).toBe(1);
 		expect(left).toBe(0);
+		expect(kept).toBe(0);
 		expect(code).toBe(130);
 	});
 
@@ -7357,6 +7393,13 @@ describe("approval", () => {
 					return json(result).find((row: { id: string }) => row.id === id);
 				};
 				expect(await listed()).toHaveProperty("held", {
+					instance: "go",
+					prompt: GO,
+					askedAt,
+				});
+				const single = await w.call(["ls", id, "--json"]);
+				expect(single.code).toBe(0);
+				expect(json(single)).toHaveProperty("held", {
 					instance: "go",
 					prompt: GO,
 					askedAt,

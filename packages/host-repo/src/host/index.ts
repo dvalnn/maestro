@@ -219,27 +219,39 @@ function repeatsOf(events: readonly HostEvent[]) {
 	return text !== undefined && count > 1 ? { count, text } : undefined;
 }
 
-type LaneChange = Awaited<ReturnType<typeof changedLane>>;
+type LaneChange = NonNullable<Awaited<ReturnType<typeof changedLane>>>;
 
-const changeText = ({ files, added, removed }: NonNullable<LaneChange>) =>
-	`lane  ${files} ${files === 1 ? "file" : "files"}  +${added} \u2212${removed}`;
+const UNREADABLE = "unreadable" as const;
+
+const changeText = (lane: LaneChange | typeof UNREADABLE) => {
+	if (lane === UNREADABLE) return "lane  could not be read";
+	const { files, added, removed } = lane;
+	return `lane  ${files} ${files === 1 ? "file" : "files"}  +${added} \u2212${removed}`;
+};
 
 const running: NonNullable<Host["running"]> = async (
 	{ concert, id, events },
 	{ store },
+	signal,
 ) => {
 	const progress = events.flatMap((e) =>
 		e.type === "progress" ? [e.event] : [],
 	);
 	const agent = progress.findLast((e) => e.kind === AGENT_EVENT) ?? {};
-	const lane = await changedLane(store, `${concert}.${id}`, events[0].at).catch(
-		() => undefined,
-	);
+	const lane = await changedLane(
+		store,
+		`${concert}.${id}`,
+		events[0].at,
+		signal,
+	).catch(() => UNREADABLE);
 	return {
 		usage: spentIn(progress),
 		limits: limitsOf(agent),
 		repeats: repeatsOf(progress),
-		fields: { ...repoText.actorFields?.(agent), lane: lane ?? null },
+		fields: {
+			...repoText.actorFields?.(agent),
+			lane: lane === UNREADABLE ? null : (lane ?? null),
+		},
 		text: lane && changeText(lane),
 	};
 };

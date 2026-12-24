@@ -2960,6 +2960,7 @@ test("the read of a running instance sums its usage and context spend, gives the
 				],
 			},
 			setupOf(configOf(tmp("target"))),
+			new AbortController().signal,
 		);
 	const usage = { kind: "usage", metrics: { tokens_in: 10, tokens_out: 2 } };
 	const context = { ...usage, kind: "context", used: 50 };

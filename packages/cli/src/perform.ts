@@ -97,6 +97,7 @@ import {
 	withLocated,
 	withRecord,
 } from "./session";
+import { stoppable } from "./signals";
 import { drawLiveBlock } from "./watch";
 
 const TOUR_VARIABLE = "MAESTRO_TOUR";
@@ -439,35 +440,16 @@ function stepOf(store: Records, { id, ir }: ConcertRecord, text: string): Step {
 	return graph.parseSelector(name) ?? { node: name, keys: [] };
 }
 
-const SIGNAL_EXITS = {
-	SIGINT: EXIT.interrupted,
-	SIGTERM: EXIT.terminated,
-} as const;
-
-// A second signal finds no handler and kills the process, which is the way out of a cancel that hangs.
-async function settled(
-	concert: Concert,
-	after: () => Promise<void>,
-): Promise<{ result: ConcertResult; stopped?: number }> {
-	const signals = ["SIGINT", "SIGTERM"] as const;
-	let stopped: number | undefined;
-	const stops = signals.map((signal) => {
-		const stop = () => {
-			stopped ??= SIGNAL_EXITS[signal];
-			void concert.cancel();
-		};
-		process.once(signal, stop);
-		return [signal, stop] as const;
+function settled(concert: Concert, after: () => Promise<void>) {
+	return stoppable(["SIGINT", "SIGTERM"], async (signal) => {
+		signal.addEventListener("abort", () => void concert.cancel());
+		try {
+			return await concert.done;
+		} finally {
+			// Within `stoppable`, so a first signal while it waits still counts.
+			await after();
+		}
 	});
-	let result: ConcertResult;
-	try {
-		result = await concert.done;
-	} finally {
-		// The handlers stay until `after` is done: a first signal while it waits still counts.
-		await after();
-		for (const [signal, stop] of stops) process.off(signal, stop);
-	}
-	return { result, stopped };
 }
 
 async function report(
