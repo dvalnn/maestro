@@ -201,3 +201,5 @@ Decisions that weighed alternatives, each with its D-nn where it has one.
   write.
 - [ADR 0028](adr/0028-a-hold-outlives-its-process.md): a hold outlives its process, and a resume uses the stored ruling
   (D-47).
+- [ADR 0029](adr/0029-what-a-result-rests-on-is-computed-from-the-graph.md): what a result rests on is computed from the
+  graph.
