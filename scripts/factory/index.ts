@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isTourSlug, TOUR_MAX_LENGTH } from "@maestro/core";
 import {
+	type Comment,
 	dotenvPath,
 	forge,
 	type Issue,
@@ -1797,6 +1798,34 @@ async function closedCited(tick: Tick, issue: number, text: string) {
 	return cited.filter((i): i is Issue => i?.closed !== undefined);
 }
 
+const COMMENT_CITE =
+	/(?:#issuecomment-|(?<![\p{L}\p{N}_])comment\s+)(\d+)(?![\p{L}\p{N}_])/giu;
+
+// The issue text sections for the comments the fed replies cite; one level only.
+function citedComments(
+	comments: readonly Comment[],
+	fed: readonly Comment[],
+	login: string,
+) {
+	const cited = new Set(
+		fed
+			.filter((c) => isReply(c, login))
+			.flatMap((c) =>
+				Array.from(c.body.matchAll(COMMENT_CITE), (m) => Number(m[1])),
+			),
+	);
+	const skipped = new Set([...fed, specCommentOf(comments)].map((c) => c?.id));
+	return comments
+		.filter((c) => cited.has(c.id) && !skipped.has(c.id))
+		.sort((a, b) => a.id - b.id)
+		.flatMap((c) => [
+			"",
+			`## Comment ${c.id} by ${c.author}, cited in a reply`,
+			"",
+			c.body.trim(),
+		]);
+}
+
 // `maestro prune` may have deleted it.
 const continuable = async (tick: Tick, id: string | undefined) =>
 	id && (await tick.maestro.has(id)) ? id : undefined;
@@ -1828,19 +1857,16 @@ async function triage(tick: Tick, entries: Entry[]) {
 	const { data, comments } = entry;
 	const { number } = entry.issue;
 	const considered = repliesOf(comments, data.read);
-	if (data.triage && !considered.some((c) => isFed(c, tick.login))) {
+	const fed = considered.filter((c) => isFed(c, tick.login));
+	if (data.triage && fed.length === 0) {
 		await askReply(tick, entry);
 		return true;
 	}
 	const last = data.triage ? data.result : undefined;
-	const text = issueText(
-		entry.issue,
-		considered.filter((c) => isFed(c, tick.login)),
-		tick.login,
-		last,
-		isApproved(data),
-		data.filed,
-	);
+	const text = [
+		issueText(entry.issue, fed, tick.login, last, isApproved(data), data.filed),
+		...citedComments(comments, fed, tick.login),
+	].join("\n");
 	const [closed, pulls, cited] = await Promise.all([
 		tick.closed(),
 		tick.forge.pulls(),

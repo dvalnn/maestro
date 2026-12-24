@@ -272,8 +272,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   blocked build). A waiting spec in `needs-approval` is answered or redirected the same way. A reply is final: a
   re-triage does not ask again what it settled.
 - **Feeding comments.** A triage, first or encore, is fed the ask, the last proposed spec, and each comment above `read`
-  that is a question comment or mentions `@<login>` as a whole word in any case. A re-triage with nothing new to feed
-  starts nothing: the tick asks for a reply mentioning `@<login>` and moves the ticket to `needs-info`.
+  that is a question comment or mentions `@<login>` as a whole word in any case. A fed reply can cite a comment of the
+  issue, as a `#issuecomment-<id>` link or as `comment <id>`. Each cited comment follows the replies once, in id order,
+  unless it is already fed or is the spec comment. Citations inside it are not followed. A re-triage with nothing new to
+  feed starts nothing: the tick asks for a reply mentioning `@<login>` and moves the ticket to `needs-info`.
 - **Splits.** Once the owner approves a split, the tick files the children as `ready-for-agent` in the epic's milestone,
   each with `Part of #N` and its spec as a Spec ticket's body; the epic moves to `in-progress` and a child skips triage.
   A retry reuses the issue recorded in `filed` for a child's position. The tick links only a dependency on an earlier

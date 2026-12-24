@@ -17,7 +17,7 @@ in `.claude/settings.json`). Never `gh` or `glab`; `fj --help` lists the command
   label replaces the old one.
 - **Tour manager.** The ask sits above a `<!-- maestro-tm -->` marker and stops changing; below it the tour manager
   keeps one line linking its spec comment. The owner answers its questions in a reply mentioning `@maestro-tm`, the
-  login it acts as; any other comment is not read. Surfaces and rules: `factory.md`.
+  login it acts as. It reads any other comment only when such a reply cites it. Surfaces and rules: `factory.md`.
 - **Milestone.** The release that ships it, named by its version (`v0.1.0`). The open milestones are the roadmap, each
   description its goal; an issue with none is icebox, an indefinite deferral. Planned but not ready is a milestone
   beside `state/needs-triage`. Pre-releases (`-rc.<n>`) have no milestone: they are cuts toward the one that does.

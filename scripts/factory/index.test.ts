@@ -1120,6 +1120,43 @@ describe("a tick", () => {
 		expect(t.writes.some((w) => w.startsWith("comment"))).toBe(false);
 	});
 
+	test("feeds a re-triage each comment its replies cite once, in id order, after the replies", async () => {
+		const retriaged = issue(7, "needs-triage", {
+			concert: "c1",
+			triage: "c1",
+			result: asking,
+			read: 600,
+		});
+		const specId = specAt(retriaged)?.id;
+		retriaged.comments.push(
+			{ id: 500, body: "Approved text\n", author: OWNER },
+			{ id: 400, body: "Field list, see comment 300", author: "ann" },
+			{ id: 300, body: "Cited only by a cited comment", author: OWNER },
+			{ id: 310, body: "Cited only by a question", author: OWNER },
+			{
+				id: 650,
+				body: "<!-- maestro-tm-question -->\n\nAs comment 310 says?",
+				author: BOT,
+			},
+			{
+				id: 700,
+				body: `@forge-bot yes: Comment 500, comment 650, comment 700, comment ${specId}, comment 999, subcomment 310, comment 300abc, comment 300é, écomment 310`,
+				author: OWNER,
+			},
+			{
+				id: 710,
+				body: "@forge-bot and https://forge/issues/7#issuecomment-400",
+				author: OWNER,
+			},
+		);
+		const t = setup([retriaged], [triageConcert("c1", 7)]);
+		await t.run();
+		const text = argAfter(t.starts[0] ?? [], "--issue");
+		expect(text.slice(text.indexOf("## Question"))).toBe(
+			`## Question by the tour manager\n\nAs comment 310 says?\n\n## Reply by ${OWNER}\n\n@forge-bot yes: Comment 500, comment 650, comment 700, comment ${specId}, comment 999, subcomment 310, comment 300abc, comment 300é, écomment 310\n\n## Reply by ${OWNER}\n\n@forge-bot and https://forge/issues/7#issuecomment-400\n\n## Comment 400 by ann, cited in a reply\n\nField list, see comment 300\n\n## Comment 500 by ${OWNER}, cited in a reply\n\nApproved text`,
+		);
+	});
+
 	const unfed: [string, Comment[], boolean][] = [
 		[
 			"asks for a reply when nothing above read mentions the login, moving read past its ask",
