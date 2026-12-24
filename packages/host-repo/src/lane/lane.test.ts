@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	chmodSync,
 	existsSync,
@@ -1332,6 +1332,21 @@ describe("what the host seals", () => {
 		const applied = applyToBase(target, base, patches);
 		expect(git(applied, "ls-tree", "HEAD", "--", "a.txt")).toBe("");
 	});
+});
+
+test("a seal ends when a pipe in the lane keeps git waiting, and names the lane", async () => {
+	const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+	const lane = await lanes.fresh("main", "c1.pipe");
+	expect(Bun.spawnSync(["mkfifo", join(lane.dir, ".gitignore")]).exitCode).toBe(
+		0,
+	);
+	const { timeout } = AbortSignal;
+	using _ = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+		timeout.call(AbortSignal, 100),
+	);
+
+	await expect(lane.seal()).rejects.toThrow("c1.pipe");
+	await expect(lanes.read("c1.pipe", "c1.r")).rejects.toThrow();
 });
 
 describe("changed", () => {

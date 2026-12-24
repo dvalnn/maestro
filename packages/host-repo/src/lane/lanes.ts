@@ -1514,10 +1514,24 @@ async function dropReplaced(l: IndexGit) {
 }
 
 // Returns the paths, as written, of the new nested repositories, which it leaves out of the index.
-async function stage({ dir, wt, idx }: LaneGit) {
+const LISTING_MS = 5 * 60_000;
+
+// A lane can hold a pipe where git reads a file, and git then waits for a writer. This listing is the first git process
+// to read the `.gitignore` files, so its limit covers those after it.
+async function listed(l: IndexGit, at: Version) {
+	const signal = AbortSignal.timeout(LISTING_MS);
+	return untracked({ ...l, signal }).catch((e) => {
+		if (!signal.aborted) throw e;
+		throw new Error(
+			`${at}: git did not finish listing the lane's files. Check that no .gitignore in it is a pipe`,
+		);
+	});
+}
+
+async function stage({ dir, wt, idx, at }: LaneGit) {
 	const l = { wt: [...wt, ...SPARSE], idx };
 	await dropReplaced(l);
-	const { repositories } = await untracked(l);
+	const { repositories } = await listed(l, at);
 	// git refuses to be given a path beyond a symlink, and `add` drops that entry itself.
 	const links = (await gitlinks(l)).filter((path) => !beyondSymlink(dir, path));
 	await addExcept(l, [...links, ...repositories]);
