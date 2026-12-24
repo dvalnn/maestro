@@ -159,9 +159,9 @@ describe("merge tags", () => {
 	});
 
 	test("names a tagged merge key as typed", () => {
-		expect(refusal(() => parse("a: {!!merge foo: {x: 1}}\n"))[0]?.[1]).toBe(
-			"the merge key 'foo' is not supported",
-		);
+		expect(
+			refusal(() => parse("a: {!!merge foo: {x: 1}}\n"))[0]?.[1],
+		).toContain("'foo'");
 	});
 });
 

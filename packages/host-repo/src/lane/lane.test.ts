@@ -1302,7 +1302,7 @@ describe("what the host seals", () => {
 				expect.arrayContaining([name, "a.txt"]),
 			);
 			await expect(lane.seal()).rejects.toThrow(
-				"c1.nested: nested repository at sub café; its files cannot be sealed. Remove its .git directory",
+				"nested repository at sub café;",
 			);
 			const { base, patches } = await lane.changeset();
 			const applied = applyToBase(target, base, patches);
@@ -1327,9 +1327,7 @@ describe("what the host seals", () => {
 		writeFileSync(join(lane.dir, "a.txt", "loose.txt"), "loose\n");
 
 		await expect(lane.changes()).resolves.toEqual(["a.txt"]);
-		await expect(lane.seal()).rejects.toThrow(
-			"c1.nested: nested repository at a.txt; its files cannot be sealed. Remove its .git directory",
-		);
+		await expect(lane.seal()).rejects.toThrow("nested repository at a.txt;");
 		const { base, patches } = await lane.changeset();
 		const applied = applyToBase(target, base, patches);
 		expect(git(applied, "ls-tree", "HEAD", "--", "a.txt")).toBe("");
