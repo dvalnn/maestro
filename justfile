@@ -58,6 +58,11 @@ fmt:
 record-fixtures harness:
     bun scripts/record-fixtures.ts "$@"
 
+# test, record and sign the open Renovate PR of <harness> (claude or pi), then push it for a person to merge; run by hand, since a real harness spends
+[positional-arguments]
+bump-harness harness:
+    bun scripts/bump-harness.ts "$@"
+
 # build the release artifacts into dist/ and smoke-test them
 release: check pack
     scripts/release.sh

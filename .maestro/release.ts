@@ -25,7 +25,7 @@ import {
 	Text,
 	use,
 } from "@maestro/sdk";
-import { type Account, type Forge, forge, signingKeyOf } from "./forge";
+import { type Forge, forge, GIT_ENV, signedAs, signingKeyOf } from "./forge";
 import { bumpVersions } from "./release/bump";
 import { checkNotes } from "./release/notes";
 import NOTES from "./release/prompts/notes.md" with { type: "text" };
@@ -41,12 +41,8 @@ const MAIN = "origin/main";
 const VERSION = /^\d+\.\d+\.\d+(-rc\.\d+)?$/;
 // `just release` ends in the smoke test, so exit 0 is `smoke: passed`.
 const RELEASE = 'just release && cp -r dist/. "$MAESTRO_CHECK_OUTPUT/"';
-// Git's whole environment, so the operator's settings cannot change the commit and no forge token reaches git.
-const GIT_ENV = {
-	PATH: process.env.PATH ?? "/usr/bin:/bin",
-	GIT_CONFIG_NOSYSTEM: "1",
-	GIT_CONFIG_GLOBAL: "/dev/null",
-	GIT_TERMINAL_PROMPT: "0",
+const UNSIGNED_ENV = {
+	...GIT_ENV,
 	GIT_AUTHOR_NAME: "maestro",
 	GIT_AUTHOR_EMAIL: "maestro@localhost",
 	GIT_COMMITTER_NAME: "maestro",
@@ -72,7 +68,7 @@ async function gitWith(
 	const child = Bun.spawn(["git", ...args], {
 		cwd,
 		signal,
-		env: { ...GIT_ENV, ...env },
+		env: { ...UNSIGNED_ENV, ...env },
 		stdin: "ignore",
 		stdout: "pipe",
 		stderr: "pipe",
@@ -233,7 +229,7 @@ async function commitBump(
 	const tree = await cloneAt(ctx, base);
 	// The forge's main takes signed commits only, so the token's account commits the bump and its key signs it.
 	const { env, options } = forge
-		? committerOf(await forge.account(), signingKeyOf(process.env))
+		? signedAs(await forge.account(), signingKeyOf(process.env))
 		: { env: {}, options: [] };
 	// The patch's own date commits it, so every run makes the same commit and a resume finds it on main.
 	await gitWith(
@@ -271,24 +267,6 @@ async function pushUnlessHeld(
 		() => false,
 	);
 	if (!held) await forge.push(tree, commit, "main", "fast-forward", signal);
-}
-
-function committerOf(account: Account, key: string | undefined) {
-	const env = {
-		GIT_COMMITTER_NAME: account.name,
-		GIT_COMMITTER_EMAIL: account.email,
-	};
-	const options = key
-		? [
-				"-c",
-				"gpg.format=ssh",
-				"-c",
-				`user.signingKey=${key}`,
-				"-c",
-				"commit.gpgSign=true",
-			]
-		: [];
-	return { env, options };
 }
 
 const filesIn = (dir: string) =>

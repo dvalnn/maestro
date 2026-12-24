@@ -1,6 +1,7 @@
 {
 	"$schema": "https://docs.renovatebot.com/renovate-schema.json",
 	"extends": ["config:recommended", ":semanticCommits"],
+	"gitIgnoredAuthors": ["maestro-tm@git.amorimcasa.org"],
 	"packageRules": [
 		{
 			"description": "Every update but a harness bump lands in one PR; a harness bump needs its fixtures re-recorded, so it keeps its own",
@@ -12,7 +13,7 @@
 			"matchManagers": ["mise"],
 			"matchDepNames": ["pi", "claude"],
 			"prBodyNotes": [
-				"Before merging: run `just record-fixtures {{depName}}` on the new release and review the diff, and run the gated live test, `MAESTRO_PI=1` or `MAESTRO_CLAUDE=1 bun test packages/cli/src/repo.test.ts`."
+				"Before merging: run `just bump-harness {{depName}}`, which tests the new release and pushes one signed commit with its fixtures here, and review the diff."
 			]
 		},
 		{

@@ -155,9 +155,38 @@ export function signingKeyOf(env: Record<string, string | undefined>) {
 	const key = env[SIGNING_KEY] || undefined;
 	if (key && !existsSync(key))
 		throw new Error(
-			`${SIGNING_KEY} names no file: ${key}\nPoint it at the SSH key, or unset it to leave commits unsigned`,
+			`${SIGNING_KEY} names no file: ${key}\nPoint it at the SSH key of the tour manager's account`,
 		);
 	return key;
+}
+
+/** Git's whole environment, so the operator's settings cannot change a commit and no forge token reaches git. */
+export const GIT_ENV = {
+	PATH: process.env.PATH ?? "/usr/bin:/bin",
+	GIT_CONFIG_NOSYSTEM: "1",
+	GIT_CONFIG_GLOBAL: "/dev/null",
+	GIT_TERMINAL_PROMPT: "0",
+};
+
+/** The environment and options that make git commit as `account`, signed with the SSH key at `key` when given. */
+export function signedAs(account: Account, key: string | undefined) {
+	const env = {
+		GIT_AUTHOR_NAME: account.name,
+		GIT_AUTHOR_EMAIL: account.email,
+		GIT_COMMITTER_NAME: account.name,
+		GIT_COMMITTER_EMAIL: account.email,
+	};
+	const options = key
+		? [
+				"-c",
+				"gpg.format=ssh",
+				"-c",
+				`user.signingKey=${key}`,
+				"-c",
+				"commit.gpgSign=true",
+			]
+		: [];
+	return { env, options };
 }
 
 export type Send = (url: string, init: RequestInit) => Promise<Response>;

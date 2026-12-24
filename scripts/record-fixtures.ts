@@ -7,10 +7,10 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { claudeHarness } from "@maestro/harness-claude";
-import { piHarness } from "@maestro/harness-pi";
+import { piCredentials, piHarness } from "@maestro/harness-pi";
 import {
 	type ContextPolicy,
 	type Harness,
@@ -22,8 +22,8 @@ import {
 } from "@maestro/host-repo/harness";
 import { bubblewrap, type SandboxBackend } from "@maestro/host-repo/sandbox";
 
-const HARNESSES = ["claude", "pi"] as const;
-type HarnessName = (typeof HARNESSES)[number];
+export const HARNESSES = ["claude", "pi"] as const;
+export type HarnessName = (typeof HARNESSES)[number];
 
 type Options = {
 	/** The checkout holding `mise.toml` and the fixtures. */
@@ -35,6 +35,8 @@ type Options = {
 	agentDir?: string;
 	/** A path no recording may hold. */
 	home?: string;
+	/** Where the recordings of a failed run are kept, a path not made yet; defaults to a new temporary folder. */
+	kept?: string;
 };
 
 type Setup = Pick<Options, "token" | "agentDir"> & {
@@ -157,13 +159,8 @@ const SCENARIOS: Record<HarnessName, Scenario[]> = {
 // Keeps every stdout line, and holds the adapter's kill on a fault so the harness prints until it exits.
 function recordingBackend() {
 	const lines: string[] = [];
-	const credentials: string[] = [];
 	const backend: SandboxBackend = {
 		start(spec) {
-			credentials.push(
-				...Object.values(spec.secrets ?? {}),
-				...(spec.masked ?? []),
-			);
 			const proc = bubblewrap.start(spec);
 			return {
 				...proc,
@@ -177,7 +174,7 @@ function recordingBackend() {
 			};
 		},
 	};
-	return { backend, lines, credentials };
+	return { backend, lines };
 }
 
 type Ran = { result: HarnessResult; events: HarnessEvent[] };
@@ -204,7 +201,7 @@ async function perform(
 	name: HarnessName,
 	scenario: Scenario,
 	setup: Setup,
-): Promise<{ lines: string[]; credentials: string[]; fault?: string }> {
+): Promise<{ lines: string[]; fault?: string }> {
 	const dir = (kind: string) => {
 		const path = join(setup.work, kind);
 		mkdirSync(path, { recursive: true });
@@ -227,15 +224,14 @@ async function perform(
 	if (scenario.before) {
 		const first = scenario.harness(setup, bubblewrap);
 		const { result } = await run(first, { ...req, prompt: scenario.before });
-		if (result.outcome !== "ok")
-			return { lines: [], credentials: [], fault: result.reason };
+		if (result.outcome !== "ok") return { lines: [], fault: result.reason };
 	}
-	const { backend, lines, credentials } = recordingBackend();
+	const { backend, lines } = recordingBackend();
 	const ran = await run(scenario.harness(setup, backend), {
 		...req,
 		prompt: scenario.prompt,
 	});
-	return { lines, credentials, fault: fault(scenario, ran) };
+	return { lines, fault: fault(scenario, ran) };
 }
 
 const ID_KEY = /^(id|uuid)$|(_id|Id|_uuid|Uuid)$/;
@@ -307,28 +303,45 @@ function scrubber(paths: [from: string, to: string][]) {
 	};
 }
 
-// Each needle also in the form it takes inside a JSON string.
-const holds = (text: string, needles: string[]) =>
+/** Whether `text` holds any of `needles`, as it is or in the form it takes inside a JSON string. */
+export const holds = (text: string, needles: string[]) =>
 	needles
 		.filter((n) => n !== "")
 		.some(
 			(n) => text.includes(n) || text.includes(JSON.stringify(n).slice(1, -1)),
 		);
 
-function pinned(root: string, name: HarnessName): string {
-	const config: unknown = Bun.TOML.parse(
-		readFileSync(join(root, "mise.toml"), "utf8"),
-	);
-	const tools = isObject(config) && isObject(config.tools) ? config.tools : {};
+/** Each credential in the login of `name`, as it is now. */
+export const credentialsOf = (
+	name: HarnessName,
+	{ token, agentDir }: Pick<Options, "token" | "agentDir">,
+): string[] => (name === "pi" ? piCredentials(agentDir) : token ? [token] : []);
+
+/** @throws when `config`, the text of a `mise.toml`, pins no version of `name`. */
+export function pinOf(config: string, name: HarnessName): string {
+	const parsed: unknown = Bun.TOML.parse(config);
+	const tools = isObject(parsed) && isObject(parsed.tools) ? parsed.tools : {};
 	const version = tools[name];
 	if (typeof version !== "string")
 		throw new Error(`mise.toml pins no ${name} version under [tools]`);
 	return version;
 }
 
-function checkInstalled(name: HarnessName, bin: string, version: string) {
-	const asked = Bun.spawnSync([bin, "--version"]);
-	const said = `${asked.stdout}${asked.stderr}`;
+async function checkInstalled(
+	name: HarnessName,
+	{ bin, work }: Setup,
+	version: string,
+) {
+	const lane = join(work, "version-lane");
+	mkdirSync(lane);
+	const asked = bubblewrap.start({
+		lane,
+		argv: [bin, "--version"],
+		readOnly: [{ src: dirname(bin) }],
+	});
+	const lines: string[] = [];
+	for await (const line of asked.stdout) lines.push(line);
+	const said = [...lines, (await asked.exited).stderr].join("\n");
 	const installed = /\d+\.\d+\.\d+[\w.-]*/.exec(said)?.[0] ?? "unknown";
 	if (installed !== version)
 		throw new Error(
@@ -336,34 +349,56 @@ function checkInstalled(name: HarnessName, bin: string, version: string) {
 		);
 }
 
+class CredentialFound extends Error {}
+
+async function recordScenario(
+	name: HarnessName,
+	scenario: Scenario,
+	setup: Setup,
+) {
+	// A run can refresh the login, so what it printed may hold the old one or the new.
+	const before = credentialsOf(name, setup);
+	const { lines, fault } = await perform(name, scenario, setup).catch(
+		(e: Error) => ({ lines: [], fault: e.message }),
+	);
+	const credentials = [...before, ...credentialsOf(name, setup)];
+	const scrub = scrubber([
+		[dirname(setup.bin), `/opt/${name}`],
+		[setup.work, "/tmp/record"],
+	]);
+	const recording = lines.map((line) => `${scrub(line)}\n`).join("");
+	const file = `${scenario.name}.jsonl`;
+	if (holds(lines.join("\n"), credentials) || holds(recording, credentials))
+		throw new CredentialFound(`${file} still holds a credential`);
+	if (holds(fault ?? "", credentials))
+		throw new CredentialFound(
+			`${scenario.name}: failed for a reason that holds a credential`,
+		);
+	return { file, recording, fault };
+}
+
 async function recordInto(
 	kept: string,
 	name: HarnessName,
 	setup: Setup,
-	home: string,
+	homes: string[],
 ) {
 	const recordings = new Map<string, string>();
 	for (const scenario of SCENARIOS[name]) {
-		const ran = await perform(name, scenario, setup).catch((e: Error) => ({
-			lines: [],
-			credentials: [],
-			fault: e.message,
-		}));
-		const scrub = scrubber([
-			[dirname(setup.bin), `/opt/${name}`],
-			[setup.work, "/tmp/record"],
-		]);
-		const file = `${scenario.name}.jsonl`;
-		const recording = ran.lines.map((line) => `${scrub(line)}\n`).join("");
+		const ran = await recordScenario(name, scenario, setup);
+		const { file, recording, fault } = ran;
 		writeFileSync(join(kept, file), recording);
-		if (ran.fault !== undefined)
-			throw new Error(`${scenario.name}: ${ran.fault}`);
-		if (holds(recording, [home, ...ran.credentials]))
-			throw new Error(`${file} still holds the home path or a credential`);
+		if (fault !== undefined) throw new Error(`${scenario.name}: ${fault}`);
+		if (holds(recording, homes))
+			throw new Error(`${file} still holds the home path`);
 		recordings.set(file, recording);
 	}
 	return recordings;
 }
+
+/** The fixtures folder of `name`, from the repository root. */
+export const fixturesOf = (name: HarnessName) =>
+	`packages/harness-${name}/fixtures`;
 
 // Staged beside the folder, so the rename stays on one file system.
 function replaceFixtures(
@@ -381,40 +416,55 @@ function replaceFixtures(
 	rmSync(stage, { recursive: true });
 }
 
+async function recordKept(
+	name: HarnessName,
+	setup: Setup,
+	{ home, kept = mkdtempSync(join(tmpdir(), `record-${name}-`)) }: Options,
+	publish: (recordings: Map<string, string>) => void,
+) {
+	mkdirSync(kept, { recursive: true });
+	// `HOME` may be a private one, so the account's own home counts too.
+	const homes = home ? [home] : [homedir(), userInfo().homedir];
+	try {
+		publish(await recordInto(kept, name, setup, homes));
+		rmSync(kept, { recursive: true });
+	} catch (error) {
+		if (error instanceof CredentialFound) {
+			rmSync(kept, { recursive: true });
+			throw error;
+		}
+		const cause = error instanceof Error ? error.message : String(error);
+		throw new Error(`${cause}\nThe scrubbed recordings are kept in ${kept}`);
+	}
+}
+
 /**
  * Records every scenario of `name` and replaces its fixtures folder with one named for the pin.
- * @throws naming the cause, with the fixtures unchanged and the scrubbed recordings kept in a temporary folder.
+ * @throws naming the cause, with the fixtures unchanged. The scrubbed recordings are kept, unless one or the cause
+ * holds a credential.
  */
 export async function record(
 	name: HarnessName,
 	options: Options = {},
 ): Promise<void> {
 	const root = options.root ?? resolve(import.meta.dir, "..");
-	const version = pinned(root, name);
+	const version = pinOf(readFileSync(join(root, "mise.toml"), "utf8"), name);
 	const bin = resolveBin(name, options.bin);
-	checkInstalled(name, bin, version);
 	const work = mkdtempSync(join(tmpdir(), "record-work-"));
-	const kept = mkdtempSync(join(tmpdir(), `record-${name}-`));
+	const setup = { ...options, bin, work, sessions: new Map() };
 	try {
-		const recordings = await recordInto(
-			kept,
-			name,
-			{ ...options, bin, work, sessions: new Map() },
-			options.home ?? homedir(),
+		await checkInstalled(name, setup, version);
+		const fixtures = join(root, fixturesOf(name));
+		await recordKept(name, setup, options, (recordings) =>
+			replaceFixtures(fixtures, version, recordings),
 		);
-		const fixtures = join(root, `packages/harness-${name}/fixtures`);
-		replaceFixtures(fixtures, version, recordings);
-		rmSync(kept, { recursive: true });
-	} catch (error) {
-		const cause = error instanceof Error ? error.message : String(error);
-		throw new Error(`${cause}\nThe scrubbed recordings are kept in ${kept}`);
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
 }
 
 if (import.meta.main) {
-	const asked = process.argv[2];
+	const [, , asked, kept] = process.argv;
 	const name = HARNESSES.find((h) => h === asked);
 	if (!name) {
 		console.error(
@@ -423,7 +473,7 @@ if (import.meta.main) {
 		process.exit(2);
 	}
 	try {
-		await record(name, { token: process.env.CLAUDE_CODE_OAUTH_TOKEN });
+		await record(name, { token: process.env.CLAUDE_CODE_OAUTH_TOKEN, kept });
 	} catch (error) {
 		console.error(error instanceof Error ? error.message : error);
 		process.exit(1);

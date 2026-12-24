@@ -1,0 +1,8 @@
+## just record-fixtures claude, a recording holds the token
+───────────────────────────────────────────────────────────────────────────────┐
+run.jsonl still holds a credential
+
+## just record-fixtures claude, a recording holds the home path
+───────────────────────────────────────────────────────────────────────────────┐
+run.jsonl still holds the home path
+The scrubbed recordings are kept in recordings

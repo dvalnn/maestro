@@ -114,7 +114,7 @@ home; no repo doc links into them for its facts.
 | Replay bench: tickets, arms, metrics, the owner's call          | `docs/agents/bench.md`                        |                                                 |
 | Commit messages                                                 | `CLAUDE.md`                                   | jj skill                                        |
 | Owner calls: what an agent derives and what it raises           | `CLAUDE.md`                                   | issue-tracker, `.claude/hooks/after-compact.sh` |
-| Toolchain and harness pins, their updates                       | `mise.toml`, `renovate.json`                  | INSTALL                                         |
+| Toolchain and harness pins, their updates                       | `mise.toml`, `renovate.json`, `justfile`      | INSTALL                                         |
 | Release and semver policy                                       | `.claude/skills/release/SKILL.md`             | CLAUDE.md                                       |
 | GitHub sync, PR intake, contributor credit                      | `.claude/skills/github/SKILL.md`              | release skill, CONTRIBUTING                     |
 | Contributing from GitHub                                        | `CONTRIBUTING.md`                             | github skill                                    |

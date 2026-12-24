@@ -1,5 +1,6 @@
 import {
 	existsSync,
+	mkdirSync,
 	mkdtempSync,
 	readdirSync,
 	readFileSync,
@@ -330,17 +331,46 @@ function stageReporter(): string {
 	return path;
 }
 
-function credentials(agentDir: string): string[] {
-	let auth: unknown;
+function loginsIn(agentDir: string): JsonObject {
 	try {
-		auth = JSON.parse(readFileSync(join(agentDir, AUTH_FILE), "utf8"));
+		const auth: unknown = JSON.parse(
+			readFileSync(join(agentDir, AUTH_FILE), "utf8"),
+		);
+		return isObject(auth) ? auth : {};
 	} catch {
-		return [];
+		return {};
 	}
-	return Object.values(isObject(auth) ? auth : {})
+}
+
+const credentialsIn = (logins: JsonObject) =>
+	Object.values(logins)
 		.filter(isObject)
 		.flatMap((entry) => CREDENTIAL_FIELDS.map((field) => entry[field]))
 		.filter((v): v is string => typeof v === "string" && v !== "");
+
+const agentDirOf = (dir = join(homedir(), ".pi", "agent")) => expandHome(dir);
+
+/** Every credential in the login file of pi config dir `agentDir`, as `PiOptions` takes it; none without a file. */
+export const piCredentials = (agentDir?: string): string[] =>
+	credentialsIn(loginsIn(agentDirOf(agentDir)));
+
+/**
+ * Writes `to`, a pi config dir, with the login of `provider` alone from config dir `from`. Returns false, writing
+ * nothing, when `from` holds none.
+ */
+export function copyPiLogin(
+	provider: string,
+	to: string,
+	from?: string,
+): boolean {
+	const only = { [provider]: loginsIn(agentDirOf(from))[provider] };
+	if (credentialsIn(only).length === 0) return false;
+	mkdirSync(to, { recursive: true });
+	writeFileSync(join(to, AUTH_FILE), JSON.stringify(only), {
+		flag: "wx",
+		mode: 0o600,
+	});
+	return true;
 }
 
 const EXTENSIONS_DIR = "extensions";
@@ -407,9 +437,7 @@ export function piHarness(
 	options: PiOptions = {},
 	backend?: SandboxBackend,
 ): Harness {
-	const agentDir = expandHome(
-		options.agentDir ?? join(homedir(), ".pi", "agent"),
-	);
+	const agentDir = agentDirOf(options.agentDir);
 	const auth = join(agentDir, AUTH_FILE);
 	let bin: string | undefined;
 	let reporter: string | undefined;
@@ -433,7 +461,7 @@ export function piHarness(
 				argv: piArgv(bin, req, extensionsOf(owned)),
 				stdin: req.prompt,
 				env: { [AGENT_DIR_VAR]: join(SESSION_DIR, SESSION_AGENT) },
-				masked: credentials(agentDir),
+				masked: piCredentials(agentDir),
 				readOnly: [
 					{ src: dirname(bin) },
 					{ src: reporter, dst: REPORTER_PATH },

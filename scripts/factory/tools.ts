@@ -6,13 +6,20 @@ import { isJson } from "../../.maestro/json";
 import { run } from "./land";
 import { message } from "./text";
 
-const PINNED = ["bun", "just"];
+const FACTORY = ["bun", "just"];
 // Nothing else passes: the cut may be an agent's commit, and mise reads forms such as `path:<dir>` as host paths.
 const EXACT = /^v?(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$/;
 
+/** Runs a command to its stdout with `env` over the runner's own environment, and throws when it exits non-zero. */
+export type Run = (
+	cwd: string,
+	command: string[],
+	env: Record<string, string>,
+) => Promise<string>;
+
 export type Tools = {
 	/**
-	 * The directories of the `bun` and `just` that `config`, the `mise.toml` of commit `cut`, pins, installed first.
+	 * The directory of each named tool that `config`, the `mise.toml` of commit `cut`, pins, installed first.
 	 * @throws Error when it pins no exact version of each, or mise cannot install one.
 	 */
 	directories(config: string | undefined, cut: string): Promise<string[]>;
@@ -37,10 +44,14 @@ function versionOf(pin: unknown) {
 	return typeof version === "string" ? EXACT.exec(version)?.[1] : undefined;
 }
 
-function pinned(config: string | undefined, cut: string): Pin[] {
+function pinned(
+	names: readonly string[],
+	config: string | undefined,
+	cut: string,
+): Pin[] {
 	const file = `mise.toml at ${cut}`;
 	const pins = pinsOf(config ?? "", file);
-	return PINNED.map((tool) => {
+	return names.map((tool) => {
 		const version = versionOf(pins[tool]);
 		if (version) return { tool, version };
 		throw new Error(
@@ -60,7 +71,7 @@ function aliasFreeDir(pins: Pin[]) {
 	return dir;
 }
 
-async function locate(bin: string, pins: Pin[], dir: string) {
+async function locate(bin: string, pins: Pin[], dir: string, exec: Run) {
 	const specs = pins.map(({ tool, version }) => `${tool}@${version}`);
 	// The ceiling keeps out configs that others may write above the directory. An inherited filename override or ignored
 	// path would hide the directory's own config. A private state directory takes the notes mise leaves on it.
@@ -71,7 +82,7 @@ async function locate(bin: string, pins: Pin[], dir: string) {
 		MISE_IGNORED_CONFIG_PATHS: "",
 		MISE_STATE_DIR: join(dir, "state"),
 	};
-	const mise = (...args: string[]) => run(dir, [bin, ...args], env);
+	const mise = (...args: string[]) => exec(dir, [bin, ...args], env);
 	await mise("install", ...specs);
 	// Exits 0 and prints nothing for a version that is not installed.
 	const paths = (await mise("bin-paths", ...specs)).split("\n").filter(Boolean);
@@ -82,13 +93,18 @@ async function locate(bin: string, pins: Pin[], dir: string) {
 	return paths;
 }
 
-export function tools(bin = "mise"): Tools {
+/** Installs `names` with the mise at `bin`, each command through `exec`. */
+export function tools(
+	bin = "mise",
+	names: readonly string[] = FACTORY,
+	exec: Run = run,
+): Tools {
 	return {
 		directories: async (config, cut) => {
-			const pins = pinned(config, cut);
+			const pins = pinned(names, config, cut);
 			const dir = aliasFreeDir(pins);
 			try {
-				return await locate(bin, pins, dir);
+				return await locate(bin, pins, dir, exec);
 			} finally {
 				rmSync(dir, { recursive: true, force: true });
 			}

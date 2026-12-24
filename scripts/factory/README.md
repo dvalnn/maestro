@@ -19,7 +19,7 @@ wins over the file:
 | Key                      | Does                                                                                                                                            |
 | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MAESTRO_TM_TOKEN`       | The `maestro-tm` account's API token; required, else it exits 1 naming it[^t]                                                                   |
-| `MAESTRO_TM_SIGNING_KEY` | Path of an SSH key that signs its commits; unset leaves them unsigned, a missing file exits 1                                                   |
+| `MAESTRO_TM_SIGNING_KEY` | Path of an SSH key that signs its commits; unset leaves them unsigned, a missing file exits 1[^k]                                               |
 | `MAESTRO_TM_MILESTONE`   | The milestone whose issues it triages and builds; required unless `--milestone` is passed, else it exits 1 naming it[^m]                        |
 | `MAESTRO_TM_NOTIFY_URL`  | URL that gets a plain-text POST when three ticks fail in a row and the forge cannot take the halt issue, such as an ntfy topic; unset only logs |
 
@@ -27,7 +27,10 @@ wins over the file:
 
 [^t]:
     `.maestro/release.ts` uses the same token: it reads the release's milestone, and after its approval it pushes
-    `main`, creates the forge release and closes the milestone.
+    `main`, creates the forge release and closes the milestone. `just bump-harness` finds a harness's Renovate PR and
+    pushes to it with this token.
+
+[^k]: `just bump-harness` signs its commit with the same key, and refuses to run without it.
 
 The host, owner and repo come from the `origin` remote (ssh or https). The account needs write access to the repo, which
 lets it push branches, open PRs, comment, request reviews, label, file issues and arm auto-merge; give it no admin

@@ -1,1 +1,7 @@
-export { declared, type PiOptions, piHarness } from "./pi";
+export {
+	copyPiLogin,
+	declared,
+	type PiOptions,
+	piCredentials,
+	piHarness,
+} from "./pi";
