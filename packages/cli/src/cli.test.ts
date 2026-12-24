@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host, HostSetup } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
+import { repoHost } from "@maestro/host-repo";
 import { IR_VERSION } from "@maestro/ir";
 import { shortId, shortIds, stateWord } from "@maestro/render-text/live";
 import { SDK_VERSION, STDLIB_HASH } from "@maestro/sdk/loader";
@@ -1768,6 +1769,49 @@ async function loopSection(): Promise<Section> {
 	});
 }
 
+// The repo host's own text over a fixed enrichment, since a real run records maestro's version, which each release changes.
+async function ranOnSections(): Promise<Section[]> {
+	const w = await world();
+	const host: Host = {
+		...hostOf({
+			...ECHO,
+			enrichment: {
+				harness: "claude",
+				model: "haiku",
+				ranOn: {
+					model: "anthropic.claude-haiku-4-5-20251001-v1:0",
+					harnessVersion: "2.1.357",
+					maestroVersion: "0.1.0",
+				},
+			},
+		}),
+		text: repoHost({ harnesses: [] }).text,
+	};
+	const hosts = [host];
+	return fixed(async () => {
+		const id = idOf(await w.call(["perform", ...GREET], { hosts }));
+		const args = ["ls", id, "echo/echo"];
+		const shown = async (columns: number) => ({
+			name: `maestro ls <concert> <instance> of a settled agent, ${columns} columns`,
+			columns,
+			shown: (
+				await w.call(args, { hosts, env: { PAGER: "" }, ...terminals(columns) })
+			).out,
+		});
+		return [
+			await shown(100),
+			await shown(50),
+			{
+				name: "the shape of maestro ls <concert> <instance> --json of a settled agent",
+				columns: 100,
+				shown: shapeOf(json(await w.call([...args, "--json"], { hosts }))).join(
+					"\n",
+				),
+			},
+		];
+	});
+}
+
 async function unreadable<T>(
 	w: Awaited<ReturnType<typeof repoWorld>>,
 	id: string,
@@ -3520,6 +3564,7 @@ describe("usage errors", () => {
 			},
 			...(await judgedSections()),
 			await loopSection(),
+			...(await ranOnSections()),
 			...(await keptSections()),
 		]);
 	});

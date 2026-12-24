@@ -199,12 +199,16 @@ Starts from: the result of concert 7f3c2a, on commit 81260952
 
 `ls <concert>` lists every node instance in graph order: subcompositions, groups and loop rounds nest, and one node's
 expansions keep their start order. `ls <concert> <instance>` lists that instance alone: its row, its `Running` section
-while it runs, and its notes; a name that matches none, or several, is a usage error. On a terminal, when the `ls` limit
-leaves older concerts out, a dim line names the command that shows more; piped output never has it.
+while it runs, what a settled agent ran on, and its notes. A name that matches none, or several, is a usage error. On a
+terminal, when the `ls` limit leaves older concerts out, a dim line names the command that shows more; piped output
+never has it.
 
 - **Spend.** An agent instance's column reads `<harness> · <model> · <effort>  <total> tok`, the model without its
   provider, the effort only when the profile sets `thinking`. The total is the instance's weighted token total, as
   [architecture: Record and events](../../docs/architecture.md#10-record-and-events) sets out.
+- **What an agent ran on.** Under the row of a current, settled agent, `ls <concert> <instance>` shows the model that
+  answered, the harness version and the maestro version. A fact the record lacks reads `not known`.
+  [host-repo: What an agent ran on](../host-repo/README.md#what-an-agent-ran-on) says what each harness reports.
 - **Running instances.** Under its table, `ls <concert>` has a `Running` section for the leaf instances that run now:
   - It shows the elapsed time and the tokens of the current attempt, each beside its limit where the profile sets one.
   - It shows what the host adds, such as the lane's changed files and lines, or that the lane could not be read.
@@ -241,8 +245,8 @@ leaves older concerts out, a dim line names the command that shows more; piped o
   the concerts `ls` lists. A line holds the concert's short id, the instance and the entry, as compact JSON when it is
   no string. It takes no `<concert>`; `ls <concert> <instance> --json` reads one instance's report.
 
-In `--json` documents a field with no value is left out, except `reason`, `resultNode`, `held`, `repeats` and `lane`,
-which are `null` then:
+In `--json` documents a field with no value is left out, except `reason`, `resultNode`, `held`, `repeats`, `lane` and
+the fields of `ranOn`, which are `null` then:
 
 - `ls --json` rows hold what places a concert and tells how it fared: `id`, `short`, `status`, `pack`, `composition`,
   `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `heldMs`, `stoppedMs`, `tokens`,
@@ -281,8 +285,8 @@ which are `null` then:
   - The host adds its own fields. The repo host's `lane` is `{files, added, removed}` since the lane opened. It is
     `null` when the instance has no lane it can write or the lane cannot be read.
 - `ls <concert> <instance> --json` is that instance's step row plus its contents, each once. A stale instance leaves out
-  `report`, `outputs` and the host's additions (an agent's `session` and `environment`). They are an earlier attempt's.
-  Its `inputs` and `artifacts` stay: the paths of what it left.
+  `report`, `outputs` and the host's additions (an agent's `session`, `ranOn` and `environment`). They are an earlier
+  attempt's. Its `inputs` and `artifacts` stay: the paths of what it left.
   - `metrics`, its own.
   - `report`, its full report, for a current instance. An agent's holds `summary`, `gaps`, `obstacles`, `lessons` and
     `sightings`; `maestro ls --help` says what each means.
@@ -294,6 +298,8 @@ which are `null` then:
     concert's artifact directory, which `wait --json` names.
   - An agent adds `session`, `{id, dir}`, and `environment`, `{faults}`: the faults of its latest environment report, by
     part.
+  - A settled agent also adds `ranOn`, `{model, harnessVersion, maestroVersion}`. Its `model` is the one that answered,
+    and the row's own `model` is the one the profile asked for. A field is `null` when the fact is not known.
 - `tour --json` is a list with one row per tour the table shows, in its order: `tour`, `statuses`, `newestAt`,
   `elapsedMs`, `heldMs`, `stoppedMs`, `tokens` and `diskUse`.
   - `statuses` is the number of concerts by status, as `{"running": 1, "ok": 2}`, without a status no concert has.

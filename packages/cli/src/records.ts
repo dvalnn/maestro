@@ -65,6 +65,7 @@ import {
 	activityOf,
 	actorFieldsOf,
 	actorOf,
+	detailLinesOf,
 	detailsOf,
 	reportOf,
 	valuesOf,
@@ -743,6 +744,34 @@ function concertListing(
 	};
 }
 
+function listedText(
+	table: ReturnType<typeof laidOut>,
+	step: Step | undefined,
+	hostText: TextLookup,
+	color: boolean,
+	columns: number,
+	hint: string,
+): string {
+	const details =
+		step === undefined || step.stale
+			? {}
+			: detailLinesOf(step.enrichment, step.node, hostText);
+	const rows = Object.entries(details).map(([label, value]) => [
+		paint("dim", label, color),
+		flat(value),
+	]);
+	const block = laidOut(
+		rows,
+		false,
+		giving(columns, [{ column: 1, floor: 5 }]),
+	);
+	return [
+		table.text,
+		...(rows.length > 0 ? ["", block.text] : []),
+		...(table.cut || block.cut ? [hintLine(hint, color)] : []),
+	].join("\n");
+}
+
 async function instancesOf(stored: Stored, prefix: string, which?: string) {
 	const { session, store, values, json } = stored;
 	const color = colorOf(session.deps, values).out;
@@ -762,8 +791,8 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 		(signal) => withActivity(stored, row, read, chosen, signal),
 	);
 	if (stopped !== undefined) return stopped;
+	const step = every.find((i) => i.name === chosen);
 	if (json) {
-		const step = every.find((i) => i.name === chosen);
 		session.deps.stdout(
 			jsonOf(
 				step
@@ -779,7 +808,7 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 	);
 	const columns = columnsOf(session.deps);
 	const short = shortIds(store.ids()).label(row.id, false);
-	const text = fittedTable(
+	const table = laidOut(
 		[
 			["instance", "status", "stale", "agent", "reason"],
 			...instances.map((i) => [
@@ -798,6 +827,13 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 			{ column: 3, floor: 5 },
 			{ column: 4, floor: 6 },
 		]),
+	);
+	const text = listedText(
+		table,
+		step,
+		hostText,
+		color,
+		columns,
 		`Full values: ${jsonAgain("ls", chosen === undefined ? [short] : [short, chosen])}`,
 	);
 	const asked =

@@ -68,6 +68,11 @@ function eventOf(e: JsonObject): HarnessEvent {
 	switch (e.type) {
 		case "text":
 			return { kind: "text", text: String(e.text) };
+		case "answer":
+			return {
+				kind: "answer",
+				...(typeof e.model === "string" && { model: e.model }),
+			};
 		case "tool":
 			return {
 				kind: "tool",

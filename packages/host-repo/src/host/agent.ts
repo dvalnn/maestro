@@ -30,6 +30,7 @@ import {
 	validator,
 	violations,
 } from "@maestro/ir";
+import pkg from "../../package.json";
 import {
 	type AgentEnvironment,
 	type ContextPolicy,
@@ -115,6 +116,7 @@ import {
 	type Session,
 } from "./store";
 import { type Attached, askedOf, type Relayed, taskOf } from "./task";
+import type { RanOn } from "./text";
 import { chatTurn, continuation, digests, keepTurn, type Turn } from "./turn";
 import { contextIn, keepWindow } from "./windows";
 
@@ -320,6 +322,8 @@ type Talk = {
 	sized?: (context: number) => void;
 	window: (tokens: number) => void;
 	environment: (observed: ObservedEnvironment) => void;
+	/** Takes the model each answer names, undefined for one that names none. */
+	answered: (model: string | undefined) => void;
 };
 
 function observe(talk: Talk, e: HarnessEvent, at: number | undefined) {
@@ -327,6 +331,7 @@ function observe(talk: Talk, e: HarnessEvent, at: number | undefined) {
 	if (e.kind === "compaction") talk.compacted();
 	if (e.kind === "context") talk.sized?.(e.used);
 	if (e.kind === "window") talk.window(e.tokens);
+	if (e.kind === "answer") talk.answered(e.model);
 	if (e.kind === "environment") {
 		const { kind: _, ...observed } = e;
 		talk.environment(observed);
@@ -340,6 +345,7 @@ function paired(
 	held: Usage | undefined,
 	e: HarnessEvent,
 ): [out: HostEvent[], held: Usage | undefined] {
+	if (e.kind === "answer") return [[], held];
 	if (e.kind === "context" && held !== undefined)
 		return [[{ ...e, metrics: held.metrics }], undefined];
 	const out = held === undefined ? [] : [held];
@@ -746,17 +752,28 @@ async function settle(
 		: { outcome, reason, outputs, metrics, enrichment };
 }
 
-function withEnvironment(
+// What the harness reported over an agent's run, each the latest.
+type Reported = { environment?: ObservedEnvironment; model?: string };
+
+function withReported(
 	result: HostNodeResult,
 	declared: AgentEnvironment | undefined,
-	observed: ObservedEnvironment | undefined,
+	{ environment, model }: Reported,
 ): HostNodeResult {
-	if (!declared || !observed) return result;
+	const ranOn: RanOn = {
+		model,
+		harnessVersion: environment?.version,
+		maestroVersion: pkg.version,
+	};
 	return {
 		...result,
 		enrichment: {
 			...result.enrichment,
-			environment: environmentChecks(declared, observed),
+			ranOn,
+			...(declared &&
+				environment && {
+					environment: environmentChecks(declared, environment),
+				}),
 		},
 	};
 }
@@ -1170,7 +1187,7 @@ async function execute(
 					`${instance.id}${SESSION_INDEX}${index}`,
 					from.extras,
 				);
-			let observed: ObservedEnvironment | undefined;
+			const reported: Reported = {};
 			const turns = await within(profile.fields.limits, live, (guard) =>
 				converse(
 					{
@@ -1192,7 +1209,10 @@ async function execute(
 						),
 						window: (tokens) => keepWindow(setup.store, runtime, tokens),
 						environment: (o) => {
-							observed = o;
+							reported.environment = o;
+						},
+						answered: (model) => {
+							reported.model = model;
 						},
 					},
 					req,
@@ -1201,12 +1221,12 @@ async function execute(
 				),
 			);
 			keptLatest(turns.session);
-			const settled = withEnvironment(
+			const settled = withReported(
 				await settle(staging, turns, async () =>
 					read ? {} : sealWithin(lane, config.writes),
 				),
 				harness.environment,
-				observed,
+				reported,
 			);
 			if (settled.outcome !== "failed") keptLatest(turns.session, tasks.job);
 			keepSettled(

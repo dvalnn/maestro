@@ -35,6 +35,8 @@ const TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN";
 const TOKEN_HINT = `Run \`claude setup-token\`, then set ${TOKEN_VAR} in your shell profile or in .env`;
 // The `error` a claude assistant message carries when the login was refused.
 const AUTH_FAILED = "authentication_failed";
+// The model claude names on an assistant message it wrote itself, such as a refused login.
+const SYNTHETIC = "<synthetic>";
 // Per-session config dir under the session dir, so transcripts and settings are the session's own.
 const SESSION_CONFIG = "claude";
 
@@ -185,6 +187,11 @@ function blockEvent(block: unknown): HarnessEvent[] {
 	return [];
 }
 
+const answerEvents = ({ model }: JsonObject): HarnessEvent[] =>
+	model === SYNTHETIC
+		? []
+		: [{ kind: "answer", ...(typeof model === "string" && { model }) }];
+
 const contextEvent = (usage: Metrics): HarnessEvent => ({
 	kind: "context",
 	used:
@@ -303,7 +310,7 @@ function parser(): (e: JsonObject) => HarnessEvent[] {
 		const blocks = Array.isArray(message.content) ? message.content : [];
 		const events = blocks.flatMap(blockEvent);
 		for (const e of events) if (e.kind === "text") ran.lastText = e.text;
-		return [...countUsage(message), ...events];
+		return [...answerEvents(message), ...countUsage(message), ...events];
 	};
 	const eventsOf = (e: JsonObject): HarnessEvent[] => {
 		switch (e.type) {

@@ -143,6 +143,37 @@ const noteLine = (item: unknown) =>
 		? [item.path, item.cites, item.text].map(String).join(SEP)
 		: String(item);
 
+/** What an agent's run rested on, as its enrichment holds it under `ranOn`. A fact not known is left out. */
+export type RanOn = {
+	/** The model that gave the latest answer. */
+	model?: string;
+	harnessVersion?: string;
+	maestroVersion?: string;
+};
+
+const NOT_KNOWN = "not known";
+
+// Undefined for a record that names no harness, so no agent ran.
+function ranOnOf({ harness, ranOn }: Enrichment) {
+	if (stringOf(harness) === undefined) return undefined;
+	const facts = isPlainObject(ranOn) ? ranOn : {};
+	return {
+		model: stringOf(facts.model) ?? null,
+		harnessVersion: stringOf(facts.harnessVersion) ?? null,
+		maestroVersion: stringOf(facts.maestroVersion) ?? null,
+	};
+}
+
+function detailLines(enrichment: Enrichment): Record<string, string> {
+	const ranOn = ranOnOf(enrichment);
+	if (ranOn === undefined) return {};
+	return {
+		"answering model": ranOn.model ?? NOT_KNOWN,
+		"harness version": ranOn.harnessVersion ?? NOT_KNOWN,
+		"maestro version": ranOn.maestroVersion ?? NOT_KNOWN,
+	};
+}
+
 type StoredCheck = Omit<EnvironmentCheck, "part"> & { part: string };
 
 const storedCheck = (value: unknown): StoredCheck[] =>
@@ -171,8 +202,10 @@ function details(enrichment: Enrichment): Record<string, unknown> {
 	const id = stringOf(enrichment.session);
 	const dir = stringOf(enrichment.sessionDir);
 	const faulty = checksOf(enrichment).filter(({ faults }) => faults.length);
+	const ranOn = ranOnOf(enrichment);
 	return {
 		...(id !== undefined && dir !== undefined && { session: { id, dir } }),
+		...(ranOn && { ranOn }),
 		...(Array.isArray(enrichment.environment) && {
 			environment: {
 				faults: Object.fromEntries(faulty.map((c) => [c.part, c.faults])),
@@ -211,6 +244,7 @@ export const repoText: HostText = {
 	report: envelopeOf,
 	actorFields,
 	details,
+	detailLines,
 	summary: summaryOf,
 	bookkeeping: AGENT_OUT_PORTS,
 	reportFields: REPORT_FIELDS,

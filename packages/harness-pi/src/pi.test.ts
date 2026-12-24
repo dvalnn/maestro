@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import {
 	lstatSync,
 	mkdirSync,
@@ -269,7 +269,15 @@ describe("stand-in pi", () => {
 	});
 
 	test("the reporter extension is bound read-only outside the session dir, and its entry, as pi's json mode streams it, is the environment and window events; other entries are not", async () => {
-		const lines = fixture();
+		// Synthetic: a recording may predate the version in the entry.
+		const lines = fixture().map((l) => {
+			if (!l.includes('"entry_appended"')) return l;
+			const e = JSON.parse(l);
+			Object.assign(field<object>(e.entry, "data", "entry_appended"), {
+				version: "1.11.0",
+			});
+			return JSON.stringify(e);
+		});
 		const recorded = lines.find((l) => l.includes('"entry_appended"'));
 		if (recorded === undefined) throw new Error("no entry_appended line");
 		const other = recorded.replace('"maestro-environment"', '"x"');
@@ -284,6 +292,7 @@ describe("stand-in pi", () => {
 		).toEqual([
 			{
 				kind: "environment",
+				version: "1.11.0",
 				tools: ["read", "bash", "edit", "write"],
 				skills: [],
 				contextFiles: [],
@@ -292,7 +301,10 @@ describe("stand-in pi", () => {
 		]);
 		expect(seen.filter((e) => e.kind === "raw")).toEqual([]);
 		expect(readFileSync(target, "utf8")).toBe("kept");
-		// The reporter as pi would load it, against a fake of the extension API.
+		// The reporter as pi would load it, against a fake of the extension API and of the module pi gives extensions.
+		mock.module("@earendil-works/pi-coding-agent", () => ({
+			VERSION: "1.11.0",
+		}));
 		const reporter = join(req.outbox, "reporter.js");
 		const appended: unknown[] = [];
 		let started: (event: unknown, ctx: unknown) => void = () => {};
@@ -314,6 +326,7 @@ describe("stand-in pi", () => {
 			[
 				"maestro-environment",
 				{
+					version: "1.11.0",
 					tools: ["read", "bash"],
 					skills: ["jj"],
 					contextFiles: ["/agent/AGENTS.md"],
@@ -597,10 +610,11 @@ describe("stand-in pi", () => {
 		expect(result.reason).toContain("session version 4");
 	});
 
-	test("a provider error that pi reports as a clean exit fails with its message", async () => {
-		const result = await piHarness(standIn(fixture("error-401"))).run(
-			request("x"),
-		).result;
+	test("a provider error that pi reports as a clean exit fails with its message and is no answer", async () => {
+		const run = piHarness(standIn(fixture("error-401"))).run(request("x"));
+		const seen = await drain(run.events);
+		const result = await run.result;
+		expect(seen.filter((e) => e.kind === "answer")).toEqual([]);
 		expect(result.outcome).toBe("failed");
 		expect(result.reason).toContain("401");
 	});

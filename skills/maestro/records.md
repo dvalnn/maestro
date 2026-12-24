@@ -24,9 +24,12 @@ How to read what a concert left: its instances, their outputs and artifacts, and
 - `ls --json` gives `held` on each row: the oldest open approval as `{instance, prompt, askedAt, live}`, or `null`.
   `live` is `false` when no process runs the concert: a ruling on it then waits for a `resume`.
 - `ls <id> <instance> --json` gives one instance in full. It adds `metrics`, `report`, `outputs`, `inputs` and
-  `artifacts` to its row. An agent's adds `session` and its `environment` faults. `outputs` are an agent's reply fields,
-  also in its `staged/outputs.yaml`, or a code node's values. `inputs` are the values a leaf was fed on its wired ports;
-  literal ports are in the IR. An artifact is its path in the concert's artifact directory.
+  `artifacts` to its row. An agent's adds `session`, its `environment` faults and, once settled, `ranOn`. `outputs` are
+  an agent's reply fields, also in its `staged/outputs.yaml`, or a code node's values. `inputs` are the values a leaf
+  was fed on its wired ports; literal ports are in the IR. An artifact is its path in the concert's artifact directory.
+- `ranOn` is `{model, harnessVersion, maestroVersion}`: the model that answered, not the requested `model` of the row,
+  and the versions that ran it. `null`, or `not known` in text, means the harness did not report it, or the run is older
+  than the field.
 - `maestro ls --report <field> --json`, such as `--report sightings`, gives each entry of that report field across the
   concerts `ls` lists, as `{concert, node, instance, entry}`; add `--tour`, `--all` or another filter to choose them.
 - `maestro config <id> --json` gives the params, presets, `-c` flags, limits and config a concert was performed under.

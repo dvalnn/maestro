@@ -242,6 +242,11 @@ export interface HostText {
 	 * key the row, the detail or an actor field already names is left out.
 	 */
 	details?(enrichment: Enrichment): Record<string, unknown>;
+	/**
+	 * What `ls <concert> <instance>` shows of an instance under its row, one-line values by label. Called on a current
+	 * settled instance's enrichment; empty when it has none.
+	 */
+	detailLines?(enrichment: Enrichment): Record<string, string>;
 	/** What each field of the objects `report` gives means, in one short line each, for `ls --help`; the fields `ls --report` takes. */
 	readonly reportFields?: Readonly<Record<string, string>>;
 	summary?(enrichment: Enrichment): string | undefined;

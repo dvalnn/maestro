@@ -836,6 +836,27 @@ part `✓`, `✗` or `?` (not reported) and exits 1 on a fault. It spends a star
 The baseline pins the tools an agent gets, so a tool a harness release adds never reaches one. A probe faults each tool
 loaded beyond it and each one in it not loaded.
 
+### What an agent ran on
+
+The record of each agent run holds the model that gave the latest answer, the version of the harness and the version of
+maestro. The host takes the first two only from what the harness reports, never from the config. A fact the harness does
+not report is not known.
+
+| Harness     | Model that answered               | Harness version               |
+| ----------- | --------------------------------- | ----------------------------- |
+| pi          | on some answers, as set out below | from maestro's own extension  |
+| claude      | on each answer                    | at startup                    |
+| antigravity | never                             | never                         |
+| stub        | only as `events.jsonl` scripts it | only as the environment gives |
+
+- pi names a model only when it differs from the one the profile asks for. A pi run whose latest answer names none has
+  no known model: the requested model answered, or the provider named none.
+- A model a harness names only at startup, as agy does, is not one that answered.
+- An error that a harness prints in place of an answer is no answer, whatever model its message names. The model of the
+  last answer before it stays recorded. claude marks its own errors with the model `<synthetic>`.
+
+[CLI: Listing](../cli/README.md#listing) says how `ls` shows the three facts.
+
 ## Stub harness
 
 The built-in `stub` harness rehearses a composition with no spend: it proves config, profiles, lanes and checks before
@@ -866,16 +887,16 @@ Environment variables rehearse a branch a placeholder never takes. A resume need
     drops the `[n]` indices and serves every round. A `verdict` file found the same way holds `ok` or
     `rejected <reason>`, absent `ok`. An `events.jsonl` found the same way holds harness events emitted first, one JSON
     object per line, such as `{"type":"tool","id":"t1","name":"Bash","input":{"command":"ls"}}`,
-    `{"type":"tool_result","id":"t1","bytes":120,"error":false}` or `{"type":"context","used":18000}`. The host
-    validates a scripted file like any output; a missing directory or other text fails the stub agent. A `reply` field
-    is taken the same way from `<field>.json`, parsed as JSON and validated like any reply; an output file of that name
-    fails the agent.
+    `{"type":"tool_result","id":"t1","bytes":120,"error":false}`, `{"type":"context","used":18000}` or
+    `{"type":"answer","model":"m1"}`. The host validates a scripted file like any output; a missing directory or other
+    text fails the stub agent. A `reply` field is taken the same way from `<field>.json`, parsed as JSON and validated
+    like any reply; an output file of that name fails the agent.
 
 [^delay]: A duration such as `2s` or `500ms`; unset, it answers at once. It applies to scripted events too.
 
 [^environment]:
     Such as `{"mcp":["github"]}`, to rehearse a fault for `agent probe` or the `Environment` notes of `ls`; `null`
-    leaves a part unreported, and `window` reports a model's window.
+    leaves a part unreported, `window` reports a model's window, and `version` the version of the harness.
 
 ## Validation rules
 

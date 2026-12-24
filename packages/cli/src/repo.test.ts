@@ -21,6 +21,9 @@ import { basename, dirname, join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
+import { antigravityHarness } from "@maestro/harness-antigravity";
+import { claudeHarness } from "@maestro/harness-claude";
+import { piHarness } from "@maestro/harness-pi";
 import { findPartial, repoHost } from "@maestro/host-repo";
 import { type Harness, stubHarness } from "@maestro/host-repo/harness";
 import { canonicalJson, parseIr } from "@maestro/ir";
@@ -914,6 +917,7 @@ test("ls <concert> <instance> --json gives one step in full without duplicate re
 		[
 			'{"type":"environment","mcp":["github"]}',
 			'{"type":"environment","tools":[],"skills":["deploy"]}',
+			'{"type":"answer","model":"scripted"}',
 			'{"type":"usage","tokens_in":12,"tokens_out":3}',
 			"",
 		].join("\n"),
@@ -980,6 +984,7 @@ export const listing = composition("listing", { examples: [{}] }, () => {
 			"inputs",
 			"artifacts",
 			"session",
+			"ranOn",
 			"environment",
 		].sort(),
 	);
@@ -1002,6 +1007,7 @@ export const listing = composition("listing", { examples: [{}] }, () => {
 		outputs: { map: { tier: "small" }, notes: expect.any(String) },
 		notes: { Environment: ["skills: deploy loaded, not declared"] },
 		session: { id: `${id}.a`, dir: expect.any(String) },
+		ranOn: { model: "scripted" },
 	});
 	expect(detail.report).toEqual({ summary: "stub" });
 	for (const port of ["report", "session", "lane"])
@@ -3352,6 +3358,333 @@ describe("agent prompt", () => {
 			),
 		);
 		expect((await w.call(["agent", "prompt", file, "a"])).code).not.toBe(0);
+	});
+});
+
+const agentReply = JSON.stringify(
+	JSON.stringify({ report: { summary: "done" } }),
+);
+
+async function maestroVersion(w: Awaited<ReturnType<typeof repoWorld>>) {
+	const version = await w.call(["--version"]);
+	expect(version.code).toBe(0);
+	const [, release] = version.out.split(" ");
+	if (!release) throw new Error("--version did not name the maestro release");
+	return release;
+}
+
+function claudeReply() {
+	return recording("claude")
+		.replaceAll('"text":"ok"', `"text":${agentReply}`)
+		.replaceAll('"result":"ok"', `"result":${agentReply}`);
+}
+
+async function claudeReplay(stream: string) {
+	const bin = await replayBin(stream);
+	return [
+		repoHost({ harnesses: [claudeHarness({ bin, token: "fake-token" })] }),
+	];
+}
+
+function recording(harness: string, name = "run") {
+	const root = join(import.meta.dir, `../../harness-${harness}/fixtures`);
+	const [release] = readdirSync(root);
+	if (!release) throw new Error(`no recording for ${harness}`);
+	return readFileSync(join(root, release, `${name}.jsonl`), "utf8").trim();
+}
+
+async function replayBin(stream: string) {
+	const dir = await scratch();
+	const bin = join(dir, "replay");
+	writeFileSync(join(dir, "stream.jsonl"), stream + "\n");
+	writeFileSync(
+		bin,
+		'#!/bin/sh\ncat >/dev/null\ncat "$(dirname "$0")/stream.jsonl"\n',
+		{
+			mode: 0o755,
+		},
+	);
+	return bin;
+}
+
+async function listAgent(
+	w: Awaited<ReturnType<typeof repoWorld>>,
+	id: string,
+	hosts?: Host[],
+) {
+	const listed = await w.call(
+		["ls", id, "build", "--json"],
+		hosts && { hosts },
+	);
+	expect(listed.code).toBe(0);
+	return json(listed);
+}
+
+function factLabels(out: string, value: string) {
+	const lines = out.split("\n").map((line) => line.trim());
+	return lines.flatMap((line, index) => {
+		if (line === value) return [lines[index - 1] ?? ""];
+		if (line.endsWith(` ${value}`))
+			return [line.slice(0, -value.length).trimEnd()];
+		return [];
+	});
+}
+
+describe("ls agent run facts", () => {
+	test("ls separates Claude's latest answering model from the requested and startup models without adding an event", async () => {
+		const source = claudeReply()
+			.replace('"model":"claude-haiku-5-5"', '"model":"startup-alias"')
+			.replace('"model":"claude-haiku-5-5"', '"model":"earlier-answer"');
+		const w = await repoWorld(SMOKE_RUNTIME("claude", "haiku"));
+		const perform = async (stream: string) => {
+			const hosts = await claudeReplay(stream);
+			const done = await w.call(["perform", join(REPO, "failing.ts")], {
+				hosts,
+			});
+			expect(done).toMatchObject({ code: 0 });
+			return { id: idOf(done), hosts };
+		};
+		const named = await perform(source);
+		const unnamed = await perform(
+			source.replace(/"model":"(?:earlier-answer|claude-haiku-5-5)",/g, ""),
+		);
+		const kinds = async ({ id, hosts }: typeof named) => {
+			const watched = await w.call(["watch", id, "--events", "--json"], {
+				hosts,
+			});
+			expect(watched.code).toBe(0);
+			return watched.out
+				.trim()
+				.split("\n")
+				.map((line) => {
+					const event = JSON.parse(line);
+					return [event.type, event.event?.kind];
+				});
+		};
+		const published = await kinds(named);
+		expect(published).toEqual(await kinds(unnamed));
+		expect(published.flat()).not.toContain("answer");
+		expect(await listAgent(w, unnamed.id, unnamed.hosts)).toHaveProperty(
+			"ranOn.model",
+			null,
+		);
+		const version = await maestroVersion(w);
+		expect(await listAgent(w, named.id, named.hosts)).toMatchObject({
+			model: "haiku",
+			ranOn: {
+				model: "claude-haiku-5-5",
+				harnessVersion: "2.1.357",
+				maestroVersion: version,
+			},
+		});
+		const text = await w.call(["ls", named.id, "build"], {
+			hosts: named.hosts,
+		});
+		expect(text.code).toBe(0);
+		const labels = ["claude-haiku-5-5", "2.1.357", version].map((value) =>
+			factLabels(text.out, value),
+		);
+		expect(labels.map((label) => label.length)).toEqual([1, 1, 1]);
+		expect(new Set(labels.flat()).size).toBe(3);
+	});
+
+	test("a Claude error does not replace the preceding answering model", async () => {
+		const source = recording("claude").split("\n").slice(0, -1);
+		const error = recording("claude", "error-not-logged-in")
+			.split("\n")
+			.slice(-2);
+		const w = await repoWorld(SMOKE_RUNTIME("claude", "haiku"));
+		const hosts = await claudeReplay([...source, ...error].join("\n"));
+		const done = await w.call(["perform", join(REPO, "failing.ts")], { hosts });
+		expect(done.code).toBe(1);
+		const [concert] = json(await w.call(["ls", "--json"], { hosts }));
+		expect(await listAgent(w, concert.id, hosts)).toHaveProperty(
+			"ranOn.model",
+			"claude-haiku-5-5",
+		);
+	});
+
+	test("a pi answer with no reported model clears a preceding fallback", async () => {
+		const source = recording("pi").replaceAll(
+			'"text":"done"',
+			`"text":${agentReply}`,
+		);
+		const noLatest = source.replace(
+			/("stopReason":"stop"[^\n]*?"responseId":"opaque"),"responseModel":"claude-haiku-4-5-20251001"/g,
+			"$1",
+		);
+		const w = await repoWorld(
+			SMOKE_RUNTIME("pi", "github-copilot/claude-haiku-4.5"),
+		);
+		for (const [stream, model] of [
+			[source, "claude-haiku-4-5-20251001"],
+			[noLatest, null],
+		] as const) {
+			const bin = await replayBin(stream);
+			const hosts = [
+				repoHost({
+					harnesses: [piHarness({ bin, agentDir: await scratch() })],
+				}),
+			];
+			const done = await w.call(["perform", join(REPO, "failing.ts")], {
+				hosts,
+			});
+			expect(done).toMatchObject({ code: 0 });
+			expect(await listAgent(w, idOf(done), hosts)).toMatchObject({
+				model: "github-copilot/claude-haiku-4.5",
+				ranOn: { model },
+			});
+		}
+	});
+
+	test("an agy startup model is not an answering model and agy reports no version", async () => {
+		const stream = recording("antigravity", "text")
+			.replace('"Remembered: pumpernickel.\\n"', agentReply)
+			.replace('"Remembered: pumpernickel."', agentReply);
+		const bin = await replayBin(stream);
+		const geminiDir = await scratch();
+		mkdirSync(join(geminiDir, "antigravity-cli"));
+		writeFileSync(
+			join(geminiDir, "antigravity-cli/antigravity-oauth-token"),
+			'{"access_token":"fake-token"}',
+		);
+		const w = await repoWorld(
+			SMOKE_RUNTIME("antigravity", "gemini-4-hydrogen-low"),
+		);
+		const hosts = [
+			repoHost({ harnesses: [antigravityHarness({ bin, geminiDir })] }),
+		];
+		const done = await w.call(["perform", join(REPO, "failing.ts")], { hosts });
+		expect(done).toMatchObject({ code: 0 });
+		expect(await listAgent(w, idOf(done), hosts)).toMatchObject({
+			ranOn: { model: null, harnessVersion: null },
+		});
+	});
+
+	test("a settled stub run names the running maestro and an older record has no known run facts", async () => {
+		const w = await repoWorld(SMOKE_RUNTIME("stub"));
+		const done = await w.call(["perform", join(REPO, "failing.ts")]);
+		expect(done.code).toBe(0);
+		const id = idOf(done);
+		const version = await maestroVersion(w);
+		expect(await listAgent(w, id)).toMatchObject({
+			harness: "stub",
+			model: "none",
+			ranOn: { model: null, harnessVersion: null, maestroVersion: version },
+		});
+
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		try {
+			// A pre-change settlement names the harness and requested model, but has no run facts.
+			db.run(
+				"UPDATE instances SET enrichment = ? WHERE concert = ? AND node = 'build'",
+				[JSON.stringify({ harness: "stub", model: "none" }), id],
+			);
+		} finally {
+			db.close();
+		}
+		expect((await listAgent(w, id)).ranOn).toEqual({
+			model: null,
+			harnessVersion: null,
+			maestroVersion: null,
+		});
+		const text = await w.call(["ls", id, "build"]);
+		expect(text.code).toBe(0);
+		const labels = factLabels(text.out, "not known");
+		expect(labels).toHaveLength(3);
+		expect(new Set(labels).size).toBe(3);
+	});
+
+	test("a resumed concert keeps all three run facts for a reused agent", async () => {
+		const flags = await scratch();
+		const gate = join(flags, "go");
+		const w = await repoWorld(
+			`${SMOKE_RUNTIME("claude", "haiku")}sandbox: { readOnly: [${flags}] }\n`,
+		);
+		const file = join(flags, "gated.ts");
+		writeFileSync(
+			file,
+			`import { check, fresh, read, seat } from "@maestro/host-repo-sdk";
+import { composition } from "@maestro/sdk";
+export const gated = composition("gated", { examples: [{}] }, () => {
+	const build = seat("smoke")({ label: "build", task: "edit", lane: fresh() });
+	return check(read(build.out.lane), { run: ${JSON.stringify(`test -f ${gate}`)} }, { label: "gate" });
+});\n`,
+		);
+		const hosts = await claudeReplay(claudeReply());
+		const done = await w.call(["perform", file], { hosts });
+		expect(done.code).toBe(3);
+		const [concert] = json(await w.call(["ls", "--json"], { hosts }));
+		expect(await listAgent(w, concert.id, hosts)).toHaveProperty(
+			"status",
+			"ok",
+		);
+		writeFileSync(gate, "");
+		const again = await w.call(["resume", concert.id], { hosts });
+		expect(again).toMatchObject({ code: 0 });
+		const watched = await w.call(["watch", concert.id, "--events", "--json"], {
+			hosts,
+		});
+		expect(watched.code).toBe(0);
+		const events = watched.out
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line));
+		expect(events).toContainEqual(
+			expect.objectContaining({ type: "reused", node: "build" }),
+		);
+		const kept = await listAgent(w, concert.id, hosts);
+		expect(kept.ranOn).toEqual({
+			model: "claude-haiku-5-5",
+			harnessVersion: "2.1.357",
+			maestroVersion: await maestroVersion(w),
+		});
+	});
+
+	test("ls gives only a current settlement that names its harness the run facts", async () => {
+		const w = await repoWorld(SMOKE_RUNTIME("stub"));
+		const live = beforeSettlement(stubHarness([]));
+		const hosts = [repoHost({ harnesses: [live.harness] })];
+		const performing = w.call(["perform", join(REPO, "failing.ts")], { hosts });
+		const version = await maestroVersion(w);
+		const absent = async (id: string) => {
+			expect(await listAgent(w, id, hosts)).not.toHaveProperty("ranOn");
+			const text = await w.call(["ls", id, "build"], { hosts });
+			expect(text.code).toBe(0);
+			expect(factLabels(text.out, version)).toEqual([]);
+			expect(factLabels(text.out, "not known")).toEqual([]);
+		};
+		let id: string;
+		try {
+			expect(
+				await Promise.race([live.ready, performing.then(() => "")]),
+			).not.toBe("");
+			const [concert] = json(await w.call(["ls", "--json"]));
+			id = concert.id;
+			await absent(id);
+		} finally {
+			live.release();
+			await performing;
+		}
+		expect((await listAgent(w, id, hosts)).ranOn).toHaveProperty(
+			"maestroVersion",
+			version,
+		);
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		try {
+			db.run(
+				"UPDATE instances SET stale = 1 WHERE concert = ? AND node = 'build'",
+				[id],
+			);
+			await absent(id);
+			db.run(
+				"UPDATE instances SET stale = 0, enrichment = json_remove(enrichment, '$.harness') WHERE concert = ? AND node = 'build'",
+				[id],
+			);
+			await absent(id);
+		} finally {
+			db.close();
+		}
 	});
 });
 

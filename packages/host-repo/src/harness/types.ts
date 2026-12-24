@@ -238,6 +238,9 @@ export type HarnessRequest = {
 
 export type HarnessEvent =
 	| { kind: "text"; text: string }
+	// The model answered, `model` as the harness names it with the answer, never at startup. A harness's own error is no
+	// answer.
+	| { kind: "answer"; model?: string }
 	| { kind: "tool"; name: string; input: unknown; id?: string }
 	// A tool result's size in bytes as the agent's context took it, and whether the tool reported an error, paired with
 	// its call by `id`; never its text.

@@ -59,6 +59,13 @@ export const detailsOf = (
 ): Record<string, unknown> =>
 	(enrichment && hostText(node)?.details?.(enrichment)) ?? {};
 
+export const detailLinesOf = (
+	enrichment: Enrichment | undefined,
+	node: string,
+	hostText: TextLookup,
+): Record<string, string> =>
+	(enrichment && hostText(node)?.detailLines?.(enrichment)) ?? {};
+
 /** Each artifact as its path relative to the concert's artifact area; undefined when no output is left. */
 export function valuesOf(
 	ir: Ir,

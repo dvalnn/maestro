@@ -126,6 +126,12 @@ export type PiOptions = {
 	agentDir?: string;
 };
 
+// pi leaves `responseModel` out when the provider names the requested model, or none.
+const answerEvent = ({ responseModel }: JsonObject): HarnessEvent => ({
+	kind: "answer",
+	...(typeof responseModel === "string" && { model: responseModel }),
+});
+
 function assistantEvents(message: JsonObject): HarnessEvent[] {
 	const usage = isObject(message.usage) ? message.usage : {};
 	const metrics: Metrics = {};
@@ -154,15 +160,14 @@ function assistantEvents(message: JsonObject): HarnessEvent[] {
 		{ kind: "text", text },
 	];
 	const stop = String(message.stopReason);
-	if (FAILED_STOPS.has(stop)) {
-		const reason = String(message.errorMessage ?? `pi stopped with ${stop}`);
-		events.push({
-			kind: "fault",
-			reason,
-			...(stop === "error" &&
-				isTransient(undefined, reason) && { transient: true }),
-		});
-	}
+	if (!FAILED_STOPS.has(stop)) return [answerEvent(message), ...events];
+	const reason = String(message.errorMessage ?? `pi stopped with ${stop}`);
+	events.push({
+		kind: "fault",
+		reason,
+		...(stop === "error" &&
+			isTransient(undefined, reason) && { transient: true }),
+	});
 	return events;
 }
 
@@ -203,8 +208,9 @@ const ENVIRONMENT_ENTRY = "maestro-environment";
 const REPORTER_FILE = "maestro-environment.js";
 const REPORTER_PATH = `/${REPORTER_FILE}`;
 
-// Appends what pi loaded and the model's window as a custom entry, which `--mode json` streams as `entry_appended`.
-const REPORTER = `const names = (list, key) =>
+// Appends pi's version, what it loaded and the model's window as a custom entry, which `--mode json` streams as `entry_appended`.
+const REPORTER = `import { VERSION } from "@earendil-works/pi-coding-agent";
+const names = (list, key) =>
 	Array.isArray(list) ? list.map((x) => (typeof x === "string" ? x : x?.[key])) : undefined;
 export default function (pi) {
 	let reported = false;
@@ -213,6 +219,7 @@ export default function (pi) {
 		reported = true;
 		const options = event.systemPromptOptions ?? {};
 		pi.appendEntry(${JSON.stringify(ENVIRONMENT_ENTRY)}, {
+			version: VERSION,
 			tools: pi.getActiveTools(),
 			skills: names(options.skills, "name"),
 			contextFiles: names(options.contextFiles, "path"),

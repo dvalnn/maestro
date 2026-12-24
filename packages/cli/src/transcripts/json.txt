@@ -434,6 +434,46 @@ rounds[0]/fan[lens]/worker  5.0s
 rounds[0]/fan[risk]/worker  5.0s
   5s ago  running
 
+## maestro ls <concert> <instance> of a settled agent, 100 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance   status  stale  agent           reason
+echo/echo  ok             claude · haiku
+
+answering model  anthropic.claude-haiku-4-5-20251001-v1:0
+harness version  2.1.357
+maestro version  0.1.0
+
+## maestro ls <concert> <instance> of a settled agent, 50 columns
+─────────────────────────────────────────────────┐
+instance   status  stale  agent           reason
+echo/echo  ok             claude · haiku
+
+answering model  anthropic.claude-haiku-4-5-20251…
+harness version  2.1.357
+maestro version  0.1.0
+Full values: maestro ls rrsrssxk echo/echo --json
+
+## the shape of maestro ls <concert> <instance> --json of a settled agent
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+elapsedMs: number
+expansion: string
+harness: string
+inputs.text: string
+kind: string
+metrics: {}
+model: string
+name: string
+node: string
+outputs.text: string
+ranOn.harnessVersion: string
+ranOn.maestroVersion: string
+ranOn.model: string
+settledAt: number
+stale: boolean
+startedAt: number
+status: string
+tokens: number
+
 ## maestro ls <concert> of a running agent
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 instance   status   stale  agent                  reason

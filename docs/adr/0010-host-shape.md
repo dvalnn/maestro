@@ -19,19 +19,20 @@ The shape is:
     since a host may hold nothing it can make again.
   - Core calls `dropWork` as a concert settles, before it measures the disk use, and a throw keeps the outcome.
     `maestro prune --work` calls it for older concerts.
-- **`text` is optional and holds `progress`, `actor`, `notes`, `report`, `actorFields`, `details`, `reportFields`,
-  `summary` and `bookkeeping`.** They word one of the host's progress events, as a word and a detail, name who ran an
-  instance, give an instance's notes as headed lists of one-line entries, such as an agent's obstacles and lessons, all
-  as plain text, give its full report as an opaque object for `ls <concert> <instance> --json`, say in a line each what
-  the fields of that report mean for `ls --help`, give an instance's one-line summary, and name the output ports that
-  carry the host's own bookkeeping rather than a typed value. The CLI hands the text members to the renderer, which
-  styles and cuts them and knows ir only, beside a closed table of event words that carries their styles and which never
-  stand as an instance's latest line; a word outside it shows unstyled. `actor` is called on a settled instance's
-  enrichment and on each of the host's progress events, and names an actor only for an event that announces one. A host
-  that says nothing more than the generic line omits `text`, or any member.
+- **`text` is optional and holds `progress`, `actor`, `notes`, `report`, `actorFields`, `details`, `detailLines`,
+  `reportFields`, `summary` and `bookkeeping`.** They word one of the host's progress events, as a word and a detail,
+  name who ran an instance, give an instance's notes as headed lists of one-line entries, such as an agent's obstacles
+  and lessons, all as plain text, give its full report as an opaque object for `ls <concert> <instance> --json`, say in
+  a line each what the fields of that report mean for `ls --help`, give an instance's one-line summary, and name the
+  output ports that carry the host's own bookkeeping rather than a typed value. The CLI hands the text members to the
+  renderer, which styles and cuts them and knows ir only, beside a closed table of event words that carries their styles
+  and which never stand as an instance's latest line; a word outside it shows unstyled. `actor` is called on a settled
+  instance's enrichment and on each of the host's progress events, and names an actor only for an event that announces
+  one. A host that says nothing more than the generic line omits `text`, or any member.
 - **`actorFields` and `details` feed the `ls` JSON documents.** `actorFields` names who ran an instance as fields, such
   as `harness` and `model`, for its row in `ls <concert> --json`. `details` gives what `ls <concert> <instance> --json`
-  adds beyond the row, report and values, such as the session the instance ran in.
+  adds beyond the row, report and values, such as the session the instance ran in. `detailLines` gives the lines
+  `ls <concert> <instance>` shows under the row, each a value by its label.
 - **`needs` is optional and names the config entries a graph's host nodes read by name**, such as
   `target.checks.<name>`, as key paths. The CLI lists them for a composition built from its example set and reads no
   host node config itself. A host that reads nothing by name omits it.
