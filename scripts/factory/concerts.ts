@@ -345,7 +345,7 @@ export function startSlice(
 	});
 }
 
-/** Returns maestro's refusal as an `Error` and files no halt: the PR opens from the build's report. */
+/** Returns a refused start as an `Error` and files no halt: the PR opens from the build's report. */
 export function startPublish(
 	tick: Tick,
 	issue: Issue,
@@ -441,7 +441,7 @@ export const startMasterclass = (
 	});
 
 /**
- * @throws Error when its tree cannot be made or maestro refuses it, for the landing to halt on.
+ * @throws Error when the check does not start, for the landing to halt on.
  */
 export async function startLandingCheck(
 	tick: Tick,

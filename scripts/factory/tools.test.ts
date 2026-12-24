@@ -16,6 +16,7 @@ writeFileSync(
 const fs = require('node:fs');
 const [command, ...specs] = process.argv.slice(2);
 if (command === '--no-config') { console.error('the settings of the user are gone'); process.exit(1); }
+if (!process.env.MISE_STATE_DIR?.startsWith(process.cwd())) { console.error('state is left behind'); process.exit(1); }
 const trusted = process.env.MISE_TRUSTED_CONFIG_PATHS === process.cwd();
 const { MISE_OVERRIDE_CONFIG_FILENAMES: names = 'mise.toml', MISE_IGNORED_CONFIG_PATHS: ignored = '' } = process.env;
 const loaded = trusted && names === 'mise.toml' && ignored === '';

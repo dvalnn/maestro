@@ -493,7 +493,7 @@ export const lastSpecLines = (
 		? [
 				"## The spec the owner approved",
 				"",
-				"Main changed one of its files since. When it still holds against current main as written, set `kept`: the tour manager builds it as approved, without the owner.",
+				"Main changed one of its files since.",
 			]
 		: ["## The spec the last triage proposed"]),
 	"",

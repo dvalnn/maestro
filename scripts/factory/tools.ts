@@ -62,13 +62,14 @@ function aliasFreeDir(pins: Pin[]) {
 
 async function locate(bin: string, pins: Pin[], dir: string) {
 	const specs = pins.map(({ tool, version }) => `${tool}@${version}`);
-	// The ceiling keeps out any config above the directory, in a temporary directory others may write to. An inherited
-	// filename override or ignored path would keep the directory's own config from loading.
+	// The ceiling keeps out configs that others may write above the directory. An inherited filename override or ignored
+	// path would hide the directory's own config. A private state directory takes the notes mise leaves on it.
 	const env = {
 		MISE_TRUSTED_CONFIG_PATHS: dir,
 		MISE_CEILING_PATHS: join(dir, ".."),
 		MISE_OVERRIDE_CONFIG_FILENAMES: "mise.toml",
 		MISE_IGNORED_CONFIG_PATHS: "",
+		MISE_STATE_DIR: join(dir, "state"),
 	};
 	const mise = (...args: string[]) => run(dir, [bin, ...args], env);
 	await mise("install", ...specs);
