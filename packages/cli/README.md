@@ -63,9 +63,9 @@ segments of a node or scope id, such as `skeptic`.
 ### Tours and durations
 
 A tour is a slug of one or more dot-separated segments, each lower-case words joined by hyphens, such as
-`epic.story.task`, at most 64 characters. `--tour <slug>` on `ls` and `prune` matches that tour and every tour under it:
-`epic` matches `epic` and `epic.story`, not `epic-x`. A duration is a positive whole number and one unit of `ms`, `s`,
-`m`, `h` or `d`, such as `500ms` or `7d`.
+`epic.story.task`, at most 64 characters. `--tour <slug>` on `ls`, `prune` and `tour` matches that tour and every tour
+under it: `epic` matches `epic` and `epic.story`, not `epic-x`. A duration is a positive whole number and one unit of
+`ms`, `s`, `m`, `h` or `d`, such as `500ms` or `7d`.
 
 ### Color and paging
 
@@ -226,6 +226,8 @@ leaves older concerts out, a dim line names the command that shows more; piped o
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
 - **Tour list.** `maestro tour` lists the tours, the one with the newest concert first: 20 of them, or as `--limit` or
   `--all` says. `maestro ls --tour <slug>` then lists the concerts of one.
+  - `--tour <slug>` lists only that tour and those under it. The `Full values` line and the `Older tours` hint repeat
+    it.
   - A row counts the concerts set to that exact slug. `ls --tour epic` also lists the tours under `epic`, so it can show
     more.
   - `concerts` counts them by status, and `newest` is the local time at which the newest one started.

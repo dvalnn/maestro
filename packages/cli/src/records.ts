@@ -1164,6 +1164,7 @@ export const kill: Command = {
 
 const TOUR_OPTIONS = {
 	...RECORDED,
+	tour: FILTER_OPTIONS.tour,
 	limit: LS_OPTIONS.limit,
 	all: { type: "boolean", desc: "Show every tour, newest first" },
 } as const satisfies Options;
@@ -1177,17 +1178,22 @@ const isTourChange = (word: string | undefined): word is "set" | "clear" =>
 	word === "set" || word === "clear";
 
 type TourAsk =
-	| { action: "list"; limit: number | undefined }
+	| { action: "list"; query: ConcertFilter }
 	| { action: "set"; slug: string; ids: readonly string[] }
 	| { action: "clear"; ids: readonly string[] };
 
 function tourChecked(values: Values, positionals: readonly string[]): TourAsk {
 	const [action, ...rest] = positionals;
 	if (action === undefined)
-		return { action: "list", limit: limitOf(values, "tour") };
+		return {
+			action: "list",
+			query: { ...filterOf(values), limit: limitOf(values, "tour") },
+		};
 	if (!isTourChange(action))
 		throw usageError(`expected set or clear, got '${action}'`, TOUR_FIX);
-	const refused = ["limit", "all"].find((flag) => values[flag] !== undefined);
+	const refused = ["tour", "limit", "all"].find(
+		(flag) => values[flag] !== undefined,
+	);
 	if (refused !== undefined)
 		throw usageError(
 			`tour ${action} takes no --${refused}`,
@@ -1258,9 +1264,11 @@ function tourRow(
 }
 
 // The record gives the newest concert first, so a tour's place is that of its newest concert.
-function toursListed(store: Records, limit: number | undefined) {
-	const tours = [...Map.groupBy(store.concerts(), (c) => c.tour)].flatMap(
-		([slug, concerts]) => (slug === undefined ? [] : [{ slug, concerts }]),
+function toursListed(store: Records, { limit, ...filter }: ConcertFilter) {
+	// The limit counts tours, so the record must give every concert.
+	const grouped = Map.groupBy(store.concerts(filter), (c) => c.tour);
+	const tours = [...grouped].flatMap(([slug, concerts]) =>
+		slug === undefined ? [] : [{ slug, concerts }],
 	);
 	const rows = tours
 		.slice(0, limit)
@@ -1286,10 +1294,20 @@ const tourCells = (row: ReturnType<typeof tourRow>, color: boolean) => [
 	diskCell(row.diskUse, color),
 ];
 
-function tourHints(limit: number | undefined, older: boolean, color: boolean) {
+function tourHints(
+	values: Values,
+	limit: number | undefined,
+	older: boolean,
+	color: boolean,
+) {
 	const more =
 		older && limit !== undefined
-			? [hintLine(`Older tours: maestro tour --limit ${limit * 2}`, color)]
+			? [
+					hintLine(
+						`Older tours: maestro tour${filterWords(values)} --limit ${limit * 2}`,
+						color,
+					),
+				]
 			: [];
 	return [
 		...more,
@@ -1297,29 +1315,37 @@ function tourHints(limit: number | undefined, older: boolean, color: boolean) {
 	];
 }
 
+function noTour(deps: Deps, values: Values, filtered: boolean) {
+	if (filtered) {
+		deps.stderr(`no tour matches${filterWords(values)}`);
+		deps.stderr("List every tour with 'maestro tour'");
+	} else {
+		deps.stderr("no concert is on a tour");
+		deps.stderr("Put one on a tour with 'maestro tour set <slug> <concert>'");
+	}
+	return EXIT.ok;
+}
+
 function tourList(
 	{ session: { deps }, store, values, json }: Stored,
-	limit: number | undefined,
+	query: ConcertFilter,
 ) {
-	const { rows, older } = toursListed(store, limit);
+	const { limit } = query;
+	const { rows, older } = toursListed(store, query);
 	if (json) {
 		deps.stdout(jsonOf(rows, deps));
 		return EXIT.ok;
 	}
-	if (rows.length === 0) {
-		deps.stderr("no concert is on a tour");
-		deps.stderr("Put one on a tour with 'maestro tour set <slug> <concert>'");
-		return EXIT.ok;
-	}
+	if (rows.length === 0) return noTour(deps, values, isFiltered(query));
 	const color = colorOf(deps, values).out;
 	const bound = limit === undefined ? "--all" : `--limit ${limit}`;
 	const text = fittedTable(
 		[TOUR_HEADER, ...rows.map((row) => tourCells(row, color))],
 		color,
 		giving(columnsOf(deps), TOUR_SHRINKING),
-		`Full values: maestro tour ${bound} --json`,
+		`Full values: maestro tour${filterWords(values)} ${bound} --json`,
 	);
-	const hints = deps.terminal ? tourHints(limit, older, color) : [];
+	const hints = deps.terminal ? tourHints(values, limit, older, color) : [];
 	deps.stdout([text, ...hints].join("\n"));
 	return EXIT.ok;
 }
@@ -1352,7 +1378,7 @@ export const tour: Command = {
 			args,
 			deps,
 			async (stored, ask) => {
-				if (ask.action === "list") return tourList(stored, ask.limit);
+				if (ask.action === "list") return tourList(stored, ask.query);
 				const slug = ask.action === "set" ? ask.slug : undefined;
 				return toured(stored, slug, ask.ids);
 			},

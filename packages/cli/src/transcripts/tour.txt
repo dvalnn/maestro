@@ -34,6 +34,19 @@ epic-8.s17    1 ok                                   202…  0.0s  1.8M  0 B
 Full values: maestro tour --limit 20 --json
 Concerts of a tour: maestro ls --tour <slug>
 
+## maestro tour --tour epic-7, 100 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+no tour matches --tour epic-7
+List every tour with 'maestro tour'
+
+## maestro tour --tour epic-9 --limit 1, 40 columns
+───────────────────────────────────────┐
+tour          concerts  new…  time  tok…  disk
+epic-9.i1535  1 ok      202…  0.0s  1.8M  0 B
+Full values: maestro tour --tour epic-9 --limit 1 --json
+Older tours: maestro tour --tour epic-9 --limit 2
+Concerts of a tour: maestro ls --tour <slug>
+
 ## the shape of maestro tour --json
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 [].diskUse: number

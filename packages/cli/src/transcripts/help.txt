@@ -455,6 +455,7 @@ Arguments:
 
 Flags:
       --json           Print one JSON document on stdout
+      --tour <slug>    Only this tour and the tours under it (epic matches epic.story)
       --limit <count>  Show at most this many, newest first (default 20)
       --all            Show every tour, newest first
 

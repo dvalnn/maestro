@@ -2892,6 +2892,8 @@ describe("usage errors", () => {
 			[["set", "epic", "abc"], ["--limit=1"]],
 			[["clear", "abc"], ["--all"]],
 			[["clear", "abc"], ["--limit=1"]],
+			[["set", "epic", "abc"], ["--tour=epic"]],
+			[["clear", "abc"], ["--tour=epic"]],
 		] as const) {
 			const refused = await w.call(["tour", ...args, ...flags]);
 			expect(refused).toMatchObject({ code: 2, out: "" });
@@ -4155,6 +4157,20 @@ describe("the record", () => {
 		expect(json(concerts)).toEqual([expect.objectContaining({ id: c })]);
 	});
 
+	test("tour --tour lists only that tour and those under it", async () => {
+		const w = await world();
+		for (const slug of ["epic", "epic.story", "other", "epical"])
+			await w.call(["perform", ...GREET, "--tour", slug], {
+				hosts: [hostOf()],
+			});
+		const slugs = async (...flags: string[]) =>
+			json(await w.call(["tour", ...flags, "--json"]))
+				.map((row: { tour: string }) => row.tour)
+				.sort();
+		expect(await slugs("--tour", "epic")).toEqual(["epic", "epic.story"]);
+		expect(await slugs("--tour", "none")).toEqual([]);
+	});
+
 	test("tour shows the newest start in local time", async () => {
 		const w = await world();
 		await fixed(async () => {
@@ -4244,9 +4260,12 @@ describe("the record", () => {
 				await shown(80, "--all"),
 				await shown(80, "--limit", "1"),
 				await shown(60),
+				await shown(100, "--tour", "epic-7"),
 			];
 			live.finish();
 			await live.running;
+			await perform("epic-9.i1535", {});
+			drawn.push(await shown(40, "--tour", "epic-9", "--limit", "1"));
 			const document = json(await w.call(["tour", "--json"]));
 			return [
 				...drawn,
