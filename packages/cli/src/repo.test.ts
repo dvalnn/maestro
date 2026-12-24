@@ -327,17 +327,18 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 	const badWrites = await w.call(
 		await refusedCompose(w, 'writes: ["docs/../README.md"]'),
 	);
-	const offSchema = await w.call([
-		"compose",
-		join(REPO, "mark.ts"),
-		...[
-			"profiles.a.context.at=150%",
-			"profiles.a.readOnly=[docs]",
-			"profiles.Foo={}",
-			"seats.foo=a",
-			"seats.a/b/c=Bad",
-		].flatMap((set) => ["-c", set]),
-	]);
+	const offSchema = async (values: string, sets: string[]) => {
+		const shown = await w.call([
+			"compose",
+			join(REPO, "mark.ts"),
+			...sets.flatMap((set) => ["-c", set]),
+		]);
+		return {
+			name: `maestro compose mark.ts, with ${values}`,
+			columns: 100,
+			shown: shown.err,
+		};
+	};
 	await transcript(new URL("./transcripts/compose.txt", import.meta.url), [
 		await view("--plan"),
 		await view("--graph"),
@@ -349,11 +350,21 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 			columns: 100,
 			shown: badWrites.err,
 		},
-		{
-			name: "maestro compose mark.ts, with -c values and keys off the schemas of `profiles` and `seats`",
-			columns: 100,
-			shown: offSchema.err,
-		},
+		await offSchema(
+			"-c values and keys off the schemas of `profiles` and `seats`",
+			[
+				"profiles.a.context.at=150%",
+				"profiles.a.readOnly=[docs]",
+				"profiles.Foo={}",
+				"seats.foo=a",
+				"seats.a/b/c=Bad",
+			],
+		),
+		await offSchema("a bad `env` key in `target.prepare`", [
+			"target.prepare.run=just build",
+			"target.prepare.env.A-B=x",
+		]),
+		await offSchema("a number as `target.prepare`", ["target.prepare=7"]),
 	]);
 });
 

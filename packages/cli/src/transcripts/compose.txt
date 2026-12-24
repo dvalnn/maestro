@@ -56,3 +56,13 @@ error: config 'profiles.a.readOnly.0' must be an absolute path (from -c profiles
 error: config 'seats.foo' is not an allowed name: it must be a seat key, as `<pack>/<composition id>/<seat>` (from -c seats.foo)
 error: config 'seats.a/b/c' must be a profile name, as <name> or <owner>/<name>, each a lowercase letter then lowercase letters, digits, `_` or `-` (from -c seats.a/b/c)
   Change 'seats' in the config to match the schema of its owner
+
+## maestro compose mark.ts, with a bad `env` key in `target.prepare`
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: config 'target.prepare.env.A-B' is not an allowed name: it must be a name of letters, digits and `_` that does not start with a digit (from -c target.prepare.env.A-B)
+  Change 'target' in the config to match the schema of its owner
+
+## maestro compose mark.ts, with a number as `target.prepare`
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: config 'target.prepare' must be string, array or object (from -c target.prepare)
+  Change 'target' in the config to match the schema of its owner

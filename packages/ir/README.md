@@ -320,6 +320,27 @@ annotation. `validator()` registers the annotation.
 `just lint` refuses a `pattern` with no rule beside it in the schemas of the repo host's config, its profiles and the
 pack manifest. Any other schema may leave a pattern bare.
 
+### Errors of a failed `anyOf`
+
+`violations` reports a value that fails an `anyOf` by the shapes that have the type of the value:
+
+- When some shapes have another type, it prints only the errors of the rest.
+- When every shape has the type of the value, any one of them would do. It prints all their errors and Ajv's
+  `must match a schema in anyOf`.
+- When no shape has the type of the value, it prints one error that lists the accepted types, those of an inner `anyOf`
+  included.
+
+The error of a shape at the path of the `anyOf` itself tells its type. A `type` error there means another type. So does
+a `const` error whose constant has another type than the value.
+
+Ajv's list does not say which shape an error came from, so `violations` goes by paths. This has three limits:
+
+- A `type` error from beside the `anyOf`, at the same path, counts as one of its shapes.
+- Any other error left at that path or below it prints in place of the list of accepted types. The error of a `oneOf` in
+  a shape is one, and so is that of an `enum` in a shape's `allOf`.
+- An inner `anyOf` at the same path can take the `type` errors of the outer one's earlier shapes. When it then prints
+  only the errors of its own shapes, the outer `anyOf` finds no shape of another type and keeps its summary.
+
 ## Emitted formats
 
 ### Plan
