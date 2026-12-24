@@ -20,6 +20,9 @@ concert's recorded config with its own `-c` on top, which the concert keeps, and
 - A fix to the target's files reaches only the fresh lanes that the steps it runs open. A kept step's lane stays as it
   was, also for a check that runs on it. A `warning:` names the kept steps on older files: bring the fix in with
   `--from <step>`.
+- An approval that lost its process, as after a reboot or a kill, still takes a ruling with `maestro approval`. The
+  resume then goes on from that ruling. It asks again when there was no ruling, or when a step that the approval reads
+  runs again or an edit changed what it asks. To take back a stored ruling, name the approval with `--from`.
 - A file param whose file is gone uses the concert's copy, with a `warning:`. A concert performed from an IR file runs
   its recorded graph.
 
@@ -57,7 +60,8 @@ new base.
 
 `maestro kill <id>` stops a running concert and waits up to 10 s for it to settle `failed` ("the concert was
 cancelled"). A concert whose `perform` process died settles `failed` ("process exited") when the record is next read.
-Either resumes. A concert that already settled exits 0 and says so on stderr.
+Either resumes, and an open approval of either still takes a ruling. A concert that already settled, or that has no
+process, exits 0 and says so on stderr.
 
 Run `maestro ls <id>` first: it shows each running agent's spend, last events and lane changes. After the stop, `kill`
 names each instance with partial work and the changeset with changes, with the command that shows each. It gives the

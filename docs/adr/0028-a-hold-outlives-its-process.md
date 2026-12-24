@@ -6,8 +6,8 @@ status: accepted
 
 [ADR 0021](0021-a-concert-holds-at-an-approval-node.md) lets a concert take a ruling only while its process is alive.
 That suits a release held for minutes. It does not suit a person who answers days later, on a machine that rebooted in
-between. The hold then settles `failed`, nothing can rule on it, and a resume asks again. This ADR amends ADR 0021. It
-is a design: [architecture: Approval hold](../architecture.md#approval-hold) says what runs until it is built.
+between. Under ADR 0021 alone the hold then settles `failed`, nothing can rule on it, and a resume asks again. This ADR
+amends ADR 0021. [Architecture: Approval hold](../architecture.md#approval-hold) describes the behaviour.
 
 Two rules of ADR 0021 change:
 
@@ -42,10 +42,9 @@ row also holds the ruling, its answer or reason, and its time.
 A **stored ruling** is one that has not settled its approval yet. It landed with no process running, or the process
 ended before it read the ruling. The resume performs that approval again, as it does any step that did not finish.
 
-- **A resume keeps a stored ruling only while its resume key matches.** Today `replaceStale` deletes the row before the
-  approval asks. Instead a row that the resume did not drop stays until the approval has its new resume key. If the keys
-  match, the approval settles by the stored ruling at once and does not ask. If they differ, a new request replaces the
-  row.
+- **A resume keeps a stored ruling only while its key matches.** The resume first drops some rows, as the next rules
+  say. Any other row stays until the approval has its new resume key. If the keys match, the approval settles by the
+  stored ruling at once and does not ask. If they differ, a new request replaces the row.
 - **Each step the approval reads from must also be kept.** If one performs again, the approval asks again. The key alone
   is not enough here. A lane that is built again keeps its name, so a ruling could pass content that the operator never
   saw.
@@ -59,13 +58,31 @@ ended before it read the ruling. The resume performs that approval again, as it 
   that ended the concert.
 - **A hold with no ruling asks again.** The new process writes the request anew and holds.
 
+### Details of these rules
+
+- **One rule says what a resume keeps.** It keeps a request exactly when it would keep the approval, had that approval
+  settled `ok`. So a moved edge and changed list items drop the request too, which the resume key alone would miss.
+- **A settled approval that performs again loses its request too.** The write that starts the resume drops it. A crash
+  then cannot make a used ruling look stored.
+- **The order of the events decides what came first, not the clock.** Two times can tie within a millisecond, and a
+  clock can step back.
+- **Each step that the approval reads must have settled before it asked.** Else the request is closed. An older record
+  can hold an old request beside a rebuilt step. A group does not count, and a skipped step counts by the steps it read.
+- **A stale step that started after a rejection settled went on from it.** This keeps the rounds before it. It also
+  holds for a second resume, after the first was cut short. A stale step that started before it read an older result,
+  and does not count.
+
 ## The clock, `kill` and compose
 
 - **The clock of `limits.timeout` stops only while held approvals are the only running instances.** A group around a
   hold does not count as running work. While any other step runs, the clock runs too, so a stuck agent beside a hold
-  still ends. Each attempt starts its clock at zero, as before.
+  still ends. Each attempt starts its clock at zero, as before. A leaf instance runs from its recorded start to its
+  recorded settlement. A step that waits for a slot has not started.
 - **`kill` has nothing to stop when no process runs, and it does not withdraw the hold.** It reports the concert as
-  settled and exits 0. A `kill` of a live hold ends the process and leaves the request open.
+  settled and exits 0. A `kill` of a live hold ends the process and leaves the request open. When another program has
+  the pid, `kill` sends it no signal and settles the concert.
+- **A reused pid still reads as a live process elsewhere.** `approval`, `ls` and `wait` show such a hold as live until a
+  `kill` settles its concert.
 - **`wait` exits 4 only for a hold that has a process.** With none the concert has settled, and `wait` says so.
 - **Compose still reports `up to N approvals`, and nothing new.** No concert ends at a hold by design. It ends there
   only when its process is lost or killed.

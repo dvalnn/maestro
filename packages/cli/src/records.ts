@@ -170,6 +170,9 @@ const rowColumns = (concert: ConcertRecord) => {
 	};
 };
 
+// Whether the recorded process exists, which every read of the record settles first.
+const isLive = ({ status }: ConcertRecord) => status === "running";
+
 const listRow = (
 	store: Stored["store"],
 	concert: ConcertRecord,
@@ -184,6 +187,7 @@ const listRow = (
 				instance: indexGraph(concert.ir).instanceName(held),
 				prompt: held.prompt,
 				askedAt: held.askedAt,
+				live: isLive(concert),
 			}
 		: null,
 	tokens: tokensOf(store.metrics(concert.id)),
@@ -1013,7 +1017,7 @@ async function waited(
 			jsonOf(
 				{
 					...concertDoc(store, id, result, artifactsOf(session, id)),
-					approvals: approvalDocs(store, held),
+					approvals: held.map((r) => approvalDoc(row, r)),
 				},
 				deps,
 			),
@@ -1101,9 +1105,7 @@ async function killed(stored: Stored, prefix: string) {
 	if (status !== "running") return printKept(stored, id, false);
 	if (!isMaestro(pid)) {
 		reap(session, id);
-		throw new CliError(
-			`the process ${pid} of concert ${id} is gone, and its pid now belongs to another program\nThe concert is marked failed: resume it with 'maestro resume ${id}', or prune it`,
-		);
+		return printKept(stored, id, false);
 	}
 	signal(pid);
 	if (!(await store.wait(id, KILL_GRACE_MS, { atHold: false })))
@@ -1118,7 +1120,7 @@ export const kill: Command = {
 	arguments: [
 		[
 			"<concert>",
-			"A running concert, as 'maestro ls' lists it; a settled one exits 0 and says so",
+			"A running concert, as 'maestro ls' lists it; a settled one exits 0 and says so. Its open approvals still take a ruling",
 		],
 	],
 	options: RECORDED,
@@ -1315,6 +1317,7 @@ function requestHead(
 		short.label(request.concert, color),
 		indexGraph(row.ir).instanceName(request),
 		`asked ${duration(now - request.askedAt, 0)} ago`,
+		...(isLive(row) ? [] : ["no process"]),
 	].join("  ");
 	const room = columns - PROMPT_INDENT.length;
 	const prompt = request.prompt
@@ -1339,22 +1342,22 @@ function requestBlock(
 	return { text: lines.join("\n"), cut };
 }
 
-const approvalDocs = (store: Records, requests: readonly ApprovalRequest[]) =>
-	requests.map((r) => {
-		const row = concertOf(store, r.concert);
-		return {
-			...r,
-			instance: indexGraph(row.ir).instanceName(r),
-			inputs: inputsOf(row, r),
-		};
-	});
+const approvalDoc = (row: ConcertRecord, request: ApprovalRequest) => ({
+	...request,
+	instance: indexGraph(row.ir).instanceName(request),
+	inputs: inputsOf(row, request),
+});
 
 function openListed({ session, store, values, json }: Stored) {
 	const { deps } = session;
 	const requests = store.openApprovals();
 	const rowOf = (r: ApprovalRequest) => concertOf(store, r.concert);
 	if (json) {
-		deps.stdout(jsonOf(approvalDocs(store, requests), deps));
+		const docs = requests.map((r) => {
+			const row = rowOf(r);
+			return { ...approvalDoc(row, r), live: isLive(row) };
+		});
+		deps.stdout(jsonOf(docs, deps));
 		return EXIT.ok;
 	}
 	if (requests.length === 0) {
@@ -1399,7 +1402,9 @@ function heldAt(store: Records, row: ConcertRecord, instance?: string) {
 	if (request === undefined)
 		throw failure(
 			`concert ${short} holds at no open approval${named === undefined ? "" : ` '${named}'`}`,
-			"It may be ruled already. List the open approvals with 'maestro approval'",
+			isLive(row)
+				? "It may be ruled already, or not reached yet. List the open approvals with 'maestro approval'"
+				: `Go on from what it has with 'maestro resume ${short}'`,
 		);
 	if (more.length > 0)
 		throw usageError(
@@ -1409,7 +1414,28 @@ function heldAt(store: Records, row: ConcertRecord, instance?: string) {
 	return { request, short };
 }
 
-// A settled concert, or a request core refuses, is refused in core's words; a concert that holds at no open request,
+// Returns whether a process reads the ruling.
+function storeRuling(
+	store: Records,
+	short: string,
+	request: ReturnType<typeof heldAt>["request"],
+	ruling: Ruling,
+): boolean {
+	try {
+		return store.rule(request, ruling);
+	} catch (error) {
+		// A resume, or another operator's ruling, can land between the read and this ruling.
+		if (error instanceof Unrulable) throw new CliError(error.message);
+		if (error instanceof RefusedAnswer)
+			throw usageError(
+				error.message,
+				`Rule on it with: ${rulingCommand(short, request.name, "ok", error.answerType && ANY_ANSWER)}`,
+			);
+		throw error;
+	}
+}
+
+// An ok concert, or a request core refuses, is refused in core's words; a concert that holds at no open request,
 // in this command's (ADR 0021).
 async function ruled(
 	{ session: { deps }, store, values, json }: Stored,
@@ -1419,30 +1445,25 @@ async function ruled(
 	const settled = unrulable(row);
 	if (settled) throw new CliError(settled.message);
 	const { request, short } = heldAt(store, row, instance);
-	try {
-		store.rule(request, ruling);
-	} catch (error) {
-		// A kill, or another operator's ruling, can land between the read and this ruling.
-		if (error instanceof Unrulable) throw new CliError(error.message);
-		if (error instanceof RefusedAnswer)
-			throw usageError(
-				error.message,
-				`Rule on it with: ${rulingCommand(short, request.name, "ok", error.answerType && ANY_ANSWER)}`,
-			);
-		throw error;
-	}
+	const live = storeRuling(store, short, request, ruling);
 	const { concert, node, expansion, key, name } = request;
 	if (json)
 		deps.stdout(
 			jsonOf(
-				{ concert, node, expansion, instance: name, key, ...ruling },
+				{ concert, node, expansion, instance: name, key, ...ruling, live },
 				deps,
 			),
 		);
-	else
+	else {
+		const { err } = colorOf(deps, values);
 		deps.stderr(
-			`ruled ${stateWord(ruling.outcome, colorOf(deps, values).err)}: approval '${name}' of concert ${short}`,
+			`ruled ${stateWord(ruling.outcome, err)}: approval '${name}' of concert ${short}`,
 		);
+		if (!live)
+			deps.stderr(
+				hintLine(`Go on from the ruling: maestro resume ${short}`, err),
+			);
+	}
 	return EXIT.ok;
 }
 
@@ -1453,7 +1474,7 @@ export const approval: Command = {
 	arguments: [
 		[
 			"<concert>",
-			"A concert that holds at an approval, as 'maestro ls' lists it",
+			"A concert that holds at an approval, as 'maestro ls' lists it. When no process runs it, the ruling waits for 'maestro resume'",
 		],
 		[
 			"ok [<answer>]",

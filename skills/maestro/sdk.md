@@ -37,8 +37,9 @@ to a list of texts, or `Text()`. Without it, a dependent reads its `ok` and `rea
 go on with a node that reads `reason` under `when: not(pick.ok)`. A `{name}` in the prompt must be an input that is no
 artifact, so pass text from outside through `in`.
 
-An approval's process holds while it waits for the ruling, so perform a composition with an approval with `--detach`. A
-`rejected` ruling's reason becomes the concert's root cause.
+An approval's process holds while it waits for the ruling, so perform a composition with an approval with `--detach`.
+When that process ends first, the approval still takes a ruling, and `maestro resume` goes on from it. A `rejected`
+ruling's reason becomes the concert's root cause.
 
 A code function's `ctx` carries:
 

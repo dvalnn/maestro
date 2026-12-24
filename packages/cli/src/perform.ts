@@ -355,13 +355,13 @@ function warnOfEdits(
 	{ ir, values }: Prepared,
 	from: Step | undefined,
 ) {
-	const attempt = { ir: before, instances: store.instances(id) };
+	const attempt = store.attempt(id);
 	const [index, old] = [indexGraph(ir), indexGraph(before)];
-	const kept = keptOf(ir, attempt, from);
+	const kept = keptOf(ir, attempt, from).instances;
 	const names = (instances: readonly InstanceRecord[]) =>
 		[...new Set(instances.map((i) => i.node))].join(", ");
 	const again = names(
-		keptOf(before, attempt, from).filter(
+		keptOf(before, attempt, from).instances.filter(
 			(i) => !kept.includes(i) && holds(ir, i.node),
 		),
 	);
@@ -392,8 +392,7 @@ async function warnOfOlderFiles(
 	prepared: Prepared,
 	from: Step | undefined,
 ) {
-	const attempt = { ir, instances: store.instances(id) };
-	const kept = keptOf(prepared.ir, attempt, from);
+	const { instances: kept } = keptOf(prepared.ir, store.attempt(id), from);
 	const steps = await onOlderFiles(
 		session,
 		{ ir, config: prepared.config },

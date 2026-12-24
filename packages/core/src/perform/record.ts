@@ -16,7 +16,13 @@ import type { HostNodeResult, Metrics } from "../host";
 import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
 import type { DiskUse } from "./artifacts";
-import { keptOf, type Step } from "./resume";
+import {
+	type Attempt,
+	keptOf,
+	type OrderedEvent,
+	openHoldsOf,
+	type Step,
+} from "./resume";
 
 // The `user_version` of a file SQLite just created.
 const NEW_STORE_VERSION = 0;
@@ -100,8 +106,9 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // snapshots were kept (ADR 0019). `facts` is each host's facts (JSON, by host name) of its latest attempt, NULL in a
 // row written before they were kept.
 // `approvals` holds an approval instance's request (ADR 0021): the resume key, prompt and every input value, literals
-// included, it was made under, and its ruling once one lands, NULL until then, with the reason of a `rejected` one. A
-// resume that replaces the instance deletes its row. `answer_type` is what `ok` must answer (JSON), NULL where it takes
+// included, it was made under, and its ruling once one lands, NULL until then, with the reason of a `rejected` one. The
+// row outlives the process (ADR 0028): a resume deletes it as it starts, or keeps it until the approval has its new
+// resume key. `answer_type` is what `ok` must answer (JSON), NULL where it takes
 // none. It holds the options written out, and a list of them from another node is not also in `inputs`. `answer` is what
 // the operator gave.
 const SCHEMA = `
@@ -341,20 +348,26 @@ export interface Records {
 	events(concert: string, after?: number): ConcertEvent[];
 	/** The concert's metrics, each name summed over its instances and over the attempts a resume replaced (CORE-19). */
 	metrics(concert: string): Metrics;
-	/** The open approval requests of every concert, or of `concert` alone, oldest first. */
+	/** What a resume of the concert goes on from, read as one snapshot. */
+	attempt(concert: string): Attempt;
+	/**
+	 * The open approval requests of every concert, or of `concert` alone, oldest first. Those of a settled concert have
+	 * no process (ADR 0028).
+	 */
 	openApprovals(concert?: string): ApprovalRequest[];
 	/**
-	 * Rules on the open `request` of its resume key (ADR 0021). The first ruling wins.
+	 * Rules on the open `request` of its resume key.
+	 * @returns whether a process reads the ruling, not a later resume.
 	 * @throws Unrulable when no such request is open.
-	 * @throws RefusedAnswer when the answer of an `ok` does not fit. The request stays open.
+	 * @throws RefusedAnswer when an answer does not fit. The request stays open.
 	 */
 	rule(
 		request: Pick<ApprovalRequest, "concert" | "node" | "expansion" | "key">,
 		ruling: Ruling,
-	): void;
+	): boolean;
 	/**
-	 * The concert once it settles, or `undefined` when `timeoutMs` passes first. With `atHold` it also returns, as soon
-	 * as the concert holds at an open approval, those requests (never empty). Another process may be performing it.
+	 * The concert once it settles, or `undefined` when `timeoutMs` passes first. With `atHold`, also the open requests
+	 * (never empty) once the running concert holds. Another process may be performing it.
 	 */
 	wait(
 		concert: string,
@@ -384,8 +397,8 @@ export interface RecordWriter {
 		>,
 	): void;
 	/**
-	 * Restarts a failed or rejected concert, performed by this process, and marks stale each instance `keptOf` does not
-	 * keep. Clears its facts until `setFacts`.
+	 * Restarts a concert in this process. What `keptOf` does not keep goes stale and loses its approval request. Clears
+	 * its facts until `setFacts`.
 	 * @returns the concert and the records kept.
 	 * @throws Unresumable when running or `ok`.
 	 */
@@ -429,16 +442,16 @@ export interface RecordWriter {
 		at: number,
 	): void;
 	/**
-	 * Records the approval request of `instance` under resume key `key`, with its `awaiting` event. `inputs` include
-	 * literals. `start` drops a request from before a resume.
-	 * @throws Error when the instance is not running or already has a request.
+	 * Records an approval request, with its `awaiting` event, in place of an earlier one. `inputs` include literals.
+	 * @returns the ruling stored under the same `key`, asking nothing (ADR 0028).
+	 * @throws Error when the instance is not running.
 	 */
 	ask(
 		concert: string,
 		instance: NodeInstance,
 		request: Asking,
 		at: number,
-	): void;
+	): Ruling | undefined;
 	ruling(concert: string, instance: NodeInstance): Ruling | undefined;
 	/** @throws Error when the instance is not running. */
 	note(
@@ -447,7 +460,7 @@ export interface RecordWriter {
 		body: Extract<EventBody, { type: "progress" | "log" }>,
 		at: number,
 	): void;
-	/** An instance still running settles `failed` with `CONCERT_FINISHED`. */
+	/** An instance still running settles `failed` with `CONCERT_FINISHED`. Its approval request stays open. */
 	finish(concert: string, result: ConcertResult, at: number): void;
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
@@ -509,6 +522,7 @@ type InstanceRow = {
 
 type ApprovalRow = NodeInstance & {
 	concert: string;
+	status: ConcertStatus;
 	key: string;
 	prompt: string;
 	asked_at: number;
@@ -525,7 +539,7 @@ type Held = {
 	key: string;
 	ruling: Ruling["outcome"] | null;
 	answer_type: string | null;
-	instance: InstanceStatus;
+	open: boolean;
 };
 
 type EventRow = {
@@ -814,22 +828,29 @@ function readerOf(db: Database, look: Lookup): Records {
 		return row;
 	});
 
+	const openRequests = db.transaction(
+		(id: string | undefined, which: "live" | "all"): ApprovalRequest[] => {
+			const holds = holdingIn(db);
+			return db
+				.query<ApprovalRow, [string | null, number]>(
+					`SELECT a.concert, a.node, a.expansion, a.key, a.prompt, a.inputs, a.answer_type, a.asked_at, c.status
+					FROM approvals a JOIN concerts c ON c.id = a.concert
+					WHERE a.ruling IS NULL AND c.status <> 'ok' AND (?1 IS NULL OR a.concert = ?1) AND (?2 OR c.status = 'running')
+					ORDER BY a.asked_at, a.concert, a.node, a.expansion`,
+				)
+				.all(id ?? null, which === "all" ? 1 : 0)
+				.filter((row) => holds({ id: row.concert, status: row.status }, row))
+				.map(({ asked_at, inputs, answer_type, status: _, ...row }) => ({
+					...row,
+					inputs: JSON.parse(inputs),
+					...answerTypeOf(answer_type),
+					askedAt: asked_at,
+				}));
+		},
+	);
 	const openApprovals = (id?: string) => {
 		reapAll();
-		return db
-			.query<ApprovalRow, [string | null]>(
-				`SELECT a.concert, a.node, a.expansion, a.key, a.prompt, a.inputs, a.answer_type, a.asked_at FROM approvals a
-				JOIN instances i USING (concert, node, expansion)
-				WHERE a.ruling IS NULL AND i.status = 'running' AND (?1 IS NULL OR a.concert = ?1)
-				ORDER BY a.asked_at, a.concert, a.node, a.expansion`,
-			)
-			.all(id ?? null)
-			.map(({ asked_at, inputs, answer_type, ...row }) => ({
-				...row,
-				inputs: JSON.parse(inputs),
-				...answerTypeOf(answer_type),
-				askedAt: asked_at,
-			}));
+		return openRequests(id, "all");
 	};
 
 	return {
@@ -924,6 +945,10 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			return metricsOf(db, id);
 		},
+		attempt(id) {
+			const row = rowOf(id);
+			return db.transaction(() => attemptOf(db, id, irOf(row)))();
+		},
 		openApprovals,
 		rule: writing(db, (request: Requested, ruling: Ruling) => {
 			if (ruling.outcome === "rejected" && ruling.reason.trim() === "")
@@ -932,8 +957,9 @@ function readerOf(db: Database, look: Lookup): Records {
 				);
 			const { concert, node, expansion } = request;
 			const row = rowOf(concert);
-			const held = heldBy(db, request);
+			const held = heldBy(db, row, request);
 			const refused =
+				pruneRefusal(row, prunerOf(row)) ??
 				requestRefusal(row, request, held) ??
 				answerRefusal(row, request, held, ruling);
 			if (refused) throw refused;
@@ -948,6 +974,7 @@ function readerOf(db: Database, look: Lookup): Records {
 					expansion,
 				],
 			);
+			return row.status === "running";
 		}),
 		async wait(
 			id,
@@ -955,7 +982,7 @@ function readerOf(db: Database, look: Lookup): Records {
 			{ atHold = false } = {},
 		) {
 			const deadline = Date.now() + timeoutMs;
-			const holds = () => (atHold ? openApprovals(id) : []);
+			const holds = () => (atHold ? openRequests(id, "live") : []);
 			let found = concert(id);
 			let held = holds();
 			while (
@@ -1001,7 +1028,38 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			);
 	};
 
-	// Drops what a resume left of `instance` from before, so the write that follows replaces it.
+	const ruling: RecordWriter["ruling"] = (id, { node, expansion }) => {
+		const row = db
+			.query<
+				{
+					ruling: Ruling["outcome"] | null;
+					reason: string | null;
+					answer: string | null;
+				},
+				[string, string, string]
+			>(
+				"SELECT ruling, reason, answer FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
+			)
+			.get(id, node, expansion);
+		if (!row?.ruling) return undefined;
+		return row.ruling === "ok"
+			? { outcome: "ok", ...(row.answer !== null && { answer: row.answer }) }
+			: { outcome: "rejected", reason: row.reason ?? "" };
+	};
+
+	// The ruling a resume brought to `instance`: one on a request with this `key`.
+	const storedRuling = (id: string, instance: NodeInstance, key: string) => {
+		const { node, expansion } = instance;
+		const earlier = db
+			.query<{ key: string }, [string, string, string]>(
+				"SELECT key FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
+			)
+			.get(id, node, expansion);
+		return earlier?.key === key ? ruling(id, instance) : undefined;
+	};
+
+	// Drops what a resume left of `instance` from before, so the write that follows replaces it. Its approval request
+	// stays until the instance asks.
 	const replaceStale = (id: string, { node, expansion }: NodeInstance) => {
 		const where = "WHERE concert = ? AND node = ? AND expansion = ?";
 		const { changes } = db.exec(
@@ -1015,7 +1073,6 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		);
 		db.exec(`DELETE FROM metrics ${where}`, [id, node, expansion]);
 		db.exec(`DELETE FROM artifacts ${where}`, [id, node, expansion]);
-		db.exec(`DELETE FROM approvals ${where}`, [id, node, expansion]);
 	};
 
 	const resume: RecordWriter["resume"] = ({
@@ -1035,11 +1092,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			throw new Error(
 				`concert '${id}' is being pruned by process ${pruner}\nWait for the prune to end, then resume the concert if it is still listed`,
 			);
-		const kept = keptOf(
-			ir,
-			{ ir: concertOf(row).ir, instances: instancesOf(db, id) },
-			from,
-		);
+		const kept = keptOf(ir, attemptOf(db, id, irOf(row)), from);
 		db.exec(
 			`UPDATE concerts SET ir_zstd = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, notes = NULL, pruner = NULL, facts = NULL, limits = ?,
@@ -1056,12 +1109,13 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			],
 		);
 		db.exec("UPDATE instances SET stale = 1 WHERE concert = ?", [id]);
-		for (const { node, expansion } of kept)
+		for (const { node, expansion } of kept.instances)
 			db.exec(
 				"UPDATE instances SET stale = 0 WHERE concert = ? AND node = ? AND expansion = ?",
 				[id, node, expansion],
 			);
-		return { concert: concertOf(look.rowOf(id)), kept };
+		dropRequests(db, id, [...kept.instances, ...kept.holds]);
+		return { concert: concertOf(look.rowOf(id)), kept: kept.instances };
 	};
 
 	const begin: RecordWriter["begin"] = (concert) => {
@@ -1146,8 +1200,10 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				at: number,
 			) => {
 				writable(id, instance, ["running"]);
+				const stored = storedRuling(id, instance, key);
+				if (stored) return stored;
 				db.exec(
-					"INSERT INTO approvals (concert, node, expansion, key, prompt, inputs, answer_type, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+					"INSERT OR REPLACE INTO approvals (concert, node, expansion, key, prompt, inputs, answer_type, asked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 					[
 						id,
 						instance.node,
@@ -1162,24 +1218,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				insertEvent(db, id, instance, { type: "awaiting" }, at);
 			},
 		),
-		ruling: (id, { node, expansion }) => {
-			const row = db
-				.query<
-					{
-						ruling: Ruling["outcome"] | null;
-						reason: string | null;
-						answer: string | null;
-					},
-					[string, string, string]
-				>(
-					"SELECT ruling, reason, answer FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
-				)
-				.get(id, node, expansion);
-			if (!row?.ruling) return undefined;
-			return row.ruling === "ok"
-				? { outcome: "ok", ...(row.answer !== null && { answer: row.answer }) }
-				: { outcome: "rejected", reason: row.reason ?? "" };
-		},
+		ruling,
 		note: writing(
 			db,
 			(id: string, instance: NodeInstance, body: EventBody, at: number) => {
@@ -1247,15 +1286,28 @@ export class Unrulable extends Error {
 	}
 }
 
-export function unrulable(concert: ConcertRecord): Unrulable | undefined {
-	const { id, status } = concert;
-	return status === "running"
+export function unrulable({
+	id,
+	status,
+}: Pick<ConcertRecord, "id" | "status">): Unrulable | undefined {
+	return status === "ok"
+		? new Unrulable(
+				{ id, status },
+				`concert '${id}' settled ok, so it takes no ruling\nPerform its composition as a new concert to ask again`,
+			)
+		: undefined;
+}
+
+const pruneRefusal = (
+	{ id, status }: ConcertRow,
+	pruner: number | undefined,
+): Unrulable | undefined =>
+	pruner === undefined
 		? undefined
 		: new Unrulable(
 				{ id, status },
-				`concert '${id}' settled ${status}, so it takes no ruling\n${unresumable(concert) ? "Perform its composition as a new concert to ask again" : "Resume the concert to ask again"}`,
+				`concert '${id}' is being pruned by process ${pruner}, so it takes no ruling\nWait for the prune to end, then rule on it if it is still listed`,
 			);
-}
 
 // The `answer` and `reason` columns of a ruling.
 const givenIn = (ruling: Ruling) =>
@@ -1320,7 +1372,7 @@ function requestRefusal(
 	request: Requested,
 	held: Held | undefined,
 ): Unrulable | undefined {
-	const settled = unrulable(concertOf(row));
+	const settled = unrulable(row);
 	if (settled) return settled;
 	const { id, status } = row;
 	const { name, approval } = namesOf(row, request);
@@ -1337,22 +1389,89 @@ function requestRefusal(
 		return refuse(
 			`${approval} was already ruled ${held.ruling}\nThe first ruling stands`,
 		);
-	if (held.instance !== "running")
+	if (!held.open)
 		return refuse(
 			`${approval} is no longer held, so it takes no ruling\nList its open approvals and rule on the current request`,
 		);
 }
 
-function heldBy(db: Database, request: Requested): Held | undefined {
-	return (
-		db
-			.query<Held, [string, string, string]>(
-				`SELECT a.key, a.ruling, a.answer_type, i.status AS instance FROM approvals a JOIN instances i USING (concert, node, expansion)
-				WHERE a.concert = ? AND a.node = ? AND a.expansion = ?`,
-			)
-			.get(request.concert, request.node, request.expansion) ?? undefined
-	);
+function heldBy(
+	db: Database,
+	row: ConcertRow,
+	request: Requested,
+): Held | undefined {
+	const held = db
+		.query<Omit<Held, "open">, [string, string, string]>(
+			"SELECT key, ruling, answer_type FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
+		)
+		.get(request.concert, request.node, request.expansion);
+	return held ? { ...held, open: holdingIn(db)(row, request) } : undefined;
 }
+
+// Whether an approval instance with a request holds: it asked in this attempt of a running concert, or the end of a
+// settled one left it on its request (ADR 0028). Each settled concert is read once.
+function holdingIn(db: Database) {
+	const left = new Map<string, ReadonlySet<string>>();
+	const leftIn = (id: string) => {
+		const known = left.get(id);
+		if (known) return known;
+		const row = db
+			.query<ConcertRow, [string]>("SELECT * FROM concerts WHERE id = ?")
+			.get(id);
+		if (!row) throw unknownConcert(id);
+		const holds = openHoldsOf(attemptOf(db, id, irOf(row)));
+		const found = new Set(holds.map(instanceKey));
+		left.set(id, found);
+		return found;
+	};
+	return (
+		{ id, status }: Pick<ConcertRow, "id" | "status">,
+		instance: NodeInstance,
+	): boolean =>
+		status === "running"
+			? isAsking(db, id, instance)
+			: leftIn(id).has(instanceKey(instance));
+}
+
+// Whether the request of a running instance is its own: from its start until it asks, the row is from before a resume.
+function isAsking(
+	db: Database,
+	concert: string,
+	{ node, expansion }: NodeInstance,
+): boolean {
+	const running = db
+		.query<{ last: string | null }, [string, string, string]>(
+			`SELECT (SELECT body FROM events e WHERE e.concert = i.concert AND e.node = i.node AND e.expansion = i.expansion
+				ORDER BY seq DESC LIMIT 1) AS last
+			FROM instances i WHERE concert = ? AND node = ? AND expansion = ? AND status = 'running'`,
+		)
+		.get(concert, node, expansion);
+	if (!running) return false;
+	const event: EventBody | undefined = parsed(running.last);
+	return event?.type !== "running";
+}
+
+// Deletes the approval requests of `concert` but those of the instances in `kept`.
+function dropRequests(
+	db: Database,
+	concert: string,
+	kept: readonly NodeInstance[],
+) {
+	const keys = new Set(kept.map((i) => instanceKey(i)));
+	for (const request of requestedIn(db, concert))
+		if (!keys.has(instanceKey(request)))
+			db.exec(
+				"DELETE FROM approvals WHERE concert = ? AND node = ? AND expansion = ?",
+				[concert, request.node, request.expansion],
+			);
+}
+
+const requestedIn = (db: Database, concert: string) =>
+	db
+		.query<NodeInstance, [string]>(
+			"SELECT node, expansion FROM approvals WHERE concert = ?",
+		)
+		.all(concert);
 
 /** The refusal of an encore of `of`: a concert in its encore chain, or `of` itself, is running. */
 export class Unencorable extends Error {
@@ -1566,6 +1685,22 @@ function metricsOf(db: Database, concert: string): Metrics {
 		.all(concert);
 	return Object.fromEntries(rows.map((r) => [r.name, r.total]));
 }
+
+const attemptOf = (db: Database, concert: string, ir: Ir): Attempt => ({
+	ir,
+	instances: instancesOf(db, concert),
+	requests: new Set(requestedIn(db, concert).map(instanceKey)),
+	events: orderedEventsOf(db, concert),
+});
+
+// The type is cut from the text, as a log event's body can be long and SQLite parses no JSON nested over 1000 deep.
+const orderedEventsOf = (db: Database, concert: string) =>
+	db
+		.query<OrderedEvent, [string]>(
+			`SELECT seq, node, expansion, substr(body, 10, instr(substr(body, 10, 20), '"') - 1) AS type FROM events
+			WHERE concert = ? AND type IN ('running', 'awaiting', 'settled', 'reused') ORDER BY seq`,
+		)
+		.all(concert);
 
 function instancesOf(db: Database, concert: string): InstanceRecord[] {
 	const metrics = new Map<string, Record<string, number>>();

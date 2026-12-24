@@ -62,6 +62,7 @@ import {
 	scratchDir,
 	stage,
 } from "./artifacts";
+import { type WorkClock, workClock } from "./clock";
 import {
 	asserted,
 	callOf,
@@ -177,17 +178,22 @@ type Running = { frame: Frame; cancel(): Promise<void>; halted?: Halt };
 
 type Slots = { acquire(): Promise<void>; release(): void };
 
-type Live = {
+// What `cancel` and the limits reach of a concert, from before its hosts are up.
+type Stoppable = {
+	root: Frame;
+	running: Set<Running>;
+	settlingNodes: Set<Promise<void>>;
+	clock?: WorkClock;
+};
+
+type Live = Stoppable & {
 	id: string;
 	index: GraphIndex;
 	keptInstances: ReadonlyMap<string, InstanceRecord>;
 	loadCode: LoadCode;
 	kit: Kit;
 	slots: Slots;
-	root: Frame;
-	running: Set<Running>;
 	startedKeys: Set<string>;
-	settlingNodes: Set<Promise<void>>;
 	order: number;
 	limits: ConcertLimits;
 	approvalPollMs: number;
@@ -235,9 +241,15 @@ export async function perform(options: PerformOptions): Promise<Concert> {
 	}
 	const root: Frame = { keys: [], inner: {}, states: new Map() };
 	const running = new Set<Running>();
+	const stoppable: Stoppable = {
+		root,
+		running,
+		settlingNodes: new Set(),
+		clock: wallClock(options.limits?.timeout, running, root),
+	};
 	return {
 		id,
-		done: conduct(id, options.ir, entered, opened, root, running).finally(() =>
+		done: conduct(id, options.ir, entered, opened, stoppable).finally(() =>
 			record.close(),
 		),
 		cancel: () => halt(running, root, CANCELLED),
@@ -307,31 +319,20 @@ async function conduct(
 	ir: Ir,
 	entered: Entered,
 	options: Opened,
-	root: Frame,
-	running: Set<Running>,
+	stoppable: Stoppable,
 ): Promise<ConcertResult> {
-	const settlingNodes = new Set<Promise<void>>();
+	const { root, running, settlingNodes, clock } = stoppable;
 	const dirs = concertDirs(resolve(options.dir), id);
-	const clock = wallClock(options.limits?.timeout, running, root);
 	let result: ConcertResult;
 	try {
-		result = await performed(
-			id,
-			ir,
-			entered,
-			options,
-			dirs,
-			root,
-			running,
-			settlingNodes,
-		);
+		result = await performed(id, ir, entered, options, dirs, stoppable);
 	} catch (error) {
 		const failed = { outcome: "failed", reason: messageOf(error) } as const;
 		await halt(running, root, failed);
 		while (settlingNodes.size > 0) await Promise.all(settlingNodes);
 		result = failed;
 	} finally {
-		clearTimeout(clock);
+		clock?.stop();
 	}
 	// Instances remove their own scratch, except a failed code node's, which stays for inspection.
 	await rmdir(dirs.scratch).catch(() => undefined);
@@ -391,11 +392,10 @@ async function performed(
 	{ kept, encore }: Entered,
 	options: Opened,
 	dirs: ConcertDirs,
-	root: Frame,
-	running: Set<Running>,
-	settlingNodes: Set<Promise<void>>,
+	stoppable: Stoppable,
 ): Promise<ConcertResult> {
 	const { loadCode } = options;
+	const { root } = stoppable;
 	const setup = (host: Host) => hostSetup(host, options.config, options.roots);
 	const index = indexGraph(ir);
 	const env = await recordedFacts(id, options);
@@ -415,16 +415,14 @@ async function performed(
 		check,
 	};
 	const c: Live = {
+		...stoppable,
 		id,
 		index,
 		keptInstances: kept,
 		loadCode,
 		kit,
 		slots: slots(options.concurrency),
-		root,
-		running,
 		startedKeys: new Set(),
-		settlingNodes,
 		order: 0,
 		limits: options.limits ?? {},
 		approvalPollMs: options.approvalPollMs ?? APPROVAL_POLL_MS,
@@ -573,6 +571,7 @@ function settle(c: Live, instance: NodeInstance, ending: Ending): State {
 	const recorded = c.startedKeys.has(instanceKey(instance)) || !c.root.halt;
 	if (recorded && !ending.reused) {
 		c.kit.record.settle(c.id, instance, ending, Date.now());
+		c.clock?.settled(instanceKey(instance));
 		if (ending.metrics) checkTokens(c);
 	}
 	return { ...ending, ...instance, order: c.order++ };
@@ -582,12 +581,12 @@ function wallClock(
 	timeout: number | undefined,
 	running: ReadonlySet<Running>,
 	root: Frame,
-): Timer | undefined {
+): WorkClock | undefined {
 	if (timeout === undefined) return undefined;
 	const reason = `passed limits.timeout (${durationText(timeout)})`;
-	return setTimeout(
-		() => void halt(running, root, { outcome: "failed", reason }),
+	return workClock(
 		timeout,
+		() => void halt(running, root, { outcome: "failed", reason }),
 	);
 }
 
@@ -607,7 +606,10 @@ function start(
 	inputs?: Inputs,
 ): void {
 	c.kit.record.start(c.id, instance, at, inputs);
-	c.startedKeys.add(instanceKey(instance));
+	const key = instanceKey(instance);
+	c.startedKeys.add(key);
+	const node = c.index.nodes.get(instance.node);
+	if (node) c.clock?.started(key, node);
 }
 
 const isInner = (c: Live, edge: IrEdge) =>
@@ -895,7 +897,8 @@ async function hold(
 			outcome: "failed",
 			reason: `its option list ${request.problem}`,
 		};
-	record.ask(c.id, instance, request, Date.now());
+	const stored = record.ask(c.id, instance, request, Date.now());
+	if (stored) return ruledAs(stored);
 	let wake = () => {};
 	const entry: Running = { frame, cancel: async () => wake() };
 	c.running.add(entry);

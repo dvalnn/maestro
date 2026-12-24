@@ -231,6 +231,12 @@ data root.
 **Ruling**: What an operator decides on an approval node: `ok`, with an answer where the node declares an answer type,
 or `rejected` with a reason. Not an R-nn entry in `docs/rulings.md`, which is an owner's ruling on the design.
 
+**Stored ruling**: A ruling that has not settled its approval yet, as no process read it. A resume uses it or drops it.
+[Home](docs/architecture.md#holds-with-no-process)
+
+**Held time**: The time in which a concert only holds at approvals and no other leaf instance runs.
+[Home](docs/architecture.md#approval-hold)
+
 ### Agents
 
 **Agent node**: A node that runs one profile against a prompt in a lane. [Home](packages/host-repo/README.md#agent-node)

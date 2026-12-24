@@ -50,6 +50,8 @@ lists them; every other flag is in `maestro <verb> --help`.
    - Rule with `maestro approval <id> ok` or `maestro approval <id> reject "<reason>"`, then wait again. Where the
      request asks for an answer, copy a command that `wait` prints:
      `maestro approval <id> ok --instance <name> -- <answer>`.
+   - A request marked `no process` outlived its concert's process, and `wait` shows that concert as `failed`. It still
+     takes a ruling. Then run the `maestro resume` that the ruling prints, with `--detach`.
 
    Done on any exit other than 4 and 124.
 
@@ -94,6 +96,7 @@ An `<id>` is a concert's full id, its short id (8 letters from `k` to `z`, as `l
 other concert's starts with.
 
 - `maestro wait <id> --timeout <duration>` prints what `perform` prints once the concert settles and exits with its
-  code: 124 on the timeout, 4 at an approval hold, with `approvals` in `--json`.
+  code: 124 on the timeout, 4 at an approval hold, with `approvals` in `--json`. A hold with no process gives the
+  settled outcome instead.
 - `maestro watch <id>` piped prints JSON Lines, one per instance state change, ending with a `{"type":"concert",...}`
   line holding `wait --json`'s document. It takes no timeout: bound it as `timeout 90s maestro watch <id>`.

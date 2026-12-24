@@ -45,19 +45,40 @@ ruled ok: approval 'go' of concert rrsrssxk
 ## maestro approval <id> ok --instance go, ruled already
 ───────────────────────────────────────────────────────────────────────────────┐
 error: concert rrsrssxk holds at no open approval 'go'
-  It may be ruled already. List the open approvals with 'maestro approval'
+  It may be ruled already, or not reached yet. List the open approvals with 'maestro approval'
 
 ## maestro approval <id> ok, the concert settled rejected
 ───────────────────────────────────────────────────────────────────────────────┐
-error: concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' settled rejected, so it takes no ruling
-  Resume the concert to ask again
+error: concert rrsrssxk holds at no open approval
+  Go on from what it has with 'maestro resume rrsrssxk'
 
 ## maestro approval <id> ok, the concert failed
 ───────────────────────────────────────────────────────────────────────────────┐
-error: concert '01a154df-b99f-73be-85a0-a093bd8d72a8' settled failed, so it takes no ruling
-  Resume the concert to ask again
+error: concert upzpzqwo holds at no open approval
+  Go on from what it has with 'maestro resume upzpzqwo'
 
 ## maestro approval <id> ok, running at no approval
 ───────────────────────────────────────────────────────────────────────────────┐
 error: concert opxpxlyt holds at no open approval
-  It may be ruled already. List the open approvals with 'maestro approval'
+  It may be ruled already, or not reached yet. List the open approvals with 'maestro approval'
+
+## maestro approval, two with no process
+───────────────────────────────────────────────────────────────────────────────┐
+lvmvmout  fan[eu]/publish  asked 0s ago  no process
+  Publish v9.9.9 to the forge?
+    summary  no finding blocks the release
+    version  9.9.9
+    region   eu
+
+lvmvmout  go  asked 0s ago  no process
+  Apply the migration\u001b[31m to staging?\r
+
+## maestro approval <id> ok --instance go, no process
+───────────────────────────────────────────────────────────────────────────────┐
+ruled ok: approval 'go' of concert lvmvmout
+Go on from the ruling: maestro resume lvmvmout
+
+## maestro approval <id> ok --instance go, ruled already with no process
+───────────────────────────────────────────────────────────────────────────────┐
+error: concert lvmvmout holds at no open approval 'go'
+  Go on from what it has with 'maestro resume lvmvmout'

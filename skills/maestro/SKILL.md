@@ -63,7 +63,7 @@ For a user who wants every task driven through a composition written for it, poi
 | 1       | The concert settled `failed`, or a composition, config or command failed | Read the message and hints; fix the cause and resume      |
 | 2       | Usage error                                                              | Fix the command                                           |
 | 3       | The concert settled `rejected`, or `cs apply` left conflicts             | Report the root cause instance and its reason             |
-| 4       | `wait` found the concert held at an approval                             | Read it with `maestro approval`; follow perform.md step 5 |
+| 4       | `wait` found the running concert held at an approval                     | Read it with `maestro approval`; follow perform.md step 5 |
 | 124     | `wait --timeout` passed, the concert still running                       | Wait again                                                |
 | 130/143 | `perform`, `resume` or `encore` was stopped by Ctrl-C or SIGTERM         | `maestro resume <id>`                                     |
 

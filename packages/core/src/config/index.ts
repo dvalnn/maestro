@@ -713,8 +713,8 @@ export type CoreConfig = {
 };
 
 /**
- * `timeout` is ms of wall clock and restarts at each attempt; `tokens` sums earlier attempts too, so a resume past it
- * fails at its next settled instance. Past a limit the concert settles `failed` naming it.
+ * `timeout` is ms of each attempt, less its held time (ADR 0028). `tokens` sums earlier attempts too, so a resume past
+ * it fails at its next settled instance. Past a limit the concert settles `failed` naming it.
  */
 export type ConcertLimits = { timeout?: number; tokens?: number };
 

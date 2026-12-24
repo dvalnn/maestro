@@ -277,6 +277,9 @@ from those. It keeps the rest.** A step went on from a rejection by starting on 
 is kept. So the red checks of a finished repair round stay as they are. A rejection that nothing has read yet is kept
 too, unless it is the concert's result. So a finished review is not paid for twice after a kill.
 
+A resume that is cut short changes nothing of this. A stale step still counts as having gone on from a rejection when it
+started after that rejection settled. So the next resume keeps each finished round that a later round started on.
+
 - **What an instance reads** is its data, guard, lane and session. In a loop, fold or find, a step also reads the round
   before it.
 - **Free steps** are `code`, asserts and skips. One went on from what it read only if a later step went on from it.
@@ -299,6 +302,8 @@ too, unless it is the concert's result. So a finished review is not paid for twi
 - A session that a kept instance continued goes on from its latest turn. The host does not take it back.
 - Before any instance runs, core calls each host's `resume?`, so the host can free what the earlier attempt's stale
   instances hold. A host that fails it fails the concert.
+- **An approval request** is kept only while the resume would keep its approval, had that approval settled `ok`.
+  [Holds with no process](#holds-with-no-process) says what becomes of it.
 - A concert whose process is still alive cannot be resumed.
 
 **Encore** (`encore <concert> <guidance>`) starts a new concert, its row recording `encoreOf`, that improves the earlier
@@ -341,10 +346,14 @@ settles them as `failed` with a cancellation reason. A code node that runs past 
 
 ### Approval hold
 
-An approval instance holds as `running` until an operator rules (ADR 0021). It has no timeout of its own, but the
-concert's `limits.timeout` still ends a hold. It writes an approval request under its resume key, with its prompt and
-every input value, literals included, but for an upstream option list. It then emits one `awaiting` event and reads the
-record at a fixed interval for the ruling. It takes no place under the concurrency cap.
+An approval instance holds as `running` until an operator rules (ADR 0021). It writes an approval request under its
+resume key, with its prompt and every input value, literals included, but for an upstream option list. It then emits one
+`awaiting` event and reads the record at a fixed interval for the ruling. It takes no place under the concurrency cap,
+and it has no timeout of its own.
+
+**Held time** is the time in which at least one approval holds and no other leaf instance runs. A group does not count
+as running. The clock of `limits.timeout` stands still in held time, so a concert that only holds waits until it is
+ruled or killed. While any other leaf runs, the clock runs too, so a stuck agent beside a hold still ends.
 
 The request holds the prompt with each `{name}` replaced by the value of that input. A text fills in as it is, and any
 other value as JSON. Before IR 1.7 the prompt stays as written.
@@ -355,9 +364,43 @@ operator cannot type. The approval then settles `failed` with that reason and ne
 
 A ruling of `ok` settles it `ok`. For a typed approval the ruling carries an answer, which becomes the output `answer`.
 An answer that does not fit the request is refused, and the approval stays open. A `rejected` ruling settles it
-`rejected`, and the reason becomes the concert's root cause. A resume that runs the approval again writes a new request.
+`rejected`, and the reason becomes the concert's root cause.
 
-Refs: CORE-20, ADR 0021.
+#### Holds with no process
+
+The end of a concert settles a held approval `failed`, but its request stays open (ADR 0028). A kill, a lost process and
+a passed limit act alike. The request takes one ruling, which the record stores. Nothing performs until a resume. A
+concert that finished `ok`, or that a prune has, takes no ruling.
+
+A thick arrow is the operator's ruling. A dotted arrow means that the approval asks again.
+
+```mermaid
+flowchart LR
+  ask(["approval asks"]) --> held["open, with a process"]
+  held ==>|"[operator] ruling"| done(["approval settles"])
+  held -->|"process ends"| lost["open, no process"]
+  lost ==>|"[operator] ruling"| stored["stored ruling"]
+  stored -->|"[resume] same key"| done
+  stored -.->|"[resume] other key, or dropped"| ask
+  lost -.->|"[resume]"| ask
+```
+
+A resume treats the request by these rules:
+
+- **It keeps the request exactly when it would keep the approval, had that approval settled `ok`.** An edit to the
+  approval drops the request and its ruling. So does `--from` on the approval or a scope around it, and a step it reads
+  that runs again. The write that starts the resume drops them, before any step runs.
+- **A failed step that a held approval went on from is kept with it.** Name that step with `--from` to run it again.
+- **A stored ruling with the same resume key settles the approval,** which does not ask. With another key, or with no
+  ruling, the approval asks again and its new request replaces the old one.
+- **A ruling that already settled its approval is never used twice.** If that approval runs again, it asks again.
+- **While the resume runs, a request it has not reached is not open.** If the resume ends first, the request opens
+  again. A stored ruling is still stored.
+
+A request also counts as closed when a step that its approval reads settled after the request was asked. The order of
+the events decides that, not the clock.
+
+Refs: CORE-20, ADR 0021, ADR 0028.
 
 ## 8. Configuration
 
@@ -436,14 +479,16 @@ Refs: CORE-14, NFR-05, ADR 0009.
 
 The **record store** is local and embedded: SQLite in WAL mode through `bun:sqlite`. Concerts may run concurrently with
 no coordination beyond lane isolation. It holds concerts (the IR, the performing process, config snapshot, params,
-`limits` and host facts), node instances (outcomes, reasons, metrics, artifact references), events and the latest
-approval request of each approval instance. The tables are in `packages/core/src/perform/record.ts`.
+`limits` and host facts), node instances (outcomes, reasons, metrics, artifact references) and events. It also holds the
+latest approval request of each approval instance, with its ruling. The tables are in
+`packages/core/src/perform/record.ts`.
 
 - **Stale rows.** A resume marks **stale** each instance row it does not keep. The ones it keeps are not marked, and one
   it replaces stops being stale. The metrics of a replaced attempt still count towards the concert's.
 - **Dead process.** A concert whose process is gone while still `running` settles `failed`, by whichever reader finds
   it, so `wait` ends and resume can continue. Only `kill` checks that a live process is maestro, so a pid another
-  program reused keeps the concert `running` until `kill` settles it.
+  program reused keeps the concert `running` until `kill` settles it. Until then its holds also read as having a
+  process.
 - **Pruning.** A process that prunes a settled concert first claims it, by writing its own pid in the row's `pruner`.
   While that process lives, a resume and another prune of the concert are refused. The files go with no lock on the
   record held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its

@@ -3,7 +3,13 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type ConcertEvent, type Ir, parseIr } from "@maestro/ir";
+import {
+	type ConcertEvent,
+	type Ir,
+	type IrNode,
+	type NodeInstance,
+	parseIr,
+} from "@maestro/ir";
 import { until } from "@maestro/transcript";
 import { coreDefaults, layered, parseLayer } from "../config";
 import type { Host } from "../host";
@@ -719,12 +725,23 @@ test("a ruling is refused, naming the instance, once it is no longer held, and a
 	reader.close();
 });
 
-test("a settled concert takes no ruling: ok names a new concert as the next step, failed a resume", async () => {
+async function approvalIr(): Promise<Ir> {
+	const ir = await fixtureIr(
+		join(import.meta.dir, "../../../ir/fixtures/minimal.json"),
+	);
+	return {
+		...ir,
+		nodes: [{ id: "hold", kind: "approval", prompt: "Go?" }],
+		result: { node: "hold" },
+	};
+}
+
+test("a ruling is refused after an ok concert or while its prune has it", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
 	const record = openWriter(path);
 	const reader = openRecord(path);
-	const ir = await fixtureIr();
+	const ir = await approvalIr();
 	const hold = { node: "hold", expansion: "" };
 	for (const [id, outcome] of [
 		["done", "ok"],
@@ -738,36 +755,23 @@ test("a settled concert takes no ruling: ok names a new concert as the next step
 			outcome === "ok"
 				? ({ outcome, outputs: {} } as const)
 				: ({ outcome, reason: "x" } as const);
-		record.settle(id, hold, ending, 4);
+		if (outcome === "ok") record.settle(id, hold, ending, 4);
 		record.finish(id, { ...hold, ...ending }, 5);
 	}
 	const done = {
 		concert: { id: "done", status: "ok" },
 		message: expect.stringContaining("'done'"),
 	};
-	const broke = {
-		concert: { id: "broke", status: "failed" },
-		message: expect.stringContaining("'broke'"),
-	};
-	// The next step the refusal names is what the title pins: perform anew after ok, resume after failed.
-	expect(unrulable(reader.find("done") ?? never())?.message).toContain(
-		"Perform",
-	);
-	expect(unrulable(reader.find("broke") ?? never())?.message).toContain(
-		"Resume",
-	);
 	expect(unrulable(reader.find("done") ?? never())).toMatchObject(done);
-	expect(unrulable(reader.find("broke") ?? never())).toMatchObject(broke);
-	for (const [id, refusal] of [
-		["done", done],
-		["broke", broke],
-	] as const) {
-		const caught = thrown(() =>
-			reader.rule({ concert: id, ...hold, key: "k" }, { outcome: "ok" }),
-		);
-		expect(caught).toBeInstanceOf(Unrulable);
-		expect(caught).toMatchObject(refusal);
-	}
+	const rule = (concert: string) =>
+		reader.rule({ concert, ...hold, key: "k" }, { outcome: "ok" });
+	const refused = thrown(() => rule("done"));
+	expect(refused).toBeInstanceOf(Unrulable);
+	expect(refused).toMatchObject(done);
+	await reader.pruning("broke", async () => {
+		expect(() => rule("broke")).toThrow();
+	});
+	expect(() => rule("broke")).not.toThrow();
 	record.close();
 	reader.close();
 });
@@ -827,18 +831,376 @@ test("a reader that found a concert's process gone leaves it running when a resu
 	writer.close();
 });
 
-test("the open approvals leave out the request of a concert whose process died while it held", async () => {
+test("open approvals include the request whose process died while it held", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
 	const record = openWriter(path);
 	const hold = { node: "hold", expansion: "" };
-	record.begin({ id: "c", ir: await fixtureIr(), startedAt: 1 });
+	record.begin({ id: "c", ir: await approvalIr(), startedAt: 1 });
 	record.start("c", hold, 2);
 	record.ask("c", hold, { key: "k", prompt: "Go?", inputs: {} }, 3);
 	const reader = openRecord(path, { alive: () => false });
-	expect(reader.openApprovals()).toEqual([]);
+	expect(reader.openApprovals()).toMatchObject([
+		{ concert: "c", ...hold, prompt: "Go?", askedAt: 3 },
+	]);
 	reader.close();
 	record.close();
+});
+
+function editedApproval(change: string, ir: Ir, withoutApproval: Ir): Ir {
+	if (change === "removal") return withoutApproval;
+	if (change !== "edge" && change !== "prompt") return ir;
+	const nodes = ir.nodes.map((node) => {
+		if (node.kind !== "approval") return node;
+		return change === "prompt"
+			? { ...node, prompt: "Go now?" }
+			: { ...node, literals: { text: "hello" } };
+	});
+	return { ...ir, nodes, edges: change === "edge" ? [] : ir.edges };
+}
+
+test.each([
+	"source",
+	"approval",
+	"removal",
+	"prompt",
+	"edge",
+	"used rejection",
+	"a source an older resume left stale",
+])(
+	"starting a resume drops the ruling for %s before starting a step",
+	async (change) => {
+		const { path, options } = await factsFixture({ environment: () => ({}) });
+		const hold = { node: "hold", expansion: "" };
+		const draft = { node: "greet", expansion: "" };
+		const approval = {
+			id: hold.node,
+			kind: "approval",
+			prompt: "Go?",
+			in: { text: { type: "string" } },
+		} as const;
+		const ir: Ir = {
+			...options.ir,
+			nodes: [...options.ir.nodes, approval],
+			edges: [
+				{
+					kind: "data",
+					from: { node: draft.node, port: "text" },
+					to: { node: hold.node, port: "text" },
+				},
+			],
+			result: { node: hold.node },
+		};
+		const next = editedApproval(change, ir, options.ir);
+		const node =
+			change === "source"
+				? draft.node
+				: change === "approval"
+					? hold.node
+					: undefined;
+		const writer = openWriter(path);
+		const reader = openRecord(path);
+		const ruling = { outcome: "rejected", reason: "not ready" } as const;
+		try {
+			writer.begin({ id: "c", ir, startedAt: 1 });
+			writer.start("c", draft, 2);
+			writer.settle(
+				"c",
+				draft,
+				{ outcome: "ok", outputs: { text: "hello" } },
+				3,
+			);
+			writer.start("c", hold, 4);
+			writer.ask(
+				"c",
+				hold,
+				{ key: "k", prompt: "Go?", inputs: { text: "hello" } },
+				5,
+			);
+			reader.rule({ concert: "c", ...hold, key: "k" }, ruling);
+			if (change === "used rejection") writer.settle("c", hold, ruling, 6);
+			const result =
+				change === "used rejection"
+					? { ...hold, ...ruling }
+					: ({ outcome: "failed", reason: "interrupted" } as const);
+			writer.finish("c", result, 7);
+			if (change === "a source an older resume left stale") {
+				// An older maestro kept the ruling when such a resume was cut short.
+				using legacy = new Database(path);
+				legacy.exec("UPDATE instances SET stale = 1");
+			}
+			writer.resume({
+				id: "c",
+				ir: next,
+				from: node ? { node, keys: [] } : undefined,
+			});
+			expect(writer.ruling("c", hold)).toBeUndefined();
+		} finally {
+			reader.close();
+			writer.close();
+		}
+	},
+);
+
+test.each(["scope restart", "edited list items"])(
+	"starting a resume drops a grouped approval's ruling after %s",
+	async (change) => {
+		dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+		const path = join(dir, "record.db");
+		const base = await fixtureIr(
+			join(import.meta.dir, "../../../ir/fixtures/approval.json"),
+		);
+		const items = (parts: string[]): Ir => ({
+			...base,
+			nodes: base.nodes
+				.filter((node) => node.id !== "plan")
+				.map((node) =>
+					node.kind === "parMap"
+						? { ...node, literals: { items: parts } }
+						: node,
+				),
+			edges: base.edges.filter((edge) => edge.from.node !== "plan"),
+		});
+		const ir = items(["a", "b"]);
+		const next = change === "edited list items" ? items(["a", "c"]) : ir;
+		const from =
+			change === "scope restart" ? { node: "each", keys: [] } : undefined;
+		const hold = { node: "each/approve", expansion: "[0]" };
+		const source = { node: "each/greet", expansion: "[0]" };
+		const writer = openWriter(path);
+		const reader = openRecord(path);
+		try {
+			writer.begin({ id: "c", ir, startedAt: 1 });
+			writer.start("c", source, 2);
+			writer.settle(
+				"c",
+				source,
+				{ outcome: "ok", outputs: { text: "hello" } },
+				3,
+			);
+			writer.start("c", hold, 4);
+			writer.ask(
+				"c",
+				hold,
+				{
+					key: "k",
+					prompt: "Publish this greeting?",
+					inputs: { text: "hello" },
+				},
+				5,
+			);
+			reader.rule({ concert: "c", ...hold, key: "k" }, { outcome: "ok" });
+			writer.finish("c", { outcome: "failed", reason: "stopped" }, 6);
+			writer.resume({ id: "c", ir: next, from });
+			expect(writer.ruling("c", hold)).toBeUndefined();
+		} finally {
+			reader.close();
+			writer.close();
+		}
+	},
+);
+
+// Each part of `each` settles, then the approval that reads the list asks. The first attempt stops before it asks, or
+// where the resume is cut, after it.
+test.each([
+	{
+		change: "an item, performed again after a cut resume",
+		does: "drops",
+	},
+	{
+		change: "a list item that an edit removed before the approval asked",
+		does: "keeps",
+	},
+	{ change: "a skipped item that a cut resume settled again", does: "keeps" },
+	{
+		change: "an item kept from the attempt before it asked, performed again",
+		does: "drops",
+	},
+])(
+	"starting a resume $does the ruling of an approval that read $change",
+	async ({ change, does }) => {
+		const kept = does === "keeps";
+		dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+		const path = join(dir, "record.db");
+		const base = await fixtureIr(
+			join(import.meta.dir, "../../../ir/fixtures/approval.json"),
+		);
+		const over = (parts: string[]): Ir => ({
+			...base,
+			nodes: [
+				...base.nodes.flatMap((node): IrNode[] => {
+					if (node.kind === "parMap")
+						return [{ ...node, literals: { items: parts } }];
+					return node.id === "each/greet" ? [node] : [];
+				}),
+				{ id: "hold", kind: "approval", prompt: "Go?" },
+			],
+			edges: [
+				...base.edges.filter(
+					(edge) => edge.to.node === "each/greet" && edge.from.node === "each",
+				),
+				{ kind: "control", from: { node: "each" }, to: { node: "hold" } },
+			],
+			result: { node: "hold" },
+		});
+		const hold = { node: "hold", expansion: "" };
+		const [first, second] = ["[0]", "[1]"].map((expansion) => ({
+			node: "each/greet",
+			expansion,
+		})) as [NodeInstance, NodeInstance];
+		const ok = { outcome: "ok", outputs: { text: "hi" } } as const;
+		const skipped = {
+			outcome: "skipped",
+			reason: "not wanted",
+			skip: "guard",
+		} as const;
+		const stopped = { outcome: "failed", reason: "stopped" } as const;
+		const list = { node: "each", expansion: "" };
+		const writer = openWriter(path);
+		const reader = openRecord(path);
+		const ask = () => {
+			writer.start("c", hold, 4);
+			writer.ask("c", hold, { key: "k", prompt: "Go?", inputs: {} }, 5);
+			reader.rule({ concert: "c", ...hold, key: "k" }, { outcome: "ok" });
+		};
+		const ir = over(["a", "b"]);
+		const edited = change.includes("removed") ? over(["a"]) : ir;
+		const cut = change.includes("cut");
+		try {
+			writer.begin({ id: "c", ir, startedAt: 1 });
+			writer.start("c", list, 2);
+			writer.settle("c", first, ok, 3);
+			writer.settle("c", second, cut ? skipped : ok, 3);
+			if (cut) ask();
+			writer.finish("c", stopped, 6);
+			writer.resume({ id: "c", ir: edited });
+			writer.start("c", list, 7);
+			if (edited === ir) writer.reuse("c", first, 8);
+			else writer.settle("c", first, ok, 8);
+			if (cut) writer.settle("c", second, skipped, 8);
+			else ask();
+			writer.finish("c", stopped, 9);
+			const from = kept ? undefined : { node: "each/greet", keys: [] };
+			writer.resume({ id: "c", ir: edited, from });
+			expect(writer.ruling("c", hold)?.outcome).toBe(kept ? "ok" : undefined);
+		} finally {
+			reader.close();
+			writer.close();
+		}
+	},
+);
+
+test.each(["another key", "no ruling"])(
+	"a resume asks anew for a request with %s",
+	async (previous) => {
+		const { path, options } = await factsFixture({ environment: () => ({}) });
+		const ir = await approvalIr();
+		const hold = { node: "hold", expansion: "" };
+		const writer = openWriter(path);
+		const reader = openRecord(path);
+		const request = { key: "0".repeat(64), prompt: "Go?", inputs: {} };
+		writer.begin({ id: "c", ir, startedAt: 1 });
+		writer.start("c", hold, 2);
+		writer.ask("c", hold, request, 3);
+		if (previous === "another key") {
+			reader.rule(
+				{ concert: "c", ...hold, key: request.key },
+				{ outcome: "rejected", reason: "old ruling" },
+			);
+		}
+		writer.finish("c", { outcome: "failed", reason: "stopped" }, 4);
+		writer.close();
+		const resumed = await perform({ ...options, ir, resume: "c" });
+		try {
+			expect(await reader.wait("c", 1000, { atHold: true })).toMatchObject([
+				{ ...hold, prompt: "Go?" },
+			]);
+			expect(
+				reader.events("c").filter((event) => event.type === "awaiting"),
+			).toHaveLength(2);
+		} finally {
+			await resumed.cancel();
+			await resumed.done;
+			reader.close();
+		}
+	},
+);
+
+test("an older request closes and asks afresh if its source settled after it, even at the same time", async () => {
+	const { path, options } = await factsFixture({ environment: () => ({}) });
+	const base = await approvalIr();
+	const hold = { node: "hold", expansion: "" };
+	const source = { node: "greet", expansion: "" };
+	const ir: Ir = {
+		...base,
+		nodes: [
+			...options.ir.nodes,
+			{
+				id: "hold",
+				kind: "approval",
+				prompt: "Go?",
+				in: { text: { type: "string" } },
+			},
+		],
+		edges: [
+			{
+				kind: "data",
+				from: { node: source.node, port: "text" },
+				to: { node: hold.node, port: "text" },
+			},
+		],
+	};
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	const clean = await perform({ ...options, ir });
+	let key: string;
+	try {
+		const held = await reader.wait(clean.id, 1000, { atHold: true });
+		const request = Array.isArray(held) ? held[0] : undefined;
+		if (!request) throw new Error("the clean attempt did not hold");
+		key = request.key;
+	} finally {
+		await clean.cancel();
+		await clean.done;
+	}
+	try {
+		writer.begin({ id: "c", ir, startedAt: 1 });
+		writer.start("c", source, 2);
+		writer.start("c", hold, 2);
+		writer.ask("c", hold, { key, prompt: "Go?", inputs: { text: "hello" } }, 2);
+		writer.settle(
+			"c",
+			source,
+			{ outcome: "ok", outputs: { text: "hello" } },
+			2,
+		);
+		writer.finish("c", { outcome: "failed", reason: "stopped" }, 2);
+		expect(reader.openApprovals("c")).toEqual([]);
+		expect(() =>
+			reader.rule({ concert: "c", ...hold, key }, { outcome: "ok" }),
+		).toThrow(Unrulable);
+
+		// An older writer could leave a ruling beside a later settlement of its source.
+		using legacy = new Database(path);
+		legacy.exec(
+			"UPDATE approvals SET ruling = 'ok', ruled_at = 2 WHERE concert = 'c'",
+		);
+		const resumed = await perform({ ...options, ir, resume: "c" });
+		try {
+			expect(await reader.wait("c", 1000, { atHold: true })).toMatchObject([
+				{ ...hold, prompt: "Go?" },
+			]);
+			expect(
+				reader.events("c").filter((event) => event.type === "awaiting"),
+			).toHaveLength(2);
+		} finally {
+			await resumed.cancel();
+			await resumed.done;
+		}
+	} finally {
+		reader.close();
+		writer.close();
+	}
 });
 
 test("an encore is refused while any concert in its encore chain is live, and allowed once the chain settles", async () => {

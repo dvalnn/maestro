@@ -1569,8 +1569,28 @@ async function judgedSections(): Promise<Section[]> {
 		sections.push(
 			await shown("maestro ls, one concert held at an approval", 100, "ls"),
 		);
-		await release(w, approving.id);
+		process.emit("SIGTERM");
 		await approving.performing;
+		const shape = async (command: string, ...args: string[]) => ({
+			name: `the shape of maestro ${command}`,
+			columns: 100,
+			shown: shapeOf(json(await w.call([...args, "--json"]))).join("\n"),
+		});
+		sections.push(
+			await shown(
+				"maestro ls, one concert held with no process",
+				100,
+				"ls",
+				"--limit",
+				"1",
+			),
+			await shape("ls --json of a held concert", "ls", "--limit", "1"),
+			await shape("approval --json", "approval"),
+			await shape(
+				"approval <concert> ok --json",
+				...["approval", approving.id, "ok", "--instance", "go"],
+			),
+		);
 		return sections;
 	});
 }
@@ -7355,6 +7375,7 @@ describe("approval", () => {
 					prompt: GO,
 					inputs: {},
 					askedAt: START,
+					live: true,
 				},
 				{
 					concert: id,
@@ -7369,6 +7390,7 @@ describe("approval", () => {
 						region: "eu",
 					},
 					askedAt: START,
+					live: true,
 				},
 			]);
 			await release(w, id);
@@ -7396,6 +7418,7 @@ describe("approval", () => {
 					instance: "go",
 					prompt: GO,
 					askedAt,
+					live: true,
 				});
 				const single = await w.call(["ls", id, "--json"]);
 				expect(single.code).toBe(0);
@@ -7403,6 +7426,7 @@ describe("approval", () => {
 					instance: "go",
 					prompt: GO,
 					askedAt,
+					live: true,
 				});
 			} finally {
 				db.close();
@@ -7459,7 +7483,9 @@ describe("approval", () => {
 		const limited = await w.call(["wait", id, "--timeout", "1h", "--json"]);
 		expect(limited.code).toBe(4);
 		expect(json(limited)).toMatchObject({ id, status: "running" });
-		expect(json(limited).approvals).toEqual(listed);
+		expect(json(limited).approvals).toEqual(
+			listed.map(({ live: _live, ...request }: { live: boolean }) => request),
+		);
 		await release(w, id);
 		expect((await performing).code).toBe(0);
 		const settled = await w.call(["wait", id, "--json"]);
@@ -7551,6 +7577,7 @@ describe("approval", () => {
 				key: expect.any(String),
 				outcome: "rejected",
 				reason: "notes miss #812",
+				live: true,
 			});
 			expect(await performing).toMatchObject({ code: 3 });
 			await shown(
@@ -7586,6 +7613,20 @@ describe("approval", () => {
 			);
 			live.finish();
 			await live.running;
+			const lost = await holding(w);
+			process.emit("SIGTERM");
+			await lost.performing;
+			await shown("maestro approval, two with no process", ["approval"], 0);
+			await shown(
+				"maestro approval <id> ok --instance go, no process",
+				["approval", shortOf(lost.id), "ok", "--instance", "go"],
+				0,
+			);
+			await shown(
+				"maestro approval <id> ok --instance go, ruled already with no process",
+				["approval", shortOf(lost.id), "ok", "--instance", "go"],
+				1,
+			);
 		});
 		await transcript(
 			new URL("./transcripts/approval.txt", import.meta.url),

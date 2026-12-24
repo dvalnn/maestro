@@ -242,7 +242,8 @@ Stop a running concert
 Usage: maestro kill <concert> [flags]  (alias: k)
 
 Arguments:
-  <concert>  A running concert, as 'maestro ls' lists it; a settled one exits 0 and says so
+  <concert>  A running concert, as 'maestro ls' lists it; a settled one exits 0 and says so. Its
+             open approvals still take a ruling
 
 Flags:
       --json  Print one JSON document on stdout
@@ -258,7 +259,8 @@ Usage: maestro approval [flags]  (alias: ap)
        maestro approval <concert> reject <reason> [--instance <id>]
 
 Arguments:
-  <concert>        A concert that holds at an approval, as 'maestro ls' lists it
+  <concert>        A concert that holds at an approval, as 'maestro ls' lists it. When no process
+                   runs it, the ruling waits for 'maestro resume'
   ok [<answer>]    Rule ok: the approval settles ok. One that asks for an answer takes a text, or
                    one of the options it lists; put '--' before an answer that starts with a dash
   reject <reason>  Rule rejected, saying why: the approval settles rejected with that reason

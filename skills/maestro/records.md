@@ -19,7 +19,8 @@ How to read what a concert left: its instances, their outputs and artifacts, and
   It also shows a repeated call and the last three events. Read it before you kill a concert.
 - In `--json` a running row holds these as `tokens`, `limits`, `lane`, `repeats` and `last`, its latest event. They go
   when it settles, except `tokens`. The concert's own `tokens` leaves a running agent's spend out.
-- `ls --json` gives `held` on each row: the oldest open approval as `{instance, prompt, askedAt}`, or `null`.
+- `ls --json` gives `held` on each row: the oldest open approval as `{instance, prompt, askedAt, live}`, or `null`.
+  `live` is `false` when no process runs the concert: a ruling on it then waits for a `resume`.
 - `ls <id> <instance> --json` gives one instance in full. It adds `metrics`, `report`, `outputs`, `inputs` and
   `artifacts` to its row. An agent's adds `session` and its `environment` faults. `outputs` are an agent's reply fields,
   also in its `staged/outputs.yaml`, or a code node's values. `inputs` are the values a leaf was fed on its wired ports;

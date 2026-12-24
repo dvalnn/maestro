@@ -97,8 +97,9 @@ within 2 minutes is stopped. A run that refuses passes its output and exit code 
 document compact even on a terminal. A concert stopped by Ctrl-C (130) or SIGTERM (143) can be resumed. The first signal
 cancels the concert and waits for it to settle; a second kills the process at once.
 
-`kill` stops a running concert and gives up waiting for it to settle after 10 seconds. `kill` of a settled concert exits
-0 and says `concert <id> already settled <status>` on stderr.
+`kill` stops a running concert and gives up waiting for it to settle after 10 seconds. `kill` of a settled concert, or
+of one whose process is gone, exits 0 and says `concert <id> already settled <status>` on stderr. It sends no signal to
+another program that now has the pid. An open approval stays open after a `kill`.
 
 After either, `kill` names the work a `failed` or `rejected` concert kept, each with the command that shows it:
 
@@ -204,7 +205,7 @@ leaves older concerts out, a dim line names the command that shows more; piped o
   - It shows the last three events and the age of each. Tool results, usage and context lines are left out.
   - A value can pass its limit, as [host-repo: Limits](../host-repo/README.md#limits) explains.
 - **Held concerts.** Under its table, `ls` has a `Held` section. It shows the instance, the prompt and the age of the
-  oldest open approval of each listed concert.
+  oldest open approval of each listed concert, and `no process` when the concert lost its own.
 - **Concert list.** `disk` is the size the record holds, measured as the concert settled, and `-` for a running concert
   or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
 - **Notes.** `ls` marks a concert whose instances have notes with `•` after its status. Under its table, `ls <concert>`
@@ -223,7 +224,8 @@ which are `null` then:
 - `reason` and `resultNode` are the concert's own verdict, as the last line of `watch --json` gives them: the reason it
   settled `failed` or `rejected` and the node whose result settled it. Both are `null` while it runs and when it settled
   `ok`; `resultNode` is also `null` when the concert had no result node. A step row keeps its own `reason`.
-- `held` is the oldest open approval of the concert, as `{instance, prompt, askedAt}`. It is `null` when none is open.
+- `held` is the oldest open approval of the concert, as `{instance, prompt, askedAt, live}`. It is `null` when none is
+  open. `live` says whether the recorded process exists.
 - `facts` is on `ls --json` rows and in `ls <concert> --json`. It holds what each host gave the concert's latest attempt
   at its start, by host name. A new concert has it from its first row. A resumed concert has none until its hosts give
   the new attempt's, so a poller never reads the earlier attempt's. It is also left out for a concert recorded before
@@ -313,25 +315,33 @@ browsed graph, then a `── <key>` line and the graph again after each space-s
 
 A concert holds at an [approval node](../../docs/architecture.md#approval-hold) until an operator rules on it.
 `approval` with no concert lists the open requests of every concert, oldest first. With none open it prints
-`no open approvals` on stderr and exits 0. `wait` returns as soon as its concert holds at an open approval, exit 4;
-`--json` adds `approvals`, the open requests as `approval --json` lists them, `[]` when none. `kill` still waits for the
-concert to settle. A request's block and every refusal are in `src/transcripts/approval.txt`, those of an approval that
-asks for an answer in `src/transcripts/typed-approval.txt`.
+`no open approvals` on stderr and exits 0. `wait` returns as soon as its running concert holds at an open approval, exit
+4; `--json` adds `approvals`, the open requests as `approval --json` lists them but without `live`, `[]` when none. A
+settled concert gives `[]` and the exit code of its outcome. `kill` still waits for the concert to settle.
 
-- `approval --json` lists the requests, each with `concert`, `node`, `expansion`, `key`, `prompt`, `inputs`, `askedAt`
-  and `instance`. One that asks for an answer also has `answerType`: `{"kind": "text"}`, or
-  `{"kind": "option", "options": [...]}`. Options that another node gave are not also in `inputs`. The `instance` is the
-  name the text shows and `--instance` takes. An artifact in `inputs` is its path relative to the concert's artifact
-  directory, as in `ls`; an artifact that a param passes in shows as its JSON object.
+A hold outlives its process, as after a reboot or a `kill`. The list then marks it `no process`, and it still takes a
+ruling. The ruling is stored, nothing performs, and the command prints the `maestro resume` that goes on from it.
+[Architecture](../../docs/architecture.md#holds-with-no-process) says when a resume uses the ruling and when it asks
+again. To take back a stored ruling, resume with `--from` on the approval. A request's block and every refusal are in
+`src/transcripts/approval.txt`, those of an approval that asks for an answer in `src/transcripts/typed-approval.txt`.
+
+- `approval --json` lists the requests, each with `concert`, `node`, `expansion`, `key`, `prompt`, `inputs`, `askedAt`,
+  `instance` and `live`. `live` is `false` for a hold with no process. One that asks for an answer also has
+  `answerType`: `{"kind": "text"}`, or `{"kind": "option", "options": [...]}`. Options that another node gave are not
+  also in `inputs`. The `instance` is the name the text shows and `--instance` takes. An artifact in `inputs` is its
+  path relative to the concert's artifact directory, as in `ls`; an artifact that a param passes in shows as its JSON
+  object.
 - `approval <concert> ok` and `approval <concert> reject <reason>` rule on the one request the concert holds at, and
   exit 0. A concert that holds at more than one needs `--instance`, else it is a usage error.
 - `approval <concert> ok <answer>` rules on an approval that asks for an answer: a text that is not blank, or exactly
   one of its options. An answer that is missing or does not fit exits 2 and names the allowed ones. An answer to an
   approval that asks for none exits 2 too. The approval stays open. Flags come before `--`, and an answer that starts
   with a dash after it.
-- The ruling line goes to stderr. `--json` prints `{concert, node, expansion, instance, key, outcome, answer, reason}`
-  instead, with `answer` only where the operator gave one and `reason` only for a rejected ruling.
-- A refused ruling exits 1: the concert has settled, or another ruling or a kill came first, or it holds at no request.
+- The ruling line goes to stderr. `--json` prints
+  `{concert, node, expansion, instance, key, outcome, answer, reason, live}` instead, with `answer` only where the
+  operator gave one and `reason` only for a rejected ruling. With `live` `false`, the ruling waits for a `resume`.
+- A refused ruling exits 1. The concert settled `ok`, a prune has it, another ruling came first, or it holds at no open
+  request. While a resume runs, an approval that it has not reached refuses a ruling.
 
 ## Reading what a concert left
 
@@ -486,9 +496,11 @@ executes what `packs` lists, and every directory under `$XDG_DATA_HOME/maestro/p
 
 Past a `limits` value the concert is cancelled as `kill` cancels it, and settles `failed` naming the limit, such as
 `passed limits.tokens (2000000): 2104331 tokens`. The token total is checked as each node instance settles, so a long
-agent is bounded mid-run by its profile's own `limits`. A resume reads them from the snapshot, its own `-c` on top.
-`timeout` restarts at each attempt, while the token total counts earlier attempts, so a resume already past `tokens`
-fails at its next settled instance unless `-c` raises it.
+agent is bounded mid-run by its profile's own `limits`. A resume reads them from the snapshot, its own `-c` on top. Time
+in which the concert only holds at approvals does not count against `timeout`, as
+[architecture: Approval hold](../../docs/architecture.md#approval-hold) defines it. `timeout` restarts at each attempt,
+while the token total counts earlier attempts, so a resume already past `tokens` fails at its next settled instance
+unless `-c` raises it.
 
 A relative `packs`, `target.repo` or other path key is relative to the workspace root, the directory that holds
 `.maestro/`, in the workspace file, a workspace preset and a `-c`, and to the user config directory in the user file and

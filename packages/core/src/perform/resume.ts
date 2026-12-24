@@ -11,11 +11,12 @@ import {
 	type IrNode,
 	indexGraph,
 	isGroup,
+	type NodeInstance,
 	parseExpansion,
 	showsInputs,
 } from "@maestro/ir";
 import type { Inputs } from "../node";
-import { isRecord, sha256Hex } from "../shared";
+import { instanceKey, isRecord, sha256Hex } from "../shared";
 import type { InstanceRecord } from "./record";
 
 export type Leaf = Exclude<IrNode, GroupNode>;
@@ -43,47 +44,140 @@ export function resumeKey(
 /** A node or scope, and the keys of its first enclosing groups: every instance under it. */
 export type Step = { node: string; keys: readonly string[] };
 
+/** An event that places an instance in the one order the record gives them. */
+export type OrderedEvent = NodeInstance & {
+	seq: number;
+	type: "running" | "awaiting" | "settled" | "reused";
+};
+
 /** The attempt a resume goes on from: its graph and its records. */
-export type Attempt = { ir: Ir; instances: readonly InstanceRecord[] };
+export type Attempt = {
+	ir: Ir;
+	instances: readonly InstanceRecord[];
+	/** The `instanceKey` of each instance the record holds an approval request of. */
+	requests: ReadonlySet<string>;
+	/** Of every attempt, oldest first. */
+	events: readonly OrderedEvent[];
+};
+
+export type Kept = {
+	/** The leaf instances whose results stand. */
+	instances: InstanceRecord[];
+	/** The approvals that perform again on the request they have (ADR 0028). */
+	holds: InstanceRecord[];
+};
 
 /**
- * The recorded leaf instances a resume with `ir` keeps (architecture 7). The others perform again: each with no result
- * `ir` can use, each under `from`, and each that reads from one of those.
+ * What a resume with `ir` keeps (architecture 7). The other leaf instances perform again: each with no result `ir` can
+ * use, each under `from`, and each that reads from one of those.
  */
-export function keptOf(
-	ir: Ir,
-	{ ir: before, instances }: Attempt,
-	from?: Step,
-): InstanceRecord[] {
+export function keptOf(ir: Ir, attempt: Attempt, from?: Step): Kept {
+	const { instances } = attempt;
 	const index = indexGraph(ir);
-	const old = indexGraph(before);
-	const leaves = instances.filter((i) => {
-		const node = index.nodes.get(i.node);
-		return node !== undefined && !isGroup(node);
-	});
-	const { edges, round, resultOf } = readsOf(index, old, leaves);
-	const reads = memo((i: InstanceRecord) => [...edges(i), ...round(i)]);
+	const old = indexGraph(attempt.ir);
+	const lastOf = orderOf(attempt.events);
+	// A hold keeps its request exactly when its approval would be kept, had it settled ok.
+	const settled = new Map(
+		openHoldsOf(attempt).map((i) => [
+			i,
+			{ ...i, status: "ok" as const, stale: false },
+		]),
+	);
+	const holds = new Set<InstanceRecord>(settled.values());
+	const leaves = leavesOf(index, instances).map((i) => settled.get(i) ?? i);
+	const { reads, resultOf } = readsOf(index, old, leaves);
 	// Not left over from before an earlier resume, whose later attempts did not read it.
 	const live = memo(
 		(i: InstanceRecord): boolean =>
 			!i.stale || (i.status === "skipped" && reads(i).every(live)),
 	);
-	const liveOf = (i: InstanceRecord, read: readonly InstanceRecord[]) =>
-		read.filter((s) => i.stale || live(s));
-	const sources = new Map(leaves.map((i) => [i, liveOf(i, reads(i))]));
+	// Whether `s` was in the attempt that asked for hold `i`, and not left over from before it: a resume starts each
+	// outermost group again.
+	const wasRead = (i: InstanceRecord, s: InstanceRecord) => {
+		const [outermost] = index.groupsOf(s.node);
+		if (outermost === undefined) return true;
+		const asked = lastOf(i, ["awaiting"]);
+		const group = { node: outermost, expansion: "" };
+		return (
+			lastOf(s, ["settled", "reused"], asked) >
+			lastOf(group, ["running"], asked)
+		);
+	};
+	const sourcesOf = (i: InstanceRecord) =>
+		reads(i).filter((s) => (holds.has(i) ? wasRead(i, s) : i.stale || live(s)));
 	const seeds = leaves.filter(
 		(i) =>
 			// A skip is worked out again for free, so no reader of it performs again for that.
 			i.status !== "skipped" && (i.stale || unusable(index, old, i.node)),
 	);
 	const rerun = spread(new Set([UNREAD, ...seeds, ...under(leaves, from)]), {
-		sources,
+		sources: new Map(leaves.map((i) => [i, sourcesOf(i)])),
 		ended: new Set(resultOf(ir.result.node, [])),
 		isFree: (i) =>
 			i.status === "skipped" ||
 			["code", "assert"].includes(index.nodes.get(i.node)?.kind ?? ""),
+		// A stale reader from before `source` settled read an older result.
+		hasRead: (reader, source) =>
+			!reader.stale ||
+			lastOf(reader, [reader.status === "skipped" ? "settled" : "running"]) >
+				lastOf(source, ["settled"]),
 	});
-	return leaves.filter((i) => !rerun.has(i) && i.status !== "skipped");
+	const kept = new Set(leaves.filter((i) => !rerun.has(i)));
+	return {
+		instances: [...kept].filter((i) => i.status !== "skipped" && !holds.has(i)),
+		holds: [...settled].flatMap(([i, ok]) => (kept.has(ok) ? [i] : [])),
+	};
+}
+
+/**
+ * The approvals of a settled concert that its end left on their request (ADR 0028): settled `failed`, with all they
+ * read settled before they asked. They may have a ruling already.
+ */
+export function openHoldsOf({
+	ir,
+	instances,
+	requests,
+	events,
+}: Attempt): InstanceRecord[] {
+	const index = indexGraph(ir);
+	const leaves = leavesOf(index, instances);
+	const lastOf = orderOf(events);
+	const { reads } = readsOf(index, index, leaves);
+	// Each resume settles a skip again with nothing changed, so it counts by what it read.
+	const settledAt = memo((i: InstanceRecord): number =>
+		i.status === "skipped"
+			? Math.max(NEVER, ...reads(i).map(settledAt))
+			: lastOf(i, ["settled"]),
+	);
+	return leaves.filter(
+		(i) =>
+			i.status === "failed" &&
+			requests.has(instanceKey(i)) &&
+			reads(i).every((s) => settledAt(s) < lastOf(i, ["awaiting"])),
+	);
+}
+
+function leavesOf(index: GraphIndex, instances: readonly InstanceRecord[]) {
+	return instances.filter((i) => {
+		const node = index.nodes.get(i.node);
+		return node !== undefined && !isGroup(node);
+	});
+}
+
+// Before the `seq` of every event.
+const NEVER = 0;
+
+// The `seq` of the last event of an instance that is one of `types`, before event `before`.
+function orderOf(events: readonly OrderedEvent[]) {
+	const byInstance = Map.groupBy(events, instanceKey);
+	return (
+		i: NodeInstance,
+		types: readonly OrderedEvent["type"][],
+		before = Number.POSITIVE_INFINITY,
+	): number =>
+		byInstance
+			.get(instanceKey(i))
+			?.findLast((e) => types.includes(e.type) && e.seq < before)?.seq ?? NEVER;
 }
 
 // Stands for a result the recorded attempt could not give, so whatever reads it performs again.
@@ -134,6 +228,7 @@ function itemsOf(index: GraphIndex, id: string): unknown {
 	return isGroup(group) && group.kind !== "loop"
 		? [
 				group.items,
+				group.literals?.items,
 				edgesInto(index, id).filter((e) => portOf(e) === "items"),
 				"key" in group && group.key?.export,
 			]
@@ -183,13 +278,15 @@ type Reads = {
 	ended: Instances;
 	/** Whether it costs nothing, so it went on from what it read only when another went on from it. */
 	isFree: (i: InstanceRecord) => boolean;
+	/** Whether `reader` started on `source` as it is now. */
+	hasRead: (reader: InstanceRecord, source: InstanceRecord) => boolean;
 };
 
 // Adds each reader of `rerun`, and what nothing went on from: a failure with no kept reader, a rejection with no started
 // one. A rejection that nothing read yet stays, unless it is the result.
 function spread(
 	rerun: Set<InstanceRecord>,
-	{ sources, ended, isFree }: Reads,
+	{ sources, ended, isFree, hasRead }: Reads,
 ): Instances {
 	const readers = Map.groupBy(
 		[...sources].flatMap(([reader, read]) =>
@@ -198,12 +295,13 @@ function spread(
 		(r) => r.source,
 	);
 	const wentOnFrom = (status: "failed" | "rejected") => {
-		const lost = (r: InstanceRecord) =>
-			rerun.has(r) && (status === "failed" || r.stale);
 		const used = memo((i: InstanceRecord): boolean => {
-			const by = readers.get(i);
-			if (!by) return status === "rejected" && !ended.has(i);
-			return by.some(({ reader: r }) => !lost(r) && (!isFree(r) || used(r)));
+			const by = (readers.get(i) ?? []).filter((r) => hasRead(r.reader, i));
+			if (by.length === 0) return status === "rejected" && !ended.has(i);
+			return by.some(
+				({ reader: r }) =>
+					!(status === "failed" && rerun.has(r)) && (!isFree(r) || used(r)),
+			);
 		});
 		return used;
 	};
@@ -287,8 +385,7 @@ function readsOf(
 	const keysOf = (i: InstanceRecord) => parseExpansion(i.expansion) ?? [];
 	return {
 		resultOf,
-		edges: (i: InstanceRecord) => edgesOf(i.node, keysOf(i)),
-		round: (i: InstanceRecord) => roundOf(i.node, keysOf(i)),
+		reads: memo((i: InstanceRecord) => startOf(i.node, keysOf(i))),
 	};
 }
 

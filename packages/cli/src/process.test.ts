@@ -27,6 +27,7 @@ const CLI = join(import.meta.dir, "cli");
 const SPEC = join(import.meta.dir, "fixtures/spec.ts");
 const APPROVE = join(import.meta.dir, "fixtures/approve.ts");
 const NONBLOCKING = join(import.meta.dir, "fixtures/nonblocking.ts");
+const ROUNDS = join(import.meta.dir, "fixtures/rounds.ts");
 const TESTKIT = join(import.meta.dir, "../../testkit/src/index");
 const WAIT_LIMIT_MS = 5000;
 const SLOW_READER_MS = 500;
@@ -101,6 +102,228 @@ test("wait exits 4 at an approval hold, and kill still settles the held concert 
 	});
 	await child.exited;
 });
+
+async function startReview(
+	w: Awaited<ReturnType<typeof world>>,
+	trace: string,
+) {
+	const child = w.spawn(["perform", ROUNDS, "--trace", trace]);
+	const reader = child.stderr.getReader();
+	const decoder = new TextDecoder();
+	let err = "";
+	for (;;) {
+		const chunk = await reader.read();
+		if (chunk.done) throw new Error(err);
+		err += decoder.decode(chunk.value, { stream: true });
+		const id = idOf({ err, code: 0, out: "" });
+		if (id && err.includes(`concert ${id}\n`)) {
+			reader.releaseLock();
+			return { child, id };
+		}
+	}
+}
+
+async function reviewAt(
+	w: Awaited<ReturnType<typeof world>>,
+	id: string,
+	index: number,
+	draft: string,
+) {
+	const waited = await w.call(["wait", id, "--timeout", "3s", "--json"]);
+	expect(waited.code).toBe(4);
+	expect(json(waited).approvals).toMatchObject([
+		{ instance: `rounds[${index}]/review`, prompt: `Review: ${draft}` },
+	]);
+}
+
+const HEADER_REASON = "the header hides the total";
+
+test("a review that loses its process takes a ruling and a detached resume goes on to the next round", async () => {
+	const w = await world();
+	const trace = join(w.root, "trace");
+	const { child, id } = await startReview(w, trace);
+	try {
+		await reviewAt(w, id, 0, "first draft");
+		expect((await w.call(["approval", id, "reject", "draft again"])).code).toBe(
+			0,
+		);
+		await reviewAt(w, id, 1, "draft again");
+		const request = {
+			instance: "rounds[1]/review",
+			prompt: "Review: draft again",
+		};
+		const list = async () => json(await w.call(["approval", "--json"]));
+		const rows = async () => json(await w.call(["ls", "--json"]));
+		child.kill("SIGKILL");
+		await child.exited;
+		expect(await list()).toMatchObject([{ ...request, live: false }]);
+		expect(await rows()).toMatchObject([
+			{ id, status: "failed", held: { ...request, live: false } },
+		]);
+		const killed = await w.call(["kill", id, "--json"]);
+		expect(killed.code).toBe(0);
+		expect(json(killed)).toMatchObject({ id, status: "failed" });
+		const waited = await w.call(["wait", id, "--json"]);
+		expect(waited.code).toBe(1);
+		expect(json(waited)).toMatchObject({ id, status: "failed", approvals: [] });
+
+		const invalid = await w.call(["approval", id, "ok", "unknown option"]);
+		expect(invalid.code).not.toBe(0);
+		expect(await list()).toMatchObject([{ ...request, live: false }]);
+		const ruling = await w.callRaw(["approval", id, "reject", HEADER_REASON]);
+		expect(ruling.code).toBe(0);
+		const next = /\bmaestro resume ([\w-]+)\b/.exec(ruling.shown)?.[1];
+		expect(next).toBeDefined();
+		expect(await rows()).toMatchObject([{ id, status: "failed", held: null }]);
+		expect(await Bun.file(trace).text()).toBe(
+			"revise 0\nrender 0\nrevise 1\nrender 1\n",
+		);
+		expect(
+			(await w.call(["approval", id, "reject", "a second ruling"])).code,
+		).not.toBe(0);
+
+		expect((await w.call(["resume", next ?? "", "--detach"])).code).toBe(0);
+		await reviewAt(w, id, 2, HEADER_REASON);
+		expect(await list()).toMatchObject([{ instance: "rounds[2]/review" }]);
+		expect(await Bun.file(trace).text()).toBe(
+			"revise 0\nrender 0\nrevise 1\nrender 1\nrevise 2\nrender 2\n",
+		);
+	} finally {
+		child.kill("SIGKILL");
+		await child.exited;
+		await w.call(["kill", id]);
+	}
+}, 15_000);
+
+type ReviewWorld = Awaited<ReturnType<typeof world>>;
+
+async function checkBeforeReview(w: ReviewWorld, id: string, instance: string) {
+	expect(json(await w.call(["approval", "--json"]))).toEqual([]);
+	expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+		{ id, status: "running", held: null },
+	]);
+	const waited = await w.call(["wait", id, "--timeout", "50ms", "--json"]);
+	expect(waited.code).not.toBe(4);
+	expect(json(waited).approvals).toEqual([]);
+	expect(
+		(
+			await w.call([
+				"approval",
+				id,
+				"reject",
+				"too soon",
+				"--instance",
+				instance,
+			])
+		).code,
+	).not.toBe(0);
+}
+
+async function cutBeforeReview(
+	w: ReviewWorld,
+	id: string,
+	instance: string,
+	cut: string,
+) {
+	const from = cut === "--from" ? ["--from", instance] : [];
+	const host: Host = {
+		...fakeHost(),
+		resume: async () => {
+			if (cut === "unruled request") await checkBeforeReview(w, id, instance);
+			throw new Error("cut before any code step");
+		},
+	};
+	const first = await w.call(["resume", id, ...from, "--json"], {
+		hosts: [host],
+	});
+	expect(json(first)).toMatchObject({
+		id,
+		status: "failed",
+		reason: expect.stringContaining("cut before any code step"),
+	});
+}
+
+async function rejectLostReview(w: ReviewWorld, id: string, instance: string) {
+	const ruled = await w.call([
+		"approval",
+		id,
+		"reject",
+		HEADER_REASON,
+		"--json",
+	]);
+	expect(ruled.code).toBe(0);
+	expect(json(ruled)).toMatchObject({
+		instance,
+		outcome: "rejected",
+		live: false,
+	});
+}
+
+async function cutDuringRender(w: ReviewWorld, id: string, trace: string) {
+	expect((await w.call(["resume", id, "--detach"])).code).toBe(0);
+	await until(async () =>
+		(await Bun.file(trace).text()).endsWith("render 1\nrender 1\n"),
+	);
+	expect((await w.call(["kill", id])).code).toBe(0);
+	await rm(`${trace}.pause-1`);
+}
+
+async function showsUnruledReview(w: ReviewWorld, instance: string) {
+	const listed = await w.call(["approval", "--json"]);
+	expect(json(listed)).toMatchObject([{ instance }]);
+}
+
+async function cutReview(
+	w: ReviewWorld,
+	id: string,
+	trace: string,
+	cut: string,
+) {
+	const instance = "rounds[1]/review";
+	if (cut === "stored ruling" || cut === "--from")
+		await rejectLostReview(w, id, instance);
+	if (cut === "render") await cutDuringRender(w, id, trace);
+	else await cutBeforeReview(w, id, instance, cut);
+	if (cut === "unruled request") await showsUnruledReview(w, instance);
+}
+
+test.each(["stored ruling", "render", "--from", "unruled request"])(
+	"a second resume keeps round one after a cut at %s",
+	async (cut) => {
+		const w = await world();
+		const trace = join(w.root, "trace");
+		const pause = `${trace}.pause-1`;
+		if (cut === "render") await Bun.write(pause, "");
+		const { child, id } = await startReview(w, trace);
+		try {
+			await reviewAt(w, id, 0, "first draft");
+			expect(
+				(await w.call(["approval", id, "reject", "draft again"])).code,
+			).toBe(0);
+			if (cut === "render") {
+				await until(async () =>
+					(await Bun.file(trace).text()).endsWith("render 1\n"),
+				);
+			} else await reviewAt(w, id, 1, "draft again");
+			child.kill("SIGKILL");
+			await child.exited;
+
+			await cutReview(w, id, trace, cut);
+			expect((await w.call(["resume", id, "--detach"])).code).toBe(0);
+			if (cut === "stored ruling") await reviewAt(w, id, 2, HEADER_REASON);
+			else await reviewAt(w, id, 1, "draft again");
+			const firstRound = (await Bun.file(trace).text())
+				.split("\n")
+				.filter((line) => line.endsWith(" 0"));
+			expect(firstRound).toEqual(["revise 0", "render 0"]);
+		} finally {
+			child.kill("SIGKILL");
+			await child.exited;
+			await w.call(["kill", id]);
+		}
+	},
+	15_000,
+);
 
 const DETACHED_ID = "01a208a7-a190-7521-992d-4549fe729973";
 const WARNING_BYTES = Buffer.from([
@@ -1083,12 +1306,8 @@ describe("kill", () => {
 			db.close();
 			expect(json(await w.call(["ls", "--json"]))[0].status).toBe("running");
 			const killed = await w.call(["kill", id]);
-			expect(killed.code).toBe(1);
-			expect(killed.err).toMatch(
-				new RegExp(
-					`^error: the process ${other.pid} of concert ${id} is gone, and its pid now belongs to another program\n {2}`,
-				),
-			);
+			expect(killed.code).toBe(0);
+			expect(json(await w.call(["ls", "--json"]))[0].status).toBe("failed");
 			expect(() => process.kill(other.pid, 0)).not.toThrow();
 			expect(await w.call(["wait", id])).toMatchObject({
 				code: 1,

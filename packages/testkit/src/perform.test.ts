@@ -1716,6 +1716,36 @@ test("a concert past limits.timeout cancels the instance that never settles, and
 	]);
 });
 
+test("a resumed attempt has a fresh timeout budget", async () => {
+	const { dir } = await workspace();
+	const options = {
+		dir,
+		ir: graph([code("work", "work")], [], "work"),
+		hosts: [],
+		concurrency: 1,
+		limits: { timeout: 300 },
+	};
+	const first = await start({
+		...options,
+		loadCode: loader({ work: () => new Promise(() => {}) }),
+	});
+	expect(await first.done).toMatchObject({
+		outcome: "failed",
+		reason: expect.stringContaining("limits.timeout"),
+	});
+	const resumed = await start({
+		...options,
+		resume: first.id,
+		loadCode: loader({
+			work: async () => {
+				await Bun.sleep(20);
+				return {};
+			},
+		}),
+	});
+	expect((await resumed.done).outcome).toBe("ok");
+});
+
 const stopping = graph(
 	[
 		{
@@ -2821,7 +2851,34 @@ test("a resume keeps an ok approval, and asks again when it was edited or perfor
 	]);
 });
 
-test("a held concert times out a plain wait and returns its requests to a wait at a hold, and a kill settles the held approval failed and refuses its ruling", async () => {
+test("a resume asks again after the ruling that rejected the concert", async () => {
+	const { concert, record, request, dir } = await heldConcert();
+	record.rule(request, { outcome: "rejected", reason: "use another draft" });
+	expect((await concert.done).outcome).toBe("rejected");
+
+	const resumed = await start({
+		dir,
+		resume: concert.id,
+		ir: approvalGraph(),
+		hosts: [],
+		loadCode: loader({ draft: () => ({ text: "v1" }), publish: () => ({}) }),
+		concurrency: 1,
+		approvalPollMs: APPROVAL_POLL_MS,
+	});
+	try {
+		expect(await record.wait(concert.id, 1000, { atHold: true })).toMatchObject(
+			[{ node: "hold", prompt: "Publish?" }],
+		);
+		expect(
+			record.events(concert.id).filter((event) => event.type === "awaiting"),
+		).toHaveLength(2);
+	} finally {
+		await resumed.cancel();
+		await resumed.done;
+	}
+});
+
+test("a held concert times out a plain wait and returns its requests to a wait at a hold, and a kill leaves its request open", async () => {
 	const { concert, record, request } = await heldConcert();
 	expect(record.openApprovals()).toContainEqual(request);
 	expect(await record.wait(concert.id, APPROVAL_POLL_MS * 4)).toBeUndefined();
@@ -2838,13 +2895,116 @@ test("a held concert times out a plain wait and returns its requests to a wait a
 		status: "failed",
 		reason: CANCELLED_CONCERT,
 	});
+	expect(record.openApprovals()).toContainEqual(request);
+	expect(() => record.rule(request, OK)).not.toThrow();
 	expect(record.openApprovals()).toEqual([]);
-	const refused = thrownBy(() => record.rule(request, OK));
-	expect(refused).toBeInstanceOf(Unrulable);
-	expect(refused).toMatchObject({
-		message: expect.stringContaining(concert.id),
-		concert: { id: concert.id, status: "failed" },
+});
+
+test("a grouped hold pauses the timeout but a running sibling spends the budget", async () => {
+	const ir = buildIr(
+		composition("publish", { examples: [{}] }, () =>
+			iter.map(["page"], () => approval("Publish?", { label: "hold" }), {
+				label: "pages",
+				onError: "stop",
+			}),
+		),
+		{},
+		{},
+	);
+	const { dir, open } = await workspace();
+	const record = open();
+	const timeout = 300;
+	const begin = (graph: Ir) =>
+		start({
+			ir: graph,
+			dir,
+			hosts: [],
+			loadCode: loader({ stuck: () => new Promise(() => {}) }),
+			concurrency: 2,
+			limits: { timeout },
+			approvalPollMs: APPROVAL_POLL_MS,
+		});
+	const held = await begin(ir);
+	try {
+		const request = await record.wait(held.id, 1000, { atHold: true });
+		expect(request).toMatchObject([{ prompt: "Publish?" }]);
+		expect(await record.wait(held.id, timeout * 2)).toBeUndefined();
+		expect(record.openApprovals(held.id)).toMatchObject([
+			{ prompt: "Publish?" },
+		]);
+	} finally {
+		await held.cancel();
+		await held.done;
+	}
+	const mixed = await begin({
+		...ir,
+		nodes: [...ir.nodes, code("stuck", "stuck")],
 	});
+	try {
+		expect(await record.wait(mixed.id, 1000, { atHold: true })).toMatchObject([
+			{ prompt: "Publish?" },
+		]);
+		expect(await record.wait(mixed.id, timeout * 3)).toMatchObject({
+			status: "failed",
+			reason: expect.stringContaining("limits.timeout"),
+		});
+	} finally {
+		await mixed.cancel();
+		await mixed.done;
+	}
+});
+
+test("the timeout stands still at each of two holds in turn, and counts the time of every step around them", async () => {
+	const { dir, open } = await workspace();
+	const record = open();
+	const once = approvalGraph();
+	const concert = await start({
+		ir: {
+			...once,
+			nodes: [
+				...once.nodes,
+				{ id: "again", kind: "approval", prompt: "Sure?" },
+				code("stamp", "stamp"),
+			],
+			edges: [
+				data("draft.text", "hold.text"),
+				{ kind: "control", from: { node: "hold" }, to: { node: "again" } },
+				{ kind: "control", from: { node: "again" }, to: { node: "stamp" } },
+				{ kind: "control", from: { node: "stamp" }, to: { node: "publish" } },
+			],
+		},
+		dir,
+		hosts: [],
+		loadCode: loader({
+			draft: async () => {
+				await Bun.sleep(300);
+				return { text: "v1" };
+			},
+			stamp: async () => {
+				await Bun.sleep(100);
+				return {};
+			},
+			publish: async () => {
+				await Bun.sleep(450);
+				return {};
+			},
+		}),
+		concurrency: 1,
+		limits: { timeout: 700 },
+		approvalPollMs: APPROVAL_POLL_MS,
+	});
+	for (const prompt of ["Publish?", "Sure?"]) {
+		await until(() => record.openApprovals(concert.id)[0]?.prompt === prompt);
+		const [request] = record.openApprovals(concert.id);
+		if (!request) throw new Error("the concert never held");
+		expect(await record.wait(concert.id, 900)).toBeUndefined();
+		record.rule(request, OK);
+	}
+	expect(await concert.done).toMatchObject({
+		outcome: "failed",
+		reason: expect.stringContaining("limits.timeout"),
+	});
+	expect(byInstance(record.instances(concert.id)).stamp?.status).toBe("ok");
 });
 
 test("the first ruling wins: a second one, one under another key and a rejection without a reason are refused", async () => {

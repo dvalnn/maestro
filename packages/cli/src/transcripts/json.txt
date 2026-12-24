@@ -323,6 +323,64 @@ opxpxlyt  fan[eu]/publish  asked 12m00s ago
   Publish v9.9.9 to the forge?
 Every open approval: maestro approval
 
+## maestro ls, one concert held with no process
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+id        status  time    title  tour  workspace  composition      tokens  disk
+opxpxlyt  failed  12m00s  -      -     ws         approve.approve  -       0 B
+Older concerts: maestro ls --limit 2
+
+Held
+opxpxlyt  fan[eu]/publish  asked 12m00s ago  no process
+  Publish v9.9.9 to the forge?
+Every open approval: maestro approval
+
+## the shape of maestro ls --json of a held concert
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+[].composition: string
+[].diskUse: number
+[].elapsedMs: number
+[].facts: {}
+[].held.askedAt: number
+[].held.instance: string
+[].held.live: boolean
+[].held.prompt: string
+[].id: string
+[].notes: {}
+[].pack: string
+[].reason: string
+[].resultNode: null
+[].settledAt: number
+[].short: string
+[].startedAt: number
+[].status: string
+[].tokens: number
+[].workspace: string
+
+## the shape of maestro approval --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+[].askedAt: number
+[].concert: string
+[].expansion: string
+[].inputs.region: string
+[].inputs.summary: string
+[].inputs.version: string
+[].inputs: {}
+[].instance: string
+[].key: string
+[].live: boolean
+[].node: string
+[].prompt: string
+
+## the shape of maestro approval <concert> ok --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert: string
+expansion: string
+instance: string
+key: string
+live: boolean
+node: string
+outcome: string
+
 ## maestro ls <concert> of a running loop, whose groups have no block of their own
 ───────────────────────────────────────────────────────────────────────────────┐
 instance                    status   stale  agent  reason
