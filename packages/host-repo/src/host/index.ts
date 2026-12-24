@@ -302,7 +302,7 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 						code: "HOST.param",
 						severity: "error",
 						message: `'${text}' is not a ${type}`,
-						hint: "Write a lane ref as <concert id>.<node instance id>",
+						hint: "Write a lane ref as <id>.<name>, both as 'maestro ls <concert> --json' gives them",
 					},
 				],
 			};

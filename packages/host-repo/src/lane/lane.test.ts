@@ -247,7 +247,7 @@ describe("commits", () => {
 			message.replace("SHORT", short),
 		);
 		await expect(lanes.changeset("c1.commits")).rejects.toThrow(
-			/unknown version/,
+			/unknown version c1\.commits: .*\n.*maestro ls <concert> --json/,
 		);
 	});
 });

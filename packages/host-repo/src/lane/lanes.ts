@@ -863,7 +863,9 @@ export function openLanes(options: LanesOptions): Lanes {
 				base: await value(G("rev-parse", "--verify", r.base)),
 			};
 		} catch {
-			throw new Error(`unknown version ${v}: not sealed, or pruned`);
+			throw new Error(
+				`unknown version ${v}: not sealed, or pruned\nWrite a lane ref as <id>.<name>, both as 'maestro ls <concert> --json' gives them`,
+			);
 		}
 	}
 
