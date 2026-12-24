@@ -1,6 +1,7 @@
 // Counts the sites a Biome grit plugin flags: bun scripts/lint-sites.ts <rule.grit> [base rev]
 import {
 	cpSync,
+	existsSync,
 	mkdirSync,
 	readFileSync,
 	symlinkSync,
@@ -8,7 +9,7 @@ import {
 } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, normalize, relative, resolve } from "node:path";
 import { unpackBase } from "./base-tree";
 
 export type Diagnostic = {
@@ -81,17 +82,35 @@ function sitesIn(tree: string, messages: string[]) {
 	}
 }
 
-// The base predates a rule the head adds.
-function registerPlugin(tree: string, plugin: string) {
-	const path = join(tree, "biome.json");
-	const config: unknown = JSON.parse(readFileSync(path, "utf8"));
+function readPlugins(root: string) {
+	const path = join(root, "biome.json");
+	const config: unknown = existsSync(path)
+		? JSON.parse(readFileSync(path, "utf8"))
+		: {};
 	if (!isRecord(config)) throw new Error("biome.json is not an object");
-	const listed = Array.isArray(config.plugins) ? config.plugins : [];
-	const entry = `./${plugin}`;
-	if (listed.includes(entry)) return;
+	const plugins: unknown[] = Array.isArray(config.plugins)
+		? config.plugins
+		: [];
+	return { path, config, plugins };
+}
+
+function pluginPath(entry: unknown) {
+	const path = isRecord(entry) ? entry.path : entry;
+	return typeof path === "string" ? normalize(path) : undefined;
+}
+
+// The tree's entry sets the scope of both counts, and the base may predate the rule.
+function registerPlugin(root: string, tree: string, plugin: string) {
+	const base = readPlugins(tree);
+	const isRule = (entry: unknown) => pluginPath(entry) === plugin;
+	const entry =
+		readPlugins(root).plugins.find(isRule) ??
+		base.plugins.find(isRule) ??
+		`./${plugin}`;
+	const others = base.plugins.filter((listed) => !isRule(listed));
 	writeFileSync(
-		path,
-		JSON.stringify({ ...config, plugins: [...listed, entry] }),
+		base.path,
+		JSON.stringify({ ...base.config, plugins: [...others, entry] }),
 	);
 }
 
@@ -113,7 +132,7 @@ async function main(grit: string, base: string | undefined) {
 		const target = join(tree, inTree);
 		mkdirSync(dirname(target), { recursive: true });
 		cpSync(source, target);
-		registerPlugin(tree, inTree);
+		registerPlugin(root, tree, inTree);
 		console.log(report(`base ${base}`, sitesIn(tree, messages)));
 	} finally {
 		await rm(tree, { recursive: true, force: true });

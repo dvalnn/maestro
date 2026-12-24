@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { transcript } from "@maestro/transcript";
 
 const ROOT = resolve(import.meta.dir, "..");
 const dirs: string[] = [];
@@ -245,6 +246,23 @@ function runGit(cwd: string, ...args: string[]) {
 	}
 }
 
+function commitAll(repo: string, message: string) {
+	runGit(repo, "add", "-A");
+	runGit(
+		repo,
+		"-c",
+		"user.name=test",
+		"-c",
+		"user.email=test@test",
+		"-c",
+		"commit.gpgsign=false",
+		"commit",
+		"-q",
+		"-m",
+		message,
+	);
+}
+
 function attachTooling(repo: string) {
 	copyFileSync(join(ROOT, "justfile"), join(repo, "justfile"));
 	cpSync(join(ROOT, "scripts"), join(repo, "scripts"), {
@@ -379,20 +397,7 @@ test("just lint-sites also counts the sites on the given base with the given .gr
 		".maestro/keep.ts": "export {};\n",
 	});
 	runGit(repo, "init", "-q");
-	runGit(repo, "add", "-A");
-	runGit(
-		repo,
-		"-c",
-		"user.name=test",
-		"-c",
-		"user.email=test@test",
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"-q",
-		"-m",
-		"base",
-	);
+	commitAll(repo, "base");
 	rmSync(join(repo, "packages/base-only.ts"));
 	writeTreeFiles(repo, {
 		"lint/rule-a.grit": RULE_A,
@@ -409,20 +414,7 @@ test("just lint-sites also counts the sites on the given base with the given .gr
 		].join("\n"),
 	});
 	attachTooling(repo);
-	runGit(repo, "add", "-A");
-	runGit(
-		repo,
-		"-c",
-		"user.name=test",
-		"-c",
-		"user.email=test@test",
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"-q",
-		"-m",
-		"head",
-	);
+	commitAll(repo, "head");
 	const ran = runLintSites(repo, "lint/rule-a.grit", "HEAD~1");
 	const lines = ran.stdout.trim().split("\n");
 	const treeSites = [
@@ -452,26 +444,71 @@ test("just lint-sites counts the sites on a base whose biome.json does not list 
 		".maestro/keep.ts": "export {};\n",
 	});
 	runGit(repo, "init", "-q");
-	runGit(repo, "add", "-A");
-	runGit(
-		repo,
-		"-c",
-		"user.name=test",
-		"-c",
-		"user.email=test@test",
-		"-c",
-		"commit.gpgsign=false",
-		"commit",
-		"-q",
-		"-m",
-		"base",
-	);
+	commitAll(repo, "base");
 	writeTreeFiles(repo, { "lint/rule-a.grit": RULE_A });
 	const ran = runLintSites(repo, "lint/rule-a.grit", "HEAD");
 	const lines = ran.stdout.trim().split("\n");
 	expect(ran.exitCode).toBe(0);
 	expect(hasTotalAfter(lines, ["packages/old.ts:2"], 1)).toBe(true);
 }, 30_000);
+
+const scoped = (includes: string) => ({
+	path: "./lint/rule-a.grit",
+	includes: [includes],
+});
+
+const lintConfig = (plugins: unknown[]) =>
+	JSON.stringify({
+		vcs: { enabled: true, clientKind: "git", useIgnoreFile: true },
+		files: { includes: ["**"] },
+		plugins,
+	});
+
+function runScopedBase(base: unknown[], tree: unknown[] | undefined) {
+	const repo = makeLintRepo({
+		"biome.json": lintConfig(base),
+		"lint/rule-a.grit": RULE_A,
+		"packages/a.ts": "targetA(1);\n",
+		"packages/a.test.ts": "targetA(2);\n",
+		".maestro/keep.ts": "export {};\n",
+	});
+	runGit(repo, "init", "-q");
+	commitAll(repo, "base");
+	if (tree) writeTreeFiles(repo, { "biome.json": lintConfig(tree) });
+	else rmSync(join(repo, "biome.json"));
+	return runLintSites(repo, "lint/rule-a.grit", "HEAD");
+}
+
+test("just lint-sites counts the base's sites in the scope of the tree's entry, else of the base's", async () => {
+	const tests = scoped("**/*.test.ts");
+	const cases = [
+		{ when: "the base predates the rule", base: [], tree: [tests] },
+		{
+			when: "the base lists another scope",
+			base: [scoped("**")],
+			tree: [tests],
+		},
+		{
+			when: "the tree does not list the rule",
+			base: [{ ...tests, path: "lint/rule-a.grit" }],
+			tree: [],
+		},
+		{ when: "the tree has no biome.json", base: [tests], tree: undefined },
+	];
+	const runs = cases.map(({ when, base, tree }) => ({
+		when,
+		...runScopedBase(base, tree),
+	}));
+	expect(runs.filter((ran) => ran.exitCode !== 0)).toEqual([]);
+	await transcript(
+		new URL("./transcripts/lint-sites.txt", import.meta.url),
+		runs.map((ran) => ({
+			name: `just lint-sites lint/rule-a.grit HEAD, ${ran.when}`,
+			columns: 80,
+			shown: ran.stdout.trimEnd(),
+		})),
+	);
+}, 60_000);
 
 test("just lint-sites names a missing base revision and exits non-zero", () => {
 	const repo = makeLintRepo({

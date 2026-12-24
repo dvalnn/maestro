@@ -1,0 +1,33 @@
+## just lint-sites lint/rule-a.grit HEAD, the base predates the rule
+───────────────────────────────────────────────────────────────────────────────┐
+tree
+packages/a.test.ts:1
+total: 1
+base HEAD
+packages/a.test.ts:1
+total: 1
+
+## just lint-sites lint/rule-a.grit HEAD, the base lists another scope
+───────────────────────────────────────────────────────────────────────────────┐
+tree
+packages/a.test.ts:1
+total: 1
+base HEAD
+packages/a.test.ts:1
+total: 1
+
+## just lint-sites lint/rule-a.grit HEAD, the tree does not list the rule
+───────────────────────────────────────────────────────────────────────────────┐
+tree
+total: 0
+base HEAD
+packages/a.test.ts:1
+total: 1
+
+## just lint-sites lint/rule-a.grit HEAD, the tree has no biome.json
+───────────────────────────────────────────────────────────────────────────────┐
+tree
+total: 0
+base HEAD
+packages/a.test.ts:1
+total: 1
