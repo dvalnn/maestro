@@ -469,11 +469,15 @@ schema. A key for a param that the using composition sets itself does nothing th
 (`CFG.fixed`) and ignores a file's or preset's.
 
 `maestro config <concert>` shows the config the concert was performed under, its recorded snapshot composed as above; it
-runs from any folder. A bare file's params are left out. Its `--json` is the document of `config <composition> --json`,
-plus six fields: `presets` and `flags` hold each `--preset` and each `-c` as typed, in order; `limits` holds the
-concert's limits, `timeout` in milliseconds, left out when it had none; `params` holds the root composition's params as
-given, a bare file's included; `moduleDir` is the directory the composition's modules load from, and `file` a bare
-file's name in it. A concert whose snapshot is missing, unreadable or no longer composes exits 1 and says why.
+runs from any folder. A bare file's params are left out.
+
+Its `--json` is the document of `config <composition> --json`, plus six fields: `presets` and `flags` hold each
+`--preset` and each `-c` as typed, in order; `limits` holds the concert's limits, `timeout` in milliseconds, left out
+when it had none; `params` holds the root composition's params as given, a bare file's included. It leaves out each
+recorded param that a later `-c` set, unless an encore's flag gave it again. `flags` holds that `-c`. `values` shows
+what it made of the param, maybe nothing after `!delete`. `moduleDir` is the directory the composition's modules load
+from, and `file` a bare file's name in it. A concert whose snapshot is missing, unreadable or no longer composes exits 1
+and says why.
 
 A preset is `<name>.yaml` in the workspace's `.maestro/presets/`, else in `$XDG_CONFIG_HOME/maestro/presets/`; the
 workspace's file wins the name whole. A compose or perform error that a missing setting raised, such as a profile with

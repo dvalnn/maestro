@@ -10,7 +10,7 @@ import {
 import {
 	CORE_CONFIG,
 	type Composed,
-	type Layer,
+	type Source,
 	valueAt,
 } from "@maestro/core/config";
 import type { ConcertRecord, Staged } from "@maestro/core/perform";
@@ -57,7 +57,12 @@ import {
 	usageError,
 } from "./output";
 import { bytesOf, paramValues, type Resumed } from "./params";
-import { openSession, overridesOf, type Session } from "./session";
+import {
+	openSession,
+	overridesOf,
+	type RecordedSession,
+	type Session,
+} from "./session";
 
 export type Prepared = {
 	ir: Ir;
@@ -127,6 +132,7 @@ export type Reading = {
 	examples: boolean;
 	recorded?: Readonly<Record<string, unknown>>;
 	resumed?: Resumed;
+	replacing?: RecordedSession["replacing"];
 };
 
 const FILE = /\.(?:ts|js)$/;
@@ -263,12 +269,11 @@ function paramsOf(
 			`encore takes a concert and its guidance, and nothing after them, got '${positionals[0]}'`,
 			"Quote the guidance as one argument",
 		);
-	const given = {
-		...reading.recorded,
-		...flagValues(composition, flags, values, session.deps.cwd),
-	};
+	const typed = flagValues(composition, flags, values, session.deps.cwd);
+	const given = { ...reading.recorded, ...typed };
+	const replacing = reading.replacing?.(typed) ?? [];
 	const params = paramValues({
-		layers: session.config.layers,
+		layers: [...session.config.layers, ...replacing],
 		pack: bundle.pack.id,
 		compositions: bundle.compositions,
 		installed: packs.map((p) => ({
@@ -591,12 +596,13 @@ async function requireCode({ id, moduleDir, file }: ConcertRecord) {
 
 /** What a resume of `concert` performs: its composition as it is now, or its recorded graph where it came from an IR file. */
 export async function resumable(
-	session: Session,
+	session: RecordedSession,
 	concert: ConcertRecord,
 	values: Values,
 	artifacts: string,
 ): Promise<Prepared> {
-	const { moduleDir, params } = concert;
+	const { moduleDir } = concert;
+	const { params, inForce } = session;
 	if (params === undefined) {
 		await requireCode(concert);
 		const loader = moduleLoader(moduleDir);
@@ -621,9 +627,10 @@ export async function resumable(
 		examples: false,
 		recorded: params,
 		resumed: {
-			copyOf: (source: string) => {
-				const given = [params, ...session.config.layers.flatMap(valuesIn)];
-				const copy = recordedCopy(concert.ir, source, artifacts, given);
+			copyOf: (source: string, from: Source | undefined) => {
+				// The concert has not run with a path this command's own `-c` gives.
+				if (from?.flag && from.concert === undefined) return undefined;
+				const copy = recordedCopy(concert.ir, source, artifacts, inForce);
 				if (copy)
 					warn(
 						session.deps,
@@ -647,12 +654,12 @@ export const targetOf = ({
 }: ConcertRecord) =>
 	file === undefined ? `${pack}.${composition}` : join(moduleDir, file);
 
-// Found by name, as the record keeps no source path. So nothing else `given` or recorded may have that name.
+// Found by name, as the record keeps no source path. So nothing else `inForce` may have that name.
 function recordedCopy(
 	{ nodes }: Ir,
 	source: string,
 	artifacts: string,
-	given: readonly unknown[],
+	inForce: unknown,
 ): Uint8Array | undefined {
 	const named = (path: string) => basename(path) === basename(source);
 	const copies = new Set(
@@ -663,20 +670,10 @@ function recordedCopy(
 	const [path] = copies;
 	return path !== undefined &&
 		copies.size === 1 &&
-		given.flatMap(textsIn).filter(named).length === 1 &&
+		textsIn(inForce).filter(named).length === 1 &&
 		!existsSync(source)
 		? bytesOf(join(artifacts, path))
 		: undefined;
-}
-
-type Tagged =
-	Layer | (Layer["entries"] extends ReadonlyMap<string, infer T> ? T : never);
-
-function valuesIn(tagged: Tagged): unknown[] {
-	if (tagged.kind === "map")
-		return [...tagged.entries.values()].flatMap(valuesIn);
-	if (tagged.kind === "list") return tagged.items.map((i) => i.value);
-	return tagged.kind === "scalar" ? [tagged.value] : [];
 }
 
 function textsIn(value: unknown): string[] {

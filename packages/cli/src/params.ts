@@ -70,8 +70,10 @@ export type ParamRequest = {
 	lax?: boolean;
 };
 
-/** A resume takes no param flags. `copyOf` gives the concert's copy of a file param whose source is gone. */
-export type Resumed = { copyOf: (source: string) => Uint8Array | undefined };
+/** A resume takes no param flags. `copyOf` gives the concert's copy of a file param whose source, given by `from`, is gone. */
+export type Resumed = {
+	copyOf: (source: string, from: Source | undefined) => Uint8Array | undefined;
+};
 
 type Params = {
 	/** The config with the flags on top and the example set filling the root params nothing else gives. */
@@ -180,7 +182,7 @@ function fileOf(
 			"Rename the file, then pass its new path",
 		);
 	const now = bytesOf(source);
-	const bytes = now ?? r.resumed?.copyOf(source);
+	const bytes = now ?? r.resumed?.copyOf(source, at);
 	if (bytes === undefined)
 		return refuse(`${named}, which is not a readable file`, fixing(r, name));
 	const unparsed = type === CORE_TYPES.jsonFile ? notJson(bytes) : undefined;

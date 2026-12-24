@@ -205,6 +205,23 @@ values[].value: string
 values[].value: {}
 values[].value[]: string
 
+## maestro config <concert> --json, after a resume's -c set --name: the fields that tell of it
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+{
+  "values": [
+    {
+      "key": "demo.greet.name",
+      "value": "y",
+      "layer": "flag",
+      "flag": "-c demo.greet.name=y"
+    }
+  ],
+  "flags": [
+    "demo.greet.name=y"
+  ],
+  "params": {}
+}
+
 ## the shape of maestro ls nope --json
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 error: string

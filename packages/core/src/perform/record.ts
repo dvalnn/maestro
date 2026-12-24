@@ -437,7 +437,7 @@ export interface RecordWriter {
 			limits?: ConcertLimits;
 			from?: Step;
 			snapshot?: ConfigSnapshot;
-		} & Partial<Pick<ConcertOrigin, "moduleDir" | "config">>,
+		} & Partial<Pick<ConcertOrigin, "moduleDir" | "config" | "params">>,
 	): {
 		concert: ConcertRecord;
 		kept: InstanceRecord[];
@@ -1121,6 +1121,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		snapshot,
 		moduleDir,
 		config,
+		params,
 	}) => {
 		const row = look.rowOf(id);
 		const refused = unresumable(concertOf(row));
@@ -1137,6 +1138,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			`UPDATE concerts SET ir_zstd = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, notes = NULL, pruner = NULL, facts = NULL, limits = ?,
 			snapshot = coalesce(?, snapshot), module_dir = coalesce(?, module_dir), config = coalesce(?, config),
+			params = coalesce(?, params),
 			held_ms = ?, stopped_ms = ?, resumed_at = ?,
 			resumed_after = (SELECT coalesce(max(seq), 0) FROM events WHERE concert = concerts.id)
 			WHERE id = ?`,
@@ -1147,6 +1149,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				json(snapshot),
 				moduleDir ?? null,
 				listColumn(config),
+				json(params),
 				split?.heldMs ?? null,
 				split?.stoppedMs ?? null,
 				now,

@@ -92,7 +92,7 @@ type PerformBase = {
 	roots: Roots;
 	loadCode: LoadCode;
 	recordPath: string;
-	/** A resumed concert takes only `moduleDir` and `config` from it, and keeps the rest of its own. */
+	/** A resumed concert takes only `moduleDir`, `config` and `params` from it, and keeps the rest of its own. */
 	origin?: ConcertOrigin;
 	/** The directory of the workspace a new concert is performed in, which its config snapshot records (ADR 0019). */
 	workspaceDir?: string;
@@ -285,7 +285,7 @@ function enter(
 	const { record, resume, from, encore, ir, limits } = opened;
 	const snapshot = snapshotOf(opened.config, opened.workspaceDir);
 	if (resume !== undefined) {
-		const { moduleDir, config } = opened.origin ?? {};
+		const { moduleDir, config, params } = opened.origin ?? {};
 		const { concert, kept } = record.resume({
 			id,
 			ir,
@@ -294,6 +294,7 @@ function enter(
 			snapshot,
 			moduleDir,
 			config,
+			params,
 		});
 		return {
 			kept: new Map(kept.map((i) => [instanceKey(i), i])),

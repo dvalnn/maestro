@@ -21,10 +21,16 @@ import {
 	valuesLayer,
 } from "@maestro/core/config";
 import type { Host, Roots } from "@maestro/core/host";
-import type { ConfigSnapshot } from "@maestro/core/perform";
-import { type JsonSchema, messageOf, validator } from "@maestro/ir";
+import type { ConcertRecord, ConfigSnapshot } from "@maestro/core/perform";
+import {
+	isPlainObject,
+	type JsonSchema,
+	messageOf,
+	validator,
+} from "@maestro/ir";
 import { packIdOf } from "./loader";
 import { CliError } from "./output";
+import { flagOf } from "./params";
 
 const APP = "maestro";
 const WORKSPACE_DIR = ".maestro";
@@ -507,9 +513,87 @@ const snapshotLayers = ({ snapshot, label }: Recorded) =>
 		parsed: { text, from },
 	}));
 
+type Tagged =
+	Layer | (Layer["entries"] extends ReadonlyMap<string, infer T> ? T : never);
+
+// Whether `tree` names the key at `path` or one inside it, or deletes or replaces a mapping that holds it.
+function sets(tree: Tagged, path: KeyPath, replaced = false): boolean {
+	const [head, ...rest] = path;
+	if (head === undefined || tree.kind !== "map") return true;
+	const child = tree.entries.get(head);
+	const under = replaced || tree.replace;
+	return child ? sets(child, rest, under) : under;
+}
+
+type RootParams = Pick<
+	ConcertRecord,
+	"pack" | "composition" | "params" | "file"
+>;
+
+// The source of a snapshot layer that holds the value of a param's flag.
+const paramFrom = (name: string, path: KeyPath, base: string) => ({
+	layer: "flag" as const,
+	flag: flagOf(name),
+	key: path.join("."),
+	base,
+});
+
+// The recorded params that a layer of `own` sets, each as the layer that keeps it beneath that `-c`.
+function movedParams(
+	{ pack, composition, params = {}, file }: RootParams,
+	own: readonly Layer[],
+	base: string,
+) {
+	// No config key reaches the params of a bare file.
+	if (file !== undefined) return [];
+	return Object.entries(params).flatMap(([name, value]) => {
+		const path = [pack, composition, name];
+		if (!own.some((layer) => sets(layer, path))) return [];
+		const text = JSON.stringify({
+			[pack]: { [composition]: { [name]: value } },
+		});
+		return [{ name, snapshot: { text, from: paramFrom(name, path, base) } }];
+	});
+}
+
+// Mappings merge by key, so a typed one that met a `-c`, now or earlier, needs `!replace` to keep its value alone.
+function replacingLayers(
+	{ pack, composition, file }: RootParams,
+	{ layers }: ConfigSnapshot,
+	own: readonly Layer[],
+	typed: Readonly<Record<string, unknown>>,
+	base: string,
+): Layer[] {
+	if (file !== undefined) return [];
+	return Object.entries(typed).flatMap(([name, value]) => {
+		const path = [pack, composition, name];
+		const from = paramFrom(name, path, base);
+		const met =
+			own.some((layer) => sets(layer, path)) ||
+			layers.some(
+				({ from: earlier }) => "flag" in earlier && earlier.flag === from.flag,
+			);
+		if (!met || !isPlainObject(value)) return [];
+		const [p, c, n] = path.map((key) => JSON.stringify(key));
+		const text = `{${p}: {${c}: {${n}: !replace ${JSON.stringify(value)}}}}`;
+		return [parseLayer(text, from)];
+	});
+}
+
 type RecordedRequest = Omit<ConfigRequest, "overrides"> & {
 	recorded: Recorded;
+	concert: RootParams;
 	config?: readonly string[];
+};
+
+export type RecordedConfig = {
+	config: LoadedConfig;
+	/** The recorded params that stay above every `-c`, absent where the concert has none on record. */
+	params?: Readonly<Record<string, unknown>>;
+	/** The config and params the concert last ran with. */
+	inForce: Readonly<Record<string, unknown>>;
+	/** The layers that go above the config for the params typed as flags on an encore. */
+	replacing: (typed: Readonly<Record<string, unknown>>) => Layer[];
 };
 
 // A `-c` resolves against the recorded workspace root, else `cwd`, as a perform's does.
@@ -519,20 +603,48 @@ export async function recordedConfig({
 	env,
 	hosts,
 	recorded,
+	concert,
 	config = [],
-}: RecordedRequest): Promise<LoadedConfig> {
+}: RecordedRequest): Promise<RecordedConfig> {
 	const paths = pathKeys(hosts);
 	const base = recorded.snapshot.workspace ?? resolve(cwd);
-	const layers = [
-		...snapshotLayers(recorded),
-		...config.map((arg) => overrideLayer(arg, base, paths)),
-	];
-	return composedOf(layers, recorded.workspaceName, {
-		env,
-		hosts,
-		workspace: recorded.snapshot.workspace,
-		presets: [],
+	const own = config.map((arg) => overrideLayer(arg, base, paths));
+	const moved = movedParams(concert, own, resolve(cwd));
+	const { snapshot } = recorded;
+	const beneath = snapshotLayers({
+		...recorded,
+		snapshot: {
+			...snapshot,
+			layers: [...snapshot.layers, ...moved.map((m) => m.snapshot)],
+		},
 	});
+	const loaded = await composedOf(
+		[...beneath, ...own],
+		recorded.workspaceName,
+		{ env, hosts, workspace: snapshot.workspace, presets: [] },
+	);
+	const names = new Set(moved.map((m) => m.name));
+	const { pack, composition, params } = concert;
+	const before = valuesLayer(
+		{ [pack]: { [composition]: params ?? {} } },
+		{ layer: "flag" },
+	);
+	return {
+		config: loaded,
+		params:
+			params &&
+			Object.fromEntries(
+				Object.entries(params).filter(([name]) => !names.has(name)),
+			),
+		inForce: shownConfig(
+			{ env, hosts },
+			recorded.workspaceName,
+			recorded,
+			before,
+		).values,
+		replacing: (typed) =>
+			replacingLayers(concert, snapshot, own, typed, resolve(cwd)),
+	};
 }
 
 // Checked against nothing, so a reader can still open a concert whose snapshot current checks would refuse (ADR 0019).
@@ -540,11 +652,13 @@ export const shownConfig = (
 	{ env, hosts }: Pick<ConfigRequest, "env" | "hosts">,
 	name: string,
 	recorded?: Recorded,
+	...above: Layer[]
 ) =>
 	layered(
 		[
 			...defaultLayers(env, name),
 			...(recorded ? snapshotLayers(recorded) : []),
+			...above,
 		],
 		deferredKeys(hosts),
 	);

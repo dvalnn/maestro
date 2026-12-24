@@ -31,6 +31,7 @@ import {
 	type Overrides,
 	placesOf,
 	type Recorded,
+	type RecordedConfig,
 	recordedConfig,
 	shownConfig,
 	shownRoots,
@@ -80,6 +81,8 @@ export type Located = {
 };
 
 export type Session = Located & { config: LoadedConfig };
+
+export type RecordedSession = Located & RecordedConfig;
 
 function locate(deps: Deps): Located {
 	const root = placesOf(deps.env).dataRoot;
@@ -149,7 +152,7 @@ export async function recordedSession(
 	store: Records,
 	row: ConcertRecord,
 	config: readonly string[] = [],
-): Promise<Session> {
+): Promise<RecordedSession> {
 	const { deps } = located;
 	const snapshot = recordedOf(store, row);
 	if ("problem" in snapshot) throw unreadError(snapshot);
@@ -158,9 +161,10 @@ export async function recordedSession(
 		env: deps.env,
 		hosts: deps.hosts,
 		recorded: snapshot,
+		concert: row,
 		config,
 	});
-	return { ...located, config: recorded };
+	return { ...located, ...recorded };
 }
 
 // `composed` is the code defaults alone when the snapshot is not read or does not compose.

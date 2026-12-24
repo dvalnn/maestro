@@ -83,6 +83,7 @@ import {
 	type Prepared,
 	preflight,
 	prepare,
+	type Reading,
 	requireNoParamFiles,
 	resumable,
 	targetOf,
@@ -269,12 +270,17 @@ const keyedOnStdlib = (prepared: Prepared): Prepared => ({
 async function begin(
 	session: Session,
 	args: readonly string[],
-	recorded?: Readonly<Record<string, unknown>>,
+	encored?: Required<Pick<Reading, "recorded" | "replacing">>,
 ): Promise<Start> {
 	const prepared = await prepare(
 		session,
-		recorded
-			? { verb: "encore", options: ENCORE_OPTIONS, examples: false, recorded }
+		encored
+			? {
+					verb: "encore",
+					options: ENCORE_OPTIONS,
+					examples: false,
+					...encored,
+				}
 			: { verb: "perform", options: PERFORM_OPTIONS, examples: false },
 		args,
 	);
@@ -298,11 +304,10 @@ async function encored(
 ): Promise<Start> {
 	const row = concertOf(store, prefix);
 	const session = await recordedSession(located, store, row, own);
-	const start = await begin(
-		session,
-		[targetOf(row), ...args],
-		row.params ?? {},
-	);
+	const start = await begin(session, [targetOf(row), ...args], {
+		recorded: session.params ?? {},
+		replacing: session.replacing,
+	});
 	return {
 		...start,
 		encore: { row, ...asked },

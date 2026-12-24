@@ -637,7 +637,8 @@ describe("a recorded concert's config", () => {
 				},
 			],
 		};
-		const config = await recordedConfig({
+		const { config } = await recordedConfig({
+			concert: { pack: "demo", composition: "doc" },
 			...request({ cwd: join(root, "elsewhere") }),
 			recorded: { snapshot, workspaceName: "ws", label: "abc" },
 			config: ["target.repo=rel"],

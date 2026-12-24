@@ -150,11 +150,18 @@ describe("merge tags", () => {
 	test.each([
 		["invalid YAML", "a: [1\n", 2],
 		["a YAML merge key", "base: &b\n  x: 1\nc:\n  <<: *b\n", 4],
+		["a tagged YAML merge key", 'a:\n  !!merge "<<": {x: 1}\n', 2],
 		["a recursive alias", "a: &a {b: *a}\n", 1],
 	])("refuses %s, naming the file and line", (_, text, line) => {
 		expect(refusal(() => parse(text))).toEqual([
 			["CFG.yaml", expect.any(String), { file: WORKSPACE, line }],
 		]);
+	});
+
+	test("names a tagged merge key as typed", () => {
+		expect(refusal(() => parse("a: {!!merge foo: {x: 1}}\n"))[0]?.[1]).toBe(
+			"the merge key 'foo' is not supported",
+		);
 	});
 });
 

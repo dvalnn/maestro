@@ -1696,6 +1696,24 @@ async function keptSections(): Promise<Section[]> {
 	});
 }
 
+// Values, not only a shape: a later `-c` moves the param out of `params` and becomes its value's source.
+async function movedParamSection(): Promise<Section> {
+	const w = await world();
+	const hosts = [hostOf({ outcome: "failed", reason: "flaky" })];
+	const id = idOf(await w.call(["perform", ...GREET], { hosts }));
+	await w.call(["resume", id, "-c", "demo.greet.name=y"], { hosts });
+	const document = json(await w.call(["config", id, "--json"]));
+	const { params, flags } = document;
+	const values = document.values.filter(
+		(row: { key: string }) => row.key === "demo.greet.name",
+	);
+	return {
+		name: "maestro config <concert> --json, after a resume's -c set --name: the fields that tell of it",
+		columns: 100,
+		shown: JSON.stringify({ values, flags, params }, null, 2),
+	};
+}
+
 async function reportsOf(w: Awaited<ReturnType<typeof world>>) {
 	const host: Host = {
 		...hostOf({
@@ -3292,6 +3310,7 @@ describe("usage errors", () => {
 				).join("\n"),
 			},
 			await shape("config <concert>", "config", id),
+			await movedParamSection(),
 			await shape("ls nope", "ls", "nope"),
 			{
 				name: "the shape of maestro ls --report findings --json",

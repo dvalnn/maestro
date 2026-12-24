@@ -169,12 +169,15 @@ const MERGE_KEY = "<<";
 
 function keyOf(key: unknown, source: Source): string {
 	const text = String(isScalar(key) ? key.value : key);
-	if (text !== MERGE_KEY) return text;
+	// The parser reads a key tagged `!!merge` as a symbol. A quoted `<<` is a string like any other.
+	const tagged = isScalar(key) && typeof key.value === "symbol";
+	const quoted = isScalar(key) && key.type !== "PLAIN";
+	if (!tagged && (text !== MERGE_KEY || quoted)) return text;
 	throw new ConfigError([
 		configDiagnostic(
 			"CFG.yaml",
 			source,
-			`the merge key '${MERGE_KEY}' is not supported`,
+			`the merge key '${tagged ? key.source : text}' is not supported`,
 			`Write the keys out, or merge across files with ${REPLACE}, ${APPEND} or ${DELETE}`,
 		),
 	]);

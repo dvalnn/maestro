@@ -799,6 +799,38 @@ describe("the real maestro.ts", () => {
 	});
 });
 
+// `demo.params` fails while `stop` exists, then returns the params it was built with.
+async function paramsWorld() {
+	const w = await world();
+	const stop = join(w.root, "stop");
+	const source = join(await scratch(), "index.ts");
+	await Bun.write(
+		source,
+		`import { existsSync } from "node:fs";
+import { code, composition, Int, Json, List, Struct, Text } from "@maestro/sdk";
+export function show(inputs) {
+	if (existsSync(${JSON.stringify(stop)})) throw new Error("stopped");
+	return { text: JSON.stringify(inputs.given) };
+}
+export const params = composition("params", {
+	pack: "demo", examples: [{}],
+	params: { n: Int({ default: 0 }), tags: List(Text(), { default: [] }), pair: Struct({ a: Text(), b: Text() }, { default: { a: "-", b: "-" } }), map: Json({ default: {} }) },
+}, (given) => code(show, { in: { given }, out: { text: Text() } }));
+`,
+	);
+	await packOf(source, w.pack);
+	await Bun.write(stop, "");
+	const bare = { hosts: [] };
+	const flags = ["--n", "1", "--tags", "x", "--pair", '{"a":"1","b":"2"}'];
+	flags.push("--map", '{"<<":1,"key":2}');
+	const id = idOf(await w.call(["perform", "demo.params", ...flags], bare));
+	const givenBy = async (args: string[]) =>
+		JSON.parse(
+			json(await w.call([...args, "--json"], bare)).outputs?.text ?? "null",
+		);
+	return { ...w, source, id, stop, bare, givenBy };
+}
+
 describe("resume", () => {
 	test("a resume's -c stays with the concert, and an encore keeps its presets and -c with its own -c above them, in its snapshot and resume", async () => {
 		const w = await world();
@@ -1026,6 +1058,72 @@ export const work = composition("work", { examples: [{}] }, () => {
 		expect(refused).toMatch(/\n {2}\S/);
 	});
 
+	const PERFORMED = {
+		n: 1,
+		tags: ["x"],
+		pair: { a: "1", b: "2" },
+		map: { "<<": 1, key: 2 },
+	};
+
+	test.each([
+		{ set: "demo.params.n=3", given: { n: 3 } },
+		{ set: "demo.params.tags=!append [y]", given: { tags: ["x", "y"] } },
+		{ set: "demo.params.pair.a=z", given: { pair: { a: "z", b: "2" } } },
+		{ set: "demo.params.n=!delete", given: { n: 0 } },
+		{
+			set: "demo=!replace {params: {n: 3}}",
+			given: { n: 3, tags: [], pair: { a: "-", b: "-" }, map: {} },
+		},
+		{
+			set: "demo.params=!delete",
+			given: { n: 0, tags: [], pair: { a: "-", b: "-" }, map: {} },
+		},
+		{ set: "demo.params.map.key=3", given: { map: { "<<": 1, key: 3 } } },
+	])(
+		"-c $set sets a param given as a flag, for this resume and the next",
+		async ({ set, given }) => {
+			const w = await paramsWorld();
+			expect((await w.call(["resume", w.id, "-c", set], w.bare)).code).toBe(1);
+			await rm(w.stop);
+			expect(await w.givenBy(["resume", w.id])).toEqual({
+				...PERFORMED,
+				...given,
+			});
+		},
+	);
+
+	test("config shows a param a resume's -c set with that -c as its source, and a refused resume changes nothing", async () => {
+		const w = await paramsWorld();
+		await w.call(["resume", w.id, "-c", "demo.params.n=2"], w.bare);
+		const shown = async () => json(await w.call(["config", w.id, "--json"]));
+		const before = await shown();
+		expect(before.params).toEqual({
+			tags: ["x"],
+			pair: { a: "1", b: "2" },
+			map: { "<<": 1, key: 2 },
+		});
+		expect(before.values).toContainEqual(
+			expect.objectContaining({
+				key: "demo.params.n",
+				value: 2,
+				flag: "-c demo.params.n=2",
+			}),
+		);
+		const refused = await w.call(
+			["resume", w.id, "-c", "demo.params.n=many"],
+			w.bare,
+		);
+		expect(refused.code).toBe(2);
+		expect(await shown()).toEqual(before);
+	});
+
+	test("a composition file's recorded params are beyond any -c", async () => {
+		const w = await paramsWorld();
+		const id = idOf(await w.call(["perform", w.source, "--n", "1"], w.bare));
+		const set = ["resume", id, "-c", "index=!delete"];
+		expect((await w.call(set, w.bare)).code).toBe(2);
+	});
+
 	test("reapplies the concert's recorded presets in order and -c, the resume's own -c on top", async () => {
 		const w = await world();
 		await Bun.write(
@@ -1187,6 +1285,8 @@ export const work = composition("work", { examples: [{}] }, () => {
 			await w.call(["perform", out], { hosts: [failing("echo/echo")] }),
 		);
 		await rm(out);
+		const set = ["resume", id, "-c", "concurrency=2"];
+		await w.call(set, { hosts: [failing("echo/echo")] });
 		expect(await w.call(["resume", id], { hosts: [hostOf()] })).toMatchObject({
 			code: 0,
 			err: expect.not.stringContaining("warning:"),
@@ -1317,6 +1417,62 @@ describe("encore", () => {
 			encoreOf: chained,
 			flags: ["concurrency=2", "concurrency=3"],
 		});
+	});
+
+	test("sets a param given as a flag by -c, under a flag of its own, and keeps each for a later encore", async () => {
+		const w = await paramsWorld();
+		await rm(w.stop);
+		await w.call(["resume", w.id], w.bare);
+		const encore = async (...args: string[]) => {
+			const ran = await w.call(["encore", ...args, "--json"], w.bare);
+			return { id: json(ran).id, given: JSON.parse(json(ran).outputs.text) };
+		};
+		const first = await encore(
+			...[w.id, "Improve it", "-c", "demo.params.n=3"],
+			...["-c", "demo.params.tags=[y]", "--tags", "z"],
+		);
+		expect(first.given).toMatchObject({ n: 3, tags: ["z"] });
+		expect((await encore(first.id, "Again")).given).toMatchObject({
+			n: 3,
+			tags: ["z"],
+		});
+	});
+
+	test.each([
+		{ from: "its own -c", resumed: [], own: ["-c", "demo.params.map.new=3"] },
+		{
+			from: "an earlier -c",
+			resumed: ["-c", "demo.params.map.new=3"],
+			own: [],
+		},
+	])(
+		"performs with a mapping flag's value alone over $from, and keeps it",
+		async ({ resumed, own }) => {
+			const w = await paramsWorld();
+			await rm(w.stop);
+			await w.call(["resume", w.id, ...resumed], w.bare);
+			const ran = await w.call(
+				[
+					...["encore", w.id, "Improve it", ...own],
+					...["--map", '{"flag":4}', "--json"],
+				],
+				w.bare,
+			);
+			expect(JSON.parse(json(ran).outputs.text).map).toEqual({ flag: 4 });
+			const again = await w.givenBy(["encore", json(ran).id, "Again"]);
+			expect(again.map).toEqual({ flag: 4 });
+		},
+	);
+
+	test("merges a mapping flag over a config value that no -c of its own has met", async () => {
+		const w = await paramsWorld();
+		await rm(w.stop);
+		const set = ["-c", 'demo.params.map={"set":1}', "--map", '{"old":2}'];
+		const id = idOf(await w.call(["perform", "demo.params", ...set], w.bare));
+		const flag = ["--map", '{"flag":4}'];
+		expect(
+			(await w.givenBy(["encore", id, "Improve it", ...flag])).map,
+		).toEqual({ set: 1, flag: 4 });
 	});
 });
 
@@ -1571,9 +1727,15 @@ export const docs = composition("docs", {
 			flags: ["-c", "demo.docs.doc=v2/doc.md"],
 			used: false,
 		},
+		{
+			from: "a -c, over a config value of the same name",
+			workspace: "v0/doc.md",
+			performed: ["-c", "demo.docs.doc=v1/doc.md"],
+			used: true,
+		},
 	])(
 		"whose file is gone, from $from, resumes on the copy: $used",
-		async ({ user, workspace, flags = [], used }) => {
+		async ({ user, workspace, performed = [], flags = [], used }) => {
 			const w = await world();
 			const stop = join(w.root, "stop");
 			const source = join(await scratch(), "index.ts");
@@ -1606,7 +1768,9 @@ export const docs = composition("docs", { pack: "demo", examples: [{}], params: 
 			await Bun.write(doc, "v1");
 			await Bun.write(stop, "");
 			const bare = { hosts: [] };
-			const id = idOf(await w.call(["perform", "demo.docs"], bare));
+			const id = idOf(
+				await w.call(["perform", "demo.docs", ...performed], bare),
+			);
 			await rm(doc);
 			await rm(stop);
 			const resumed = await w.call(["resume", id, ...flags], bare);

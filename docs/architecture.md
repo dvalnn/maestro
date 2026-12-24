@@ -266,7 +266,7 @@ fails before any node runs, is cancelled, or loses its process has a result with
 ### Resume and encore
 
 Both run from any folder, under the concert's [config snapshot](#config-snapshot) with their own `-c` on top, validated
-against the running maestro.
+against the running maestro. [Configuration](#8-configuration) says where the params they were given as flags rank.
 
 **Resume** keeps the concert's id. It builds the composition again, so an edit to it, its code or a file param reaches
 the steps that run. Its `-c` stays with the concert. It goes on from where the concert stopped, or from the step
@@ -294,8 +294,8 @@ started after that rejection settled. So the next resume keeps each finished rou
 - **A fresh lane that a running step opens** starts from the target as it is now, or in an encore from where that encore
   recorded. A kept step's lane stays as the step left it, also for the steps that run on it. Before it starts, the CLI
   warns which kept steps started from other files.
-- **A file param whose source is gone** uses the concert's copy, with a warning. It does so only when no other param's
-  file has that name.
+- **A file param whose source is gone** uses the concert's copy, with a warning. The concert's last config and params
+  must name no other file of that name. A path the resume's own `-c` gives never uses the copy.
 - **A concert performed from an IR file** has no composition to build, so it runs its recorded graph.
 - **Readers run even when a new result equals the old one.** Nothing compares results, and nothing is reused across
   concerts.
@@ -312,8 +312,8 @@ resumed encore stays one.
 
 - Guidance: the words for its agents. An encore without them is refused, a changed param or config value alone included.
   The config snapshot keeps them, under the key of the host that reads them.
-- Params and config: the earlier concert's recorded flags and snapshot, the encore's own flags and `-c` on top. An
-  encore takes no `--preset`; a new preset or seat is a new `perform`.
+- Params and config: the earlier concert's recorded params and snapshot, the encore's own `-c` and flags on top, as
+  [Configuration](#8-configuration) ranks them. An encore takes no `--preset`; a new preset or seat is a new `perform`.
 - Refusal: an encore is refused before it is recorded while its concert or another in its encore chain is running.
 - Hosts: a host tells its agents the words, and may start their work from the earlier result. The repo host does both:
   [host-repo: Sessions across an encore](../packages/host-repo/README.md#sessions-across-an-encore).
@@ -418,7 +418,16 @@ Params and config resolve by one ladder, highest precedence first:
 6. The example set, for `compose` only.
 7. The declared default.
 
-A profile's fields are the exception, resolved per field
+A **recorded param** is one a performed concert was given as a flag. On a resume or encore it goes on top of the `-c`.
+The command's own `-c` can set it, by its key, a key inside it or a mapping that holds it. The param then goes beneath
+that `-c`, leaving the recorded params for the config snapshot. So `!append`, `!delete` and `!replace` act on it, and
+later commands keep the result. No `-c` reaches the params of a composition file.
+
+A flag typed on an encore wins over its `-c`. A typed mapping replaces the param whole if the encore's own `-c` sets it.
+It does so too after an earlier resume or encore moved the param beneath its `-c`. A `-c` of the perform does not count,
+so its value merges with the flag.
+
+A profile's fields are the other exception, resolved per field
 ([host-repo README: Lookup](../packages/host-repo/README.md#lookup)). A command on a performed concert composes its
 [config snapshot](#config-snapshot) in place of the files.
 
@@ -548,7 +557,7 @@ reader writes, or goes on to the resume.
   snapshot also holds the workspace directory, whose `.maestro/` profiles are read.
 - **How it composes.** The code defaults of the running maestro, with the data root of `$XDG_DATA_HOME` and the recorded
   workspace name, then the snapshot. A resume or encore adds its own `-c`, relative to the recorded workspace root. A
-  resume records it in the snapshot.
+  resume records it in the snapshot, with each recorded param that `-c` moved [beneath it](#8-configuration).
 - **Who reads it.** The [CLI README](../packages/cli/README.md) lists the commands and what each does when the snapshot
   is missing, unreadable or no longer composes.
 

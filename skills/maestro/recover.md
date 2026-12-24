@@ -6,7 +6,8 @@ How to pick a stopped or finished concert back up, and how to clear concerts awa
 
 `maestro resume <id>`, after fixing what stopped it, goes on from where the concert stopped and keeps every finished
 step. `--from <step>` runs a finished step again too, with all that reads from it. It runs from any folder under the
-concert's recorded config with its own `-c` on top, which the concert keeps, and reads no config file.
+concert's recorded config with its own `-c` on top, which the concert keeps, and reads no config file. That `-c` also
+sets a param first given as a flag, as in `-c <pack>.<composition>.<param>=<value>`, except for a composition file.
 
 - It takes no `--preset`. A concert performed before config snapshots cannot be resumed: perform it anew.
 - An error naming the concert is fixed with a `-c` on the resume (`-c <key>=!delete` drops a recorded key), or by
@@ -30,8 +31,8 @@ concert's recorded config with its own `-c` on top, which the concert keeps, and
 
 `maestro encore <id> "<guidance>"` improves a finished concert's result as a new linked concert. The guidance says what
 to improve, in one quoted argument. Each agent continues its counterpart's session and is told the words. Its param
-flags and `-c` go on top of the concert's recorded ones. It takes no `--preset`: a new preset or seat is a new perform.
-Every node runs again.
+flags and `-c` go on top of the concert's recorded ones, and a flag wins over a `-c`. It takes no `--preset`: a new
+preset or seat is a new perform. Every node runs again.
 
 - Its lanes start from the earlier result, on the target's base as it is now; `Starts from:` on stderr names both. Its
   changeset holds the earlier change and the new one, or the new part alone once the earlier one is on the base.
