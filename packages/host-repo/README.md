@@ -393,6 +393,17 @@ earlier run left, its sealed version included. Before any instance runs, a resum
 earlier attempt holds, so a version stays extended at most once per attempt. Sealed versions stay, so a reused extender
 keeps its output. An extend of a version whose working copy is gone checks the version out from its sealed commit.
 
+### Nested repositories
+
+A new nested repository is a git repository inside a lane that its target does not track and git does not ignore. The
+host never records one, with or without a commit, and runs no git inside it.
+
+- It counts as a changed path of the lane, so a [write scope](#write-scope) must cover it.
+- A seal refuses it and names its path. Remove its `.git` directory, and the next seal of that lane takes its files as
+  plain files.
+- A changeset, a partial's included, leaves it out and holds the other changes. A tracked file that it replaced counts
+  as deleted.
+
 ### Counting a running lane
 
 `ls <concert>` shows how many files and lines a running agent's lane has changed since it opened. The host records the

@@ -971,6 +971,21 @@ describe("agent partial work", () => {
 		},
 	);
 
+	test("a failed agent keeps its edit and its reason beside a nested repository with no commit", async () => {
+		const config = configOf(toyTarget());
+		const { result, instances } = await attempt(
+			() => [edit("lost\n"), { sh: "git init -q /lane/nested" }, fault(false)],
+			config,
+		);
+		expect(result).toMatchObject({
+			outcome: "failed",
+			reason: "529 overloaded",
+		});
+		const partial = partialOf(instances);
+		expect(partial).toEqual(expect.any(String));
+		expect(patchesOf(partial)).toContain("+lost\n");
+	});
+
 	test("a cancel keeps the changes made so far", async () => {
 		const config = configOf(toyTarget());
 		const { host, requests } = stubHost(() => [edit("lost\n"), { hang: true }]);

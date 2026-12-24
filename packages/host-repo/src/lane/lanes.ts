@@ -62,7 +62,10 @@ export interface Lane {
 	 * (it is an ancestor of `commit`), or `apart` when neither holds the other.
 	 */
 	standing(commit: string, of?: string): Promise<Standing>;
-	/** The lane-relative files `seal` would record a change to, as written: git never quotes them. */
+	/**
+	 * The lane-relative files `seal` would record a change to, and the new nested repositories it would refuse, as written:
+	 * git never quotes them.
+	 */
 	changes(): Promise<string[]>;
 	/**
 	 * Records the working copy's content as the node instance's version. Ignored files are left out, and a nested
@@ -983,7 +986,7 @@ export function openLanes(options: LanesOptions): Lanes {
 		const lg: LaneGit = { dir, wt: G(`--work-tree=${dir}`), idx, at };
 		const { wt } = lg;
 		const staged = async () => {
-			await stage(lg);
+			const repositories = await stage(lg);
 			const tree = await value([...wt, "write-tree"], idx);
 			const fields = await nulFields(lg, [
 				"diff-tree",
@@ -994,7 +997,7 @@ export function openLanes(options: LanesOptions): Lanes {
 				head,
 				tree,
 			]);
-			return { tree, changed: diffEntries(fields) };
+			return { tree, changed: diffEntries(fields), repositories };
 		};
 		return guarded<Lane>(
 			{
@@ -1008,12 +1011,15 @@ export function openLanes(options: LanesOptions): Lanes {
 					if (await isAncestor(commit, of)) return "holds";
 					return (await isAncestor(of, commit)) ? "held" : "apart";
 				},
-				changes: async () => (await staged()).changed.map((e) => e.path),
+				async changes() {
+					const { changed, repositories } = await staged();
+					// A repository in place of a tracked file has that file's path.
+					return [...new Set([...changed.map((e) => e.path), ...repositories])];
+				},
 				async seal() {
-					const { tree, changed } = await staged();
-					const nested = changed
-						.filter((e) => e.mode === GITLINK)
-						.map((e) => e.path);
+					const { tree, changed, repositories } = await staged();
+					const moved = changed.filter((e) => e.mode === GITLINK);
+					const nested = [...moved.map((e) => e.path), ...repositories];
 					if (nested.length)
 						throw new Error(
 							`${at}: nested repository at ${nested.join(", ")}; its files cannot be sealed. Remove its .git directory`,
@@ -1349,6 +1355,9 @@ async function unstage(l: IndexGit, commit: string) {
 	await setEntries(l, lines, "latin1");
 }
 
+// The id git gives where there is no object.
+const NO_OBJECT = "0".repeat(40);
+
 // git's well-known empty blob.
 const EMPTY_BLOB = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391";
 
@@ -1443,7 +1452,7 @@ async function gitlinks({ wt, idx }: IndexGit) {
 // name any command. So `add` leaves the gitlinks out, and `recordLinks` takes them, which runs none.
 const addExcept = (
 	{ wt, idx }: IndexGit,
-	links: string[],
+	paths: string[],
 	...flags: string[]
 ) =>
 	git(
@@ -1456,7 +1465,7 @@ const addExcept = (
 			"--pathspec-file-nul",
 		],
 		idx,
-		links.map((path) => `:(exclude,literal)${path}`).join("\0"),
+		paths.map((path) => `:(exclude,literal)${path}`).join("\0"),
 		"latin1",
 	);
 
@@ -1492,12 +1501,26 @@ function beyondSymlink(dir: string, path: string) {
 // one that is absent.
 const SPARSE = ["-c", "core.sparseCheckout=true"];
 
+// Drops each tracked file that a nested repository stands in place of: git lists no untracked path the index holds, and
+// a failed apply would restore the file over the repository.
+async function dropReplaced(l: IndexGit) {
+	const args = [...l.wt, "ls-files", "-k", "-z"];
+	const lines = nulSplit(await git(args, l.idx, undefined, "latin1"))
+		.filter((path) => path.endsWith("/"))
+		.map((path) => `0 ${NO_OBJECT}\t${path.slice(0, -1)}`);
+	await setEntries(l, lines, "latin1");
+}
+
+// Returns the paths, as written, of the new nested repositories, which it leaves out of the index.
 async function stage({ dir, wt, idx }: LaneGit) {
 	const l = { wt: [...wt, ...SPARSE], idx };
+	await dropReplaced(l);
+	const { repositories } = await untracked(l);
 	// git refuses to be given a path beyond a symlink, and `add` drops that entry itself.
 	const links = (await gitlinks(l)).filter((path) => !beyondSymlink(dir, path));
-	await addExcept(l, links);
+	await addExcept(l, [...links, ...repositories]);
 	await recordLinks(l, links);
+	return repositories.map((path) => Buffer.from(path, "latin1").toString());
 }
 
 // `ls-files -t` tags so an entry the working copy leaves out, as a sparse set does.

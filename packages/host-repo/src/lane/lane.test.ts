@@ -876,6 +876,21 @@ describe("apply", () => {
 		},
 	);
 
+	test("a refused changeset leaves a nested repository in place of a tracked file", async () => {
+		const { lanes, css } = await forks({}, { "a.txt": "incoming\n" });
+		const [changeset] = css;
+		if (!changeset) throw new Error("missing incoming changeset");
+		const lane = await lanes.fork("c1.root", "c1.merge");
+		const sub = join(lane.dir, "a.txt");
+		rmSync(sub);
+		git(lane.dir, "init", "-q", "a.txt");
+		writeFileSync(join(sub, "loose.txt"), "keep me\n");
+
+		await expect(lane.apply(changeset, "clean")).resolves.toEqual(["a.txt"]);
+		expect(existsSync(join(sub, ".git", "HEAD"))).toBe(true);
+		expect(readFileSync(join(sub, "loose.txt"), "utf8")).toBe("keep me\n");
+	});
+
 	test("unusable input throws and leaves the lane as it was", async () => {
 		const { lanes } = await forks({}, { "a.txt": "a2\n", "new.txt": "n\n" });
 		const good = await lanes.changeset("c1.f0");
@@ -1225,13 +1240,12 @@ describe("what the host seals", () => {
 			Buffer.concat([Buffer.from(`${lane.dir}/made`), Buffer.from([0xff])]),
 		);
 
-		// The first staging records the new repository, and the next one finds it in the index.
 		await lane.changes();
 		await expect(lane.seal()).rejects.toThrow(/nested repository at made/);
 		expect(existsSync(marker)).toBe(false);
 	});
 
-	test("seals a submodule's new commit, its removal, and a symlink put where its parent was", async () => {
+	test("records a submodule's new commit, which seal refuses, its removal, and a symlink put where its parent was", async () => {
 		const source = toyTarget();
 		const target = toyTarget();
 		for (const name of ["moved", "gone", "deps/linked"])
@@ -1259,22 +1273,66 @@ describe("what the host seals", () => {
 		// A gitlink among the changes is refused as a nested repository, so the moved one is read from the changeset.
 		const patch = (await lane.changeset()).patches.join("");
 		expect(patch).toContain(`+Subproject commit ${head}`);
+		await expect(lane.seal()).rejects.toThrow("nested repository at moved;");
 	});
 
-	test("a nested repository is refused, not silently dropped", async () => {
-		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
-		const lane = await lanes.fresh("main", "c1.nested");
-		const sub = join(lane.dir, "sub");
-		mkdirSync(sub);
-		git(sub, "init", "-q");
-		writeFileSync(join(sub, "s.txt"), "s\n");
-		git(sub, "add", "s.txt");
-		git(sub, "commit", "-qm", "s");
-		writeFileSync(
-			join(lane.dir, ".gitmodules"),
-			'[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n',
+	test.each([
+		{ state: "with a commit", committed: true },
+		{ state: "with no commit", committed: false },
+	])(
+		"a nested repository $state is listed, left out of the changeset and refused until its .git is removed",
+		async ({ committed }) => {
+			const target = toyTarget();
+			const lanes = openLanes({ target, root: tmp("root") });
+			const lane = await lanes.fresh("main", "c1.nested");
+			const name = "sub café";
+			const sub = join(lane.dir, name);
+			git(lane.dir, "init", "-q", name);
+			writeFileSync(join(sub, "s.txt"), "s\n");
+			if (committed) {
+				git(sub, "add", "s.txt");
+				git(sub, "commit", "-qm", "s");
+			}
+			writeFileSync(join(lane.dir, "a.txt"), "edited\n");
+			writeFileSync(
+				join(lane.dir, ".gitmodules"),
+				'[submodule "sub"]\n\tpath = sub café\n\turl = ./sub\n\tignore = all\n',
+			);
+			await expect(lane.changes()).resolves.toEqual(
+				expect.arrayContaining([name, "a.txt"]),
+			);
+			await expect(lane.seal()).rejects.toThrow(
+				"c1.nested: nested repository at sub café; its files cannot be sealed. Remove its .git directory",
+			);
+			const { base, patches } = await lane.changeset();
+			const applied = applyToBase(target, base, patches);
+			expect(readFileSync(join(applied, "a.txt"), "utf8")).toBe("edited\n");
+			expect(git(applied, "ls-tree", "HEAD", "--", name)).toBe("");
+
+			rmSync(join(sub, ".git"), { recursive: true });
+			await expect(lane.seal()).resolves.toBe("c1.nested");
+			const fork = await lanes.fork("c1.nested", "c1.copy");
+			expect(readFileSync(join(fork.dir, name, "s.txt"), "utf8")).toBe("s\n");
+		},
+	);
+
+	test("a nested repository replacing a tracked file is listed and refused, and the changeset deletes the file", async () => {
+		const target = toyTarget();
+		const lane = await openLanes({ target, root: tmp("root") }).fresh(
+			"main",
+			"c1.nested",
 		);
-		await expect(lane.seal()).rejects.toThrow(/nested repository at sub/);
+		rmSync(join(lane.dir, "a.txt"));
+		git(lane.dir, "init", "-q", "a.txt");
+		writeFileSync(join(lane.dir, "a.txt", "loose.txt"), "loose\n");
+
+		await expect(lane.changes()).resolves.toEqual(["a.txt"]);
+		await expect(lane.seal()).rejects.toThrow(
+			"c1.nested: nested repository at a.txt; its files cannot be sealed. Remove its .git directory",
+		);
+		const { base, patches } = await lane.changeset();
+		const applied = applyToBase(target, base, patches);
+		expect(git(applied, "ls-tree", "HEAD", "--", "a.txt")).toBe("");
 	});
 });
 
@@ -1339,13 +1397,45 @@ describe("changed", () => {
 
 		git(join(lane.dir, "made"), "add", "loose.txt");
 		git(join(lane.dir, "made"), "commit", "-qm", "loose");
-		// This stages it in the host's index, so git no longer lists it as untracked.
 		await lane.changes();
 		expect(await lanes.changed("c1.a", 0, READING)).toEqual({
 			files: 3,
 			added: 1,
 			removed: 0,
 		});
+	});
+
+	test("counts text lines even when the lane's attributes turn off diff", async () => {
+		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
+		const lane = await lanes.fresh("main", "c1.a");
+		writeFileSync(join(lane.dir, ".gitattributes"), "* -diff\n");
+		writeFileSync(join(lane.dir, "a.txt"), "a\nmore\n");
+
+		expect(await lanes.changed("c1.a", 0, READING)).toEqual({
+			files: 2,
+			added: 2,
+			removed: 0,
+		});
+	});
+
+	test("counts no change for a submodule marked ignored after it returns to its opening state", async () => {
+		const source = toyTarget();
+		const target = toyTarget();
+		git(target, "clone", "-q", source, "sub");
+		commitTo(target, {
+			".gitmodules":
+				'[submodule "sub"]\n\tpath = sub\n\turl = ./sub\n\tignore = all\n',
+		});
+		const lanes = openLanes({ target, root: tmp("root") });
+		const lane = await lanes.fresh("main", "c1.a");
+		git(lane.dir, "clone", "-q", source, "sub");
+		const sub = join(lane.dir, "sub");
+		commitTo(sub, { "new.txt": "new\n" });
+		expect(await lane.changes()).toEqual(["sub"]);
+		rmSync(sub, { recursive: true });
+		mkdirSync(sub);
+
+		expect(await lanes.changed("c1.a", 0, READING)).toEqual(NONE);
 	});
 
 	test("counts a file the host staged by what it holds now, and one staged before git ignored it", async () => {
