@@ -60,8 +60,11 @@ ended before it read the ruling. The resume performs that approval again, as it 
 
 ### Details of these rules
 
-- **One rule says what a resume keeps.** It keeps a request exactly when it would keep the approval, had that approval
-  settled `ok`. So a moved edge and changed list items drop the request too, which the resume key alone would miss.
+- **A resume treats a request as if its approval had settled `ok`.** If it would not keep that approval, it drops the
+  request. So a moved edge and changed list items drop it too, which the resume key alone would miss.
+- **An edit counts for more here.** The request also goes when an edit reaches the inputs, guard or items of a group
+  around the approval. So it does for an edit to a skipped step behind it. That step may now run, and the operator never
+  saw what it does.
 - **A settled approval that performs again loses its request too.** The write that starts the resume drops it. A crash
   then cannot make a used ruling look stored.
 - **The order of the events decides what came first, not the clock.** Two times can tie within a millisecond, and a

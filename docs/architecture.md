@@ -387,9 +387,11 @@ flowchart LR
 
 A resume treats the request by these rules:
 
-- **It keeps the request exactly when it would keep the approval, had that approval settled `ok`.** An edit to the
-  approval drops the request and its ruling. So does `--from` on the approval or a scope around it, and a step it reads
-  that runs again. The write that starts the resume drops them, before any step runs.
+- **It treats the request as if the approval had settled `ok`,** and drops it when it would not keep that approval. An
+  edit to the approval drops the request and its ruling. So does `--from` on the approval or a scope around it, and a
+  step it reads that runs again. The write that starts the resume drops them, before any step runs.
+- **An edit around the approval counts too.** One to the inputs, guard or items of a group around it drops them. So does
+  an edit to a skipped step behind it. That step may now run.
 - **A failed step that a held approval went on from is kept with it.** Name that step with `--from` to run it again.
 - **A stored ruling with the same resume key settles the approval,** which does not ask. With another key, or with no
   ruling, the approval asks again and its new request replaces the old one.

@@ -76,7 +76,7 @@ export function keptOf(ir: Ir, attempt: Attempt, from?: Step): Kept {
 	const index = indexGraph(ir);
 	const old = indexGraph(attempt.ir);
 	const lastOf = orderOf(attempt.events);
-	// A hold keeps its request exactly when its approval would be kept, had it settled ok.
+	// A hold keeps its request only when its approval would be kept, had it settled ok.
 	const settled = new Map(
 		openHoldsOf(attempt).map((i) => [
 			i,
@@ -110,7 +110,7 @@ export function keptOf(ir: Ir, attempt: Attempt, from?: Step): Kept {
 			// A skip is worked out again for free, so no reader of it performs again for that.
 			i.status !== "skipped" && (i.stale || unusable(index, old, i.node)),
 	);
-	const rerun = spread(new Set([UNREAD, ...seeds, ...under(leaves, from)]), {
+	const reached: Reads = {
 		sources: new Map(leaves.map((i) => [i, sourcesOf(i)])),
 		ended: new Set(resultOf(ir.result.node, [])),
 		isFree: (i) =>
@@ -121,11 +121,21 @@ export function keptOf(ir: Ir, attempt: Attempt, from?: Step): Kept {
 			!reader.stale ||
 			lastOf(reader, [reader.status === "skipped" ? "settled" : "running"]) >
 				lastOf(source, ["settled"]),
-	});
-	const kept = new Set(leaves.filter((i) => !rerun.has(i)));
+	};
+	const first = [UNREAD, ...seeds, ...under(leaves, from)];
+	const rerun = spread(new Set(first), reached);
+	// A ruling must not pass what an edit changed: a hold also asks again when its own step, what a group around it starts
+	// on, or a skipped step behind it was edited. That step may now perform.
+	const unseen = leaves.filter(
+		(i) =>
+			(holds.has(i) || i.status === "skipped") && edited(index, old, i.node),
+	);
+	const asking = spread(new Set([...first, ...unseen]), reached);
 	return {
-		instances: [...kept].filter((i) => i.status !== "skipped" && !holds.has(i)),
-		holds: [...settled].flatMap(([i, ok]) => (kept.has(ok) ? [i] : [])),
+		instances: leaves.filter(
+			(i) => !rerun.has(i) && i.status !== "skipped" && !holds.has(i),
+		),
+		holds: leaves.filter((i) => holds.has(i) && !asking.has(i)),
 	};
 }
 

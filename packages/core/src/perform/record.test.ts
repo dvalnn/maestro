@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
 	type ConcertEvent,
 	type Ir,
+	type IrEdge,
 	type IrNode,
 	type NodeInstance,
 	parseIr,
@@ -849,14 +850,12 @@ test("open approvals include the request whose process died while it held", asyn
 
 function editedApproval(change: string, ir: Ir, withoutApproval: Ir): Ir {
 	if (change === "removal") return withoutApproval;
-	if (change !== "edge" && change !== "prompt") return ir;
-	const nodes = ir.nodes.map((node) => {
-		if (node.kind !== "approval") return node;
-		return change === "prompt"
-			? { ...node, prompt: "Go now?" }
-			: { ...node, literals: { text: "hello" } };
-	});
-	return { ...ir, nodes, edges: change === "edge" ? [] : ir.edges };
+	if (change === "edge") return { ...ir, edges: [] };
+	if (change !== "prompt") return ir;
+	const nodes = ir.nodes.map((node) =>
+		node.kind === "approval" ? { ...node, prompt: "Go now?" } : node,
+	);
+	return { ...ir, nodes };
 }
 
 test.each([
@@ -942,7 +941,7 @@ test.each([
 	},
 );
 
-test.each(["scope restart", "edited list items"])(
+test.each(["scope restart", "edited list items", "an edited group edge"])(
 	"starting a resume drops a grouped approval's ruling after %s",
 	async (change) => {
 		dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
@@ -952,17 +951,23 @@ test.each(["scope restart", "edited list items"])(
 		);
 		const items = (parts: string[]): Ir => ({
 			...base,
-			nodes: base.nodes
-				.filter((node) => node.id !== "plan")
-				.map((node) =>
-					node.kind === "parMap"
-						? { ...node, literals: { items: parts } }
-						: node,
-				),
+			nodes: base.nodes.map((node) =>
+				node.kind === "parMap" ? { ...node, literals: { items: parts } } : node,
+			),
 			edges: base.edges.filter((edge) => edge.from.node !== "plan"),
 		});
 		const ir = items(["a", "b"]);
-		const next = change === "edited list items" ? items(["a", "c"]) : ir;
+		const after: IrEdge = {
+			kind: "control",
+			from: { node: "plan" },
+			to: { node: "each" },
+		};
+		const next =
+			change === "edited list items"
+				? items(["a", "c"])
+				: change === "an edited group edge"
+					? { ...ir, edges: [...ir.edges, after] }
+					: ir;
 		const from =
 			change === "scope restart" ? { node: "each", keys: [] } : undefined;
 		const hold = { node: "each/approve", expansion: "[0]" };
@@ -990,7 +995,13 @@ test.each(["scope restart", "edited list items"])(
 				5,
 			);
 			reader.rule({ concert: "c", ...hold, key: "k" }, { outcome: "ok" });
-			writer.finish("c", { outcome: "failed", reason: "stopped" }, 6);
+			writer.settle(
+				"c",
+				{ node: "plan", expansion: "" },
+				{ outcome: "ok", outputs: { parts: [] } },
+				6,
+			);
+			writer.finish("c", { outcome: "failed", reason: "stopped" }, 7);
 			writer.resume({ id: "c", ir: next, from });
 			expect(writer.ruling("c", hold)).toBeUndefined();
 		} finally {
@@ -999,6 +1010,16 @@ test.each(["scope restart", "edited list items"])(
 		}
 	},
 );
+
+function lastResume(change: string, kept: boolean, ir: Ir) {
+	if (kept) return {};
+	if (!change.includes("an edit reached"))
+		return { from: { node: "each/greet", keys: [] } };
+	const nodes = ir.nodes.map((node) =>
+		node.id === "each/greet" ? { ...node, literals: { when: true } } : node,
+	);
+	return { ir: { ...ir, nodes } };
+}
 
 // Each part of `each` settles, then the approval that reads the list asks. The first attempt stops before it asks, or
 // where the resume is cut, after it.
@@ -1012,6 +1033,11 @@ test.each([
 		does: "keeps",
 	},
 	{ change: "a skipped item that a cut resume settled again", does: "keeps" },
+	{
+		change:
+			"a skipped item that a cut resume settled again and an edit reached",
+		does: "drops",
+	},
 	{
 		change: "an item kept from the attempt before it asked, performed again",
 		does: "drops",
@@ -1080,8 +1106,7 @@ test.each([
 			if (cut) writer.settle("c", second, skipped, 8);
 			else ask();
 			writer.finish("c", stopped, 9);
-			const from = kept ? undefined : { node: "each/greet", keys: [] };
-			writer.resume({ id: "c", ir: edited, from });
+			writer.resume({ id: "c", ir: edited, ...lastResume(change, kept, ir) });
 			expect(writer.ruling("c", hold)?.outcome).toBe(kept ? "ok" : undefined);
 		} finally {
 			reader.close();
