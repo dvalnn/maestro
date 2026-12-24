@@ -41,6 +41,21 @@ Config may also set or append `instructions` files from anywhere, such as
 path resolves against its config layer's base directory. A missing file is refused at pre-flight. The profiles digest
 leaves out a config-set file outside the winning profile's directory.
 
+Profiles can share one `instructions` list through a YAML anchor in one config file. Each keeps its own instructions and
+gains the shared file:
+
+```yaml
+profiles:
+  reviewer:
+    instructions: &reviewing !append [.maestro/instructions/review.md]
+  spec-reviewer:
+    instructions: *reviewing
+  security-reviewer:
+    instructions: *reviewing
+```
+
+maestro refuses the `<<` merge key. An anchor does not reach another config file, a preset or `-c`.
+
 `harnessExtras` names one directory, in the harness's own layout, that the harness adapter copies into the config dir it
 owns for the session, such as a provider catalogue. Keep it self-contained: each link in it relative and resolving
 inside it, with no `node_modules` above it. pi takes extras: `models.json` is its model catalogue, and each script in

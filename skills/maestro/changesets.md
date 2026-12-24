@@ -13,6 +13,23 @@ checkout; `--stat` or `--summary` for less. Hand that to the user.
   that is not `ok`, stderr warns it is that instance's, not a delivered result.
 - `--node <instance> --partial` takes the work a failed, blocked or cancelled agent kept instead.
 
+## Verify
+
+After you show a changeset, verify it in a throwaway clone. This apply needs no yes from the user.
+
+```sh
+git clone <checkout> ~/verify/<id>   # the clone stands on the checkout's HEAD
+maestro cs apply <id> -C ~/verify/<id>
+```
+
+- Keep the clone outside `/tmp`, which can be cleared while the work is open, and outside the user's checkout.
+- After `target.seed`, commit the seeded work in the clone before the apply: the patch file, or the checkout's
+  uncommitted and untracked files. That commit stays in the clone.
+- Exit 3 means conflicts, which the checkout would get too. Report them to the user before any apply to the checkout.
+- A clone holds no ignored files, so install the dependencies first. Then run the project's full check there.
+- Where the request names guards, remove each one in the clone and see its test fail. The apply left the change staged,
+  so `git restore <path>` brings the guard back.
+
 ## Apply
 
 Applying is the user's step, taken on their yes.

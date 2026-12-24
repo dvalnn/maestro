@@ -15,6 +15,20 @@ lists them; every other flag is in `maestro <verb> --help`.
 3. **Pre-flight**: `maestro compose <c> [flags]`, with the flags perform will get. Done on exit 0. Before a perform on a
    paid harness, give the user the plan's `repo.agent` bound as the spend ceiling.
 
+   **Shape the request** in four parts: the ask, what is not to be built, what the tests must pin, and the definition of
+   done. List what the tests must pin as outcomes, not markup. Ask the builder for the test of each outcome, or why it
+   has none. Ask also for each choice the request did not decide, and each departure from the spec.
+
+   ```md
+   Add `--json` to `shop list`. Not to be built: paging, or other output formats. Tests must pin: `--json` prints one
+   array of items; an empty shop prints `[]`; the plain output is unchanged. Done when: the tests pass and
+   `shop list --help` names `--json`. Keep these short in your report: the test of each outcome, or why it has none;
+   each choice this request did not decide; each departure from the spec.
+   ```
+
+   Where you write the composition, take those answers in a typed `reply` field ([sdk.md](sdk.md)), not in the report.
+   An installed composition takes no new field, so there the request asks for them in the report.
+
    **Check the lane** before the perform: a lane has no forge, no tracker client and no concerts. It holds only the
    base's commits and the seed. Every input the task names exists there. Every decision the task cites from a comment or
    an issue is written into the request or a committed file. When a check fails, fix the request or the base before you

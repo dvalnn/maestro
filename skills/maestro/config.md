@@ -72,6 +72,43 @@ YAML value that would read as another type or break the line: `"true"`, `"3"`, a
 - `MAESTRO_CORES` is the check's share of the cores among the running concerts, at least 1. Pass it to the flag that
   sizes the command's workers, such as `--jobs "${MAESTRO_CORES:-4}"`. An agent's `check` command does not get it.
 
+### Test only what changed
+
+A costly check can run only the parts the change touches. This script lists each changed path, with deleted, renamed and
+new untracked files included:
+
+```sh
+#!/bin/sh
+# scripts/test-changed.sh
+set -e
+changed=$(git diff --name-only --no-renames "$MAESTRO_LANE_BASE")
+new=$(git ls-files --others --exclude-standard)
+parts=$({
+  printf '%s\n' "$changed" "$new" | sed -n 's|^packages/\([^/]*\)/.*|\1|p'
+  if [ -f .affected ]; then cut -d' ' -f1 .affected; fi
+} | sort -u)
+for part in $parts; do
+  if [ -d "packages/$part" ]; then bun test "./packages/$part/"; fi
+done
+```
+
+The builder names any other part its change affects in `.affected`, one `<part> <reason>` per line. An agent never sees
+a check's command, so the `hint` names the file:
+
+```yaml
+target:
+  checks:
+    test:
+      run: sh scripts/test-changed.sh
+      hint: tests of changed packages; list other affected ones in .affected, one `<package> <reason>` per line
+```
+
+- Put `.affected` in `.gitignore`, so the changeset leaves it out. `MAESTRO_CHECK_OUTPUT` cannot hold it, since each run
+  of a check gets an empty one.
+- The file stays only while a node extends the builder's lane in place; a `fork` or a `read` of the lane lacks it. The
+  check then runs the changed parts alone.
+- Run the whole check once, outside the concert, before the change merges.
+
 ## Prepare
 
 `target.prepare` runs in the sandbox, network included, in every lane checked out from a commit, before the node's work.
