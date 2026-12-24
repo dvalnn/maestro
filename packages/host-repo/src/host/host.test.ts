@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
 	existsSync,
 	mkdirSync,
@@ -3381,5 +3381,34 @@ test("param reads a lane ref and refuses other text", () => {
 	});
 	expect(host.param?.("repo.lane", "nodot")).toMatchObject({
 		diagnostics: [{ code: "HOST.param" }],
+	});
+});
+
+test("the read of a running instance ends when a pipe in its lane keeps git waiting, and says the lane could not be read", async () => {
+	const config = configOf(toyTarget());
+	const setup = setupOf(config);
+	const { lanes } = openTarget(setup.store, config.values.target.repo);
+	const { dir } = await lanes.fresh("main", "c1.build");
+	expect(Bun.spawnSync(["mkfifo", join(dir, ".gitignore")]).exitCode).toBe(0);
+	const { timeout } = AbortSignal;
+	using _ = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+		timeout.call(AbortSignal, 100),
+	);
+
+	const read = await repoHost({ harnesses: [] }).running?.(
+		{
+			concert: "c1",
+			id: "build",
+			events: [
+				{ seq: 1, at: 0, node: "build", expansion: "", type: "running" },
+			],
+		},
+		setup,
+		new AbortController().signal,
+	);
+
+	expect(read).toMatchObject({
+		fields: { lane: null },
+		text: "lane  could not be read",
 	});
 });

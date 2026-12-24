@@ -227,6 +227,9 @@ type LaneChange = NonNullable<Awaited<ReturnType<typeof changedLane>>>;
 
 const UNREADABLE = "unreadable" as const;
 
+// An agent can leave a pipe where git reads a file, such as `.gitignore`, and git then waits for a writer.
+const LANE_READ_MS = 10_000;
+
 const changeText = (lane: LaneChange | typeof UNREADABLE) => {
 	if (lane === UNREADABLE) return "lane  could not be read";
 	const { files, added, removed } = lane;
@@ -246,7 +249,7 @@ const running: NonNullable<Host["running"]> = async (
 		store,
 		`${concert}.${id}`,
 		events[0].at,
-		signal,
+		AbortSignal.any([signal, AbortSignal.timeout(LANE_READ_MS)]),
 	).catch(() => UNREADABLE);
 	return {
 		usage: spentIn(progress),

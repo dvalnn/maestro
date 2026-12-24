@@ -418,7 +418,8 @@ runs no command, filter or hook that the lane or a nested repository names.
 - A binary file counts as a file with no lines. So does a nested repository that is new, removed or at another commit.
 - Uncommitted edits inside a nested repository do not count.
 - A lane that an older maestro opened has no recorded commit, so it has no count.
-- A read that fails gives `lane: null`, and the text says that the lane could not be read. The read does not retry.
+- A read that fails or takes more than 10 seconds gives `lane: null`, and the text says that the lane could not be read.
+  The read does not retry.
 
 ### Seeds
 
