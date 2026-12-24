@@ -559,7 +559,7 @@ async function routeFindings(
 	id: string,
 	tip: Entry | undefined,
 	spent: number,
-) {
+): Promise<boolean> {
 	const report = await tick.maestro.report(id);
 	const review = findingsText(report);
 	if (tip && spent < STACK_FIXES) {
@@ -572,7 +572,7 @@ async function routeFindings(
 				"Its findings go to a stack fix, a new commit on top of the batch.",
 			),
 		);
-		return;
+		return false;
 	}
 	const why = tip
 		? `The ${STACK_FIXES} stack fixes are spent`
@@ -583,7 +583,15 @@ async function routeFindings(
 		reviewComment(id, review, `${why}, so each finding is filed as an issue.`),
 	);
 	await fileReports(tick, epic, report.blocking ?? []);
+	return true;
 }
+
+// `filed` keeps the stack fix step from filing and announcing the same findings again.
+const markFiled = ({ stackFix }: Data): Data["stackFix"] => ({
+	attempts: 0,
+	...stackFix,
+	filed: true,
+});
 
 function reviewHalt(result: Result) {
 	if (result.status === "rejected" && result.outputs.delivered === 0)
@@ -628,19 +636,21 @@ async function settleReview(
 		return true;
 	}
 	const rejected = result.status === "rejected";
-	if (rejected)
-		await routeFindings(
+	const filed =
+		rejected &&
+		(await routeFindings(
 			tick,
 			issue,
 			id,
 			await tipEntry(tick, entry, entries),
 			data.stackFix?.attempts ?? 0,
-		);
+		));
 	await writeSpec(tick, issue.number, state, {
 		...data,
 		concert: id,
 		stackReview: id,
 		findings: rejected ? id : undefined,
+		stackFix: filed ? markFiled(data) : data.stackFix,
 	});
 	tick.say(`routed #${issue.number}'s stack review ${id}: ${result.status}`);
 	return true;
@@ -1110,6 +1120,9 @@ async function closeEpic(
 	if (entries.some((e) => filed.includes(e.issue.number))) return;
 	const children = await Promise.all(filed.map((n) => tick.forge.issue(n)));
 	if (children.some((c) => c.closed === undefined)) return;
+	// Others read a closed epic as work on `main`, and the forge refuses to close a blocked issue.
+	if (pullOf(await tick.forge.pulls(), issue.number, undefined)) return;
+	if ((await tick.forge.blockers(issue.number)).length) return;
 	await tick.forge.edit(issue.number, { closed: true });
 	tick.say(`closed epic #${issue.number}, its children all closed`);
 }
@@ -1495,7 +1508,6 @@ function awaitsFix(tick: Tick, entry: Entry, entries: readonly Entry[]) {
 	return inFlight(tick, entries, split) ? undefined : split;
 }
 
-// Marks them `filed` so no tick files them again.
 async function fileUnfixed(tick: Tick, { issue, data }: Entry, id: string) {
 	await ask(
 		tick,
@@ -1509,7 +1521,7 @@ async function fileUnfixed(tick: Tick, { issue, data }: Entry, id: string) {
 	);
 	await writeSpec(tick, issue.number, stateOf(issue) ?? "in-progress", {
 		...data,
-		stackFix: { attempts: 0, ...data.stackFix, filed: true },
+		stackFix: markFiled(data),
 	});
 }
 

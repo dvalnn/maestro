@@ -23,8 +23,8 @@ in `.claude/settings.json`). Never `gh` or `glab`; `fj --help` lists the command
   beside `state/needs-triage`. Pre-releases (`-rc.<n>`) have no milestone: they are cuts toward the one that does.
 - **Closing.** A PR whose body says `Closes #N` closes it when it merges, a tour manager PR included (auto-merge too). A
   change pushed straight to `main` says `Refs: #N`, and its issue is closed with `fj issue close N -w`. A duplicate is
-  closed at once with `state/duplicate` and a back-reference. An epic closes when its last child does. Nothing else
-  closes an issue.
+  closed at once with `state/duplicate` and a back-reference. The tour manager closes an epic once all its children are
+  closed, and its batch PR and blockers no longer open. Nothing else closes an issue.
 
 ## Commands
 

@@ -876,6 +876,34 @@ describe("a tick", () => {
 		expect(t.find(7).open).toBe(false);
 	});
 
+	test.each<[string, (t: ReturnType<typeof setup>) => () => void]>([
+		[
+			"its batch PR",
+			(t) => {
+				t.pulls.push(pullOf(31, 7));
+				// Closed without a merge.
+				return () => t.closedPulls.add(31);
+			},
+		],
+		[
+			"a blocker",
+			(t) => {
+				t.blocking[7] = [8];
+				return () => Object.assign(t.find(8), { open: false, closed: 3 });
+			},
+		],
+	])("holds an epic open while %s is open", async (_, hold) => {
+		const epic = issue(7, "in-progress", { filed: [50] });
+		const child = { ...issue(50, "in-review"), open: false, closed: 1 };
+		const t = setup([epic, child, issue(8, "needs-triage")]);
+		const release = hold(t);
+		await t.run();
+		expect(t.find(7).open).toBe(true);
+		release();
+		await t.run();
+		expect(t.find(7).open).toBe(false);
+	});
+
 	test("starts triage of a pinned intake issue before an older one", async () => {
 		const t = setup([issue(2, "needs-triage"), issue(9, "needs-triage")]);
 		t.pins.push(9);
@@ -7082,6 +7110,8 @@ describe("a stack review", () => {
 		expect(t.find(9).comments.at(-1)?.body).toBe(
 			"### Stack review · `r1`\n\n- A seam breaks\n- A caller is left behind\n- Already filed\n\nThe tip of its PR is not open to take a stack fix, so each finding is filed as an issue.\n",
 		);
+		// Announced once: the stack fix step posts no second comment about them.
+		expect(t.writes.filter((w) => w.startsWith("comment #9"))).toHaveLength(1);
 	});
 
 	const halting: [string, string, Result, string][] = [

@@ -280,6 +280,9 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   each with `Part of #N` and its spec as a Spec ticket's body; the epic moves to `in-progress` and a child skips triage.
   A retry reuses the issue recorded in `filed` for a child's position. The tick links only a dependency on an earlier
   child, so the stack keeps the order shown.
+- **Epic close.** The tick closes an epic once every filed child is closed and neither its batch PR nor a blocker of it
+  is open. So a closed epic's batch has landed or was dropped, unless the owner closed the epic by hand. Closing the
+  children does not drop a batch: the owner closes its PR without a merge.
 - **Duplicates.** A duplicate is closed at once as `state/duplicate` when its original is open or closed as completed;
   otherwise the ticket goes to `needs-info` with a question.
 - **Moved during a run.** A settle whose ticket is no longer where the run expects it is not applied; a closed ticket is
@@ -341,7 +344,8 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Restack.** A batch PR that conflicts with `main` is restacked by one concert over the whole stack
   (`.maestro/restack.ts`); a failed restack leaves the PR for a rebase by hand, and spends no attempt. A small fix (20
   changed lines or fewer, in files the conflict markers were in) keeps a passed stack review and is posted as a comment;
-  a large one clears the review and runs it again. The comment, and the note on dropped findings, follow the push.
+  a large one clears the review and runs it again. The comment, and the note on dropped findings, follow the push. Only
+  a PR whose tip is in review is restacked. Once the tip closes, the owner rebases, merges or closes the PR by hand.
 - **Stack review.** A split's children are reviewed as one change once each has landed on the batch PR or closed
   (`.maestro/review.ts`), to catch the seams between them. The batch PR stays a draft while the review is due, running,
   or rejected with its stack fix yet to land; an `ok` review arms it when every landed child is low. A `rejected` one
@@ -486,5 +490,5 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | `reviewHead`   | head the review covers                  | a stack review's start, a push that keeps its review                                                   | a stack review that passed a head that moved, a batch PR off its settled review's head, a restack that keeps no review |
 | `restack`      | last restack                            | a restack, its settle                                                                                  | not cleared; `fixed` when its review starts, and by the next restack                                                   |
 | `findings`     | stack review no fix has answered        | a rejected stack review                                                                                | a landed stack fix, a batch PR off its settled review's head, or a restack with a large fix                            |
-| `stackFix`     | epic's stack fixes                      | a stack fix's start, its landing                                                                       | not cleared; `running` by its settle                                                                                   |
+| `stackFix`     | epic's stack fixes                      | a stack fix's start, its landing; `filed` when its findings are filed                                  | not cleared; `running` by its settle, `filed` by a new stack review                                                    |
 | `unresolved`   | upheld findings left                    | such a landing                                                                                         | the encore fed them, a landing                                                                                         |
