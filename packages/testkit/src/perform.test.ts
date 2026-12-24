@@ -1200,7 +1200,7 @@ test("a stopping parMap takes the cancelled cause of its first worst member", as
 	]);
 });
 
-test("the members of a parMap that start together are started in item order", async () => {
+test("the members of a parMap that start together are recorded and called in item order", async () => {
 	const items = ["a", "b", "c", "d", "e", "f", "g", "h"];
 	const ir = graph(
 		[
@@ -1219,57 +1219,24 @@ test("the members of a parMap that start together are started in item order", as
 		[data("m.item", "m/t.prompt")],
 		"m",
 	);
-	const { record, concert } = await play(ir, { concurrency: items.length });
+	const called: unknown[] = [];
+	const { record, concert } = await play(ir, {
+		concurrency: items.length,
+		script: {
+			steps: {
+				"m/t": (_, { prompt }) => {
+					called.push(prompt);
+					return { outcome: "ok", outputs: {} };
+				},
+			},
+		},
+	});
 	const started = record
 		.events(concert)
 		.filter((e) => e.type === "running" && e.node === "m/t")
 		.map((e) => e.expansion);
 	expect(started).toEqual(items.map((item) => `[${item}]`));
-});
-
-test("a member halted while its scratch directory is created settles as started, without running its call", async () => {
-	const ir = graph(
-		[
-			{
-				id: "m",
-				kind: "parMap",
-				items: [true, false],
-				cardinality: { exact: 2 },
-				onError: "stop",
-				inner: { item: { type: "boolean" } },
-				out: { results: settledList },
-				members: { result: "m/t" },
-			},
-			{
-				id: "m/pre",
-				kind: "assert",
-				in: { cond: { type: "boolean" } },
-				onFail: "rejected",
-				message: "no",
-			},
-			task("m/t"),
-		],
-		[
-			data("m.item", "m/pre.cond"),
-			{ kind: "control", from: { node: "m/pre" }, to: { node: "m/t" } },
-		],
-		"m",
-	);
-	let calls = 0;
-	const { record, concert } = await play(ir, {
-		script: {
-			steps: {
-				"m/t": () => {
-					calls++;
-					return pending();
-				},
-			},
-		},
-	});
-	const halted = byInstance(record.instances(concert))["m/t[true]"];
-	expect(halted?.startedAt).toBeNumber();
-	expect(halted?.status).toBe("skipped");
-	expect(calls).toBe(0);
+	expect(called).toEqual(items);
 });
 
 const doneOkLoop = (at: "start" | "end") =>

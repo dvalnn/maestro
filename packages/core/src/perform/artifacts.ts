@@ -1,4 +1,4 @@
-import type { Dirent } from "node:fs";
+import { type Dirent, mkdtempSync } from "node:fs";
 import {
 	copyFile,
 	lstat,
@@ -98,7 +98,7 @@ export async function makeDirs(dirs: ConcertDirs): Promise<void> {
 
 /** Creates an instance's scratch directory. Its name is opaque: expansion keys may be `.` or `..`. */
 export const scratchDir = (dirs: ConcertDirs) =>
-	mkdtemp(join(dirs.scratch, "i"));
+	mkdtempSync(join(dirs.scratch, "i"));
 
 /**
  * Every path is checked before any is moved. A reference passed on stays as it is (ADR 0007).

@@ -929,14 +929,8 @@ async function execute(
 ): Promise<Ending> {
 	const halted = haltOf(frame);
 	if (halted) return halted;
-	// Before the first await, so members that start together are recorded in item order.
-	const clock = Date.now();
-	start(c, instance, clock, wiredInputs(node, inputs));
 	return inScratch(c, instance, async (scratch, keep) => {
-		const late = haltOf(frame);
-		if (late) return late;
-		const placed = { scratch, clock };
-		const settling = await executeIn(c, node, frame, instance, inputs, placed);
+		const settling = await executeIn(c, node, frame, instance, inputs, scratch);
 		if (node.kind === "code" && settling.outcome === "failed") keep();
 		return settling;
 	});
@@ -947,7 +941,8 @@ async function inScratch(
 	instance: NodeInstance,
 	body: (scratch: string, keep: () => void) => Promise<Ending>,
 ): Promise<Ending> {
-	const scratch = await scratchDir(c.kit.dirs);
+	// Synchronous, so members that start together are recorded and called in item order.
+	const scratch = scratchDir(c.kit.dirs);
 	let kept = false;
 	const keep = () => {
 		kept = true;
@@ -967,8 +962,10 @@ async function executeIn(
 	frame: Frame,
 	instance: NodeInstance,
 	inputs: Inputs,
-	{ scratch, clock }: { scratch: string; clock: number },
+	scratch: string,
 ): Promise<Ending> {
+	const clock = Date.now();
+	start(c, instance, clock, wiredInputs(node, inputs));
 	const groups = c.index
 		.groupsOf(instance.node)
 		.map((g) => c.index.nodes.get(g))
