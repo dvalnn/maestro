@@ -76,6 +76,11 @@ On a terminal, a path in the home directory starts with `~`, and some tables are
 shows `…` and a dim hint to the command that shows the full values as JSON; the hint repeats the filters given and is
 never cut, so it runs as printed. Ids, statuses and instance names stay whole. Piped output and `--json` are never cut.
 
+On a stderr terminal, some text wraps to its width: the messages of diagnostics and warnings, and the first line of an
+error. Continuation lines are indented two spaces. A diagnostic's file location, hints and usage lines stay on one line,
+so you can click or copy them. The later lines of an error of three or more lines print as given. A tab in wrapped text
+prints as `\t`.
+
 When `TERM` is set and not `dumb`, a command that prints a finished document and nothing after it pages it on a
 terminal, as `git` does, but not under `--json`. `perform`, `resume`, `encore`, `wait`, `kill`, `prune`, `tour`,
 `agent ls`, and `changeset apply` and `drop` are never paged: they stream progress, ask, or print a line after their

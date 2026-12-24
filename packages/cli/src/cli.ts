@@ -11,11 +11,13 @@ import {
 	helpOf,
 	isProse,
 	isSet,
+	type Look,
 	type Options,
 	parse,
 	peek,
 	sharedFlags,
 	splitFirst,
+	stderrLook,
 } from "./command";
 import { placesOf } from "./config";
 import {
@@ -260,13 +262,13 @@ function plain(error: unknown, debug: boolean, at?: At): string {
 const unexpected = (message: string) =>
 	`unexpected: ${message.replace(/\s*\n\s*/g, " ")}\nThis is a bug in maestro. Rerun with --debug and report it upstream with the output`;
 
-const describe = (error: unknown, debug: boolean, color: boolean, at?: At) => {
+const describe = (error: unknown, debug: boolean, look: Look, at?: At) => {
 	const message = plain(error, debug, at);
 	if (debug) return message;
-	if (!(error instanceof CliError)) return hinted(unexpected(message), color);
+	if (!(error instanceof CliError)) return hinted(unexpected(message), look);
 	return hinted(
 		message,
-		color,
+		look,
 		error instanceof ArgumentError && at ? usageLine(at) : undefined,
 	);
 };
@@ -275,11 +277,11 @@ function printDiagnostics(
 	diagnostics: readonly Diagnostic[],
 	deps: Deps,
 	json: boolean,
-	color: boolean,
+	look: Look,
 ) {
 	if (json) deps.stdout(jsonOf({ ok: false, diagnostics }, deps));
 	else
-		for (const line of renderDiagnostics(diagnostics, color)) deps.stderr(line);
+		for (const line of renderDiagnostics(diagnostics, look)) deps.stderr(line);
 }
 
 // Read as a word, so that no letter of it is taken for a short flag.
@@ -298,10 +300,10 @@ function report(
 ): number {
 	const early = flagsOf(options, args);
 	const json = Object.hasOwn(options, "json") && isSet(early, "json");
-	const { err: color } = colorOf(deps, early);
+	const look = stderrLook(deps, early);
 	const diagnostics = diagnosticsOf(error);
 	if (diagnostics) {
-		printDiagnostics(diagnostics, deps, json, color);
+		printDiagnostics(diagnostics, deps, json, look);
 		return diagnosedExit(diagnostics);
 	}
 	const exit = error instanceof CliError ? error.exit : EXIT.failed;
@@ -310,7 +312,7 @@ function report(
 		deps.stdout(
 			jsonOf({ ok: false, error: plain(error, debug, at), exit }, deps),
 		);
-	else deps.stderr(describe(error, debug, color, at));
+	else deps.stderr(describe(error, debug, look, at));
 	return exit;
 }
 

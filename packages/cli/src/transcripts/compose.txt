@@ -66,3 +66,13 @@ error: config 'target.prepare.env.A-B' is not an allowed name: it must be a name
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 error: config 'target.prepare' must be string, array or object (from -c target.prepare)
   Change 'target' in the config to match the schema of its owner
+
+## maestro compose mark.ts, with a key nobody claims, 40 columns
+───────────────────────────────────────┐
+error: config key
+  'nonsense_top_level_key_that_nobody_ow
+  ns' is claimed by no installed host,
+  pack or core (from -c
+  nonsense_top_level_key_that_nobody_own
+  s)
+  Remove 'nonsense_top_level_key_that_nobody_owns' from the config, or install the pack or host that claims it. To configure a composition file, make it a pack

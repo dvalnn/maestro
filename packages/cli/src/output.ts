@@ -38,7 +38,7 @@ import {
 	type View,
 	wrapText,
 } from "@maestro/render-text/live";
-import type { Colors, Deps } from "./command";
+import type { Colors, Deps, Look } from "./command";
 
 const SIGNAL_EXIT_BASE = 128;
 
@@ -119,42 +119,104 @@ export const absent = (color: boolean) => paint("dim", "-", color);
 export const orAbsent = (text: string | undefined, color: boolean) =>
 	text || absent(color);
 
-export function renderDiagnostic(d: Diagnostic, color: boolean): string {
-	const warning = d.severity === "warning";
-	const label = paint(
-		warning ? "yellow" : "red",
-		warning ? "warning" : "error",
-		color,
+const INDENT = "  ";
+
+// `used` cells of the first line are taken by what the caller prints before `text`.
+// A terminal advances a tab to its next stop, which `wrapText` counts as no cell. Written `\t`, it stays unlike a space.
+function hung(text: string, columns: number, used = 0): string {
+	if (columns === 0) return text;
+	const [first = "", ...later] = text.replaceAll("\t", "\\t").split("\n");
+	const [head = ""] = wrapText(first, Math.max(1, columns - used));
+	const rest = first.slice(head.length).replace(/^ +/, "");
+	const room = Math.max(1, columns - INDENT.length);
+	const more = [...(rest === "" ? [] : [rest]), ...later].flatMap((line) =>
+		wrapText(line, room),
 	);
-	const head = `${located(d)}${label}: ${d.message}`;
-	return d.hint === "" ? head : `${head}\n  ${paint("dim", d.hint, color)}`;
+	return [head, ...more.map((line) => `${INDENT}${line}`)].join("\n");
+}
+
+const SEVERITY_STYLE = { error: "red", warning: "yellow" } as const;
+
+// A terminal narrower than the severity word splits it, so each run of its letters is painted.
+function painted(
+	text: string,
+	severity: keyof typeof SEVERITY_STYLE,
+	color: boolean,
+): string {
+	let left: number = severity.length;
+	return text.replace(/[a-z]+/g, (letters) => {
+		if (left <= 0) return letters;
+		left -= letters.length;
+		return paint(SEVERITY_STYLE[severity], letters, color);
+	});
+}
+
+// `location` is never broken. The color goes on after the wrap, so that it moves no break.
+function headed(
+	severity: keyof typeof SEVERITY_STYLE,
+	message: string,
+	{ color, columns }: Look,
+	location = "",
+): string {
+	const label = `${severity}:`;
+	const used = Bun.stringWidth(location);
+	const below = columns > 0 && used > 0 && columns - used < label.length;
+	const text = hung(
+		`${label} ${message}`,
+		columns,
+		below ? INDENT.length : used,
+	);
+	const lead = below ? `${location.trimEnd()}\n${INDENT}` : location;
+	return `${lead}${painted(text, severity, color)}`;
+}
+
+export function renderDiagnostic(d: Diagnostic, look: Look): string {
+	const head = headed(
+		d.severity === "warning" ? "warning" : "error",
+		d.message,
+		look,
+		located(d),
+	);
+	return d.hint === ""
+		? head
+		: `${head}\n  ${paint("dim", d.hint, look.color)}`;
 }
 
 /** `diagnostics` rendered one each, a run of identical hints printed once, under the last of the run. */
 export const renderDiagnostics = (
 	diagnostics: readonly Diagnostic[],
-	color: boolean,
+	look: Look,
 ): string[] =>
 	diagnostics.map((d, i) =>
 		renderDiagnostic(
 			d.hint === diagnostics[i + 1]?.hint ? { ...d, hint: "" } : d,
-			color,
+			look,
 		),
 	);
 
-export const renderWarning = (text: string, color: boolean) =>
-	`${paint("yellow", "warning", color)}: ${text}`;
+/** What a warning says beyond its message: `lines` are wrapped and indented under it, `hint` stays whole. */
+export type WarningMore = { lines?: readonly string[]; hint?: string };
 
-export function hinted(
+export function renderWarning(
 	message: string,
-	color: boolean,
-	usage?: string,
+	look: Look,
+	{ lines = [], hint }: WarningMore = {},
 ): string {
-	const [what, fix, ...more] = message.split("\n");
-	const head = `${paint("red", "error", color)}: ${what}`;
+	return [
+		headed("warning", message, look),
+		...lines.map(
+			(line) => `${INDENT}${hung(line, look.columns, INDENT.length)}`,
+		),
+		...(hint === undefined ? [] : [`${INDENT}${hint}`]),
+	].join("\n");
+}
+
+export function hinted(message: string, look: Look, usage?: string): string {
+	const [what = "", fix, ...more] = message.split("\n");
+	const head = headed("error", what, look);
 	if (fix === undefined) return head;
 	if (more.length > 0) return `${head}\n${[fix, ...more].join("\n")}`;
-	const hint = `  ${paint("dim", fix, color)}`;
+	const hint = `  ${paint("dim", fix, look.color)}`;
 	return [head, usage, hint].filter((line) => line !== undefined).join("\n");
 }
 

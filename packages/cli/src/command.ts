@@ -14,6 +14,7 @@ import {
 	statusOf,
 	table,
 	usageError,
+	type WarningMore,
 	wrapping,
 } from "./output";
 
@@ -67,9 +68,22 @@ export const colorOf = (
 	};
 };
 
-export function warn(deps: Deps, values: Values, text: string) {
+/** How messages on stderr are drawn. `columns` is 0 when stderr is no terminal, so nothing is wrapped. */
+export type Look = { color: boolean; columns: number };
+
+export const stderrLook = (deps: Deps, values: Values): Look => ({
+	color: colorOf(deps, values).err,
+	columns: deps.stderrTerminal?.().columns ?? 0,
+});
+
+export function warn(
+	deps: Deps,
+	values: Values,
+	message: string,
+	more?: WarningMore,
+) {
 	if (!isSet(values, "json"))
-		deps.stderr(renderWarning(text, colorOf(deps, values).err));
+		deps.stderr(renderWarning(message, stderrLook(deps, values), more));
 }
 
 type OptionSpec = {

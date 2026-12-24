@@ -29,6 +29,7 @@ import {
 	peek,
 	RECORDED,
 	splitFirst,
+	stderrLook,
 	textOf,
 	type Values,
 	without,
@@ -171,8 +172,8 @@ function printDiagnostics(
 	{ deps, values }: Shown,
 	diagnostics: readonly Diagnostic[],
 ): void {
-	const { err } = colorOf(deps, values);
-	for (const line of renderDiagnostics(diagnostics, err)) deps.stderr(line);
+	for (const line of renderDiagnostics(diagnostics, stderrLook(deps, values)))
+		deps.stderr(line);
 }
 
 // A `data` edge inside one fan-out gets `per: "item"`.

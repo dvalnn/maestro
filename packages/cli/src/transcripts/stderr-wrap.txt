@@ -1,0 +1,48 @@
+## maestro ls --status bogus-status-long-name
+───────────────────────────────────────┐
+error: --status takes one of running,
+  ok, failed, rejected, not
+  'bogus-status-long-name'
+  Pick one of those
+
+## maestro ls --status, its value holding a tab
+───────────────────────────────────────┐
+error: --status takes one of running,
+  ok, failed, rejected, not 'aaa\tbbb'
+  Pick one of those
+
+## maestro ls one two three, an argument error
+───────────────────────────────────────┐
+error: maestro ls takes at most a
+  concert and an instance, got 3
+Usage: maestro ls [<concert> [<instance>]]
+  Name one concert, and one of its instances, or none to list the concerts, or see 'maestro ls --help' for examples
+
+## maestro resume, after an edit that keeps a finished step
+───────────────────────────────────────┐
+warning: composition changed since
+  concert
+  01a154df-b99f-7ad8-8887-8772f0ceca8e
+  kept from before the edit: read
+  To run a kept step again, name it with --from <step>
+
+## maestro perform, refused with diagnostics at a long and a short location
+───────────────────────────────────────┐
+/home/me/app/.maestro/config.yaml:1:
+  error: config key 'nonsense' is
+  claimed by no installed host
+  Remove 'nonsense' from the config, or install the pack that claims it
+c.yaml:3: warning: 'nonsense' may be
+  misspelled
+  it is spelled as no key of an
+  installed pack is
+  Check its spelling
+
+## maestro, with no command: the first lines of a long error
+───────────────────────────────────────┐
+error: no command given
+Usage: maestro <command> [flags]
+
+Commands:
+  compose     (c)    Build a composition and check it, without performing it
+  perform     (p)    Perform a composition as a concert

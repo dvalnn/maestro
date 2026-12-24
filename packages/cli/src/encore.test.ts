@@ -8,6 +8,7 @@ import {
 	type StubStep,
 	stubHarness,
 } from "@maestro/host-repo/harness";
+import { fixedRun, transcript } from "@maestro/transcript";
 import { cleanup, scratch } from "./fixtures/packs";
 import { idOf, json, type Outcome, shortOf, world } from "./fixtures/world";
 
@@ -160,7 +161,8 @@ async function improving() {
 		return [...steps, reply({})];
 	});
 	const hosts = [repoHost({ harnesses: [stub] })];
-	const call = (args: string[]) => w.call(args, { hosts, env: GIT_ENV });
+	const call = (args: string[], over: Parameters<typeof w.call>[1] = {}) =>
+		w.call(args, { hosts, env: GIT_ENV, ...over });
 	const run = async (args: string[], next: Script): Promise<Outcome> => {
 		script = next;
 		return call(args);
@@ -247,6 +249,30 @@ describe("a resume after the target's files changed", () => {
 		const from = await w.resume("--from", "build");
 		expect(from.code).toBe(0);
 		expect(from.err).not.toContain("warning:");
+	});
+
+	test("the warning wraps on a narrow stderr as transcripts/resume-older-files.txt shows", async () => {
+		const run = fixedRun(Date.UTC(2026, 0, 1));
+		try {
+			const w = await seeded("onbuild");
+			w.edit({ one: "edited" });
+			const columns = 40;
+			const resumed = await w.call(["resume", w.id], {
+				stderrTerminal: () => ({ columns }),
+			});
+			await transcript(
+				new URL("./transcripts/resume-older-files.txt", import.meta.url),
+				[
+					{
+						name: "maestro resume, after the target's files changed",
+						columns,
+						shown: resumed.err.split(/^concert /m)[0]?.trimEnd() ?? "",
+					},
+				],
+			);
+		} finally {
+			run.restore();
+		}
 	});
 
 	test("the edit reaches a step that opens a fresh lane, and a step on its own base is not named", async () => {

@@ -44,6 +44,7 @@ import {
 	parse,
 	peek,
 	splitFirst,
+	stderrLook,
 	textOf,
 	textsOf,
 	type Values,
@@ -374,14 +375,16 @@ function warnOfEdits(
 		again && `runs again: ${again}`,
 		same && `kept from before the edit: ${same}`,
 		code && `kept, though its code may have changed: ${code}`,
-		(same || code) && "To run a kept step again, name it with --from <step>",
-	].filter(Boolean);
+	].filter((line) => line !== undefined && line !== "");
+	const hint =
+		same || code
+			? "To run a kept step again, name it with --from <step>"
+			: undefined;
 	if (lines.length > 0)
-		warn(
-			deps,
-			values,
-			[`composition changed since concert ${id}`, ...lines].join("\n  "),
-		);
+		warn(deps, values, `composition changed since concert ${id}`, {
+			lines,
+			hint,
+		});
 }
 
 // Names the kept steps whose work an edit to the target does not reach, before any spend.
@@ -408,11 +411,11 @@ async function warnOfOlderFiles(
 	warn(
 		session.deps,
 		prepared.values,
-		[
-			`files changed after ${steps.join(", ")} ran`,
-			`${whose} still have the old files`,
-			`To use the new files, run ${again}: maestro resume ${label} --from ${step}`,
-		].join("\n  "),
+		`files changed after ${steps.join(", ")} ran`,
+		{
+			lines: [`${whose} still have the old files`],
+			hint: `To use the new files, run ${again}: maestro resume ${label} --from ${step}`,
+		},
 	);
 }
 
@@ -494,8 +497,8 @@ const stoppedAt = (
 async function warned({ session, prepared }: Start): Promise<void> {
 	const { diagnostics } = await preflight(session, prepared);
 	if (isSet(prepared.values, "json")) return;
-	const color = colorOf(session.deps, prepared.values);
-	for (const line of renderDiagnostics(diagnostics, color.err))
+	const look = stderrLook(session.deps, prepared.values);
+	for (const line of renderDiagnostics(diagnostics, look))
 		session.deps.stderr(line);
 }
 

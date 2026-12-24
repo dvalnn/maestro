@@ -12,6 +12,7 @@ import { SDK_VERSION, STDLIB_HASH } from "@maestro/sdk/loader";
 import { fakeHost } from "@maestro/testkit";
 import { fixedRun, type Section, transcript, until } from "@maestro/transcript";
 import pkg from "../package.json";
+import type { Look } from "./command";
 import {
 	cleanup,
 	demoSource,
@@ -33,7 +34,7 @@ import {
 	world,
 } from "./fixtures/world";
 import { codeHashOf } from "./loader";
-import { diffColored, renderDiagnostic, renderWarning } from "./output";
+import { diffColored, hinted, renderDiagnostic, renderWarning } from "./output";
 import { startPager } from "./pager";
 
 const GOLDEN = join(FIXTURES, "../../../ir/fixtures");
@@ -4195,24 +4196,155 @@ describe("the record", () => {
 		expect(
 			renderDiagnostic(
 				{ code: "X.y", severity: "warning", message: "m", hint: "h" },
-				true,
+				{ color: true, columns: 0 },
 			),
 		).toBe(`${ESC}[33mwarning${ESC}[39m: m\n  ${hint("h")}`);
-		expect(renderWarning("m", true)).toBe(`${ESC}[33mwarning${ESC}[39m: m`);
+		expect(renderWarning("m", { color: true, columns: 0 })).toBe(
+			`${ESC}[33mwarning${ESC}[39m: m`,
+		);
+	});
+
+	test("at any width, every wrapped line fits the stderr terminal and color moves no break, the whole severity word staying colored", () => {
+		const message = "a\nbb\tcc\tdd\tee\tff\tgg\thh or so";
+		const located = {
+			code: "X.y",
+			severity: "error",
+			message,
+			hint: "",
+			source: { file: "c", line: 1 },
+		} as const;
+		const drawn = [
+			(look: Look) => renderDiagnostic(located, look),
+			(look: Look) => renderDiagnostic({ ...located, source: undefined }, look),
+			(look: Look) => renderWarning(message, look, { lines: [message] }),
+			(look: Look) => hinted(message.replace("\n", " "), look),
+		];
+		// Red and yellow; the hint is dim, which this leaves out.
+		const severityColored = new RegExp(`${ESC}\\[3[13]m([a-z]+)`, "g");
+		const broken = (draw: (look: Look) => string, columns: number) => {
+			const plain = draw({ color: false, columns });
+			const colored = draw({ color: true, columns });
+			const lines = plain.split("\n");
+			const severity = [...colored.matchAll(severityColored)]
+				.map(([, letters]) => letters)
+				.join("");
+			return [
+				stripVTControlCharacters(colored) !== plain && "color moves a break",
+				plain.includes("\t") && "a tab",
+				lines.some((line) => line.trim() === "") && "a blank line",
+				// A location is never broken, however narrow the terminal.
+				lines.some(
+					(line) => !line.startsWith("c:1:") && Bun.stringWidth(line) > columns,
+				) && "a line too wide",
+				!/^(error|warning)$/.test(severity) && "the severity not colored",
+			].filter(Boolean);
+		};
+		const widths = Array.from({ length: 38 }, (_, i) => i + 3);
+		expect(
+			widths.flatMap((columns) =>
+				drawn.flatMap((draw, form) =>
+					broken(draw, columns).map((what) => ({ columns, form, what })),
+				),
+			),
+		).toEqual([]);
+	});
+
+	test("diagnostics, errors and warnings wrap on a narrow stderr as transcripts/stderr-wrap.txt shows", async () => {
+		const w = await world();
+		const columns = 40;
+		const stderrTerminal = () => ({ columns });
+		const spec = join(w.cwd, "spec.md");
+		const stop = join(w.root, "stop");
+		await Bun.write(spec, "v1");
+		await Bun.write(stop, "");
+		const hint =
+			"Remove 'nonsense' from the config, or install the pack that claims it";
+		const unclaimed = {
+			code: "CFG.unclaimed",
+			severity: "error",
+			message: "config key 'nonsense' is claimed by no installed host",
+			hint,
+			source: { file: "/home/me/app/.maestro/config.yaml", line: 1 },
+		} as const;
+		const misspelled = {
+			code: "fake",
+			severity: "warning",
+			message:
+				"'nonsense' may be misspelled\nit is spelled as no key of an installed pack is",
+			hint: "Check its spelling",
+			source: { file: "c.yaml", line: 3 },
+		} as const;
+		const refusing = fakeHost({ validate: () => [unclaimed, misspelled] });
+		const section = (name: string, shown: string) => ({
+			name,
+			columns,
+			shown,
+		});
+		await fixed(async () => {
+			const status = await w.call(
+				["ls", "--status", "bogus-status-long-name"],
+				{ stderrTerminal },
+			);
+			const usage = await w.call(["ls", "one", "two", "three"], {
+				stderrTerminal,
+			});
+			const id = idOf(
+				await w.call([
+					"perform",
+					join(FIXTURES, "spec.ts"),
+					"--spec",
+					"spec.md",
+					"--stop",
+					stop,
+				]),
+			);
+			await Bun.write(spec, "v2");
+			await rm(stop);
+			const resumed = await w.call(["resume", id], { stderrTerminal });
+			const tabbed = await w.call(["ls", "--status", "aaa\tbbb"], {
+				stderrTerminal,
+			});
+			const refused = await w.call(["perform", ...GREET], {
+				hosts: [refusing],
+				stderrTerminal,
+			});
+			const bare = await w.call([], { stderrTerminal });
+			await transcript(
+				new URL("./transcripts/stderr-wrap.txt", import.meta.url),
+				[
+					section("maestro ls --status bogus-status-long-name", status.err),
+					section("maestro ls --status, its value holding a tab", tabbed.err),
+					section("maestro ls one two three, an argument error", usage.err),
+					section(
+						"maestro resume, after an edit that keeps a finished step",
+						beforeAnnouncement(resumed.err),
+					),
+					section(
+						"maestro perform, refused with diagnostics at a long and a short location",
+						refused.err,
+					),
+					section(
+						"maestro, with no command: the first lines of a long error",
+						bare.err.split("\n").slice(0, 6).join("\n"),
+					),
+				],
+			);
+		});
 	});
 
 	test("a diagnostic renders as its severity word and message, led by its file location, then the hint", () => {
 		const d = { code: "X.y", message: "m", hint: "h" } as const;
-		expect(renderDiagnostic({ ...d, severity: "error" }, false)).toBe(
+		const plain = { color: false, columns: 0 };
+		expect(renderDiagnostic({ ...d, severity: "error" }, plain)).toBe(
 			"error: m\n  h",
 		);
-		expect(renderDiagnostic({ ...d, severity: "warning" }, false)).toBe(
+		expect(renderDiagnostic({ ...d, severity: "warning" }, plain)).toBe(
 			"warning: m\n  h",
 		);
 		expect(
 			renderDiagnostic(
 				{ ...d, severity: "error", source: { file: "c.yaml", line: 12 } },
-				false,
+				plain,
 			),
 		).toBe("c.yaml:12: error: m\n  h");
 		expect(
@@ -4224,7 +4356,7 @@ describe("the record", () => {
 					hint: "h",
 					source: { file: "/w/c.yaml", line: 3 },
 				},
-				false,
+				plain,
 			),
 		).toBe("/w/c.yaml:3: error: bad yaml\n  h");
 	});

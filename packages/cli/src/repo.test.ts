@@ -339,6 +339,22 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 			shown: shown.err,
 		};
 	};
+	const unclaimed = async () => {
+		const shown = await w.call(
+			[
+				"compose",
+				join(REPO, "mark.ts"),
+				"-c",
+				"nonsense_top_level_key_that_nobody_owns=1",
+			],
+			{ stderrTerminal: () => ({ columns: 40 }) },
+		);
+		return {
+			name: "maestro compose mark.ts, with a key nobody claims, 40 columns",
+			columns: 40,
+			shown: shown.err,
+		};
+	};
 	await transcript(new URL("./transcripts/compose.txt", import.meta.url), [
 		await view("--plan"),
 		await view("--graph"),
@@ -365,6 +381,7 @@ test("compose prints the plan, its graph and its flow, and refuses a param in a 
 			"target.prepare.env.A-B=x",
 		]),
 		await offSchema("a number as `target.prepare`", ["target.prepare=7"]),
+		await unclaimed(),
 	]);
 });
 
