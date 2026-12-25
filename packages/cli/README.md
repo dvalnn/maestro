@@ -154,10 +154,11 @@ sizes in bytes.
 
 ### Resume and encore
 
-[Architecture](../../docs/architecture.md#resume-and-encore) holds the behaviour. A recorded value the running maestro
-refuses names the concert: fix it with a `-c` on the resume, such as `-c <key>=!delete` for a key it dropped, or perform
-anew. A resume builds the composition anew. When an edit touches a finished step, a warning on stderr says which steps
-run again and which keep their result:
+[Architecture](../../docs/architecture.md#resume-and-encore) holds the behaviour. A recorded value off its schema names
+the concert: fix it with a `-c` on the resume, such as `-c <key>=!delete` for a key maestro dropped, or perform anew.
+When maestro refuses a recorded layer's text (its YAML, a merge tag or `dataRoot`), no `-c` can repair it: only
+`maestro perform` can. A resume builds the composition anew. When an edit touches a finished step, a warning on stderr
+says which steps run again and which keep their result:
 
 ```text
 warning: composition changed since concert 7f3c2a

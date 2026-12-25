@@ -17,6 +17,7 @@ import {
 	type Source,
 	schemaErrors,
 	sourceOf,
+	textDiagnostic,
 	valueAt,
 	valuesLayer,
 } from "@maestro/core/config";
@@ -440,7 +441,7 @@ const dataRootErrors = (layers: readonly Layer[]) =>
 		const set = layer.entries.get(DATA_ROOT);
 		return set
 			? [
-					configDiagnostic(
+					textDiagnostic(
 						"CFG.unclaimed",
 						set.source,
 						`config key '${DATA_ROOT}' is claimed by nothing: the data root is $XDG_DATA_HOME/${APP}`,
@@ -508,7 +509,10 @@ const snapshotLayers = ({ snapshot, label }: Recorded) =>
 		...parseLayer(text, {
 			...from,
 			concert: label,
-			fix: `Set that key, or !delete it, with -c on a resume or encore of concert ${label}, or perform its composition anew`,
+			fix: {
+				value: `Set that key, or !delete it, with -c on a resume or encore of concert ${label}, or perform its composition anew`,
+				text: "Perform its composition anew with 'maestro perform'",
+			},
 		}),
 		parsed: { text, from },
 	}));

@@ -520,7 +520,11 @@ describe("config", () => {
 			expect(
 				await via("demo:\n  inner: { a: 1 }", { layer, file: "/w/c.yaml" }),
 			).toEqual([]);
-		const recorded = { ...flag, concert: "7f3c2a", fix: "Set that key" };
+		const recorded = {
+			...flag,
+			concert: "7f3c2a",
+			fix: { value: "Set that key", text: "Perform anew" },
+		};
 		expect(await via("demo:\n  inner: { a: 1 }", recorded)).toMatchObject([
 			{ hint: carrying("-c demo.inner.a=!delete") },
 		]);

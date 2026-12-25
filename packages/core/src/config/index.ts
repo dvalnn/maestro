@@ -30,6 +30,14 @@ import {
 import type { Bounds } from "../host";
 import { isRecord } from "../shared";
 
+/** The hints a layer's refusals give in place of their own. */
+export type Fix = {
+	/** On a value it set, which a layer above can set again. */
+	value: string;
+	/** On its text, which parse or merge refused before any layer above applies. */
+	text: string;
+};
+
 export type Source = {
 	layer: LayerName;
 	file?: string;
@@ -37,8 +45,7 @@ export type Source = {
 	flag?: { name: string; key: string };
 	/** The short id of the recorded concert whose snapshot set it. */
 	concert?: string;
-	/** The fix a diagnostic on a value it set gives, in place of its own. */
-	fix?: string;
+	fix?: Fix;
 	/** The directory a relative path it gave resolves against, absent for a value no text gave. */
 	base?: string;
 };
@@ -103,7 +110,7 @@ const withFlag = (message: string, { flag, concert }: Source) =>
 
 /**
  * An error diagnostic located at `source` when a file set it. A flag's message ends `(from -c <key>)`, a resumed
- * concert's `(from -c <key> of concert <id>)`; the hint is the source's fix when it has one.
+ * concert's `(from -c <key> of concert <id>)`; the hint is the source's value fix when it has one.
  */
 export function configDiagnostic(
 	code: string,
@@ -116,15 +123,29 @@ export function configDiagnostic(
 		code,
 		severity: "error",
 		message: source ? withFlag(message, source) : message,
-		hint: source?.fix ?? hint,
+		hint: source?.fix?.value ?? hint,
 		source: location,
 		layer: source?.layer,
 		concert: source?.concert,
 	};
 }
 
+/** As `configDiagnostic`, for a refusal of a layer's text: the hint is the source's text fix when it has one. */
+export const textDiagnostic = (
+	code: string,
+	source: Source,
+	message: string,
+	hint: string,
+): Diagnostic => ({
+	...configDiagnostic(code, source, message, hint),
+	hint: source.fix?.text ?? hint,
+});
+
+const yamlError = (source: Source, message: string, hint: string) =>
+	new ConfigError([textDiagnostic("CFG.yaml", source, message, hint)]);
+
 const tagError = (source: Source, message: string, hint: string) =>
-	new ConfigError([configDiagnostic("CFG.tag", source, message, hint)]);
+	new ConfigError([textDiagnostic("CFG.tag", source, message, hint)]);
 
 type Reading = { doc: Document; sourceAt: (offset: number) => Source };
 
@@ -134,14 +155,11 @@ function resolved(node: unknown, { doc, sourceAt }: Reading): unknown {
 	if (!isAlias(node)) return node;
 	const target = node.resolve(doc);
 	if (target !== undefined) return target;
-	throw new ConfigError([
-		configDiagnostic(
-			"CFG.yaml",
-			sourceAt(offsetOf(node) ?? 0),
-			`the alias '*${node.source}' has no anchor before it`,
-			`Write the value out, or set '&${node.source}' earlier in the same file or -c value`,
-		),
-	]);
+	throw yamlError(
+		sourceAt(offsetOf(node) ?? 0),
+		`the alias '*${node.source}' has no anchor before it`,
+		`Write the value out, or set '&${node.source}' earlier in the same file or -c value`,
+	);
 }
 
 const tagOf = (node: unknown): string | undefined =>
@@ -194,14 +212,11 @@ function keyOf(node: unknown, reading: Reading, source: Source): string {
 	const tagged = isScalar(key) && typeof key.value === "symbol";
 	const quoted = isScalar(key) && key.type !== "PLAIN";
 	if (!tagged && (text !== MERGE_KEY || quoted)) return text;
-	throw new ConfigError([
-		configDiagnostic(
-			"CFG.yaml",
-			source,
-			`the merge key '${tagged ? key.source : text}' is not supported`,
-			`Write the keys out, or merge across files with ${REPLACE}, ${APPEND} or ${DELETE}`,
-		),
-	]);
+	throw yamlError(
+		source,
+		`the merge key '${tagged ? key.source : text}' is not supported`,
+		`Write the keys out, or merge across files with ${REPLACE}, ${APPEND} or ${DELETE}`,
+	);
 }
 
 function mapOf(
@@ -319,8 +334,7 @@ export type LayerText = {
 	paths?: readonly KeyPath[];
 	/** The short id of the recorded concert whose snapshot holds the text. */
 	concert?: string;
-	/** The fix a diagnostic on one of its values gives, in place of its own. */
-	fix?: string;
+	fix?: Fix;
 } & (
 	| {
 			file: string;
@@ -369,14 +383,11 @@ function rootMap(
 		return mapOf(root, reading, source, false);
 	} catch (error) {
 		if (!(error instanceof RangeError)) throw error;
-		throw new ConfigError([
-			configDiagnostic(
-				"CFG.yaml",
-				source,
-				"an alias holds itself",
-				"Replace the recursive alias with the value it names",
-			),
-		]);
+		throw yamlError(
+			source,
+			"an alias holds itself",
+			"Replace the recursive alias with the value it names",
+		);
 	}
 }
 
@@ -396,31 +407,27 @@ export function parseLayer(text: string, from: LayerText): Layer {
 	const [error] = doc.errors;
 	if (error) {
 		const source = sourceAt(error.pos[0]);
-		throw new ConfigError([
-			configDiagnostic(
-				"CFG.yaml",
-				source,
-				error.message,
-				origin.file === undefined
-					? "Fix the value's YAML"
-					: "Fix the YAML at that line",
-			),
-		]);
+		throw yamlError(
+			source,
+			error.message,
+			origin.file === undefined
+				? "Fix the value's YAML"
+				: "Fix the YAML at that line",
+		);
 	}
 	const root = doc.contents;
 	const source = sourceAt(0);
-	const parsed = { text, from };
+	// The fix is the reader's to set, so a snapshot holds none.
+	const { fix: _, ...kept } = from;
+	const parsed = { text, from: kept };
 	if (root === null)
 		return { kind: "map", source, entries: new Map(), replace: false, parsed };
 	if (!isMap(root) || root.tag !== undefined)
-		throw new ConfigError([
-			configDiagnostic(
-				"CFG.yaml",
-				source,
-				`the file holds a ${tagOf(root) ?? shapeOf(root)}, not a mapping of config keys`,
-				"Write the file as untagged 'key: value' lines",
-			),
-		]);
+		throw yamlError(
+			source,
+			`the file holds a ${tagOf(root) ?? shapeOf(root)}, not a mapping of config keys`,
+			"Write the file as untagged 'key: value' lines",
+		);
 	const layer = rootMap(root, { doc, sourceAt }, source);
 	return { ...anchored(layer, from.paths ?? [], origin.base), parsed };
 }

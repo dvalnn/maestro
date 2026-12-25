@@ -1735,6 +1735,33 @@ test("a performed concert records the text of each parsed config layer, lowest f
 	}
 });
 
+test("a snapshot whose layer holds a fix as a string still reads, without the fix", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	openRecord(path).close();
+	const from = { layer: "user" as const, file: "/u/config.yaml" };
+	const db = new Database(path);
+	db.exec(
+		`INSERT INTO concerts (id, composition, pack, pid, status, started_at, workspace, module_dir, ir_zstd, snapshot)
+		VALUES ('c', 'greet', 'demo', 1, 'ok', 1, 'w', '/m', ?, ?)`,
+		[
+			Bun.zstdCompressSync(JSON.stringify(await fixtureIr())),
+			JSON.stringify({
+				layers: [{ text: "a: 1\n", from: { ...from, fix: "Set that key" } }],
+			}),
+		],
+	);
+	db.close();
+	const reader = openRecord(path);
+	try {
+		expect(reader.find("c")?.snapshot).toStrictEqual({
+			layers: [{ text: "a: 1\n", from }],
+		});
+	} finally {
+		reader.close();
+	}
+});
+
 test.each([
 	["malformed JSON", "["],
 	["a later format", '{"format":"future"}'],

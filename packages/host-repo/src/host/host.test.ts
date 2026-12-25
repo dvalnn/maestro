@@ -805,7 +805,10 @@ describe("compose", () => {
 							name: "-c 'profiles.shared.context.at=30%'",
 							key: "profiles.shared.context.at",
 						},
-						fix: "Set that key, or !delete it, with -c on the resume",
+						fix: {
+							value: "Set that key, or !delete it, with -c on the resume",
+							text: "Perform anew",
+						},
 					}),
 				],
 			},

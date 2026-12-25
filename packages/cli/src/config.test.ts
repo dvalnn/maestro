@@ -655,4 +655,28 @@ describe("a recorded concert's config", () => {
 			concert: "abc",
 		});
 	});
+
+	test.each([
+		["a tag", "concurrency: !delte 2\n", "CFG.tag", "maestro perform"],
+		["dataRoot", "dataRoot: /d\n", "CFG.unclaimed", "maestro perform"],
+		["a value off its schema", "concurrency: 0\n", "CFG.schema", "-c"],
+	])(
+		"gives the hint that can repair a recorded layer refused for %s",
+		async (_, text, code, hint) => {
+			const { request } = await tree({});
+			const from = { layer: "user" as const, file: "/u/config.yaml" };
+			const refused = recordedConfig({
+				concert: { pack: "demo", composition: "doc" },
+				...request({}),
+				recorded: {
+					snapshot: { layers: [{ text, from }] },
+					workspaceName: "ws",
+					label: "abc",
+				},
+			});
+			await expect(refused).rejects.toMatchObject({
+				diagnostics: [{ code, hint: expect.stringContaining(hint) }],
+			});
+		},
+	);
 });

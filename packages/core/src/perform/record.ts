@@ -1670,22 +1670,28 @@ const isLayerText = (from: unknown) =>
 	isLayerName(from.layer) &&
 	(from.paths === undefined || isKeyPaths(from.paths)) &&
 	isOptionalString(from.concert) &&
-	isOptionalString(from.fix) &&
 	isLayerOrigin(from);
 
 const isParsedLayer = (layer: unknown): layer is ParsedLayer =>
 	isRecord(layer) && isString(layer.text) && isLayerText(layer.from);
 
+// A snapshot written before the pair `Fix` holds its `fix` as a string.
+const withoutFix = (layer: unknown): unknown => {
+	if (!isRecord(layer) || !isRecord(layer.from)) return layer;
+	const { fix: _, ...from } = layer.from;
+	return { ...layer, from };
+};
+
 // The snapshot `column` holds, or `unreadable` when it is not JSON of one, as a later version may write.
 function snapshotOf(column: string): ConfigSnapshot | "unreadable" {
 	try {
 		const { workspace, layers } = JSON.parse(column);
+		const read = Array.isArray(layers) ? layers.map(withoutFix) : undefined;
 		if (
 			(workspace === undefined || isString(workspace)) &&
-			Array.isArray(layers) &&
-			layers.every(isParsedLayer)
+			read?.every(isParsedLayer)
 		)
-			return { ...(workspace !== undefined && { workspace }), layers };
+			return { ...(workspace !== undefined && { workspace }), layers: read };
 	} catch {
 		// Malformed JSON reads as unreadable, as an unknown shape does.
 	}

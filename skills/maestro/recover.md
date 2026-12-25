@@ -10,8 +10,9 @@ concert's recorded config with its own `-c` on top, which the concert keeps, and
 sets a param first given as a flag, as in `-c <pack>.<composition>.<param>=<value>`, except for a composition file.
 
 - It takes no `--preset`. A concert performed before config snapshots cannot be resumed: perform it anew.
-- An error naming the concert is fixed with a `-c` on the resume (`-c <key>=!delete` drops a recorded key), or by
-  performing anew.
+- An error naming the concert gives its fix. A recorded value off its schema takes a `-c` on the resume
+  (`-c <key>=!delete` drops a recorded key). A refused recorded text (YAML, merge tag, `dataRoot`) takes no `-c`:
+  perform anew.
 - `--from` takes a name from `ls <id>`, such as `build` or `loop[1]/repair`, or a scope such as `loop[1]`.
 - It takes no composition, `--tour` or `--title`, and is refused for a running concert (wait or kill it first) or an
   `ok` one (encore it, or perform anew).

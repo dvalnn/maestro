@@ -527,3 +527,50 @@ describe("configDiagnostic", () => {
 		expect([w.layer, w.concert]).toEqual(["workspace", undefined]);
 	});
 });
+
+describe("a layer with a fix", () => {
+	const fix = { value: "fix the value", text: "fix the text" };
+	const recorded = (text: string) =>
+		parseLayer(text, { file: WORKSPACE, layer: "workspace", fix });
+	const hints = (make: () => unknown) => {
+		try {
+			make();
+		} catch (e) {
+			if (e instanceof ConfigError) return e.diagnostics.map((d) => d.hint);
+			throw e;
+		}
+		throw new Error("expected a ConfigError");
+	};
+
+	test.each([
+		["broken YAML", "a: [1"],
+		["no mapping", "- a"],
+		["a missing anchor", "a: *gone"],
+		["an alias that holds itself", "a: &a { b: *a }"],
+		["a merge key", "a: { <<: { b: 1 } }"],
+		["an unknown tag", "a: !delte 2"],
+		["a tag inside a list", "a: [!delete ]"],
+		["a !delete that finds nothing", "a: !delete"],
+		["an !append over a mapping", "a: { b: 1 }"],
+	])("gives its text fix on %s", (kind, text) => {
+		const beneath = kind.startsWith("an !append") ? [recorded(text)] : [];
+		const top = beneath.length ? "a: !append [x]" : text;
+		expect(hints(() => layered([...beneath, recorded(top)]))).toEqual([
+			"fix the text",
+		]);
+	});
+
+	test("gives its value fix on a value off its schema", () => {
+		const layer = recorded("concurrency: 0\n");
+		expect(
+			hints(() => coreConfig(layered([coreDefaults("/d", "w"), layer]))),
+		).toEqual(["fix the value"]);
+	});
+
+	test("is not kept with the layer's text", () => {
+		expect(recorded("a: 1\n").parsed?.from).toEqual({
+			file: WORKSPACE,
+			layer: "workspace",
+		});
+	});
+});
