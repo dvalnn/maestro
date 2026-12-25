@@ -81,7 +81,7 @@ concert is the last `ok` slice there that settled before the commit. A commit ma
 ## Example: a late bug
 
 Commit `27c15214` fixed this: an edit to a group around a held approval kept its old ruling. The code came from
-`ab365172`, which says `Refs: #1505`. Tour `v0.8.0.i1505` leads to slice `luupynnl`. Its trace has 21 of its 52 working
+`ab365172`, which says `Refs: #1505`. Tour `v0.8.0.i1505` leads to slice `luupynnl`. Its trace has 22 of its 52 working
 steps. Some of them:
 
 ```text
