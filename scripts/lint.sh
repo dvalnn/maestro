@@ -6,6 +6,7 @@ bunx biome check --write --formatter-enabled=false --error-on-warnings .
 bun scripts/domain-words.ts
 bun scripts/doc-comments.ts
 bun scripts/prompt-imports.ts
+bun scripts/doc-paths.ts
 bun scripts/plain-english.ts --update
 bun scripts/plain-english.ts
 
