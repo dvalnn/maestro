@@ -82,7 +82,7 @@ ws-rm name:
 maestro *args:
     bun "{{justfile_directory()}}/packages/cli/src/maestro.ts" "$@"
 
-# in empty temp XDG folders, perform a stub concert of hello.ts, with the classics pack listed, then run maestro with the given command in the current folder
+# run a maestro command after a stub concert of hello.ts, with the classics pack listed, in empty temp XDG folders; a leading --in <dir> keeps the folders and performs that concert only on first use
 [no-cd, positional-arguments]
 maestro-stub *args:
     "{{justfile_directory()}}/scripts/maestro-stub.sh" "$@"

@@ -4,8 +4,14 @@ Reproduce the bug before you read for its cause:
 
 - Reproduce: run the smallest command that fails the way the issue reports, in your lane.
   - Run maestro as `just maestro-stub <command>`. It lists the classics pack and performs a stub concert in empty temp
-    folders, then runs your command. Name that concert `0`, a prefix of its id, as in `just maestro-stub ls 0`. Plain
-    `just maestro` refuses this repository's config in your lane. Set up no data folders, config or concerts by hand.
+    folders, then runs your command. Name that concert `0`, a prefix of its id, as in `just maestro-stub ls 0`. When the
+    fault needs a changed record or a second concert, pass `--in <dir>` first, with a new directory under `/tmp`. Change
+    `<dir>/data/maestro/record.db` with `sqlite3`, or perform the other composition there. Then run the failing command
+    with the same `--in <dir>`.
+
+    Plain `just maestro` refuses this repository's config in your lane. Set up no data folders, config or concerts by
+    hand.
+
   - When the issue quotes a composition, or the fault shows as one composes, save it as `.maestro/<name>.ts`. A file
     outside the repository cannot import a pack. Run
     `just maestro-stub compose .maestro/<name>.ts --preset stub --json`. When it calls a pack's moves, add
