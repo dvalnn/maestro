@@ -116,6 +116,19 @@ export type HostContext = Context & {
 	runningConcerts(): number;
 };
 
+/** On whose word a kind's results stand (ADR 0029). */
+export type ResultBy = {
+	/** Whether a trace shows its steps only when they end `rejected` or `failed`, or when it starts at one. */
+	readonly plumbing?: true;
+} & (
+	| { readonly basis: "checked" }
+	| {
+			readonly basis: "claimed";
+			/** The output ports the host makes itself. */
+			readonly checkedOutputs?: readonly string[];
+	  }
+);
+
 export interface NodeKind {
 	readonly name: string;
 	readonly config: JsonSchema;
@@ -128,6 +141,8 @@ export interface NodeKind {
 	): Promise<HostNodeResult>;
 	/** Stops a running instance and releases what it holds, such as killing its process tree. Its pending `execute` then settles promptly. */
 	cancel(instance: HostInstance): Promise<void>;
+	/** Absent, a trace shows each step of the kind, as claimed. */
+	readonly resultBy?: ResultBy;
 }
 
 type RunningInstance = {

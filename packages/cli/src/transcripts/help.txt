@@ -188,8 +188,18 @@ Flags:
       --limit <count>            Show at most this many, newest first (default 20)
       --all                      Show every concert that matches, newest first
       --report <field>           One row per entry of this report field in the listed concerts
+      --trace                    The steps the result of <concert> rests on, each with its class:
+                                 checked, claimed or ruled
 
 • after a status: its instances left notes ('maestro ls <concert>' shows them)
+
+Classes of --trace:
+  checked  A tool made it. A check that exited 0 proves only that its command did
+  claimed  An agent said it, or it rests on a claim. Every literal in the graph is claimed, so this
+           can mean only a param, a constant, or a code or assert step that a resume kept
+  ruled    An operator decided it, or it rests on a ruling and on no claim
+A class covers its own step, not the concert: the last row can read claimed below one that reads
+ruled.
 
 Examples:
   # Which concerts failed?
@@ -200,6 +210,8 @@ Examples:
   maestro ls 7f3c2a
   # One instance's row, activity while it runs and notes
   maestro ls 7f3c2a build
+  # On whose word does its result stand?
+  maestro ls 7f3c2a --trace
 
 Common flags: --color, --debug, -h/--help (see 'maestro --help')
 
@@ -770,8 +782,18 @@ Flags:
       --limit <count>            Show at most this many, newest first (default 20)
       --all                      Show every concert that matches, newest first
       --report <field>           One row per entry of this report field in the listed concerts
+      --trace                    The steps the result of <concert> rests on, each with its class:
+                                 checked, claimed or ruled
 
 • after a status: its instances left notes ('maestro ls <concert>' shows them)
+
+Classes of --trace:
+  checked  A tool made it. A check that exited 0 proves only that its command did
+  claimed  An agent said it, or it rests on a claim. Every literal in the graph is claimed, so this
+           can mean only a param, a constant, or a code or assert step that a resume kept
+  ruled    An operator decided it, or it rests on a ruling and on no claim
+A class covers its own step, not the concert: the last row can read claimed below one that reads
+ruled.
 
 Reports:
   maestro ls <concert> <instance> --json | jq .report
@@ -787,5 +809,7 @@ Examples:
   maestro ls 7f3c2a
   # One instance's row, activity while it runs and notes
   maestro ls 7f3c2a build
+  # On whose word does its result stand?
+  maestro ls 7f3c2a --trace
 
 Common flags: --color, --debug, -h/--help (see 'maestro --help')

@@ -12,6 +12,8 @@ import {
 	RefusedAnswer,
 	type Ruling,
 	type TextLookup,
+	type TracedStep,
+	traceOf,
 	Unrulable,
 	unrulable,
 } from "@maestro/core/perform";
@@ -58,6 +60,7 @@ import {
 	splitFirst,
 	textOf,
 	type Values,
+	warn,
 } from "./command";
 import { guidanceOf } from "./encore";
 import {
@@ -95,6 +98,7 @@ import {
 	parseDuration,
 	parseTour,
 	printClosing,
+	prose,
 	resolveInstanceName,
 	resultDoc,
 	STATUSES,
@@ -142,6 +146,10 @@ const LS_OPTIONS = {
 		type: "string",
 		arg: "field",
 		desc: "One row per entry of this report field in the listed concerts",
+	},
+	trace: {
+		type: "boolean",
+		desc: "The steps the result of <concert> rests on, each with its class: checked, claimed or ruled",
 	},
 } as const satisfies Options;
 
@@ -299,6 +307,8 @@ function lsChecked(
 	hosts: Deps["hosts"],
 ) {
 	const [id, instance, ...rest] = positionals;
+	const trace = isSet(values, "trace");
+	if (trace) checkTrace(values, positionals);
 	if (rest.length > 0)
 		throw new ArgumentError(
 			`takes at most a concert and an instance, got ${positionals.length}`,
@@ -308,7 +318,23 @@ function lsChecked(
 		throw new ArgumentError("takes an instance after a concert", NAME_CONCERT);
 	const report = reportFieldOf(values, id, hosts);
 	const query = { ...filterOf(values), limit: limitOf(values, "concert") };
-	return { id, instance, report, query };
+	return { id, instance, report, query, trace };
+}
+
+const LISTING_FLAGS = ["limit", "all", ...Object.keys(FILTER_OPTIONS)];
+
+function checkTrace(values: Values, positionals: readonly string[]) {
+	if (positionals.length !== 1)
+		throw usageError(
+			`--trace traces one whole concert, got ${positionals.length === 0 ? "none" : shellArg(positionals.join(" "))}`,
+			"Use 'maestro ls <concert> --trace'",
+		);
+	const flag = LISTING_FLAGS.find((name) => values[name] !== undefined);
+	if (flag !== undefined)
+		throw usageError(
+			`--trace and --${flag} cannot be used together`,
+			`Drop --${flag} to trace the concert, or drop --trace`,
+		);
 }
 
 function limitOf(
@@ -325,14 +351,40 @@ function limitOf(
 	return limit === undefined ? LIST_LIMIT : parseCount("--limit", limit);
 }
 
-async function reportHelp(args: readonly string[], deps: Deps) {
+const TRACE_HELP = [
+	[
+		"checked",
+		"A tool made it. A check that exited 0 proves only that its command did",
+	],
+	[
+		"claimed",
+		"An agent said it, or it rests on a claim. Every literal in the graph is claimed, so this can mean only a param, a constant, or a code or assert step that a resume kept",
+	],
+	["ruled", "An operator decided it, or it rests on a ruling and on no claim"],
+] as const;
+
+function traceHelp(color: boolean, columns: number): string {
+	const rows = TRACE_HELP.map(([basis, what]) => [`  ${basis}`, what]);
+	return [
+		paint("bold", "Classes of --trace:", color),
+		table(rows, false, wrapping(columns)),
+		prose(
+			"A class covers its own step, not the concert: the last row can read claimed below one that reads ruled.",
+			columns,
+		),
+	].join("\n");
+}
+
+async function lsHelp(args: readonly string[], deps: Deps) {
 	const fields = deps.hosts.flatMap((h) =>
 		Object.entries(h.text?.reportFields ?? {}),
 	);
-	if (!fields.length) return NOTED_HELP;
 	const color = colorOf(deps, peek(COMMON, args)).out;
+	const columns = columnsOf(deps);
+	const always = `${NOTED_HELP}\n\n${traceHelp(color, columns)}`;
+	if (!fields.length) return always;
 	const rows = fields.map(([field, what]) => [`  ${field}`, what]);
-	return `${NOTED_HELP}\n\n${paint("bold", "Reports:", color)}\n  maestro ls <concert> <instance> --json | jq .report\n  maestro ls --report <field> --tour <tour> --json\n${table(rows, false, wrapping(columnsOf(deps)))}`;
+	return `${always}\n\n${paint("bold", "Reports:", color)}\n  maestro ls <concert> <instance> --json | jq .report\n  maestro ls --report <field> --tour <tour> --json\n${table(rows, false, wrapping(columns))}`;
 }
 
 export const ls: Command = {
@@ -360,8 +412,9 @@ export const ls: Command = {
 			"One instance's row, activity while it runs and notes",
 			"maestro ls 7f3c2a build",
 		],
+		["On whose word does its result stand?", "maestro ls 7f3c2a --trace"],
 	],
-	help: reportHelp,
+	help: lsHelp,
 	execute: (args, deps) =>
 		withStore(
 			{
@@ -372,7 +425,8 @@ export const ls: Command = {
 			},
 			args,
 			deps,
-			async (stored, { id, instance, report, query }) => {
+			async (stored, { id, instance, report, query, trace }) => {
+				if (id !== undefined && trace) return traced(stored, id);
 				if (id !== undefined) return instancesOf(stored, id, instance);
 				return report === undefined
 					? listed(stored, query)
@@ -636,6 +690,8 @@ const RESERVED_KEYS: ReadonlySet<string> = new Set([
 	"limits",
 	"last",
 	"repeats",
+	"basis",
+	"answer",
 	// JSON serialization calls a `toJSON` function, which would replace the whole document.
 	"toJSON",
 ]);
@@ -857,6 +913,73 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 			...notes,
 		].join("\n"),
 	);
+	return EXIT.ok;
+}
+
+// What an operator ruled on the approval `step` is of.
+function ruledOn(step: TracedStep, ir: Ir): { answer?: unknown; text: string } {
+	const isApproval =
+		ir.nodes.find((n) => n.id === step.node)?.kind === "approval";
+	if (!isApproval) return { text: "" };
+	if (step.status === "rejected") return { text: step.reason ?? "" };
+	const answer = step.outputs?.answer;
+	return { answer, text: typeof answer === "string" ? answer : "" };
+}
+
+function untraceable({ status }: ConcertRecord, short: string) {
+	const why =
+		status === "running"
+			? `concert ${short} is still running, so it has no result to trace`
+			: `concert ${short} ended at no step, so it has no result to trace`;
+	return failure(why, `See its steps with 'maestro ls ${short}'`);
+}
+
+function traced({ session, store, values, json }: Stored, prefix: string) {
+	const { deps } = session;
+	const { id } = concertOf(store, prefix);
+	const { concert, attempt, result } = store.snapshot(id);
+	const { ir, status } = concert;
+	const short = shortIds(store.ids()).label(id, false);
+	const trace = traceOf(attempt, result, deps.hosts);
+	if (!trace) throw untraceable(concert, short);
+	const graph = indexGraph(ir);
+	const hostText = hostTextOf(deps.hosts, ir);
+	const steps = trace.steps.map((step) => ({
+		...step,
+		name: graph.instanceName(step),
+		ruling: ruledOn(step, ir),
+	}));
+	if (json) {
+		const rows = steps.map((step) => ({
+			...stepRow(step, ir, hostText),
+			basis: step.basis,
+			answer: step.ruling.answer,
+		}));
+		deps.stdout(jsonOf({ id, status, steps: rows }, deps));
+		return EXIT.ok;
+	}
+	if (trace.kept)
+		warn(
+			deps,
+			values,
+			"a resume kept steps of this trace, and an edit may have changed what they read. Each kept code or assert step counts as claimed",
+		);
+	const color = colorOf(deps, values).out;
+	const text = fittedTable(
+		[
+			["instance", "status", "class", "ruling"],
+			...steps.map(({ name, status, basis, ruling }) => [
+				name,
+				stateWord(status, color),
+				basis,
+				flat(ruling.text),
+			]),
+		],
+		color,
+		giving(columnsOf(deps), [{ column: 3, floor: 6 }]),
+		`Full values: ${jsonAgain("ls", [short, "--trace"])}`,
+	);
+	deps.stdout(text);
 	return EXIT.ok;
 }
 

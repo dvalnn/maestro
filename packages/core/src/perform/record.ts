@@ -378,6 +378,12 @@ export interface Records {
 	times(concert: string): Times;
 	/** What a resume of the concert goes on from, read as one snapshot. */
 	attempt(concert: string): Attempt;
+	/** The concert with its attempt and result, read as one snapshot, so a settle or a resume cannot fall between them. */
+	snapshot(concert: string): {
+		concert: ConcertRecord;
+		attempt: Attempt;
+		result: ConcertResult | undefined;
+	};
 	/**
 	 * The open approval requests of every concert, or of `concert` alone, oldest first. Those of a settled concert have
 	 * no process (ADR 0028).
@@ -779,6 +785,8 @@ function settleRunning(db: Database, id: string, reason: string, at: number) {
 
 // Finds a concert's row, settling a `running` one whose process is gone.
 type Lookup = {
+	/** The row as it stands, with no write, so a transaction that only reads can call it. */
+	storedRow(id: string): ConcertRow | undefined;
 	rowIf(id: string): ConcertRow | undefined;
 	rowOf(id: string): ConcertRow;
 	/** Whether `row` was `running` with its process gone: it is now settled, or a resume has taken it over since `row` was read. */
@@ -805,12 +813,14 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 		return true;
 	};
 
+	const storedRow = (id: string) =>
+		db
+			.query<ConcertRow, [string]>("SELECT * FROM concerts WHERE id = ?")
+			.get(id) ?? undefined;
+
 	const rowIf = (id: string): ConcertRow | undefined => {
-		const query = db.query<ConcertRow, [string]>(
-			"SELECT * FROM concerts WHERE id = ?",
-		);
-		const row = query.get(id);
-		return row && reaped(row) ? (query.get(id) ?? row) : (row ?? undefined);
+		const row = storedRow(id);
+		return row && reaped(row) ? (storedRow(id) ?? row) : row;
 	};
 
 	const rowOf = (id: string): ConcertRow => {
@@ -838,7 +848,7 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 		return running && new Unencorable({ id: running.id, pid: running.pid }, id);
 	};
 
-	return { rowIf, rowOf, reaped, prunerOf, chainRunning };
+	return { storedRow, rowIf, rowOf, reaped, prunerOf, chainRunning };
 }
 
 function rulingIn(
@@ -865,7 +875,7 @@ function rulingIn(
 }
 
 function readerOf(db: Database, look: Lookup): Records {
-	const { rowIf, rowOf, reaped, prunerOf, chainRunning } = look;
+	const { storedRow, rowIf, rowOf, reaped, prunerOf, chainRunning } = look;
 	const concert = (id: string) => concertOf(rowOf(id));
 	// Settles each `running` concert whose process is gone, so no query reads it as live.
 	const reapAll = () => {
@@ -874,6 +884,16 @@ function readerOf(db: Database, look: Lookup): Records {
 			.all())
 			reaped(row);
 	};
+
+	const snapshotIn = db.transaction((id: string) => {
+		const row = storedRow(id);
+		if (!row) throw unknownConcert(id);
+		return {
+			concert: concertOf(row),
+			attempt: attemptOf(db, row),
+			result: resultOf(db, row),
+		};
+	});
 
 	const claim = writing(db, (id: string) => {
 		const row = rowIf(id);
@@ -970,23 +990,7 @@ function readerOf(db: Database, look: Lookup): Records {
 			return db.transaction(() => instancesOf(db, id))();
 		},
 		enrichments: (ids) => enrichmentsOf(db, ids),
-		result(id) {
-			const row = rowOf(id);
-			if (row.status === "running") return undefined;
-			const instance = {
-				node: row.result_node ?? "",
-				expansion: row.result_expansion ?? "",
-			};
-			const stored = db
-				.query<{ outputs: string | null }, [string, string, string]>(
-					"SELECT outputs FROM instances WHERE concert = ? AND node = ? AND expansion = ?",
-				)
-				.get(id, instance.node, instance.expansion)?.outputs;
-			const outputs = parsed<Outputs>(stored ?? null);
-			if (row.status === "ok")
-				return { ...instance, outcome: "ok", outputs: outputs ?? {} };
-			return failure(row, row.status, outputs);
-		},
+		result: (id) => resultOf(db, rowOf(id)),
 		events(id, after = 0) {
 			rowOf(id);
 			return db
@@ -1010,7 +1014,12 @@ function readerOf(db: Database, look: Lookup): Records {
 		},
 		attempt(id) {
 			const row = rowOf(id);
-			return db.transaction(() => attemptOf(db, id, irOf(row)))();
+			return db.transaction(() => attemptOf(db, row))();
+		},
+		snapshot(id) {
+			// Settles a lost concert before the transaction, which could not take the write lock after its first read.
+			rowOf(id);
+			return snapshotIn(id);
 		},
 		openApprovals,
 		ruling: (id, instance) => rulingIn(db, id, instance),
@@ -1140,7 +1149,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			);
 		const now = Date.now();
 		const split = splitOf(db, row, now);
-		const kept = keptOf(ir, attemptOf(db, id, irOf(row)), from);
+		const kept = keptOf(ir, attemptOf(db, row), from);
 		db.exec(
 			`UPDATE concerts SET ir_zstd = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, notes = NULL, pruner = NULL, facts = NULL, limits = ?,
@@ -1474,7 +1483,7 @@ function holdingIn(db: Database) {
 			.query<ConcertRow, [string]>("SELECT * FROM concerts WHERE id = ?")
 			.get(id);
 		if (!row) throw unknownConcert(id);
-		const holds = openHoldsOf(attemptOf(db, id, irOf(row)));
+		const holds = openHoldsOf(attemptOf(db, row));
 		const found = new Set(holds.map(instanceKey));
 		left.set(id, found);
 		return found;
@@ -1698,6 +1707,23 @@ function snapshotOf(column: string): ConfigSnapshot | "unreadable" {
 	return "unreadable";
 }
 
+function resultOf(db: Database, row: ConcertRow): ConcertResult | undefined {
+	if (row.status === "running") return undefined;
+	const instance = {
+		node: row.result_node ?? "",
+		expansion: row.result_expansion ?? "",
+	};
+	const stored = db
+		.query<{ outputs: string | null }, [string, string, string]>(
+			"SELECT outputs FROM instances WHERE concert = ? AND node = ? AND expansion = ?",
+		)
+		.get(row.id, instance.node, instance.expansion)?.outputs;
+	const outputs = parsed<Outputs>(stored ?? null);
+	if (row.status === "ok")
+		return { ...instance, outcome: "ok", outputs: outputs ?? {} };
+	return failure(row, row.status, outputs);
+}
+
 function failure(
 	row: ConcertRow,
 	outcome: "rejected" | "failed",
@@ -1747,11 +1773,12 @@ function metricsOf(db: Database, concert: string): Metrics {
 	return Object.fromEntries(rows.map((r) => [r.name, r.total]));
 }
 
-const attemptOf = (db: Database, concert: string, ir: Ir): Attempt => ({
+const attemptOf = (db: Database, row: ConcertRow, ir = irOf(row)): Attempt => ({
 	ir,
-	instances: instancesOf(db, concert),
-	requests: new Set(requestedIn(db, concert).map(instanceKey)),
-	events: orderedEventsOf(db, concert),
+	instances: instancesOf(db, row.id),
+	requests: new Set(requestedIn(db, row.id).map(instanceKey)),
+	events: orderedEventsOf(db, row.id),
+	resumedAfter: row.resumed_after,
 });
 
 const orderedEventsOf = (db: Database, concert: string, after = 0) =>
@@ -1796,9 +1823,7 @@ function phasesOf(db: Database, row: ConcertRow, end: number): Phase[] {
 	);
 	const phases = attemptPhases(events, new Map(ir.nodes.map((n) => [n.id, n])));
 	if (!gap) return phases;
-	const holds = new Set(
-		openHoldsOf(attemptOf(db, row.id, ir)).map(instanceKey),
-	);
+	const holds = new Set(openHoldsOf(attemptOf(db, row, ir)).map(instanceKey));
 	const open = requests.filter((r) => holds.has(instanceKey(r)));
 	return [
 		...phases,

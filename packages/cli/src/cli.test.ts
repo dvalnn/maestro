@@ -2898,6 +2898,33 @@ describe("usage errors", () => {
 		},
 	);
 
+	test("ls --trace requires a concert and refuses instance and list arguments", async () => {
+		const w = await world();
+		const hosts = [hostOf()];
+		const performed = await w.call(["perform", ...GREET], { hosts });
+		expect(performed.code).toBe(0);
+		const id = idOf(performed);
+		const cases = [
+			[],
+			[id, "first"],
+			[id, "--report", "summary"],
+			[id, "--limit", "1"],
+			[id, "--all"],
+			[id, "--status", "ok"],
+			[id, "--composition", "demo.greet"],
+			[id, "--tour", "trace"],
+			[id, "--workspace", "ws"],
+		];
+		const codes = await Promise.all(
+			cases.map(async (args) => {
+				const refused = await w.call(["ls", "--trace", ...args], { hosts });
+				return refused.code;
+			}),
+		);
+		expect(codes).toEqual([2, 2, 2, 2, 2, 2, 2, 2, 2]);
+		expect((await w.call(["ls", id, "--trace"], { hosts })).code).toBe(0);
+	});
+
 	test("ls --report refuses an undeclared field and names the accepted fields", async () => {
 		const w = await world();
 		const host: Host = {
@@ -3995,6 +4022,45 @@ async function inZone<T>(zone: string, body: () => Promise<T>): Promise<T> {
 const tourCells = (line: string) => line.trim().split(/ {2,}/);
 
 describe("the record", () => {
+	test("ls --trace points to ordinary ls for running and cancelled concerts", async () => {
+		const w = await world();
+		const live = await held(w, ["perform", ...GREET]);
+		try {
+			const [running] = json(
+				await w.call(["ls", "--status", "running", "--json"]),
+			);
+			const refused = await w.call(["ls", running.short, "--trace"]);
+			expect(refused.code).toBe(1);
+			expect(refused.err).toMatch(
+				new RegExp(
+					`\\bmaestro ls (?:${running.short}|${running.id})(?=\\s|[.'"\x60]|$)`,
+				),
+			);
+		} finally {
+			live.finish();
+			await live.running;
+		}
+		const cancelled = await w.call(["perform", ...GREET], {
+			hosts: [
+				hostOf(ECHO, {
+					steps: {
+						first: () => {
+							setTimeout(() => process.emit("SIGINT"), 20);
+							return new Promise<never>(() => {});
+						},
+					},
+				}),
+			],
+		});
+		expect(cancelled.code).toBe(130);
+		const id = idOf(cancelled);
+		const refused = await w.call(["ls", shortOf(id), "--trace"]);
+		expect(refused.code).toBe(1);
+		expect(refused.err).toMatch(
+			new RegExp(`\\bmaestro ls (?:${shortOf(id)}|${id})(?=\\s|[.'"\x60]|$)`),
+		);
+	});
+
 	test("ls --all lists every match newest first without an older-concerts hint", async () => {
 		const w = await world();
 		const host: Host = {
@@ -5058,6 +5124,327 @@ export const differingReasons = composition(
 		expect(performed.code).toBe(0);
 		return { w, host, id: idOf(performed) };
 	}
+
+	test.each([
+		["checked", ""],
+		["claimed", ", flag: true"],
+	] as const)(
+		"ls --trace follows %s loop state back through earlier rounds of a failure",
+		async (basis, literal) => {
+			const w = await repoWorld();
+			const file = join(w.cwd, "retry.ts");
+			await Bun.write(
+				file,
+				`import { Bool, code, composition, loop, not, reject } from "@maestro/sdk";
+			import { check, fresh } from "@maestro/host-repo-sdk";
+			export const copy = ({ value, flag = true }) => ({ value: value && flag });
+			export function retry({ value }) {
+				if (value) return reject("try again", { value: false });
+				throw new Error("cannot retry");
+			}
+			export const flow = composition("retry", { examples: [{}] }, () => {
+				const signal = check(fresh(), { run: "true" }, { label: "signal" });
+				const init = code(copy, { in: { value: signal.ok${literal} }, out: { value: Bool() } });
+				return loop.doWhile(r => not(r.ok), {
+					label: "rounds", init, max: 2, tolerate: "rejected",
+					step: state => code(retry, {
+						in: { value: state.out.value }, out: { value: Bool() },
+					}),
+				});
+			});`,
+			);
+			const performed = await w.call(["perform", file]);
+			expect(performed.code).toBe(1);
+			const id = idOf(performed);
+			const plain = await w.call(["ls", id, "--json"]);
+			expect(plain.code).toBe(0);
+			const traced = await w.call(["ls", id, "--trace", "--json"]);
+			expect(traced.code).toBe(0);
+			const rows = json(plain).instances;
+			const expected = ["signal", "rounds[0]/retry", "rounds[1]/retry"].map(
+				(name) => ({
+					...rows.find((row: { name: string }) => row.name === name),
+					name,
+					basis: name === "signal" ? "checked" : basis,
+				}),
+			);
+			expect(json(traced)).toMatchObject({
+				id,
+				status: "failed",
+				steps: expected,
+			});
+			expect(
+				json(traced).steps.map((row: { status: string }) => row.status),
+			).toEqual(["ok", "rejected", "failed"]);
+		},
+	);
+
+	test.each([
+		[true, 0, "ok", "ok", "checked"],
+		[false, 3, "rejected", "skipped", "claimed"],
+	] as const)(
+		"ls --trace classes a result guarded by %s according to whether it ran",
+		async (pass, exit, status, stepStatus, basis) => {
+			const w = await world();
+			const file = join(w.cwd, "guard.ts");
+			await Bun.write(
+				file,
+				`import { Bool, code, composition } from "@maestro/sdk";
+			import { hostNode } from "@maestro/sdk/host";
+			export const finish = () => ({});
+			export const flow = composition("guard", { examples: [{}] }, () => {
+				const decision = hostNode("fake.task", { label: "decision", out: { pass: Bool() } });
+				return code(finish, { when: decision.out.pass, tolerate: "rejected" });
+			});`,
+			);
+			const hosts = [
+				fakeHost({
+					steps: { decision: [{ outcome: "ok", outputs: { pass } }] },
+				}),
+			];
+			const performed = await w.call(["perform", file], { hosts });
+			expect(performed.code, performed.err).toBe(exit);
+			const id = idOf(performed);
+			const traced = await w.call(["ls", id, "--trace", "--json"], { hosts });
+			expect(traced.code).toBe(0);
+			expect(json(traced)).toMatchObject({
+				id,
+				status,
+				steps: [
+					{ name: "decision", status: "ok", basis: "claimed" },
+					{ name: "finish", status: stepStatus, basis },
+				],
+			});
+		},
+	);
+
+	test.each([
+		[1, "fan"],
+		[2, "fan[0]/work"],
+	] as const)(
+		"ls --trace classes the failure with an item bound of %i by the supplied items",
+		async (bound, cause) => {
+			const w = await world();
+			const file = join(w.cwd, "items.ts");
+			await Bun.write(
+				file,
+				`import { code, composition, iter, List, Text } from "@maestro/sdk";
+				export const items = ({ values }) => ({ values });
+				export function work({ item }) { throw new Error("cannot work on " + item); }
+				export const flow = composition("items", { examples: [{}] }, () => {
+					const list = code(items, { in: { values: ["eu", "us"] }, out: { values: List(Text()) } });
+					return iter.map(list.out.values, item => code(work, { in: { item } }), { label: "fan", max: ${bound}, onError: "stop" });
+				});`,
+			);
+			const performed = await w.call(["perform", file]);
+			expect(performed.code, performed.err).toBe(1);
+			const id = idOf(performed);
+			const traced = await w.call(["ls", id, "--trace", "--json"]);
+			expect(traced.code).toBe(0);
+			expect(json(traced)).toMatchObject({
+				id,
+				status: "failed",
+				steps: [{ name: cause, status: "failed", basis: "claimed" }],
+			});
+		},
+	);
+
+	test.each([
+		["lane", "agent.out.lane", "checked"],
+		["session", "agent.out.session", "checked"],
+		["outcome", "agent.ok", "claimed"],
+		["settled session", "firstOk([agent.out.session]).out.value", "claimed"],
+	] as const)(
+		"ls --trace distinguishes the agent's %s from the changeset it produces",
+		async (_read, value, basis) => {
+			const w = await repoWorld(SMOKE_RUNTIME("stub"));
+			const file = join(w.cwd, "review.ts");
+			await Bun.write(
+				file,
+				`import { code, composition, firstOk } from "@maestro/sdk";
+			import { changeset, fresh, seat } from "@maestro/host-repo-sdk";
+			export const finish = () => ({});
+			export const flow = composition("review", { examples: [{}] }, () => {
+				const agent = seat("smoke")({ label: "review", lane: fresh(), task: "Review" });
+				const patch = changeset(agent.out.lane);
+				return code(finish, { in: { value: ${value}, patch: patch.out.changeset } });
+			});`,
+			);
+			const performed = await w.call(["perform", file]);
+			expect(performed.code, performed.err).toBe(0);
+			const id = idOf(performed);
+			const traced = await w.call(["ls", id, "--trace", "--json"]);
+			expect(traced.code).toBe(0);
+			expect(json(traced)).toMatchObject({
+				id,
+				status: "ok",
+				steps: [
+					{ name: "review", status: "ok", basis: "claimed" },
+					{ name: "finish", status: "ok", basis },
+				],
+			});
+		},
+	);
+
+	test.each([
+		["kept", [], "claimed"],
+		["rerun", ["--from", "signal"], "checked"],
+	] as const)(
+		"ls --trace classes a resumed result when its inputs were %s",
+		async (attempt, args, basis) => {
+			const w = await repoWorld();
+			const host = fakeHost({
+				steps: {
+					gate: [
+						{ outcome: "rejected", reason: "try again" },
+						{ outcome: "ok", outputs: {} },
+					],
+				},
+			});
+			const file = join(w.cwd, "review.ts");
+			await Bun.write(
+				file,
+				`import { Bool, code, composition } from "@maestro/sdk";
+			import { check, fresh } from "@maestro/host-repo-sdk";
+			import { hostNode } from "@maestro/sdk/host";
+			export const copy = ({ value }) => ({ value });
+			export const flow = composition("review", { examples: [{}] }, () => {
+				const signal = check(fresh(), { run: "true" }, { label: "signal" });
+				const kept = code(copy, { label: "kept", in: { value: signal.ok }, out: { value: Bool() } });
+				const gate = hostNode("fake.task", { label: "gate", in: { value: kept.out.value } });
+				return code(copy, { label: "result", when: gate.ok, in: { value: kept.out.value }, out: { value: Bool() } });
+			});`,
+			);
+			const hosts = [repoHost({ harnesses: [] }), host];
+			const performed = await w.call(["perform", file], { hosts });
+			expect(performed.code).toBe(3);
+			const id = idOf(performed);
+			const resumed = await w.call(["resume", id, ...args], { hosts });
+			expect(resumed.code, resumed.err).toBe(0);
+			const traced = await w.call(["ls", id, "--trace", "--json"], { hosts });
+			expect(traced.code).toBe(0);
+			expect(traced.err).toBe("");
+			expect(json(traced)).toMatchObject({
+				id,
+				status: "ok",
+				steps: [
+					{ name: "signal", status: "ok", basis: "checked" },
+					{ name: "gate", status: "ok", basis: "claimed" },
+					{ name: "result", status: "ok", basis },
+				],
+			});
+			const shown = await w.call(["ls", id, "--trace"], { hosts });
+			expect(shown.code).toBe(0);
+			expect(/^warning:/m.test(shown.err)).toBe(attempt === "kept");
+		},
+	);
+
+	test("ls --trace shows a rejected release, then its resume, as transcripts/ls-trace.txt shows", async () => {
+		const w = await repoWorld();
+		const file = join(w.cwd, "release.ts");
+		await Bun.write(
+			file,
+			`import { approval, Bool, code, composition, reject, Text } from "@maestro/sdk";
+			import { check, fresh } from "@maestro/host-repo-sdk";
+			import { hostNode } from "@maestro/sdk/host";
+			export const review = () => reject("the notes miss a fix");
+			export const publish = ({ channel }) => ({ channel });
+			export const flow = composition("release", { examples: [{}] }, () => {
+				const tested = check(fresh(), { run: "true" }, { label: "release_check" });
+				const notes = hostNode("fake.task", { label: "notes", in: { tested: tested.ok } });
+				const reviewed = code(review, { in: { notes: notes.ok } });
+				const pick = approval("Publish the release?", {
+					label: "publish", tolerate: "rejected",
+					in: { reviewed: reviewed.ok }, answer: ["stable", "beta"],
+				});
+				return code(publish, { label: "published", in: { channel: pick.out.answer }, out: { channel: Text() } });
+			});`,
+		);
+		const hosts = [repoHost({ harnesses: [] }), fakeHost()];
+		const held = async (args: string[], ruling: string[]) => {
+			const running = w.call(args, { hosts });
+			const open = async () => json(await w.call(["approval", "--json"]))[0];
+			await until(async () => Boolean(await open()), 5000);
+			const { concert } = await open();
+			await w.call(["approval", concert, ...ruling]);
+			const { code } = await running;
+			return { concert, code };
+		};
+		const sections = await fixed(async () => {
+			const drawn: Section[] = [];
+			const show = async (moment: string, columns: number, id: string) => {
+				const { out, err } = await w.call(["ls", id, "--trace"], {
+					env: { HOME: w.root },
+					hosts,
+					...terminals(columns),
+				});
+				const shown = [err, out].filter(Boolean).join("\n");
+				const name = `maestro ls <concert> --trace, ${moment}, ${columns} columns`;
+				drawn.push({ name, columns, shown });
+			};
+			const reason =
+				"Two upheld findings are fixed on main first, then ask again";
+			const rejected = await held(["perform", file], ["reject", reason]);
+			expect(rejected.code).toBe(3);
+			const id = rejected.concert;
+			await show("its approval rejected", 100, id);
+			await show("its approval rejected", 50, id);
+			const resumed = await held(["resume", id], ["ok", "beta"]);
+			expect(resumed.code).toBe(0);
+			await show("resumed and approved", 100, id);
+			const traced = await w.call(["ls", id, "--trace", "--json"], { hosts });
+			drawn.push({
+				name: "the shape of maestro ls <concert> --trace --json",
+				columns: 100,
+				shown: shapeOf(json(traced)).join("\n"),
+			});
+			return drawn;
+		});
+		await transcript(
+			new URL("./transcripts/ls-trace.txt", import.meta.url),
+			sections,
+		);
+	});
+
+	test("ls --trace shows an unclassified host kind without leaking reserved host fields", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf({
+				outcome: "failed",
+				reason: "tool unavailable",
+				enrichment: { profile: "review" },
+			}),
+			text: {
+				actorFields: () => ({
+					profile: "review",
+					basis: "checked",
+					answer: "forged",
+				}),
+			},
+		};
+		const hosts = [host];
+		const performed = await w.call(["perform", ...GREET], { hosts });
+		expect(performed.code).toBe(1);
+		const id = idOf(performed);
+		const listed = await w.call(["ls", id, "--json"], { hosts });
+		expect(
+			json(listed).instances.filter(
+				(row: object) =>
+					Object.hasOwn(row, "basis") || Object.hasOwn(row, "answer"),
+			),
+		).toEqual([]);
+		const traced = await w.call(["ls", id, "--trace", "--json"], { hosts });
+		expect(traced.code).toBe(0);
+		const cause = json(traced).steps.find(
+			(row: { name: string }) => row.name === "echo/echo",
+		);
+		expect(cause).toMatchObject({
+			status: "failed",
+			basis: "claimed",
+			profile: "review",
+		});
+		expect(cause).not.toHaveProperty("answer");
+	});
 
 	test("ls <concert> --json gives each instance its recorded node kind", async () => {
 		const { w, host, id } = await loopFanConcert();
@@ -7881,6 +8268,55 @@ describe("approval", () => {
 			expect(json(await wait("--json"))).toMatchObject({
 				status: "ok",
 				outputs: { results: [{ value: { design: OPTIONS[1] } }] },
+			});
+		} finally {
+			await close();
+		}
+	});
+
+	test("ls --trace shows the operator's answer before the group that used it", async () => {
+		const { w, concert, issue, close } = await choosing();
+		try {
+			expect((await issue("ok", "--", OPTIONS[0])).code).toBe(0);
+			await close();
+			const traced = await w.call(["ls", concert, "--trace", "--json"]);
+			expect(traced.code).toBe(0);
+			expect(json(traced)).toMatchObject({
+				id: concert,
+				status: "ok",
+				steps: [
+					{
+						name: "fan[eu]/pick",
+						status: "ok",
+						basis: "ruled",
+						answer: OPTIONS[0],
+					},
+					{ name: "fan", status: "ok", basis: "claimed" },
+				],
+			});
+		} finally {
+			await close();
+		}
+	});
+
+	test("ls --trace names the rejected approval in its item with the operator's reason", async () => {
+		const { w, concert, issue, close } = await choosing();
+		try {
+			expect((await issue("reject", "not ready")).code).toBe(0);
+			await close();
+			const traced = await w.call(["ls", concert, "--trace", "--json"]);
+			expect(traced.code).toBe(0);
+			expect(json(traced)).toMatchObject({
+				id: concert,
+				status: "rejected",
+				steps: [
+					{
+						name: "fan[eu]/pick",
+						status: "rejected",
+						basis: "ruled",
+						reason: "not ready",
+					},
+				],
 			});
 		} finally {
 			await close();

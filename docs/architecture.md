@@ -158,6 +158,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `kind.ports(node)`    | Core, at compose, per node.                                             | The node's `in` and `out`.            |
 | `kind.execute(...)`   | Core, per instance, when its inputs are ready.                          | `HostNodeResult`.                     |
 | `kind.cancel(i)`      | Core, on cancel or halt: releases resources, killing the process tree.  | Nothing; `execute` then settles.      |
+| `kind.resultBy?`      | Core, for a [trace](#the-trace); without it a step shows, as claimed.   | The class of the kind's results.      |
 | `validate(graph, s)`  | Core, at compose, once per graph, after core's checks.[^validate]       | `HOST.`-prefixed diagnostics.         |
 | `bounds(node)`        | Core, at compose, per node of the host's kinds.                         | Named counts per instance.            |
 | `environment(s)`      | Core, at perform start, once per concert.                               | Facts for code nodes' `env`.          |
@@ -320,6 +321,41 @@ resumed encore stays one.
 - Hosts: core passes `HostContext.encore` to each host instance and reads nothing of it.
 
 Refs: CORE-09, ADR 0008, `rulings.md` "Resume".
+
+### The trace
+
+`ls <concert> --trace` shows the steps that a concert's result rests on, each with its class: checked, claimed or ruled.
+[ADR 0029](adr/0029-what-a-result-rests-on-is-computed-from-the-graph.md) holds the classes and the reasons. Core
+computes the trace on each read, from the graph and the instance rows, and stores nothing.
+
+**The path** starts at the concert's result or root cause. It follows what each step read by the walk that a resume
+uses, so it includes guards, orders and the whole round before. It leaves out stale rows.
+
+- A running concert, or one that ended at no step, has no trace.
+- A group shows only where it failed and no step inside it failed, or where the trace starts at it.
+- Rows stand in the order of their `settled` events, as a group and its last member can settle in the same millisecond.
+
+**The class** counts only values, so it reads less than the path does:
+
+- **A host kind** states its class in `resultBy`. A claimed kind lists the outputs that the host makes itself in
+  `checkedOutputs`. `plumbing` shows a step only when it ended `rejected` or `failed`, or when the trace starts at it.
+- **An approval** that failed with no ruling is checked.
+- **A step whose inputs did not fit** is classed as if it ran, because those inputs made it fail.
+- **A carried value** has the class of the step that gave it, and an item the class of its group's items.
+- **A group** rests on the members that gave its result, on its items, and on what its condition or test read. Where no
+  round ran, it also rests on what it started on.
+- **A `parFind`** counts every item that was not cancelled, as the record does not name the one that won. This can add a
+  claim, but never hides one.
+- **A skipped step** rests on the outcome of each step it waited on, and on its guard.
+
+A `code` or `assert` step that a resume kept is claimed. An edit can rewire a finished step that the resume keeps, and
+the record holds only the graph of the latest attempt. So it may no longer show what the step read. `ls` then warns on
+stderr, but not with `--json`.
+
+A step counts as kept unless the record shows that it settled after the latest resume. An older record does not say
+where that resume began. There, the second result of a step outside every group shows it.
+
+Refs: CORE-12, ADR 0029.
 
 ### Lifecycle of a node instance
 

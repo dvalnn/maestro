@@ -132,6 +132,7 @@ export function checkKind(): NodeKind {
 	return {
 		name: CHECK_KIND,
 		config: CHECK_CONFIG,
+		resultBy: { basis: "checked" },
 		ports(node) {
 			const lane = lanePorts(checkConfig(node.config).lane);
 			return {

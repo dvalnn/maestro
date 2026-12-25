@@ -12,7 +12,7 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 ## Contents
 
 - [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Short id, Concert record, Node instance,
-  Resume key, Stale instance, Event, Outcome, Node result, Result rule, Metric
+  Resume key, Stale instance, Trace, Event, Outcome, Node result, Result rule, Metric
 - [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Publish, Stack review, Restack, Masterclass,
   Watermark, Dependency
 - [Authoring](#authoring): Composition, Subcomposition, Params, Ports, Plain value, Ref, Example input set, Code node,
@@ -69,6 +69,9 @@ rerun, continue
 
 **Stale instance**: A row left by an earlier attempt of a resumed concert, neither kept nor replaced.
 [Home](docs/architecture.md#10-record-and-events)
+
+**Trace**: The steps that a concert's result rests on, each with its class: checked, claimed or ruled.
+[Home](docs/architecture.md#the-trace)
 
 **Event**: A state transition of a node instance.
 

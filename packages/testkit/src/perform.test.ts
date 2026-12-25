@@ -21,6 +21,7 @@ import {
 	perform,
 	type Records,
 	type Ruling,
+	traceOf,
 	Unrulable,
 } from "@maestro/core/perform";
 import {
@@ -51,6 +52,7 @@ import {
 	Bool,
 	code as codeNode,
 	composition,
+	firstOk,
 	Int,
 	iter,
 	JsonFile,
@@ -58,6 +60,8 @@ import {
 	loop,
 	not,
 	type Ref,
+	type Refs,
+	type Result,
 	readJson,
 	Text,
 	use,
@@ -4911,4 +4915,277 @@ test("a resume marks the records it performs again stale at once, and keeps thei
 	await play(first.concert, { hosts, dir: first.dir });
 	expect(stale().every(([, s]) => s === false)).toBe(true);
 	expect(first.record.metrics(first.concert)).toEqual({ tokens: 3 });
+});
+
+describe("the trace of a rejected concert", () => {
+	const OUT = { v: Bool(), items: List(Bool()) };
+	type Refuser = (v: Ref<boolean>) => Result;
+	const refuse = () => reject("refused");
+	const copy = ({ v }: { v: boolean }) => ({ v });
+	const anyOk = ({ all }: { all: Settled<unknown>[] }) => ({
+		v: all.some((s) => s.outcome === "ok" && s.value === true),
+	});
+	const copied = (v: Ref<boolean>, label: string, when?: Ref<boolean>) =>
+		codeNode(copy, { label, in: { v }, out: { v: Bool() }, when });
+	const gathered = (all: Ref<Settled<unknown>[]>) =>
+		codeNode(anyOk, { in: { all }, out: { v: Bool() } }).out.v;
+
+	const refusers: Record<string, Refuser> = {
+		code: (v) => codeNode(refuse, { label: "end", in: { v } }),
+		assert: (v) => assert(v, "refused", { label: "end", onFail: "rejected" }),
+		"fan-in": (v) => firstOk([copied(v, "skipped", v).out.v], { label: "end" }),
+	};
+	const source = (kind: `fake.${string}`) =>
+		hostNode(kind, { label: "source", out: OUT });
+	type Place = (from: Refs<typeof OUT>, end: Refuser) => object;
+	const looped = (init: Result<{ v: typeof OUT.v }>, end: Refuser) =>
+		loop.doWhile((s) => s.out.v, {
+			init,
+			step: (s) => copied(s.out.v, "step", end(s.out.v).ok),
+			max: 2,
+		});
+	const places: Record<string, [items: boolean[], place: Place]> = {
+		"in a group": [
+			[],
+			({ v }, end) =>
+				iter.map([1], () => copied(v, "part", end(v).ok), { onError: "stop" }),
+		],
+		"that reads an item": [
+			[false],
+			({ items }, end) =>
+				iter.map(items, (v) => copied(v, "part", end(v).ok), {
+					max: 1,
+					onError: "stop",
+				}),
+		],
+		"in a loop": [[], ({ v }, end) => looped(copied(v, "init"), end)],
+		"in a nested loop": [
+			[],
+			({ v }, end) =>
+				loop.doWhile((s) => s.out.v, {
+					label: "outer",
+					init: copied(v, "init"),
+					step: (s) => looped(copied(s.out.v, "init"), end),
+					max: 2,
+				}),
+		],
+		"after a loop with no round": [
+			[],
+			({ v }, end) =>
+				end(
+					loop.while((s) => s.out.v, {
+						init: copied(v, "init"),
+						step: (s) => copied(s.out.v, "step"),
+						max: 2,
+					}).out.v,
+				),
+		],
+		"after a group with no item": [
+			[],
+			({ items }, end) => {
+				const each = iter.map(items, (v) => copied(v, "part"), {
+					max: 1,
+					onError: "stop",
+				});
+				return end(gathered(allSettled(each.out.results)));
+			},
+		],
+		"after a group over its bound": [
+			[false, false],
+			({ items }, end) => {
+				const each = iter.map(items, (v) => copied(v, "part"), {
+					max: 1,
+					onError: "stop",
+				});
+				return end(gathered(allSettled([each.ok])));
+			},
+		],
+		"after a skipped check": [
+			[],
+			({ v }, end) => {
+				const check = hostNode("fake.tool", { out: OUT, when: v });
+				return end(gathered(allSettled([check.out.v])));
+			},
+		],
+	};
+	const code = {
+		refuse,
+		copy,
+		anyOk,
+		firstOk: stdlib.firstOk,
+		allSettled: stdlib.allSettled,
+	};
+	const withTool = (host: Host): Host[] => {
+		const [task] = host.kinds;
+		if (!task) throw new Error("the fake host has no kind");
+		const tool = {
+			...task,
+			name: "fake.tool",
+			resultBy: { basis: "checked" as const },
+		};
+		return [{ ...host, kinds: [task, tool] }];
+	};
+	const hostsGiving = (items: boolean[]) => {
+		const given = { outcome: "ok" as const, outputs: { v: false, items } };
+		return withTool(fakeHost({ steps: { source: [given] } }));
+	};
+
+	test.each(
+		Object.keys(places).flatMap((place) =>
+			Object.keys(refusers).flatMap((by) =>
+				(
+					[
+						["checked", "fake.tool"],
+						["claimed", FAKE_TASK],
+					] as const
+				).map(([basis, kind]) => ({ place, by, basis, kind })),
+			),
+		),
+	)(
+		"classes a $by step $place as $basis where a $kind gave what it read",
+		async ({ place, by, basis, kind }) => {
+			const [items = [], placed] = places[place] ?? [];
+			const end = refusers[by];
+			if (!placed || !end) throw new Error("no such case");
+			const ir = buildIr(
+				composition(
+					"traced",
+					{ examples: [{}] },
+					() => placed(source(kind).out, end) as Result,
+				),
+				{},
+				code,
+			);
+			const hosts = hostsGiving(items);
+			const { result, record, concert } = await play(ir, { hosts, code });
+			expect(result.outcome).toBe("rejected");
+			const trace = traceOf(record.attempt(concert), result, hosts);
+			const last = trace?.steps.at(-1);
+			expect(last).toMatchObject({ status: "rejected", basis });
+			expect(last?.node.endsWith("end")).toBe(true);
+		},
+	);
+
+	const ok = (outputs: Record<string, unknown>) => ({
+		outcome: "ok" as const,
+		outputs,
+	});
+	const resultOf = async (steps: FakeScript["steps"], flow: () => Result) => {
+		const ir = buildIr(
+			composition("found", { examples: [{}] }, flow),
+			{},
+			code,
+		);
+		const hosts = withTool(fakeHost({ steps }));
+		const { result, record, concert } = await play(ir, { hosts, code });
+		return traceOf(record.attempt(concert), result, hosts)?.steps.at(-1);
+	};
+
+	test("leaves out an item that the winner of a parFind cancelled after its member settled", async () => {
+		const loserProbed = barrier(1);
+		const steps: FakeScript["steps"] = {
+			source: [ok({ v: true, items: [true, false] })],
+			"any/agent": [ok({ v: true })],
+			"any/probe": (_, { isLoser }) => {
+				if (!isLoser) return loserProbed.all.then(() => ok({ v: true }));
+				loserProbed.arrive();
+				return pending();
+			},
+		};
+		const last = await resultOf(steps, () => {
+			const { v, items } = source("fake.tool").out;
+			let isLoser = v;
+			return iter.parFind(
+				items,
+				(item) => {
+					isLoser = item;
+					const agent = hostNode(FAKE_TASK, {
+						label: "agent",
+						when: item,
+						out: { v: Bool() },
+					});
+					return copied(firstOk([agent.out.v, v]).out.value, "member");
+				},
+				(r) =>
+					hostNode("fake.tool", {
+						label: "probe",
+						in: { isLoser, v: r.out.v },
+						out: { v: Bool() },
+					}).out.v,
+				{ label: "any", max: 2 },
+			);
+		});
+		expect(last).toMatchObject({ node: "any", status: "ok", basis: "checked" });
+	});
+
+	test("counts the winner of a parFind though a parMap inside it cancelled its own item", async () => {
+		const steps: FakeScript["steps"] = {
+			source: [ok({ v: true, items: [true] })],
+			"any/each/slow": () => pending(),
+			"any/probe": [ok({ v: true })],
+		};
+		const last = await resultOf(steps, () =>
+			iter.parFind(
+				source("fake.tool").out.items,
+				() => {
+					const each = iter.parMap(
+						[true, false],
+						(item) =>
+							hostNode("fake.tool", {
+								label: "slow",
+								when: item,
+								out: { v: Bool() },
+							}),
+						{ label: "each", onError: "stop" },
+					);
+					return codeNode(anyOk, {
+						label: "member",
+						in: { all: allSettled([each.ok]) },
+						out: { v: Bool() },
+					});
+				},
+				(r) =>
+					hostNode("fake.tool", {
+						label: "probe",
+						in: { v: r.out.v },
+						out: { v: Bool() },
+					}).out.v,
+				{ label: "any", max: 1 },
+			),
+		);
+		expect(last).toMatchObject({ node: "any", status: "ok", basis: "claimed" });
+	});
+});
+
+test("a snapshot settles a concert whose process died while another writer commits", async () => {
+	const started = Promise.withResolvers<void>();
+	const { dir } = await workspace();
+	const t = () => {
+		started.resolve();
+		return pending();
+	};
+	const live = await start({
+		ir: graph([task("t")], [], "t"),
+		hosts: [fakeHost({ steps: { t } })],
+		loadCode: loader({}),
+		dir,
+		concurrency: 1,
+	});
+	await started.promise;
+	const path = join(dir, "record.db");
+	const other = new Database(path);
+	const reader = openRecord(path, {
+		alive: () => {
+			other.exec("UPDATE concerts SET title = 'changed'");
+			return false;
+		},
+	});
+	expect(reader.snapshot(live.id)).toMatchObject({
+		concert: { status: "failed" },
+		result: { outcome: "failed" },
+	});
+	reader.close();
+	other.close();
+	await live.cancel();
+	await live.done;
 });

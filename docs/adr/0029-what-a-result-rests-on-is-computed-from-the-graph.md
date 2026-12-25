@@ -37,6 +37,16 @@ Two limits hold:
 - **Ruled does not prove that a person decided.** It means that an operator ruled, and an operator may be an agent
   ([ADR 0021](0021-a-concert-holds-at-an-approval-node.md)).
 
+How far a class reaches:
+
+- A class covers its own step, not the concert. The last row can read claimed below a row that reads ruled.
+- Every literal in the graph is claimed. So claimed can mean only a param, a constant, or a `code` or `assert` step that
+  a resume kept.
+- For its class, a step read only the values that reached it. A guard or an order is no such value. A fan-in input also
+  carries the outcome of its source.
+- A group's result also rests on what chose it: its condition, its test or its items. A skipped step's outcome rests on
+  what it waited on.
+
 ## The trace
 
 `--trace` starts at the result, or at the root cause of a concert that did not end `ok`. It follows what each step read,
@@ -44,6 +54,8 @@ as `resume` already does, through earlier rounds of a loop. Of those steps it sh
 
 - each agent, check and approval
 - each other step that ended `rejected` or `failed`
+
+The step that the trace starts at always shows. No other skipped step does.
 
 The rest are plumbing, and plain `ls` still lists them. With `--json`, each row has its class in `basis`.
 

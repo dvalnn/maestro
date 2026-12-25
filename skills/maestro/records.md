@@ -23,6 +23,13 @@ How to read what a concert left: its instances, their outputs and artifacts, and
   running. The rest is work. Both are left out where the record cannot tell them.
 - `ls --json` gives `held` on each row: the oldest open approval as `{instance, prompt, askedAt, live}`, or `null`.
   `live` is `false` when no process runs the concert: a ruling on it then waits for a `resume`.
+- `ls <id> --trace` lists the steps the result rests on, each with its class. Read it before you take a result as
+  evidence.
+  - `checked`: a tool made it. `claimed`: an agent said it, or it rests on a claim. `ruled`: an operator decided it.
+  - A class covers its own step, not the concert. Every param and constant is claimed, and so is a `code` or `assert`
+    step that a resume kept.
+  - With `--json` it is `{id, status, steps}`, each step's class in `basis` and an operator's answer in `answer`.
+  - A concert that runs, or ended at no step, has no trace: exit 1.
 - `ls <id> <instance> --json` gives one instance in full. It adds `metrics`, `report`, `outputs`, `inputs` and
   `artifacts` to its row. An agent's adds `session`, its `environment` faults and, once settled, `ranOn`. `outputs` are
   an agent's reply fields, also in its `staged/outputs.yaml`, or a code node's values. `inputs` are the values a leaf

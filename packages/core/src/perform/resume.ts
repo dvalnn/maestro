@@ -58,6 +58,8 @@ export type Attempt = {
 	requests: ReadonlySet<string>;
 	/** Of every attempt, oldest first. */
 	events: readonly OrderedEvent[];
+	/** The `seq` of the last event before the latest resume, 0 for none or where an older maestro did not record it. */
+	resumedAfter: number;
 };
 
 export type Kept = {
@@ -177,8 +179,8 @@ function leavesOf(index: GraphIndex, instances: readonly InstanceRecord[]) {
 // Before the `seq` of every event.
 const NEVER = 0;
 
-// The `seq` of the last event of an instance that is one of `types`, before event `before`.
-function orderOf(events: readonly OrderedEvent[]) {
+/** The `seq` of the last event of an instance that is one of `types`, before event `before`; 0 for none. */
+export function orderOf(events: readonly OrderedEvent[]) {
 	const byInstance = Map.groupBy(events, instanceKey);
 	return (
 		i: NodeInstance,
@@ -272,7 +274,7 @@ function withoutCode(node: IrNode | undefined): unknown {
 const differs = (a: unknown, b: unknown) =>
 	canonicalJson(a ?? null) !== canonicalJson(b ?? null);
 
-function memo<K, V>(of: (key: K) => V): (key: K) => V {
+export function memo<K, V>(of: (key: K) => V): (key: K) => V {
 	const known = new Map<K, V>();
 	return (key) => {
 		const value = known.has(key) ? (known.get(key) as V) : of(key);
@@ -338,14 +340,16 @@ export const under = (instances: readonly InstanceRecord[], step?: Step) =>
 			i.expansion.startsWith(formatExpansion(step.keys)),
 	);
 
-// The leaf instances each leaf instance read: over its own edges, and as a group's body, what its `round` started on. A
-// group stands for what settled each of its rounds, and what it started on.
-function readsOf(
+/**
+ * Which of `instances` each instance read: over its own edges, and in a group's body, what its round started on. A group
+ * stands for its own instances, what settled each of its rounds, and what it started on.
+ */
+export function readsOf(
 	index: GraphIndex,
 	old: GraphIndex,
-	leaves: readonly InstanceRecord[],
+	instances: readonly InstanceRecord[],
 ) {
-	const rows = Map.groupBy(leaves, (i) => i.node);
+	const rows = Map.groupBy(instances, (i) => i.node);
 
 	const resultOf = (
 		id: string,
@@ -353,15 +357,14 @@ function readsOf(
 	): InstanceRecord[] => {
 		const node = index.nodes.get(id);
 		const at = formatExpansion(prefix);
-		const unread = isNew(index, old, id) ? [UNREAD] : [];
-		if (!isGroup(node))
-			return [
-				...unread,
-				...(rows.get(id) ?? []).filter((i) => i.expansion.startsWith(at)),
-			];
+		const own = [
+			...(isNew(index, old, id) ? [UNREAD] : []),
+			...(rows.get(id) ?? []).filter((i) => i.expansion.startsWith(at)),
+		];
+		if (!isGroup(node)) return own;
 		const delivered = settlersOf(node).flatMap((s) => resultOf(s, prefix));
 		// What it started on too: it may have started nothing, or hold only what an earlier attempt left.
-		return [...unread, ...delivered, ...startOf(id, prefix)];
+		return [...own, ...delivered, ...startOf(id, prefix)];
 	};
 
 	const edgesOf = (id: string, keys: readonly string[]): InstanceRecord[] => {
@@ -399,8 +402,8 @@ function readsOf(
 	};
 }
 
-// A group whose rounds each start on the one before.
-const inRounds = (group: GroupNode) =>
+/** A group whose rounds each start on the one before. */
+export const inRounds = (group: GroupNode) =>
 	group.kind === "loop" || group.kind === "fold" || group.kind === "find";
 
 // The body nodes that settle a round: its members, and the node its test or condition reads. A loop's test may read the

@@ -133,6 +133,7 @@ export function changesetKind(): NodeKind {
 	return {
 		name: CHANGESET_KIND,
 		config: CHANGESET_CONFIG,
+		resultBy: { basis: "checked", plumbing: true },
 		ports: (node) => ({
 			in: {
 				...lanePorts({ mode: "read" }).in,
@@ -169,6 +170,7 @@ export function commitsKind(): NodeKind {
 	return {
 		name: COMMITS_KIND,
 		config: COMMITS_CONFIG,
+		resultBy: { basis: "checked", plumbing: true },
 		ports: () => lanePorts({ mode: "fresh" }),
 		execute: (instance, _, context) => executeCommits(instance, context),
 		cancel: async () => {},
@@ -229,6 +231,7 @@ export function applyKind(): NodeKind {
 	return {
 		name: APPLY_KIND,
 		config: APPLY_CONFIG,
+		resultBy: { basis: "checked", plumbing: true },
 		ports: (node) => applyPorts(applyConfig(node.config)),
 		execute: (instance, inputs, context) =>
 			live.execute(instance, (state) =>

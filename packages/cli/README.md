@@ -204,6 +204,9 @@ while it runs, what a settled agent ran on, and its notes. A name that matches n
 terminal, when the `ls` limit leaves older concerts out, a dim line names the command that shows more; piped output
 never has it.
 
+- **Trace.** `ls <concert> --trace` lists only the steps the result rests on, in the order they settled. Each has its
+  class, and an approval has the operator's answer or reason.
+  [architecture: The trace](../../docs/architecture.md#the-trace) says how maestro picks and classes them.
 - **Spend.** An agent instance's column reads `<harness> · <model> · <effort>  <total> tok`, the model without its
   provider, the effort only when the profile sets `thinking`. The total is the instance's weighted token total, as
   [architecture: Record and events](../../docs/architecture.md#10-record-and-events) sets out.
@@ -285,6 +288,9 @@ the fields of `ranOn`, which are `null` then:
   - `repeats` is `{count, text}` when the latest tool calls are the same call made twice or more in a row, else `null`.
   - The host adds its own fields. The repo host's `lane` is `{files, added, removed}` since the lane opened. It is
     `null` when the instance has no lane it can write or the lane cannot be read.
+- `ls <concert> --trace --json` is `{id, status, steps}`. Each of `steps` is a step row with `basis`, its class:
+  `checked`, `claimed` or `ruled`. An approval's row adds `answer`, or holds the operator's words in `reason`. The
+  warning about steps that a resume kept is left out.
 - `ls <concert> <instance> --json` is that instance's step row plus its contents, each once. A stale instance leaves out
   `report`, `outputs` and the host's additions (an agent's `session`, `ranOn` and `environment`). They are an earlier
   attempt's. Its `inputs` and `artifacts` stay: the paths of what it left.

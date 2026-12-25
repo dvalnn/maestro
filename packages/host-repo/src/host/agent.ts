@@ -1257,6 +1257,10 @@ export function agentKind(harnesses: readonly Harness[]): NodeKind {
 		name: AGENT_KIND,
 		config: AGENT_CONFIG,
 		ports: agentPorts,
+		resultBy: {
+			basis: "claimed",
+			checkedOutputs: [LANE_PORT, SESSION_PORT],
+		},
 		execute: (instance, inputs, context) => {
 			const run = live.execute(instance, (state) =>
 				execute(harnesses, instance, inputs, context, state),

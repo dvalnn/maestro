@@ -1,0 +1,45 @@
+## maestro ls <concert> --trace, its approval rejected, 100 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+instance       status    class    ruling
+release_check  ok        checked
+notes          ok        claimed
+review         rejected  claimed
+publish        rejected  ruled    Two upheld findings are fixed on main first, then ask again
+
+## maestro ls <concert> --trace, its approval rejected, 50 columns
+─────────────────────────────────────────────────┐
+instance       status    class    ruling
+release_check  ok        checked
+notes          ok        claimed
+review         rejected  claimed
+publish        rejected  ruled    Two upheld find…
+Full values: maestro ls rrsrssxk --trace --json
+
+## maestro ls <concert> --trace, resumed and approved, 100 columns
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+warning: a resume kept steps of this trace, and an edit may have changed what they read. Each kept
+  code or assert step counts as claimed
+instance       status    class    ruling
+release_check  ok        checked
+notes          ok        claimed
+review         rejected  claimed
+publish        ok        ruled    beta
+published      ok        ruled
+
+## the shape of maestro ls <concert> --trace --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+id: string
+status: string
+steps[].answer: string
+steps[].basis: string
+steps[].elapsedMs: number
+steps[].expansion: string
+steps[].kind: string
+steps[].name: string
+steps[].node: string
+steps[].reason: string
+steps[].settledAt: number
+steps[].stale: boolean
+steps[].startedAt: number
+steps[].status: string
+steps[].tokens: number

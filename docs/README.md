@@ -35,6 +35,7 @@ home; no repo doc links into them for its facts.
 | Group field shapes, `itemKey` alphabet   | `packages/ir/README.md`               | sdk-spec, compose README           |
 | Outcomes, result rule, tolerance         | architecture: Execution model         | sdk-spec, IR README, glossary      |
 | Resume: what is kept and what runs again | architecture: Execution model         | CLI README                         |
+| Trace: its path and the class of a step  | architecture: The trace               | CLI README, glossary, ADR 0029     |
 | Approval hold and its ruling             | architecture: Approval hold           | CLI README, glossary, ADR 0021     |
 | Worker protocol                          | architecture: Workers and code nodes  | sdk-spec                           |
 | Record store, events, data root          | architecture: Record and events       | IR README, CLI README              |

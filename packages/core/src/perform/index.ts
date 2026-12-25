@@ -29,3 +29,4 @@ export {
 	unrulable,
 } from "./record";
 export { edited, keptOf, type Step, under } from "./resume";
+export { type Trace, type TracedStep, traceOf } from "./trace";
