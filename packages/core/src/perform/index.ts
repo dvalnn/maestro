@@ -20,6 +20,7 @@ export {
 	openRecord,
 	type Records,
 	RefusedAnswer,
+	RefusedRecord,
 	type Ruling,
 	Unencorable,
 	Unprunable,

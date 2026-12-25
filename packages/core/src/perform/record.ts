@@ -648,14 +648,14 @@ function openDatabase(path: string): Database {
 /**
  * WAL mode lets several concerts, in this process or others, share the file (D-26). `alive` replaces the
  * check that a concert's own process lives.
- * @throws Error when the file holds a schema version this maestro neither reads nor upgrades.
+ * @throws RefusedRecord when the file holds a schema version this maestro neither reads nor upgrades.
  */
 export function openRecord(path: string, { alive }: Options = {}): Records {
 	const db = openDatabase(path);
 	return readerOf(db, lookupOf(db, alive));
 }
 
-/** @throws Error when the file holds a schema version this maestro neither reads nor upgrades. */
+/** @throws RefusedRecord when the file holds a schema version this maestro neither reads nor upgrades. */
 export function openWriter(path: string): RecordWriter {
 	const db = openDatabase(path);
 	return writerOf(db, lookupOf(db));
@@ -683,12 +683,18 @@ const writing = <A extends unknown[], T>(
 	fn: (...args: A) => T,
 ): ((...args: A) => T) => db.transaction(fn).immediate;
 
-// @throws Error when `version` is newer than `SCHEMA_VERSION`, or older than the first step.
+// @throws RefusedRecord when `version` is newer than `SCHEMA_VERSION`, or older than the first step.
 function upgradeFrom(version: number, path: string): typeof UPGRADE_STEPS {
 	if (version === NEW_STORE_VERSION) return [adding(SCHEMA)];
-	if (version < OLDEST_UPGRADABLE_VERSION || version > SCHEMA_VERSION)
-		throw new Error(
-			`record store '${path}' has schema version ${version}, and this maestro reads version ${SCHEMA_VERSION}. Use a record store this maestro made, or move '${path}' aside`,
+	const found = `record store '${path}' has schema version ${version}`;
+	const read = `this maestro reads version ${SCHEMA_VERSION}`;
+	if (version > SCHEMA_VERSION)
+		throw new RefusedRecord(
+			`${found}, which a newer maestro wrote, and ${read}\nUpgrade maestro`,
+		);
+	if (version < OLDEST_UPGRADABLE_VERSION)
+		throw new RefusedRecord(
+			`${found}, and ${read}\nUse a record store this maestro made, or move '${path}' aside`,
 		);
 	return UPGRADE_STEPS.slice(version - OLDEST_UPGRADABLE_VERSION);
 }
@@ -1390,6 +1396,11 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			attempts.has(id) ? setOwnDiskUse(id, use) : setDiskUse(db, id, use),
 		close: () => db.close(),
 	};
+}
+
+/** The refusal of a record store whose schema version this maestro neither reads nor upgrades. */
+export class RefusedRecord extends Error {
+	override readonly name = "RefusedRecord";
 }
 
 /** The refusal to resume a concert that is still running, or that settled `ok` and so has nothing to resume. */

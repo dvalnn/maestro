@@ -25,6 +25,7 @@ import {
 	openWriter,
 	PROCESS_EXITED,
 	type Records,
+	RefusedRecord,
 	Unprunable,
 	Unrulable,
 	unrulable,
@@ -183,12 +184,30 @@ test("a record store of another schema version is refused, and one of this versi
 	const path = join(dir, "record.db");
 	openRecord(path).close();
 	openRecord(path).close();
-	for (const version of [1, CURRENT_VERSION + 1]) {
+	const refusalOf = (version: number) => {
 		const db = new Database(path);
 		db.exec(`PRAGMA user_version = ${version}`);
 		db.close();
-		expect(() => openRecord(path)).toThrow(path);
-	}
+		try {
+			openRecord(path).close();
+		} catch (error) {
+			if (error instanceof RefusedRecord) return error.message.split("\n");
+			throw error;
+		}
+		return [];
+	};
+	const unnamed = (what = "", parts: string[]) =>
+		[path, `version ${CURRENT_VERSION}`, ...parts].filter(
+			(part) => !what.includes(part),
+		);
+	const [older, olderFix] = refusalOf(3);
+	expect(unnamed(older, ["version 3"])).toEqual([]);
+	expect(olderFix).toContain(`move '${path}' aside`);
+	const [newer, newerFix] = refusalOf(CURRENT_VERSION + 1);
+	expect(
+		unnamed(newer, [`version ${CURRENT_VERSION + 1}`, "a newer maestro wrote"]),
+	).toEqual([]);
+	expect(newerFix).toBe("Upgrade maestro");
 });
 
 test("a version-4 record store opens upgraded, with its rows kept, and reopens unchanged", async () => {

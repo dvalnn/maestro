@@ -960,6 +960,42 @@ export const draft = composition("draft", { examples: [{}] }, () => {
 		]);
 	});
 
+	test("ls refuses a record of another schema version as transcripts/record-refused.txt shows, exiting 1", async () => {
+		const w = await world();
+		const refused = async (age: string, version: number, name: string) => {
+			// The output names the record, so the directory is fixed. Runs that overlap share it, and a rename puts the
+			// record there whole.
+			const data = `/tmp/maestro-record-${age}`;
+			const record = join(data, "maestro/record.db");
+			const whole = `${record}.${crypto.randomUUID()}`;
+			await mkdir(join(data, "maestro"), { recursive: true });
+			const db = new Database(whole);
+			db.exec(`PRAGMA user_version = ${version}`);
+			db.close();
+			await rename(whole, record);
+			const shown = await w.call(["ls", "--color"], {
+				env: { XDG_DATA_HOME: data },
+			});
+			expect(shown.code).toBe(1);
+			return { name, columns: 100, shown: shown.err };
+		};
+		await transcript(
+			new URL("./transcripts/record-refused.txt", import.meta.url),
+			[
+				await refused("newer", 99, "maestro ls on a newer maestro's record"),
+				await refused("older", 3, "maestro ls on a record too old to upgrade"),
+			],
+		);
+	});
+
+	test("a record that cannot be read for another reason is reported as unexpected", async () => {
+		const w = await world();
+		await Bun.write(join(w.root, "data/maestro/record.db"), "x".repeat(4096));
+		const shown = await w.call(["ls"]);
+		expect(shown.code).toBe(1);
+		expect(shown.err).toContain("bug in maestro");
+	});
+
 	test("compose names the pack and its entry when loading the entry throws", async () => {
 		const w = await world();
 		await Bun.write(join(w.pack, "index.js"), 'throw Error("missing cover");');

@@ -9,6 +9,7 @@ import {
 	concertDirs,
 	openRecord,
 	type Records,
+	RefusedRecord,
 } from "@maestro/core/perform";
 import { indexGraph } from "@maestro/ir";
 import {
@@ -248,12 +249,21 @@ export type Stored = {
 	json: boolean;
 };
 
+function opened(path: string): Records {
+	try {
+		return openRecord(path);
+	} catch (error) {
+		if (!(error instanceof RefusedRecord)) throw error;
+		throw new CliError(error.message);
+	}
+}
+
 export async function withRecord<T>(
 	located: Located,
 	body: (store: Records) => Promise<T>,
 ): Promise<T> {
 	await mkdir(located.dataPaths.root, { recursive: true });
-	const store = openRecord(located.dataPaths.record);
+	const store = opened(located.dataPaths.record);
 	try {
 		return await body(store);
 	} finally {
