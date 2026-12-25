@@ -1,5 +1,6 @@
 import type { ArtifactRef } from "./artifact-ref";
 import type { Outcome } from "./outcome";
+import type { AnswerType } from "./types";
 
 /** A node id and its expansion path (architecture 7), in ir's format (`formatExpansion`). */
 export type NodeInstance = NonNullable<ArtifactRef["producer"]>;
@@ -24,6 +25,16 @@ export type EventBody =
 	  }
 	| { type: "reused" }
 	| { type: "awaiting" }
+	| ({
+			/** An operator ruled on the approval's request, as it was shown (ADR 0029). */
+			type: "ruled";
+			prompt: string;
+			inputs: Readonly<Record<string, unknown>>;
+			answerType?: AnswerType;
+	  } & (
+			| { outcome: "ok"; answer?: string }
+			| { outcome: "rejected"; reason: string }
+	  ))
 	| { type: "progress"; event: HostEvent }
 	| { type: "log"; line: string };
 

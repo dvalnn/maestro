@@ -65,8 +65,9 @@ The trace shows how a run got to its result, and on whose word. It does not find
 
 - **Three facts for each agent run:** the model that answered, the version of its harness, and the version of maestro. A
   harness that does not report one shows "not known". Core does not read these fields, so the record's version stays.
-- **One append-only event for each ruling, `ruled`.** It holds the prompt, the inputs shown, the outcome, and the answer
-  or reason. Today a resume that asks again deletes the prompt, the inputs and the answer.
+- **One append-only event for each ruling, `ruled`.** It holds the prompt, the inputs shown, any answer type, the
+  outcome, and the answer or reason. A resume that asks again deletes the request, and the event stays until the concert
+  is pruned.
 
 The event raises the record's version, and an older maestro then refuses the record. So it ships only in the same
 version step as the change of #1515. If #1515 is dropped, the event waits for the next change that needs a step.

@@ -88,3 +88,53 @@ Rule on any other with 'maestro approval upzpzqwo ok --instance <name>' or 'maes
 No partial work was saved, and no changeset has changes
 A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
 Go on from its settled steps and their sealed lane versions: maestro resume upzpzqwo
+
+## maestro watch <id> --events, three rulings with no process
+───────────────────────────────────────────────────────────────────────────────┐
+  +0.0s  -title         running
+  +0.0s  -title         awaiting
+  +0.0s  go             running
+  +0.0s  go             awaiting
+  +0.0s  fan            running
+  +0.0s  draw           running
+  +0.0s  draw           ok
+  +0.0s  fan[eu]/pick   running
+  +0.0s  fan[eu]/pick   awaiting
+  +0.0s  fan[eu]/pick   failed    the concert was cancelled
+  +0.0s  go             failed    the concert was cancelled
+  +0.0s  -title         failed    the concert was cancelled
+  +0.0s  fan            failed    the concert was cancelled
+  +0.0s  -title         ruled     ok Notes …
+  +0.0s  fan[eu]/pick   ruled     rejected too bold
+  +0.0s  go             ruled     ok
+
+## maestro watch <id> --instance=-title, ruled with no process
+───────────────────────────────────────────────────────────────────────────────┐
+  +0.0s  -title         running
+  +0.0s  -title         awaiting
+  +0.0s  -title         failed    the concert was cancelled
+  +0.0s  -title         ruled     ok Notes …
+
+## the shape of the ruled events of maestro watch <id> --events --json
+───────────────────────────────────────────────────────────────────────────────┐
+[].answer: string
+[].answerType.kind: string
+[].answerType.options[]: string
+[].at: number
+[].expansion: string
+[].inputs.draft: string
+[].inputs: {}
+[].node: string
+[].outcome: string
+[].prompt: string
+[].reason: string
+[].seq: number
+[].type: string
+
+## maestro kill <id>, its process in another pid namespace
+───────────────────────────────────────────────────────────────────────────────┐
+concert 01a154df-b99f-73be-85a0-a093bd8d72a8 settled failed, but its process 4242 got no signal and may still run, as this maestro cannot identify it
+End that process where it runs before you resume the concert
+No partial work was saved, and no changeset has changes
+A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
+Go on from its settled steps and their sealed lane versions: maestro resume upzpzqwo

@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { afterEach, expect, setSystemTime, test } from "bun:test";
+import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,6 +24,7 @@ import {
 	openRecord,
 	openWriter,
 	PROCESS_EXITED,
+	type Records,
 	Unprunable,
 	Unrulable,
 	unrulable,
@@ -40,7 +41,7 @@ const IR_FIXTURE = join(
 );
 const A = { node: "a", expansion: "" };
 const V4 = 4;
-const CURRENT_VERSION = 14;
+const CURRENT_VERSION = 15;
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -286,6 +287,43 @@ test("schema-11 and schema-12 records upgrade on first open with their pending a
 	}
 });
 
+test("a schema-14 record upgrades with its concert and stored ruling intact", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	await approvalStore(path, 12);
+	const db = new Database(path);
+	db.exec(`
+		ALTER TABLE approvals ADD COLUMN answer_type TEXT;
+		ALTER TABLE approvals ADD COLUMN answer TEXT;
+		ALTER TABLE concerts ADD COLUMN held_ms INTEGER DEFAULT 0;
+		ALTER TABLE concerts ADD COLUMN stopped_ms INTEGER DEFAULT 0;
+		ALTER TABLE concerts ADD COLUMN resumed_at INTEGER;
+		ALTER TABLE concerts ADD COLUMN resumed_after INTEGER NOT NULL DEFAULT 0;
+		CREATE INDEX events_by_change ON events (concert, seq)
+			WHERE substr(body, 10, instr(substr(body, 10, 20), '"') - 1)
+			IN ('running', 'awaiting', 'settled', 'reused');
+		UPDATE approvals SET ruling = 'rejected', reason = 'Too soon', ruled_at = 4;
+		PRAGMA user_version = 14;
+	`);
+	db.close();
+	const reader = openRecord(path);
+	try {
+		expect(reader.find("c")).toMatchObject({ id: "c", status: "running" });
+		const writer = openWriter(path);
+		try {
+			expect(writer.ruling("c", A)).toMatchObject({
+				outcome: "rejected",
+				reason: "Too soon",
+			});
+		} finally {
+			writer.close();
+		}
+		expect(userVersion(path)).toBe(15);
+	} finally {
+		reader.close();
+	}
+});
+
 test("a store of this version made without the listing indexes gains them, and keeps its version", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
@@ -487,6 +525,177 @@ test("a reader settles a concert whose process exited failed, with its running i
 	reader.close();
 });
 
+test("a reader settles a concert whose process is a zombie", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const script = join(dir, "concert.ts");
+	await writeFile(
+		script,
+		`import { openWriter } from ${JSON.stringify(join(import.meta.dir, "record.ts"))};
+		const writer = openWriter(${JSON.stringify(path)});
+		writer.begin({ id: "c", ir: ${JSON.stringify(await fixtureIr())}, startedAt: 1 });
+		writer.close();`,
+	);
+	const parent = Bun.spawn(
+		[
+			"python3",
+			"-c",
+			`import os, sys
+pid = os.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+print(pid, flush=True)
+sys.stdin.readline()
+os.waitpid(pid, 0)
+`,
+			process.execPath,
+			script,
+		],
+		{ stdin: "pipe", stdout: "pipe" },
+	);
+	const ready = parent.stdout.getReader();
+	try {
+		const { value } = await ready.read();
+		const pid = Number(new TextDecoder().decode(value).trim());
+		const stat = await Bun.file(`/proc/${pid}/stat`).text();
+		expect(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[0]).toBe("Z");
+		const reader = openRecord(path);
+		try {
+			expect(reader.find("c")?.status).toBe("failed");
+		} finally {
+			reader.close();
+		}
+	} finally {
+		parent.stdin.end();
+		await parent.exited;
+	}
+});
+
+async function recordFromPreviousBoot() {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const ir = await fixtureIr();
+	writer.begin({ id: "c", ir, startedAt: 1 });
+	writer.close();
+	using db = new Database(path);
+	if (
+		db
+			.query(
+				"SELECT name FROM pragma_table_info('concerts') WHERE name = 'process'",
+			)
+			.get()
+	) {
+		const boot = (
+			await Bun.file("/proc/sys/kernel/random/boot_id").text()
+		).trim();
+		const prior =
+			boot === "11111111-1111-4111-8111-111111111111"
+				? "22222222-2222-4222-8222-222222222222"
+				: "11111111-1111-4111-8111-111111111111";
+		db.exec(
+			"UPDATE concerts SET process = replace(process, ?, ?) WHERE id = 'c'",
+			[boot, prior],
+		);
+	}
+	return { path, ir };
+}
+
+test("a read settles a concert from a previous boot even though its pid exists", async () => {
+	const { path } = await recordFromPreviousBoot();
+	const reader = openRecord(path);
+	try {
+		expect(reader.find("c")?.status).toBe("failed");
+	} finally {
+		reader.close();
+	}
+});
+
+test("the check share counts a live concert but not one from a previous boot", async () => {
+	const { path, ir } = await recordFromPreviousBoot();
+	const writer = openWriter(path);
+	try {
+		writer.begin({ id: "current", ir, startedAt: 1 });
+		expect(writer.runningConcerts()).toBe(1);
+	} finally {
+		writer.close();
+	}
+});
+
+test("an attempt that lost its concert writes nothing to it, but still measures the concert it encores", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const old = openWriter(path);
+	const newer = openWriter(path);
+	const lost = openRecord(path, { alive: () => false });
+	const use = { bytes: 7, failures: [] };
+	try {
+		const ir = await fixtureIr();
+		newer.begin({ id: "first", ir, startedAt: 1 });
+		newer.finish("first", { outcome: "failed", reason: "x" }, 2);
+		old.begin({ id: "c", ir, startedAt: 3, encoreOf: "first" });
+		old.start("c", A, 4);
+		const refused = (reason: string) => {
+			for (const write of [
+				() => old.start("c", { node: "b", expansion: "" }, 5),
+				() => old.reuse("c", A, 5),
+				() => old.settle("c", A, { outcome: "ok", outputs: {} }, 5),
+				() => old.ask("c", A, { key: "k", prompt: "?", inputs: {} }, 5),
+				() => old.note("c", A, { type: "log", line: "late" }, 5),
+				() => old.setFacts("c", {}),
+				() => old.setNotes("c", () => ({ Lessons: 1 })),
+				() => old.setDiskUse("c", use),
+				() => old.finish("c", { outcome: "failed", reason: "late" }, 5),
+			])
+				expect(write).toThrow(reason);
+			expect(old.performs("c")).toBe(false);
+		};
+		expect(lost.find("c")?.status).toBe("failed");
+		refused("has settled");
+		newer.resume({ id: "c", ir });
+		newer.start("c", A, 6);
+		refused("another attempt");
+		expect(newer.performs("c")).toBe(true);
+		old.setDiskUse("first", use);
+		expect(lost.find("first")?.diskUse).toBe(7);
+	} finally {
+		old.close();
+		newer.close();
+		lost.close();
+	}
+});
+
+test("two resumes in one millisecond are two attempts", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const [first, second] = [openWriter(path), openWriter(path)];
+	const lost = openRecord(path, { alive: () => false });
+	const clock = spyOn(Date, "now");
+	try {
+		const ir = await fixtureIr();
+		first.begin({ id: "c", ir, startedAt: 1 });
+		lost.find("c");
+		clock.mockReturnValue(1_000);
+		first.resume({ id: "c", ir });
+		lost.find("c");
+		clock.mockReturnValue(1_001).mockReturnValueOnce(1_000);
+		second.resume({ id: "c", ir });
+		expect(first.performs("c")).toBe(false);
+		expect(second.performs("c")).toBe(true);
+		second.start("c", A, 1_001);
+		lost.find("c");
+		first.resume({ id: "c", ir });
+		expect(second.performs("c")).toBe(false);
+		expect(first.performs("c")).toBe(true);
+	} finally {
+		clock.mockRestore();
+		first.close();
+		second.close();
+		lost.close();
+	}
+});
+
 test("a resumed concert holds no disk use or note counts until it settles again", async () => {
 	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
 	const path = join(dir, "record.db");
@@ -494,9 +703,9 @@ test("a resumed concert holds no disk use or note counts until it settles again"
 	const reader = openRecord(path);
 	const ir = await fixtureIr();
 	record.begin({ id: "c", ir, startedAt: 1 });
-	record.finish("c", { outcome: "failed", reason: "x" }, 2);
 	record.setDiskUse("c", { bytes: 100, failures: [] });
 	record.setNotes("c", () => ({ Lessons: 1 }));
+	record.finish("c", { outcome: "failed", reason: "x" }, 2);
 	expect(reader.find("c")).toMatchObject({
 		diskUse: 100,
 		notes: { Lessons: 1 },
@@ -833,6 +1042,31 @@ test("a reader that found a concert's process gone leaves it running when a resu
 	expect(reader.instances("c")).toMatchObject([{ ...A, status: "running" }]);
 	reader.close();
 	writer.close();
+});
+
+test("a stale liveness read does not settle a resume with the same pid", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const ir = await fixtureIr();
+	const first = openWriter(path);
+	const next = openWriter(path);
+	const lost = openRecord(path, { alive: () => false });
+	const reader = openRecord(path, {
+		alive: () => {
+			lost.find("c");
+			next.resume({ id: "c", ir });
+			return false;
+		},
+	});
+	try {
+		first.begin({ id: "c", ir, startedAt: 1 });
+		expect(reader.find("c")?.status).toBe("running");
+	} finally {
+		reader.close();
+		lost.close();
+		next.close();
+		first.close();
+	}
 });
 
 test("open approvals include the request whose process died while it held", async () => {
@@ -1881,6 +2115,47 @@ test("time is held from when only approvals are left until the last of them is r
 	});
 });
 
+test.each([
+	["after its other step settled", true],
+	["while its other step was running", false],
+])(
+	"ruling on a concert lost %s does not add working time",
+	async (_, settled) => {
+		const { ir: approval, record, live, lost, at } = await timing("hold");
+		const { nodes } = await fixtureIr(
+			join(import.meta.dir, "../../../ir/fixtures/minimal.json"),
+		);
+		const ir = { ...approval, nodes: [...approval.nodes, ...nodes] };
+		try {
+			record.begin({ id: "c", ir, startedAt: 1_000 });
+			const step = { node: "greet", expansion: "" };
+			record.start("c", step, 1_000);
+			record.start("c", HOLD, 1_020);
+			if (settled)
+				record.settle("c", step, { outcome: "ok", outputs: {} }, 1_020);
+			record.ask("c", HOLD, HOLD_REQUEST, 1_020);
+			at(1_050);
+			const before = lost.times("c");
+			at(1_100);
+			lost.rule(
+				{ concert: "c", ...HOLD, key: "k" },
+				{ outcome: "rejected", reason: "Too soon" },
+			);
+			const after = lost.times("c");
+			const working = ({ elapsedMs, split }: ReturnType<Records["times"]>) =>
+				split && elapsedMs - split.heldMs - split.stoppedMs;
+			expect(working(before)).toBe(20);
+			expect(working(after)).toBe(20);
+			const eventTypes = lost.events("c").map(({ type }): string => type);
+			expect(eventTypes).toContain("ruled");
+		} finally {
+			record.close();
+			live.close();
+			lost.close();
+		}
+	},
+);
+
 test("a resume lost before its first event adds no work, and the gap goes on from its start", async () => {
 	const { ir: approval, record, lost, at } = await timing("hold");
 	const { nodes } = await fixtureIr(
@@ -1979,6 +2254,7 @@ test("a clock set back across a resume counts no earlier event again, and no par
 		elapsedMs: 100,
 		split: { heldMs: 30, stoppedMs: 70 },
 	});
+	at(1_201);
 	record.resume({ id: "c", ir });
 	record.finish("c", failed, 1_020);
 	expect(live.times("c").split).toEqual({ heldMs: 20, stoppedMs: 0 });
@@ -2006,6 +2282,7 @@ test("an upgrade leaves the split unknown for good where an earlier step is stal
 	ALTER TABLE concerts DROP COLUMN stopped_ms;
 	ALTER TABLE concerts DROP COLUMN resumed_at;
 	ALTER TABLE concerts DROP COLUMN resumed_after;
+	ALTER TABLE concerts DROP COLUMN process;
 	PRAGMA user_version = 13`);
 	old.close();
 	const upgraded = openRecord(path);

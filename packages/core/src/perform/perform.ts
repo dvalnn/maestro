@@ -314,6 +314,9 @@ function enter(
 	return { kept: new Map(), encore };
 }
 
+const LOST =
+	"the concert was settled or resumed by another process while this one performed it";
+
 // A throw halts the running instances `failed` and waits for every node to settle, so none stays running.
 async function conduct(
 	id: string,
@@ -335,12 +338,17 @@ async function conduct(
 	} finally {
 		clock?.stop();
 	}
-	// Instances remove their own scratch, except a failed code node's, which stays for inspection.
-	await rmdir(dirs.scratch).catch(() => undefined);
-	await dropWork(options, id);
+	// A later attempt goes on from what the hosts keep of one that lost its concert.
+	const { record } = options;
+	if (record.performs(id)) {
+		// Instances remove their own scratch, except a failed code node's, which stays for inspection.
+		await rmdir(dirs.scratch).catch(() => undefined);
+		await dropWork(options, id);
+	}
 	await keepDiskUse(options, [id, entered.encore]);
 	keepNotes(options, id, ir);
-	options.record.finish(id, result, Date.now());
+	if (!record.performs(id)) return { outcome: "failed", reason: LOST };
+	record.finish(id, result, Date.now());
 	return result;
 }
 
@@ -374,7 +382,7 @@ async function keepDiskUse(
 		try {
 			options.record.setDiskUse(concert, use);
 		} catch {
-			// The concert it encores was removed while it ran.
+			// The concert it encores was removed while it ran, or this one lost its own.
 		}
 	}
 }

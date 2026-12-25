@@ -1610,6 +1610,20 @@ function shapeOf(value: unknown, path = ""): string[] {
 	return lines.length ? [...new Set(lines)].sort() : [`${path}: ${empty}`];
 }
 
+// Leaves each failed concert running under process `pid`, as one performed in a container on this machine reads.
+function moveToOtherPidNamespace(
+	w: Awaited<ReturnType<typeof world>>,
+	pid: number,
+) {
+	using db = new Database(join(w.root, "data/maestro/record.db"));
+	db.run(
+		`UPDATE concerts SET status = 'running', settled_at = NULL, pid = ?1,
+		process = replace(replace(process, ' pid=' || pid, ' pid=' || ?1), 'pidns=', 'pidns=9')
+		WHERE status = 'failed'`,
+		[pid],
+	);
+}
+
 const APPROVE = join(FIXTURES, "approve.ts");
 const GO = "Apply the migration\u001b[31m to staging?\r";
 
@@ -8949,6 +8963,45 @@ describe("approval", () => {
 			);
 			await shown(
 				"maestro kill <id>, typed approvals left open",
+				["kill", gone],
+				0,
+				80,
+				met,
+			);
+			for (const ruling of [
+				["reject", "too bold", "--instance", "fan[eu]/pick"],
+				["ok", "--instance", "go"],
+			])
+				expect((await w.call(["approval", gone, ...ruling])).code).toBe(0);
+			const watched = ["watch", gone, "--events"];
+			await shown(
+				"maestro watch <id> --events, three rulings with no process",
+				watched,
+				1,
+				80,
+				met,
+			);
+			await shown(
+				"maestro watch <id> --instance=-title, ruled with no process",
+				["watch", gone, "--instance=-title"],
+				1,
+				80,
+				met,
+			);
+			const { out } = await w.call([...watched, "--json"]);
+			const rulings = out
+				.trim()
+				.split("\n")
+				.map((text) => JSON.parse(text))
+				.filter(({ type }) => type === "ruled");
+			sections.push({
+				name: "the shape of the ruled events of maestro watch <id> --events --json",
+				columns: 80,
+				shown: shapeOf(rulings).join("\n"),
+			});
+			moveToOtherPidNamespace(w, 4242);
+			await shown(
+				"maestro kill <id>, its process in another pid namespace",
 				["kill", gone],
 				0,
 				80,

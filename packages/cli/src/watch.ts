@@ -331,7 +331,8 @@ async function polled(
 		quitting = true;
 	});
 	for (;;) {
-		// The row is read before the events: every event of a settled concert is committed before its row settles.
+		// The row is read before the events: every event of a settled concert but a
+		// later ruling is committed before its row settles.
 		const events = store.events(row.id, cursor);
 		cursor = events.at(-1)?.seq ?? cursor;
 		show(events, row);

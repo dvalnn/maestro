@@ -167,6 +167,204 @@ async function reviewAt(
 
 const HEADER_REASON = "the header hides the total";
 
+async function lostReview(w: ReviewWorld, trace: string) {
+	const { child, id } = await startReview(w, trace);
+	try {
+		await reviewAt(w, id, 0, "first draft");
+		return id;
+	} finally {
+		child.kill("SIGKILL");
+		await child.exited;
+	}
+}
+
+function reusePid(w: ReviewWorld, id: string, pid: number) {
+	using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+	if (
+		db
+			.query(
+				"SELECT name FROM pragma_table_info('concerts') WHERE name = 'process'",
+			)
+			.get()
+	) {
+		db.run(
+			"UPDATE concerts SET pid = ?, process = replace(process, ' pid=' || pid || ' ', ' pid=' || ? || ' ') WHERE id = ?",
+			[pid, pid, id],
+		);
+	} else {
+		db.run("UPDATE concerts SET pid = ? WHERE id = ?", [pid, id]);
+	}
+}
+
+test("a lost review with a reused pid takes a ruling that its resume performs", async () => {
+	const w = await world();
+	const id = await lostReview(w, join(w.root, "lost"));
+	const live = await startReview(w, join(w.root, "live"));
+	try {
+		await reviewAt(w, live.id, 0, "first draft");
+		reusePid(w, id, live.child.pid);
+		const ruling = await w.call(["approval", id, "ok", "accept", "--json"]);
+		expect(ruling.code).toBe(0);
+		expect(json(ruling)).toMatchObject({ outcome: "ok", live: false });
+		const resumed = await w.call(["resume", id, "--json"], {
+			hosts: [hostOf()],
+		});
+		expect(resumed.code).toBe(0);
+		expect(json(resumed)).toMatchObject({ id, status: "ok" });
+		const watched = await w.call(["watch", id, "--events", "--json"]);
+		expect(ruledEvents(watched.out)).toEqual([
+			expect.objectContaining({ outcome: "ok", answer: "accept" }),
+		]);
+	} finally {
+		live.child.kill("SIGKILL");
+		await live.child.exited;
+	}
+}, 15_000);
+
+test("ls settles a lost concert whose pid belongs to another concert", async () => {
+	const w = await world();
+	const id = await lostReview(w, join(w.root, "lost"));
+	const live = await startReview(w, join(w.root, "live"));
+	try {
+		await reviewAt(w, live.id, 0, "first draft");
+		reusePid(w, id, live.child.pid);
+		expect(json(await w.call(["ls", "--json"]))).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id, status: "failed" }),
+				expect.objectContaining({ id: live.id, status: "running" }),
+			]),
+		);
+	} finally {
+		live.child.kill("SIGKILL");
+		await live.child.exited;
+	}
+}, 15_000);
+
+test("kill of a lost concert leaves the concert using its pid running", async () => {
+	const w = await world();
+	const id = await lostReview(w, join(w.root, "lost"));
+	const live = await startReview(w, join(w.root, "live"));
+	try {
+		await reviewAt(w, live.id, 0, "first draft");
+		reusePid(w, id, live.child.pid);
+		expect(json(await w.call(["kill", id, "--json"]))).toMatchObject({
+			id,
+			status: "failed",
+		});
+		await reviewAt(w, live.id, 0, "first draft");
+	} finally {
+		live.child.kill("SIGKILL");
+		await live.child.exited;
+	}
+}, 15_000);
+
+test("kill still stops a maestro process that the record does not identify", async () => {
+	const w = await world();
+	const { child, id } = await startReview(w, join(w.root, "trace"));
+	try {
+		await reviewAt(w, id, 0, "first draft");
+		{
+			using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			db.run("UPDATE concerts SET process = NULL WHERE id = ?", [id]);
+		}
+		expect((await w.call(["kill", id])).code).toBe(0);
+		expect(await child.exited).toBe(143);
+	} finally {
+		child.kill("SIGKILL");
+		await child.exited;
+	}
+}, 15_000);
+
+async function inOtherPidNamespace(w: ReviewWorld, args: string[]) {
+	const run = Bun.spawn(
+		[
+			"bwrap",
+			"--unshare-pid",
+			"--bind",
+			"/",
+			"/",
+			"--proc",
+			"/proc",
+			"--dev",
+			"/dev",
+			process.execPath,
+			join(import.meta.dir, "maestro.ts"),
+			...args,
+		],
+		{
+			cwd: w.cwd,
+			env: { ...process.env, ...w.env },
+			stdout: "pipe",
+			stderr: "pipe",
+		},
+	);
+	const [code, out, err] = await Promise.all([
+		run.exited,
+		new Response(run.stdout).text(),
+		new Response(run.stderr).text(),
+	]);
+	return { code, out, err };
+}
+
+test.skipIf(!Bun.which("bwrap"))(
+	"another pid namespace reads a held concert as running and kills only its record",
+	async () => {
+		const w = await world();
+		const { child, id } = await startReview(w, join(w.root, "trace"));
+		try {
+			await reviewAt(w, id, 0, "first draft");
+			const listed = await inOtherPidNamespace(w, ["ls", "--json"]);
+			expect(listed.code, listed.err).toBe(0);
+			expect(json(listed)).toMatchObject([{ id, status: "running" }]);
+			const killed = await inOtherPidNamespace(w, ["kill", id, "--json"]);
+			expect(killed.code, killed.err).toBe(0);
+			expect(json(killed)).toMatchObject({ id, status: "failed" });
+			expect(killed.err.length).toBeGreaterThan(0);
+			expect(() => process.kill(child.pid, 0)).not.toThrow();
+		} finally {
+			child.kill("SIGKILL");
+			await child.exited;
+		}
+	},
+	15_000,
+);
+
+function ruledEvents(out: string): unknown[] {
+	return out
+		.trim()
+		.split("\n")
+		.map((line): unknown => JSON.parse(line))
+		.filter(
+			(event) =>
+				typeof event === "object" &&
+				event !== null &&
+				"type" in event &&
+				event.type === "ruled",
+		);
+}
+
+test("watch keeps a discarded approval's ruling in the full event stream only", async () => {
+	const w = await world();
+	const id = await lostReview(w, join(w.root, "trace"));
+	const instance = "rounds[0]/review";
+	await rejectLostReview(w, id, instance);
+	const watch = (flags: string[]) => w.call(["watch", id, ...flags]);
+	const full = async () =>
+		ruledEvents((await watch(["--events", "--json"])).out);
+	const ruling = expect.objectContaining({
+		type: "ruled",
+		prompt: "Review: first draft",
+		inputs: { page: "first draft" },
+		answerType: { kind: "option", options: ["accept"] },
+		outcome: "rejected",
+		reason: HEADER_REASON,
+	});
+	expect(await full()).toEqual([ruling]);
+	await cutBeforeReview(w, id, instance, "--from");
+	expect(await full()).toEqual([ruling]);
+	expect(ruledEvents((await watch(["--json"])).out)).toEqual([]);
+}, 15_000);
+
 test("a review that loses its process takes a ruling and a detached resume goes on to the next round", async () => {
 	const w = await world();
 	const trace = join(w.root, "trace");

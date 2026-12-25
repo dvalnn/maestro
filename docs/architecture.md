@@ -535,9 +535,15 @@ latest approval request of each approval instance, with its ruling. The tables a
 - **Stale rows.** A resume marks **stale** each instance row it does not keep. The ones it keeps are not marked, and one
   it replaces stops being stale. The metrics of a replaced attempt still count towards the concert's.
 - **Dead process.** A concert whose process is gone while still `running` settles `failed`, by whichever reader finds
-  it, so `wait` ends and resume can continue. Only `kill` checks that a live process is maestro, so a pid another
-  program reused keeps the concert `running` until `kill` settles it. Until then its holds also read as having a
-  process.
+  it, so `wait` ends and resume can continue. The record names the process by its boot, pid namespace, pid and start
+  time. So a reused pid, a restart of the machine or a zombie counts as gone.
+- **Process out of sight.** A concert whose process is in another pid namespace reads as `running`, and so does one that
+  the reader cannot check. Without a recorded identity, the pid alone decides. A pid that another program reused then
+  keeps the concert `running` until a `kill`.
+- **Kill.** `kill` signals only a process that it confirms, or without an identity any maestro that has the pid. Else it
+  settles the concert, and warns when the process may still run.
+- **Attempts.** A write lands only while its attempt has the running concert. An attempt that lost it stops at its next
+  write, and leaves its lanes and saved work alone. It may still record the disk use of the concert it encores.
 - **Pruning.** A process that prunes a settled concert first claims it, by writing its own pid in the row's `pruner`.
   While that process lives, a resume and another prune of the concert are refused. The files go with no lock on the
   record held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its
@@ -557,7 +563,8 @@ latest approval request of each approval instance, with its ruling. The tables a
   and logged. What lasts is in artifacts, lanes and events.
 - **Rulings.** One write rules on a request, and the first ruling wins. It refuses a request that was ruled, or was
   replaced under another resume key. It also refuses one that no longer holds. A request can hold
-  [with no process](#holds-with-no-process).
+  [with no process](#holds-with-no-process). The write adds a `ruled` event with the request as shown and the ruling.
+  The event stays when a resume drops the request.
 - **Artifacts** are files under the concert's area, referenced by content hash and provenance (the node instance that
   produced them). Large values are artifacts, not inline.
 

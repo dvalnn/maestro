@@ -2496,7 +2496,12 @@ test("an approval holds running with an awaiting event until ruled ok, then its 
 		}),
 	]);
 	const hold = record.events(concert).filter((e) => e.node === "hold");
-	expect(hold.map((e) => e.type)).toEqual(["running", "awaiting", "settled"]);
+	expect(hold.map((e) => e.type)).toEqual([
+		"running",
+		"awaiting",
+		"ruled",
+		"settled",
+	]);
 	expect(record.openApprovals()).toEqual([]);
 });
 
@@ -2879,13 +2884,16 @@ test("a resume keeps an ok approval, and asks again when it was edited or perfor
 	expect(holds).toEqual([
 		"running",
 		"awaiting",
+		"ruled",
 		"settled",
 		"reused",
 		"running",
 		"awaiting",
+		"ruled",
 		"settled",
 		"running",
 		"awaiting",
+		"ruled",
 		"settled",
 	]);
 });
@@ -5155,6 +5163,39 @@ describe("the trace of a rejected concert", () => {
 		);
 		expect(last).toMatchObject({ node: "any", status: "ok", basis: "claimed" });
 	});
+});
+
+test("an attempt settled by a reader leaves its host's saved work alone", async () => {
+	const { dir } = await workspace();
+	const saved = join(dir, "saved-work");
+	await writeFile(saved, "keep for resume");
+	const started = Promise.withResolvers<void>();
+	const host = fakeHost({
+		steps: {
+			t: () => {
+				started.resolve();
+				return pending();
+			},
+		},
+		dropWork: () => rm(saved),
+	});
+	const live = await start({
+		ir: graph([task("t")], [], "t"),
+		hosts: [host],
+		loadCode: loader({}),
+		dir,
+		concurrency: 1,
+	});
+	const reader = openRecord(join(dir, "record.db"), { alive: () => false });
+	try {
+		await started.promise;
+		expect(reader.find(live.id)?.status).toBe("failed");
+	} finally {
+		reader.close();
+		await live.cancel();
+	}
+	expect(await live.done).toMatchObject({ outcome: "failed" });
+	expect(await Bun.file(saved).exists()).toBe(true);
 });
 
 test("a snapshot settles a concert whose process died while another writer commits", async () => {

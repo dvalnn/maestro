@@ -17,6 +17,7 @@ import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
 import type { DiskUse } from "./artifacts";
 import { attemptPhases, gapPhases, type Phase, phaseTotals } from "./clock";
+import { mayLive, ownIdentity, presenceOf, processExists } from "./process";
 import {
 	type Attempt,
 	keptOf,
@@ -53,6 +54,7 @@ ALTER TABLE concerts ADD COLUMN stopped_ms INTEGER DEFAULT 0;
 ALTER TABLE concerts ADD COLUMN resumed_at INTEGER;
 ALTER TABLE concerts ADD COLUMN resumed_after INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX events_by_change ON events (concert, seq) WHERE ${IS_CHANGE}`;
+const PROCESS_COLUMN = "ALTER TABLE concerts ADD COLUMN process TEXT";
 // A resume before this step saved no split. It shows in a step left stale, reused or performed again.
 const FORGET_RESUMED_SPLITS = `UPDATE concerts SET held_ms = NULL, stopped_ms = NULL WHERE id IN (
 	SELECT concert FROM instances WHERE stale = 1
@@ -75,6 +77,7 @@ const UPGRADE_STEPS: readonly ((db: Database) => void)[] = [
 	compactStore,
 	adding(ANSWER_COLUMNS),
 	adding(`${SPLIT_COLUMNS}; ${FORGET_RESUMED_SPLITS}`),
+	adding(PROCESS_COLUMN),
 ];
 // A listing reads these columns alone, and without an index reads every row to reach them. An index changes no row, so
 // it takes no version step: an older maestro still opens the store.
@@ -98,7 +101,7 @@ const CONCERT_TABLES = [
 	"approvals",
 ];
 const WAIT_POLL_MS = 50;
-/** The reason a reader settles a concert, and its running instances, with when the process performing it is gone. */
+/** The reason a concert, and its running instances, settle with when its process is gone or a kill cannot signal it. */
 export const PROCESS_EXITED = "process exited";
 export const CONCERT_FINISHED = "the concert finished before it settled";
 
@@ -129,7 +132,10 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // none. It holds the options written out, and a list of them from another node is not also in `inputs`. `answer` is what
 // the operator gave.
 // `held_ms` and `stopped_ms` are a concert's split up to its latest resume, both NULL where the record cannot tell it.
-// `resumed_at` is the time of that resume, NULL without one, and `resumed_after` the last event before it.
+// `resumed_at` is the time of that resume, NULL without one, and `resumed_after` the last event before it. The two name
+// the attempt that has the concert, which each of its writes matches.
+// `process` identifies the process beyond its `pid`, as `boot=<id> pidns=<number> pid=<number> start=<clock ticks>`. It
+// is NULL in a row from before it was kept, or where the process could not read its own identity.
 const SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -206,6 +212,7 @@ CREATE INDEX events_by_concert ON events (concert, seq);
 ${APPROVALS_TABLE};
 ${ANSWER_COLUMNS};
 ${SPLIT_COLUMNS};
+${PROCESS_COLUMN};
 `;
 
 export const TOUR_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -344,6 +351,12 @@ export type Times = {
 	split?: { heldMs: number; stoppedMs: number };
 };
 
+/** `signal`: `pid` is the concert's own process. `unseen`: the process may still live. `none`: there is no process. */
+export type Stopping =
+	| { as: "signal"; pid: number }
+	| { as: "unseen"; pid: number }
+	| { as: "none" };
+
 type Asking = Pick<ApprovalRequest, "key" | "prompt" | "inputs" | "answerType">;
 
 export interface Records {
@@ -410,12 +423,20 @@ export interface Records {
 		timeoutMs?: number,
 		options?: { atHold?: boolean },
 	): Promise<ConcertRecord | ApprovalRequest[] | undefined>;
+	/**
+	 * How a kill ends the concert: only `signal` leaves it running, any other settles it. `isPerformer` decides where the
+	 * record does not identify its process.
+	 */
+	stopping(concert: string, isPerformer: Alive): Stopping;
 	/** The refusal for the first concert in the encore chain of `id` that is running with its process alive. */
 	chainRunning(id: string): Unencorable | undefined;
 	close(): void;
 }
 
-/** Every write throws on an unknown concert id. */
+/**
+ * Every write throws on an unknown concert id, and once the concert has settled or a later attempt has it. A writer's
+ * attempt is the `begin` or `resume` it made, else the first.
+ */
 export interface RecordWriter {
 	/**
 	 * Records a new concert as `running`, performed by this process.
@@ -498,7 +519,9 @@ export interface RecordWriter {
 	): void;
 	/** An instance still running settles `failed` with `CONCERT_FINISHED`. Its approval request stays open. */
 	finish(concert: string, result: ConcertResult, at: number): void;
-	/** Clears the recorded size when `use` is not whole. */
+	/** Whether this writer's attempt still has the running concert. */
+	performs(concert: string): boolean;
+	/** Clears the recorded size when `use` is not whole. Any concert this writer never had takes it too, as one encored. */
 	setDiskUse(concert: string, use: DiskUse): void;
 	setFacts(concert: string, facts: Record<string, Facts>): void;
 	/** Keeps how many notes the concert's instances left, by heading, as `count` gives them. */
@@ -518,6 +541,7 @@ type ConcertRow = {
 	pack: string;
 	ir_zstd: Uint8Array<ArrayBuffer>;
 	pid: number;
+	process: string | null;
 	pruner: number | null;
 	status: ConcertStatus;
 	started_at: number;
@@ -622,14 +646,11 @@ function openDatabase(path: string): Database {
 }
 
 /**
- * WAL mode lets several concerts, in this process or others, share the file (D-26). `alive` defaults to whether the
- * process exists.
+ * WAL mode lets several concerts, in this process or others, share the file (D-26). `alive` replaces the
+ * check that a concert's own process lives.
  * @throws Error when the file holds a schema version this maestro neither reads nor upgrades.
  */
-export function openRecord(
-	path: string,
-	{ alive = processExists }: Options = {},
-): Records {
+export function openRecord(path: string, { alive }: Options = {}): Records {
 	const db = openDatabase(path);
 	return readerOf(db, lookupOf(db, alive));
 }
@@ -637,7 +658,7 @@ export function openRecord(
 /** @throws Error when the file holds a schema version this maestro neither reads nor upgrades. */
 export function openWriter(path: string): RecordWriter {
 	const db = openDatabase(path);
-	return writerOf(db, lookupOf(db, processExists));
+	return writerOf(db, lookupOf(db));
 }
 
 // Switches to WAL mode, retrying while another connection holds the file, which `busy_timeout` does not cover.
@@ -712,16 +733,6 @@ function migrate(db: Database, path: string): void {
 	})();
 }
 
-// Whether the process `pid` exists. One owned by another user exists too.
-function processExists(pid: number): boolean {
-	try {
-		process.kill(pid, 0);
-		return true;
-	} catch (error) {
-		return isRecord(error) && error.code === "EPERM";
-	}
-}
-
 function insertEvent(
 	db: Database,
 	concert: string,
@@ -793,22 +804,34 @@ type Lookup = {
 	reaped(row: ConcertRow): boolean;
 	/** The live process pruning the concert of `row`. */
 	prunerOf(row: ConcertRow): number | undefined;
+	/** Settles the attempt `row` was read of, unless it has settled or a resume has taken the concert over since. */
+	reap(row: ConcertRow): void;
 	chainRunning: Records["chainRunning"];
 };
 
-function lookupOf(db: Database, alive: Alive): Lookup {
-	const reap = writing(db, ({ id, pid }: ConcertRow) => {
+function lookupOf(db: Database, alive?: Alive): Lookup {
+	const lives = (row: ConcertRow) => (alive ? alive(row.pid) : mayLive(row));
+
+	const reap = writing(db, (row: ConcertRow) => {
 		const at = Date.now();
-		// A resume may have put its own pid in the row since it was read.
 		const { changes } = db.exec(
-			"UPDATE concerts SET status = 'failed', settled_at = ?, reason = ? WHERE id = ? AND pid = ? AND status = 'running'",
-			[at, PROCESS_EXITED, id, pid],
+			`UPDATE concerts SET status = 'failed', settled_at = ?, reason = ? WHERE id = ? AND status = 'running'
+			AND pid = ? AND process IS ? AND resumed_at IS ? AND resumed_after = ?`,
+			[
+				at,
+				PROCESS_EXITED,
+				row.id,
+				row.pid,
+				row.process,
+				row.resumed_at,
+				row.resumed_after,
+			],
 		);
-		if (changes > 0) settleRunning(db, id, PROCESS_EXITED, at);
+		if (changes > 0) settleRunning(db, row.id, PROCESS_EXITED, at);
 	});
 
 	const reaped = (row: ConcertRow) => {
-		if (row.status !== "running" || alive(row.pid)) return false;
+		if (row.status !== "running" || lives(row)) return false;
 		reap(row);
 		return true;
 	};
@@ -830,7 +853,7 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 	};
 
 	const prunerOf = ({ pruner }: ConcertRow) =>
-		pruner !== null && alive(pruner) ? pruner : undefined;
+		pruner !== null && (alive ?? processExists)(pruner) ? pruner : undefined;
 
 	const chainRunning = (id: string): Unencorable | undefined => {
 		const running = db
@@ -848,7 +871,7 @@ function lookupOf(db: Database, alive: Alive): Lookup {
 		return running && new Unencorable({ id: running.id, pid: running.pid }, id);
 	};
 
-	return { storedRow, rowIf, rowOf, reaped, prunerOf, chainRunning };
+	return { storedRow, rowIf, rowOf, reaped, reap, prunerOf, chainRunning };
 }
 
 function rulingIn(
@@ -875,7 +898,8 @@ function rulingIn(
 }
 
 function readerOf(db: Database, look: Lookup): Records {
-	const { storedRow, rowIf, rowOf, reaped, prunerOf, chainRunning } = look;
+	const { storedRow, rowIf, rowOf, reaped, reap, prunerOf, chainRunning } =
+		look;
 	const concert = (id: string) => concertOf(rowOf(id));
 	// Settles each `running` concert whose process is gone, so no query reads it as live.
 	const reapAll = () => {
@@ -932,6 +956,19 @@ function readerOf(db: Database, look: Lookup): Records {
 
 	return {
 		chainRunning,
+		stopping: writing(db, (id: string, isPerformer: Alive): Stopping => {
+			const row = rowOf(id);
+			if (row.status !== "running") return { as: "none" };
+			const { pid } = row;
+			const presence = presenceOf(row);
+			const signals =
+				presence === "unidentified"
+					? isPerformer(pid)
+					: presence === "confirmed";
+			if (signals) return { as: "signal", pid };
+			reap(row);
+			return presence === "unseen" ? { as: "unseen", pid } : { as: "none" };
+		}),
 		find: (id) => {
 			const row = rowIf(id);
 			return row && concertOf(row);
@@ -1036,17 +1073,30 @@ function readerOf(db: Database, look: Lookup): Records {
 				requestRefusal(row, request, held) ??
 				answerRefusal(row, request, held, ruling);
 			if (refused) throw refused;
-			db.exec(
-				"UPDATE approvals SET ruling = ?, answer = ?, reason = ?, ruled_at = ? WHERE concert = ? AND node = ? AND expansion = ?",
-				[
-					ruling.outcome,
-					...givenIn(ruling),
-					Date.now(),
+			const at = Date.now();
+			const shown = db
+				.query<
+					Pick<ApprovalRow, "prompt" | "inputs" | "answer_type">,
+					(string | number | null)[]
+				>(
+					`UPDATE approvals SET ruling = ?, answer = ?, reason = ?, ruled_at = ? WHERE concert = ? AND node = ? AND expansion = ?
+					RETURNING prompt, inputs, answer_type`,
+				)
+				.get(ruling.outcome, ...givenIn(ruling), at, concert, node, expansion);
+			if (shown)
+				insertEvent(
+					db,
 					concert,
-					node,
-					expansion,
-				],
-			);
+					request,
+					{
+						type: "ruled",
+						prompt: shown.prompt,
+						inputs: JSON.parse(shown.inputs),
+						...answerTypeOf(shown.answer_type),
+						...ruling,
+					},
+					at,
+				);
 			return row.status === "running";
 		}),
 		async wait(
@@ -1074,30 +1124,60 @@ function readerOf(db: Database, look: Lookup): Records {
 	};
 }
 
+type AttemptName = Pick<ConcertRow, "resumed_at" | "resumed_after">;
+
+const FIRST_ATTEMPT: AttemptName = { resumed_at: null, resumed_after: 0 };
+
 function writerOf(db: Database, look: Lookup): RecordWriter {
-	// Refuses a write unless the concert is running and `instance`'s status is one of `allowed`, `null` for no record.
+	// The attempt this writer made of each concert.
+	const attempts = new Map<string, AttemptName>();
+
+	const refusalOf = (id: string): Error | undefined => {
+		const row = db
+			.query<AttemptName & Pick<ConcertRow, "status">, [string]>(
+				"SELECT status, resumed_at, resumed_after FROM concerts WHERE id = ?",
+			)
+			.get(id);
+		if (!row) return unknownConcert(id);
+		if (row.status !== "running")
+			return new Error(
+				`concert '${id}' has settled, so it takes no more writes`,
+			);
+		const own = attempts.get(id) ?? FIRST_ATTEMPT;
+		const has =
+			own.resumed_at === row.resumed_at &&
+			own.resumed_after === row.resumed_after;
+		if (!has)
+			return new Error(
+				`another attempt has concert '${id}', so it takes no write from this one`,
+			);
+	};
+
+	// Wraps a write in a transaction that refuses it unless this writer's attempt has the concert.
+	const owning = <A extends unknown[], T>(
+		fn: (id: string, ...args: A) => T,
+	): ((id: string, ...args: A) => T) =>
+		writing(db, (id: string, ...args: A) => {
+			const refused = refusalOf(id);
+			if (refused) throw refused;
+			return fn(id, ...args);
+		});
+
+	// Refuses a write unless `instance`'s status is one of `allowed`, `null` for no record.
 	const writable = (
 		id: string,
 		{ node, expansion }: NodeInstance,
 		allowed: readonly (InstanceStatus | null)[],
 	) => {
-		const row = db
-			.query<
-				{ concert: ConcertStatus; instance: InstanceStatus | null },
-				[string, string, string]
-			>(
-				`SELECT c.status AS concert, i.status AS instance FROM concerts c
-				LEFT JOIN instances i ON i.concert = c.id AND i.node = ?1 AND i.expansion = ?2 WHERE c.id = ?3`,
-			)
-			.get(node, expansion, id);
-		if (!row) throw unknownConcert(id);
-		if (row.concert !== "running")
+		const status =
+			db
+				.query<{ status: InstanceStatus }, [string, string, string]>(
+					"SELECT status FROM instances WHERE concert = ? AND node = ? AND expansion = ?",
+				)
+				.get(id, node, expansion)?.status ?? null;
+		if (!allowed.includes(status))
 			throw new Error(
-				`concert '${id}' has settled, so it takes no more writes`,
-			);
-		if (!allowed.includes(row.instance))
-			throw new Error(
-				`'${node}${expansion}' of concert '${id}' is ${row.instance ?? "not recorded"}, so it takes no such write`,
+				`'${node}${expansion}' of concert '${id}' is ${status ?? "not recorded"}, so it takes no such write`,
 			);
 	};
 
@@ -1147,11 +1227,11 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			throw new Error(
 				`concert '${id}' is being pruned by process ${pruner}\nWait for the prune to end, then resume the concert if it is still listed`,
 			);
-		const now = Date.now();
+		const now = resumeTime(db, row);
 		const split = splitOf(db, row, now);
 		const kept = keptOf(ir, attemptOf(db, row), from);
 		db.exec(
-			`UPDATE concerts SET ir_zstd = ?, pid = ?, status = 'running', settled_at = NULL, result_node = NULL,
+			`UPDATE concerts SET ir_zstd = ?, pid = ?, process = ?, status = 'running', settled_at = NULL, result_node = NULL,
 			result_expansion = NULL, reason = NULL, disk_use = NULL, notes = NULL, pruner = NULL, facts = NULL, limits = ?,
 			snapshot = coalesce(?, snapshot), module_dir = coalesce(?, module_dir), config = coalesce(?, config),
 			params = coalesce(?, params),
@@ -1161,6 +1241,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			[
 				packed(JSON.stringify(ir)),
 				process.pid,
+				ownIdentity(),
 				limitsColumn(limits),
 				json(snapshot),
 				moduleDir ?? null,
@@ -1179,8 +1260,15 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				[id, node, expansion],
 			);
 		dropRequests(db, id, [...kept.instances, ...kept.holds]);
-		return { concert: concertOf(look.rowOf(id)), kept: kept.instances };
+		const resumed = look.rowOf(id);
+		attempts.set(id, resumed);
+		return { concert: concertOf(resumed), kept: kept.instances };
 	};
+
+	const setNotes = owning((id, notes: string) => {
+		db.exec("UPDATE concerts SET notes = ? WHERE id = ?", [notes, id]);
+	});
+	const setOwnDiskUse = owning((id, use: DiskUse) => setDiskUse(db, id, use));
 
 	const begin: RecordWriter["begin"] = (concert) => {
 		const { encoreOf } = concert;
@@ -1191,38 +1279,35 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		}
 		db.exec(
 			`INSERT INTO concerts (id, composition, pack, ir_zstd, pid, status, started_at, workspace, tour, title, module_dir,
-			file, presets, config, params, encore_of, limits, snapshot, facts)
-			VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			file, presets, config, params, encore_of, limits, snapshot, facts, process)
+			VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			beginRow(concert),
 		);
+		attempts.set(concert.id, FIRST_ATTEMPT);
 	};
 
 	return {
 		begin: writing(db, begin),
 		resume: writing(db, resume),
-		setFacts: (id, facts) => {
-			const updated = db
-				.query<{ id: string }, [string, string]>(
-					"UPDATE concerts SET facts = ? WHERE id = ? RETURNING id",
-				)
-				.get(JSON.stringify(facts), id);
-			if (!updated) throw unknownConcert(id);
-		},
-		setNotes: (id, count) =>
-			db.exec("UPDATE concerts SET notes = ? WHERE id = ?", [
-				JSON.stringify(count(enrichmentsOf(db, [id]))),
+		performs: (id) => refusalOf(id) === undefined,
+		setFacts: owning((id, facts: Record<string, Facts>) => {
+			db.exec("UPDATE concerts SET facts = ? WHERE id = ?", [
+				JSON.stringify(facts),
 				id,
-			]),
+			]);
+		}),
+		// Counted before the write, as a host gives the text for it.
+		setNotes: (id, count) =>
+			setNotes(id, JSON.stringify(count(enrichmentsOf(db, [id])))),
 		metrics: (id) => metricsOf(db, id),
 		runningConcerts: () =>
 			db
-				.query<{ pid: number }, []>(
-					"SELECT pid FROM concerts WHERE status = 'running'",
+				.query<Pick<ConcertRow, "pid" | "process">, []>(
+					"SELECT pid, process FROM concerts WHERE status = 'running'",
 				)
 				.all()
-				.filter(({ pid }) => processExists(pid)).length,
-		start: writing(
-			db,
+				.filter(mayLive).length,
+		start: owning(
 			(id: string, instance: NodeInstance, at: number, inputs?: Inputs) => {
 				replaceStale(id, instance);
 				writable(id, instance, [null]);
@@ -1233,12 +1318,11 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				insertEvent(db, id, instance, { type: "running" }, at);
 			},
 		),
-		reuse: writing(db, (id: string, instance: NodeInstance, at: number) => {
+		reuse: owning((id: string, instance: NodeInstance, at: number) => {
 			writable(id, instance, ["ok", "rejected", "failed"]);
 			insertEvent(db, id, instance, { type: "reused" }, at);
 		}),
-		settle: writing(
-			db,
+		settle: owning(
 			(id: string, instance: NodeInstance, s: Settling, at: number) => {
 				replaceStale(id, instance);
 				writable(id, instance, [null, "running"]);
@@ -1255,8 +1339,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 					);
 			},
 		),
-		ask: writing(
-			db,
+		ask: owning(
 			(
 				id: string,
 				instance: NodeInstance,
@@ -1283,14 +1366,13 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			},
 		),
 		ruling: (id, instance) => rulingIn(db, id, instance),
-		note: writing(
-			db,
+		note: owning(
 			(id: string, instance: NodeInstance, body: EventBody, at: number) => {
 				writable(id, instance, ["running"]);
 				insertEvent(db, id, instance, body, at);
 			},
 		),
-		finish: writing(db, (id: string, result: ConcertResult, at: number) => {
+		finish: owning((id: string, result: ConcertResult, at: number) => {
 			settleRunning(db, id, CONCERT_FINISHED, at);
 			db.exec(
 				"UPDATE concerts SET status = ?, settled_at = ?, result_node = ?, result_expansion = ?, reason = ? WHERE id = ?",
@@ -1304,7 +1386,8 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				],
 			);
 		}),
-		setDiskUse: (id, use) => setDiskUse(db, id, use),
+		setDiskUse: (id, use) =>
+			attempts.has(id) ? setOwnDiskUse(id, use) : setDiskUse(db, id, use),
 		close: () => db.close(),
 	};
 }
@@ -1554,6 +1637,22 @@ export class Unencorable extends Error {
 	}
 }
 
+// The time of a resume of `row`. With no event since the latest resume it waits out that one's millisecond, as the two
+// would name one attempt.
+function resumeTime(db: Database, row: ConcertRow): number {
+	const last = db
+		.query<{ seq: number }, [string]>(
+			"SELECT coalesce(max(seq), 0) AS seq FROM events WHERE concert = ?",
+		)
+		.get(row.id)?.seq;
+	let now = Date.now();
+	while (last === row.resumed_after && now === row.resumed_at) {
+		Bun.sleepSync(1);
+		now = Date.now();
+	}
+	return now;
+}
+
 // The `concerts` row `begin` inserts, in its column order.
 function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 	const { id, ir } = concert;
@@ -1576,6 +1675,7 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 		limitsColumn(concert.limits),
 		json(concert.snapshot),
 		json(concert.facts),
+		ownIdentity(),
 	];
 }
 
@@ -1835,7 +1935,7 @@ function phasesOf(db: Database, row: ConcertRow, end: number): Phase[] {
 }
 
 // Where the latest attempt of a settled `row` ended: at its settlement, or for a lost process at the last event it
-// recorded itself, not one the reader that settled the concert wrote.
+// recorded itself, not one that an operator's ruling or the reader that settled the concert wrote.
 function lastOf(
 	db: Database,
 	row: ConcertRow,
@@ -1850,7 +1950,7 @@ function lastOf(
 	};
 	const own = db
 		.query<{ seq: number; at: number }, [string, number, number, string]>(
-			`SELECT seq, at FROM events WHERE concert = ? AND seq > ? AND NOT (at = ? AND body = ?)
+			`SELECT seq, at FROM events WHERE concert = ? AND seq > ? AND ${EVENT_TYPE} <> 'ruled' AND NOT (at = ? AND body = ?)
 			ORDER BY seq DESC LIMIT 1`,
 		)
 		.get(row.id, row.resumed_after, row.settled_at, JSON.stringify(settled));

@@ -257,6 +257,7 @@ function folded(
 			return { ...base, latest: "awaiting" };
 		case "progress":
 			return progressed(base, event);
+		case "ruled":
 		case "log":
 			return prior;
 	}
@@ -835,6 +836,11 @@ function progressWord(
 	return [kind, event.actor ?? fields.join(" ")];
 }
 
+function ruledDetail(event: Annotated & { type: "ruled" }): string {
+	const said = event.outcome === "ok" ? event.answer : event.reason;
+	return said === undefined ? event.outcome : `${event.outcome} ${said}`;
+}
+
 function wordOf(event: Annotated): [word: string, detail: string] {
 	switch (event.type) {
 		case "running":
@@ -845,6 +851,8 @@ function wordOf(event: Annotated): [word: string, detail: string] {
 			return ["ok", "reused"];
 		case "awaiting":
 			return ["awaiting", ""];
+		case "ruled":
+			return ["ruled", ruledDetail(event)];
 		case "log":
 			return ["log", event.line];
 		case "progress":

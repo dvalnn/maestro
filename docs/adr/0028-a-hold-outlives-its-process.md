@@ -49,10 +49,10 @@ ended before it read the ruling. The resume performs that approval again, as it 
   is not enough here. A lane that is built again keeps its name, so a ruling could pass content that the operator never
   saw.
 - **`--from` on the approval asks again.** This is how an operator takes back a stored ruling.
-- **In those last two cases the resume drops the request for good.** Any ruling on it goes too. The drop is in the write
-  that starts the resume and marks the stale rows, before any step runs. A resume that is cut short before the approval
-  asks thus leaves nothing to rule on or to use. The next resume finds the rebuilt steps kept, and the approval still
-  asks.
+- **Those two cases drop the request for good.** Any stored ruling on it goes too, but its `ruled` event stays until the
+  concert is pruned. The drop is in the write that starts the resume and marks the stale rows, before any step runs. A
+  resume that is cut short before the approval asks thus leaves nothing to rule on or to use. The next resume finds the
+  rebuilt steps kept, and the approval still asks.
 - **An approval that a ruling settled follows [ADR 0026](0026-resume-goes-on-and-encore-does-the-work-again.md)
   unchanged.** A resume keeps an `ok`, and a rejection that a later step went on from. It asks again after a rejection
   that ended the concert.
@@ -82,10 +82,11 @@ ended before it read the ruling. The resume performs that approval again, as it 
   still ends. Each attempt starts its clock at zero, as before. A leaf instance runs from its recorded start to its
   recorded settlement. A step that waits for a slot has not started.
 - **`kill` has nothing to stop when no process runs, and it does not withdraw the hold.** It reports the concert as
-  settled and exits 0. A `kill` of a live hold ends the process and leaves the request open. When another program has
-  the pid, `kill` sends it no signal and settles the concert.
-- **A reused pid still reads as a live process elsewhere.** `approval`, `ls` and `wait` show such a hold as live until a
-  `kill` settles its concert.
+  settled and exits 0. A `kill` of a live hold ends the process and leaves the request open. Where the record identifies
+  the process, `kill` signals only a process that it confirms, and else settles the concert. Without an identity, it
+  signals any maestro that has the pid.
+- **A reused pid reads as a live process elsewhere only where no identity can be used.** This shows in `approval`, `ls`
+  and `wait`. A `kill` settles such a concert.
 - **`wait` exits 4 only for a hold that has a process.** With none the concert has settled, and `wait` says so.
 - **Compose still reports `up to N approvals`, and nothing new.** No concert ends at a hold by design. It ends there
   only when its process is lost or killed.

@@ -578,6 +578,27 @@ describe("eventLine", () => {
 		expect(line(held[1])).toBe("  +0.1s  best                  awaiting");
 	});
 
+	test("a ruling leaves the approval's settled state as it was", () => {
+		const ruled = {
+			type: "ruled",
+			prompt: "Go?",
+			inputs: {},
+			outcome: "rejected",
+			reason: "not yet",
+		} as const;
+		const events = eventsOf([
+			["best", "", 0, { type: "running" }],
+			["best", "", 100, { type: "settled", outcome: "failed", reason: "lost" }],
+			["best", "", 200, ruled],
+		]);
+		const [state] = seen(new Map(), events).values();
+		expect(state).toMatchObject({
+			state: "failed",
+			reason: "lost",
+			settledAt: events[1]?.at,
+		});
+	});
+
 	test("pads the instance to at most 24 cells, however long the graph's longest path, and shows a longer one whole", () => {
 		const long = `${"deep/".repeat(6)}node`;
 		const wide: Ir = {

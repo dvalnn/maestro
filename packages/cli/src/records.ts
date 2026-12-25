@@ -7,7 +7,6 @@ import {
 	hostTextOf,
 	noteCounts,
 	notesOf,
-	openRecord,
 	type Records,
 	RefusedAnswer,
 	type Ruling,
@@ -114,7 +113,6 @@ import {
 	concertsOf,
 	instancesInOrder,
 	isMaestro,
-	type Located,
 	openRecorded,
 	readInOrder,
 	type Stored,
@@ -184,7 +182,7 @@ const rowColumns = (concert: ConcertRecord) => {
 	};
 };
 
-// Whether the recorded process exists, which every read of the record settles first.
+// Every read of the record first settles a concert whose process it finds gone.
 const isLive = ({ status }: ConcertRecord) => status === "running";
 
 const listRow = (
@@ -1229,17 +1227,6 @@ export const wait: Command = {
 		),
 };
 
-// The read is what settles a concert failed once its process is gone. `isMaestro` keeps a reused pid from counting
-// as alive.
-function reap(session: Located, id: string) {
-	const reader = openRecord(session.dataPaths.record, { alive: isMaestro });
-	try {
-		reader.find(id);
-	} finally {
-		reader.close();
-	}
-}
-
 // The process performing a concert cancels it on SIGTERM.
 function signal(pid: number) {
 	try {
@@ -1262,20 +1249,30 @@ function printLeft(
 	for (const line of keptLines(kept, short)) deps.stderr(hintLine(line, err));
 }
 
-async function printKept(stored: Stored, id: string, wasRunning: boolean) {
+type Ended = ReturnType<Records["stopping"]>["as"];
+
+function printEnd(
+	{ session: { deps }, json }: Stored,
+	{ id, status, pid }: ConcertRecord,
+	ended: Ended,
+) {
+	if (ended === "unseen")
+		deps.stderr(
+			`concert ${id} settled ${status}, but its process ${pid} got no signal and may still run, as this maestro cannot identify it\nEnd that process where it runs before you resume the concert`,
+		);
+	// A concert can still settle ok between the read and the signal, and then nothing was stopped.
+	else if (ended === "none" || status === "ok")
+		deps.stderr(`concert ${id} already settled ${status}`);
+	else if (!json) deps.stderr(`concert ${id} stopped`);
+}
+
+async function printKept(stored: Stored, id: string, ended: Ended) {
 	const { session, store, json } = stored;
 	const { deps } = session;
 	const row = concertOf(store, id);
 	const short = shortIds(store.ids()).label(id, false);
 	const kept = await keptOf({ session, store }, row, short);
-	// A concert can still settle ok between the read and the signal, and then nothing was stopped.
-	const stopped = wasRunning && row.status !== "ok";
-	if (!json || !stopped)
-		deps.stderr(
-			stopped
-				? `concert ${id} stopped`
-				: `concert ${id} already settled ${row.status}`,
-		);
+	printEnd(stored, row, ended);
 	if (json)
 		deps.stdout(jsonOf({ ...resultDoc(id, store.result(id)), kept }, deps));
 	else if (row.status !== "ok") printLeft(stored, row, kept, short);
@@ -1283,19 +1280,17 @@ async function printKept(stored: Stored, id: string, wasRunning: boolean) {
 }
 
 async function killed(stored: Stored, prefix: string) {
-	const { session, store } = stored;
-	const { id, status, pid } = concertOf(store, prefix);
-	if (status !== "running") return printKept(stored, id, false);
-	if (!isMaestro(pid)) {
-		reap(session, id);
-		return printKept(stored, id, false);
-	}
+	const { store } = stored;
+	const { id } = concertOf(store, prefix);
+	const stopping = store.stopping(id, isMaestro);
+	if (stopping.as !== "signal") return printKept(stored, id, stopping.as);
+	const { pid } = stopping;
 	signal(pid);
 	if (!(await store.wait(id, KILL_GRACE_MS, { atHold: false })))
 		throw new CliError(
 			`concert ${id} did not settle within ${KILL_GRACE_S}s of stopping process ${pid}\nCheck on it with 'maestro wait ${id} --timeout 1m'`,
 		);
-	return printKept(stored, id, true);
+	return printKept(stored, id, "signal");
 }
 
 export const kill: Command = {

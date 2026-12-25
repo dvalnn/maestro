@@ -16,6 +16,8 @@ maestro wait <concert> --timeout 15m
 - Every command but `changeset` takes `--json`: one JSON document on stdout, no `warning:` lines on stderr, never
   colored. The document is indented on a terminal and compact on one line when piped. Primary output goes to stdout,
   messages to stderr. An unexpected error prints `error: unexpected:` and exits 1.
+- When an older maestro refuses a record that a newer one upgraded, upgrade the older one:
+  [Upgrade](../../INSTALL.md#5-upgrade).
 - `compose <composition> --help` and `perform <composition> --help` add the composition's params.
 
 ### Compositions and params
@@ -106,10 +108,13 @@ cancels the concert and waits for it to settle; a second stop signal of any kind
 
 `kill` stops a running concert and gives up waiting for it to settle after 10 seconds. `kill` of a settled concert, or
 of one whose process is gone, exits 0 and says `concert <id> already settled <status>` on stderr. It sends no signal to
-another program that now has the pid. An open approval stays open after a `kill`, which names each one with the command
+another process that now has the pid. An open approval stays open after a `kill`, which names each one with the command
 that rules on it, as `wait` does.
 
-After either, `kill` names the work a `failed` or `rejected` concert kept, each with the command that shows it:
+When `kill` cannot confirm the process, as from outside its container, it settles the concert with no signal. It then
+says on stderr that the process may still run. End that process before you resume.
+
+Either way, `kill` names the work a `failed` or `rejected` concert kept, each with the command that shows it:
 
 - the partial work each instance's record names. `changeset show --partial` can also read an earlier one, which a resume
   left behind;
@@ -263,7 +268,7 @@ the fields of `ranOn`, which are `null` then:
   settled `failed` or `rejected` and the node whose result settled it. Both are `null` while it runs and when it settled
   `ok`; `resultNode` is also `null` when the concert had no result node. A step row keeps its own `reason`.
 - `held` is the oldest open approval of the concert, as `{instance, prompt, askedAt, live}`. It is `null` when none is
-  open. `live` says whether the recorded process exists.
+  open. `live` says whether the concert still reads as running.
 - `facts` is on `ls --json` rows and in `ls <concert> --json`. It holds what each host gave the concert's latest attempt
   at its start, by host name. A new concert has it from its first row. A resumed concert has none until its hosts give
   the new attempt's, so a poller never reads the earlier attempt's. It is also left out for a concert recorded before
@@ -341,6 +346,8 @@ holds how the header and footer fit a narrow terminal.
   per record event that changes an instance's state (`running`, `settled`, `reused`), or per event of any type with
   `--events --json`, each as the record holds it, ending with the concert document, `wait --json`'s without `approvals`
   and with `"type":"concert"`.
+- **Rulings.** Only `--events` and `--instance` print the `ruled` event of a ruling. It holds the request as the
+  operator saw it, the outcome, and the answer or reason.
 - Otherwise stdout holds the view, then the closing block, or only its `concert` row with `--events`.
 
 ### Browsing a concert
