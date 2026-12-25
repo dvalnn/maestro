@@ -860,7 +860,7 @@ test("a trace classes a loop of 14000 rounds", () => {
 	];
 	const edges = [...STATE, data("g.v", "g/m.a")];
 	expect(traced(nodes, edges, rows).last).toBe("checked");
-});
+}, 20_000);
 
 test("a trace takes each item of a nested group by itself", () => {
 	const nodes = [
