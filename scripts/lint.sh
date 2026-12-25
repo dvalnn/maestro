@@ -2,7 +2,7 @@
 # Runs Biome's safe fixes and the repository's lint scripts, then the conflict-marker, ADR-link and shell-echo checks, from the repository root.
 set -euo pipefail
 
-bunx biome check --write --formatter-enabled=false --error-on-warnings .
+bunx biome check --write --formatter-enabled=false --error-on-warnings --diagnostic-level=warn .
 bun scripts/domain-words.ts
 bun scripts/doc-comments.ts
 bun scripts/prompt-imports.ts
