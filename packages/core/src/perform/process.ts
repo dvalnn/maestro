@@ -19,7 +19,7 @@ export type Presence = "confirmed" | "gone" | "unseen" | "unidentified";
 
 type Identity = { boot: string; pidns: string; pid: number; start: string };
 
-const IDENTITY = /^boot=(\S+) pidns=(\d+) pid=(\d+) start=(\d+)$/;
+const IDENTITY = /^boot=([0-9a-f-]+) pidns=(\d+) pid=(\d+) start=(\d+)$/;
 const PID_NAMESPACE = /^pid:\[(\d+)\]$/;
 // It lists the pid in each namespace from that of `/proc` down to the process, so one pid means they are the same.
 const ONE_NSPID = /^NSpid:\s+\d+$/m;

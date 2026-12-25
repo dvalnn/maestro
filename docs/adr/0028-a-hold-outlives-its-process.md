@@ -86,7 +86,7 @@ ended before it read the ruling. The resume performs that approval again, as it 
   the process, `kill` signals only a process that it confirms, and else settles the concert. Without an identity, it
   signals any maestro that has the pid.
 - **A reused pid reads as a live process elsewhere only where no identity can be used.** This shows in `approval`, `ls`
-  and `wait`. A `kill` settles such a concert.
+  and `wait`.
 - **`wait` exits 4 only for a hold that has a process.** With none the concert has settled, and `wait` says so.
 - **Compose still reports `up to N approvals`, and nothing new.** No concert ends at a hold by design. It ends there
   only when its process is lost or killed.

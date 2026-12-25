@@ -101,5 +101,6 @@ test("a process records its identity, or none where it cannot read all of it", (
 		`boot=${BOOT} pidns=4026531836 pid=7 start=55`,
 	);
 	expect(ownIdentity(system({ pidns: "" }))).toBeNull();
-	expect(ownIdentity(system({ files: { "/proc/self/stat": "" } }))).toBeNull();
+	for (const path of ["/proc/self/stat", "/proc/sys/kernel/random/boot_id"])
+		expect(ownIdentity(system({ files: { [path]: "" } }))).toBeNull();
 });
