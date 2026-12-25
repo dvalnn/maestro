@@ -419,6 +419,20 @@ live: boolean
 node: string
 outcome: string
 
+## the shape of maestro approval --json, a file param fed directly, in a list and in an object
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+[].askedAt: number
+[].concert: string
+[].expansion: string
+[].inputs.bundle.appendix: string
+[].inputs.draft: string
+[].inputs.pages[]: string
+[].instance: string
+[].key: string
+[].live: boolean
+[].node: string
+[].prompt: string
+
 ## maestro ls <concert> of a running loop, whose groups have no block of their own
 ───────────────────────────────────────────────────────────────────────────────┐
 instance                    status   stale  agent  reason

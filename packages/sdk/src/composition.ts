@@ -3,6 +3,7 @@ import {
 	canonicalJson,
 	IR_VERSION,
 	type Ir,
+	isPlainObject,
 	messageOf,
 	type Ports,
 	parseIr,
@@ -17,6 +18,7 @@ import {
 	fail,
 	inBuild,
 	innerFrame,
+	keepFileTypes,
 	literalRef,
 	plainProblem,
 	type Ref,
@@ -132,21 +134,32 @@ export function composition<P extends Types, Q extends Types, R>(
 
 const compositions = new WeakSet<object>();
 
+// Unlike `structuredClone`, it gives an object found in two places two copies, so each keeps the type declared there.
+function copied(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map(copied);
+	if (!isPlainObject(value)) return structuredClone(value);
+	return Object.fromEntries(
+		Object.entries(value).map(([key, child]) => [key, copied(child)]),
+	);
+}
+
 // `given` over the declared defaults, as a copy, so a build that changes a value changes no later build.
-const withDefaults = <P extends Types>(
+function bound<P extends Types>(
 	params: P,
 	given: Partial<Values<P>> | undefined,
-): Values<P> =>
-	structuredClone({
-		...Object.fromEntries(
-			Object.entries(params).flatMap(([name, { schema }]) =>
-				typeof schema === "object" && schema.default !== undefined
-					? [[name, schema.default]]
-					: [],
-			),
+): Values<P> {
+	const defaults = Object.fromEntries(
+		Object.entries(params).flatMap(([name, { schema }]) =>
+			typeof schema === "object" && schema.default !== undefined
+				? [[name, schema.default]]
+				: [],
 		),
-		...given,
-	}) as Values<P>;
+	);
+	const values = copied({ ...defaults, ...given }) as Values<P>;
+	for (const [name, { schema }] of Object.entries(params))
+		keepFileTypes(schema, values[name]);
+	return values;
+}
 
 /**
  * Instantiates `sub` in a scope of its own (sdk-spec: Subcompositions). Use-site params win over its configured params
@@ -193,7 +206,7 @@ export function use<P extends Types, Q extends Types, R>(
 		}),
 	) as unknown as PortRefs<Q>;
 	const configured = s.context.params?.[pack]?.[sub.name];
-	const params = withDefaults(sub.params, {
+	const params = bound(sub.params, {
 		...configured,
 		...opts.params,
 	} as Partial<Values<P>>);
@@ -257,7 +270,7 @@ function emitted<P extends Types, R>(
 			`Build a composition without ports that calls use() on '${root.name}'`,
 		);
 	return inBuild(context, (s) => {
-		const all = withDefaults(root.params, params);
+		const all = bound(root.params, params);
 		const returned = frozen(() =>
 			authored(root.name, () => root.build(all, {} as PortRefs<Types>)),
 		);

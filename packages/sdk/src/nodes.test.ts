@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_TIMEOUT } from "@maestro/ir";
+import { MAESTRO_TYPE, MAX_TIMEOUT } from "@maestro/ir";
 import { carrying } from "@maestro/ir/fixtures/matchers";
-import { buildOf, diagnose, nodeOf } from "./fixtures/context";
+import { buildOf, buildValid, diagnose, nodeOf } from "./fixtures/context";
 import {
 	copyOut,
 	fetchText,
@@ -20,6 +20,7 @@ import {
 	Bool,
 	BuildError,
 	code,
+	composition,
 	Enum,
 	File,
 	Int,
@@ -27,10 +28,12 @@ import {
 	JsonFile,
 	List,
 	literal,
+	Markdown,
 	Optional,
 	type Ref,
 	type Rejection,
 	Text,
+	use,
 } from "./index";
 
 const WORKER = {
@@ -511,6 +514,81 @@ test("compose refuses a placeholder for a missing input or an artifact input", (
 	}
 	const inherited = () => buildOf(() => approval("Publish {constructor}?"));
 	expect(diagnose(inherited).code).toBe("TYPE.prompt");
+});
+
+const notesRef = {
+	path: "notes.md",
+	contentHash: `sha256:${"0".repeat(64)}`,
+};
+
+test.each([
+	["directly", "file"],
+	["in a list", "list"],
+	["in a list after a plain value", "mixed"],
+	["in an object", "object"],
+	["in a list of objects", "nested"],
+] as const)(
+	"compose refuses a placeholder for a file param fed %s",
+	(_description, form) => {
+		const root = composition(
+			"publish",
+			{
+				params: { notes: Markdown(), drafts: List(File()) },
+				examples: [{}],
+			},
+			({ notes, drafts }) => {
+				const inputs = {
+					file: notes,
+					list: drafts,
+					mixed: ["cover", notes],
+					object: { notes, drafts },
+					nested: [{ title: "cover", file: notes }],
+				};
+				return approval("Publish {draft}?", { in: { draft: inputs[form] } });
+			},
+		);
+		const refusal = () =>
+			buildValid(root, {
+				notes: notesRef,
+				drafts: [
+					{ path: "draft.txt", contentHash: `sha256:${"1".repeat(64)}` },
+				],
+			});
+		expect(refusal).toThrow(BuildError);
+		expect(diagnose(refusal).code).toBe("TYPE.prompt");
+	},
+);
+
+test("a host-typed param feeds an input as a plain value", () => {
+	const handle = Json<object>({ [MAESTRO_TYPE]: "fake.handle" });
+	const root = composition(
+		"show",
+		{ params: { handle }, examples: [{}] },
+		({ handle }) => approval("Use {handle}?", { in: { handle } }),
+	);
+	const ir = buildValid(root, { handle: { id: "h1" } });
+	expect(nodeOf(ir, "approval").in).toEqual({ handle: { type: "object" } });
+});
+
+test("a subcomposition refuses an artifact placeholder but keeps a Json param plain", () => {
+	const ask = composition(
+		"ask",
+		{
+			params: { notes: Markdown(), plain: Json({}), prompt: Text() },
+			examples: [{}],
+		},
+		({ notes, plain, prompt }) => approval(prompt, { in: { notes, plain } }),
+	);
+	const compose = (prompt: string) =>
+		buildOf(() =>
+			use(ask, {}, { params: { notes: notesRef, plain: notesRef, prompt } }),
+		);
+
+	const ir = compose("Publish {plain}?");
+	expect(nodeOf(ir, "ask/approval").in?.plain).toEqual({ type: "object" });
+	const refusal = () => compose("Publish {notes}?");
+	expect(refusal).toThrow(BuildError);
+	expect(diagnose(refusal).code).toBe("TYPE.prompt");
 });
 
 test("a constructor outside a build fails with SCOPE.build", () => {

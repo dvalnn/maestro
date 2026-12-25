@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { Host, HostSetup } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
@@ -1679,6 +1679,45 @@ async function holding(
 	}, 5000);
 	expect(open).toHaveLength(2);
 	return { id: open[0]?.concert ?? "", performing };
+}
+
+const REVIEWED = ["appendix.txt", "draft.md", "first.txt", "second.txt"];
+
+async function holdingWithFileParams(w: Awaited<ReturnType<typeof world>>) {
+	const file = join(w.cwd, "review.ts");
+	for (const name of REVIEWED) await Bun.write(join(w.cwd, name), name);
+	await Bun.write(
+		file,
+		`import { approval, composition, File, List, Markdown, Struct } from "@maestro/sdk";
+		export const review = composition("review", {
+			params: { draft: Markdown(), pages: List(File()), bundle: Struct({ appendix: File() }) },
+			examples: [{}],
+		}, (inputs) => approval("Publish?", { in: inputs }));`,
+	);
+	const performing = w.call(
+		[
+			...["perform", file, "--draft", "draft.md"],
+			...["--pages", "first.txt", "--pages", "second.txt"],
+			...["--bundle", '{"appendix":"appendix.txt"}'],
+		],
+		{ hosts: [] },
+	);
+	const listed = async () => json(await w.call(["approval", "--json"]));
+	await until(async () => (await listed()).length === 1, 5000);
+	const [request] = await listed();
+	return { request, performing };
+}
+
+async function fileInputsSection(): Promise<Section> {
+	const w = await world();
+	const { request, performing } = await holdingWithFileParams(w);
+	await w.call(["approval", request.concert, "ok"]);
+	await performing;
+	return {
+		name: "the shape of maestro approval --json, a file param fed directly, in a list and in an object",
+		columns: 100,
+		shown: shapeOf([request]).join("\n"),
+	};
 }
 
 async function release(w: Awaited<ReturnType<typeof world>>, id: string) {
@@ -3640,6 +3679,7 @@ describe("usage errors", () => {
 				).join("\n"),
 			},
 			...(await judgedSections()),
+			await fileInputsSection(),
 			await loopSection(),
 			...(await ranOnSections()),
 			...(await keptSections()),
@@ -8766,6 +8806,39 @@ describe("approval", () => {
 		expect((await performing).code).toBe(0);
 	});
 
+	test("approval shows each file param as an openable path and gives a relative path in JSON", async () => {
+		const w = await world();
+		const { request, performing } = await holdingWithFileParams(w);
+		try {
+			const artifacts = join(
+				w.env.XDG_DATA_HOME,
+				"maestro/concerts",
+				request.concert,
+				"artifacts",
+			);
+			const shown = await w.call(["approval"]);
+			expect(shown.code).toBe(0);
+			const paths = new Set(
+				shown.out
+					.split(/[\s"',[\]{}]+/u)
+					.filter((word) => word.startsWith(`${artifacts}/`)),
+			);
+			const opened = await Promise.all(
+				[...paths].map(async (path) => {
+					const file = Bun.file(path);
+					expect(await file.exists()).toBe(true);
+					return { path, text: await file.text() };
+				}),
+			);
+			expect(opened.map(({ text }) => text).sort()).toEqual(REVIEWED);
+			const draft = opened.find(({ text }) => text === "draft.md")?.path ?? "";
+			expect(request.inputs.draft).toBe(relative(artifacts, draft));
+		} finally {
+			await w.call(["approval", request.concert, "ok"]);
+			await performing;
+		}
+	});
+
 	test("wait exits 4 at a hold, naming each open approval and how to rule, with --json listing them as approval --json does", async () => {
 		const w = await world();
 		const { id, performing } = await holding(w);
@@ -9017,6 +9090,19 @@ describe("approval", () => {
 			});
 			await other.call(["approval", asked[0]?.concert ?? "", "ok"]);
 			expect((await answered).code).toBe(0);
+			const filed = await world();
+			const review = await holdingWithFileParams(filed);
+			const files = await filed.call(["approval"], {
+				...met,
+				env: { HOME: filed.root, PAGER: "" },
+			});
+			sections.push({
+				name: "maestro approval, a file param fed directly, in a list and in an object",
+				columns: 80,
+				shown: files.out,
+			});
+			await filed.call(["approval", review.request.concert, "ok"]);
+			expect((await review.performing).code).toBe(0);
 		});
 		await transcript(
 			new URL("./transcripts/approval.txt", import.meta.url),

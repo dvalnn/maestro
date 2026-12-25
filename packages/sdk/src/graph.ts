@@ -1,6 +1,8 @@
 import {
+	ARTIFACT_TYPES,
 	canonicalJson,
 	collects,
+	findMarked,
 	IMPLICIT_OUT,
 	type IrEdge,
 	type IrNode,
@@ -123,6 +125,8 @@ export type State = {
 	readonly info: Map<string, NodeInfo>;
 	/** What each lift computes, by id, to tell a repeated lift from a clash. */
 	readonly lifts: Map<string, string>;
+	/** The declared schema of each file a param binds, by the identity of its value. */
+	readonly files: WeakMap<object, JsonSchema>;
 	frame: Frame;
 };
 
@@ -182,6 +186,7 @@ export function inBuild<T>(context: BuildContext, fn: (s: State) => T): T {
 		ids: new Set(),
 		info: new Map(),
 		lifts: new Map(),
+		files: new WeakMap(),
 		frame: { path: "", groups: [] },
 	};
 	try {
@@ -419,6 +424,36 @@ export function schemaOf(values: unknown[]): JsonSchema {
 	const types = [...new Set(values.map(jsonType))].toSorted();
 	if (types.length === 0) return {};
 	return { type: types.length === 1 ? types[0] : types };
+}
+
+/** Keeps the declared type of each file in `value`, which must share no object with another param's value. */
+export function keepFileTypes(declared: JsonSchema, value: unknown): void {
+	const { files } = current();
+	for (const marked of findMarked(declared, value))
+		if (ARTIFACT_TYPES.has(marked.type) && isPlainObject(marked.value))
+			files.set(marked.value, marked.schema);
+}
+
+const keptType = (value: unknown): JsonSchema | undefined =>
+	isPlainObject(value) ? current().files.get(value) : undefined;
+
+const holdsFile = (value: unknown): boolean =>
+	keptType(value) !== undefined ||
+	(childrenOf(value)?.some(holdsFile) ?? false);
+
+function inputSchema(value: unknown): JsonSchema {
+	const kept = keptType(value);
+	if (kept !== undefined) return kept;
+	if (!holdsFile(value)) return schemaOf([value]);
+	if (Array.isArray(value))
+		return { type: "array", prefixItems: value.map(inputSchema) };
+	const fields = Object.entries(value as object);
+	return {
+		type: "object",
+		properties: Object.fromEntries(
+			fields.map(([name, field]) => [name, inputSchema(field)]),
+		),
+	};
 }
 
 export const itemsOf = (list: JsonSchema): JsonSchema =>
@@ -706,7 +741,7 @@ function inputRef(port: string, value: unknown): RefImpl<unknown> {
 			`input '${port}' got a node's result, not one of its ports`,
 			"Pass a port, such as result.out.<name>, result.ok or result.reason",
 		);
-	return literalRef(value, { schema: schemaOf([value]) }, `input '${port}'`);
+	return literalRef(value, { schema: inputSchema(value) }, `input '${port}'`);
 }
 
 function wirePort(

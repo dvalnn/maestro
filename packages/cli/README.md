@@ -388,8 +388,8 @@ again. To take back a stored ruling, resume with `--from` on the approval. A req
   `instance` and `live`. `live` is `false` for a hold with no process. One that asks for an answer also has
   `answerType`: `{"kind": "text"}`, or `{"kind": "option", "options": [...]}`. Options that another node gave are not
   also in `inputs`. The `instance` is the name the text shows and `--instance` takes. An artifact in `inputs` is its
-  path relative to the concert's artifact directory, as in `ls`; an artifact that a param passes in shows as its JSON
-  object.
+  path relative to the concert's artifact directory, as in `ls`. A file param that lost its type on the way to the input
+  shows as its JSON object ([Refs and mapping between nodes](../../docs/sdk-spec.md#refs-and-mapping-between-nodes)).
 - `approval <concert> ok` and `approval <concert> reject <reason>` rule on the one request the concert holds at, and
   exit 0. A concert that holds at more than one needs `--instance`, else it is a usage error.
 - `approval <concert> ok <answer>` rules on an approval that asks for an answer: a text that is not blank, or exactly

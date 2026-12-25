@@ -160,6 +160,11 @@ A **Ref** is a symbolic handle to a typed value that will exist at perform time.
 - **Known at build (D-16).** Params and composed config are plain values; node outputs and file contents are Refs. A
   plain value may feed a port, and a Ref never feeds a param. An input given `undefined` leaves its port unfed, so an
   optional input is written `key: value`.
+- **File params.** A node input fed a file param keeps the type the param declares, also inside a list or an object. In
+  a subcomposition, its own declaration counts, so a file passed to a `Json` param is plain JSON.
+  - `when` passes a file param on as plain JSON. State its type with `when(cond, literal(notes, Markdown()))`.
+  - A `lookup` table and written group items take plain values only. An approval shows a file from them as JSON.
+  - A copy, such as `{ ...notes }`, loses the type. State it with `literal(value, type)`.
 - **Build twice.** Build runs the author's code as compose's first step, on plain values: a build-time `if` changes the
   graph's shape, and ambient state (environment, clock, randomness) is frozen (SDK-11). The loader builds twice and
   compares the IR (SDK-12), byte-stable for identical params and composed config (CORE-06). Compose resolves the guards

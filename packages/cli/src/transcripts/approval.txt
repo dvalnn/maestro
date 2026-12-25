@@ -143,3 +143,11 @@ qsysyqkz  ask  asked 0s ago
   - keep: Both flags work
   - drop: Old scripts fail
     region  eu
+
+## maestro approval, a file param fed directly, in a list and in an object
+───────────────────────────────────────────────────────────────────────────────┐
+qxvxvnnv  approval  asked 0s ago
+  Publish?
+    bundle  {"appendix":"~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/b1786d60b800cc201f45e61c09c9f6dff32dd1ebeb73e41a5cd1685eec9303dc/appendix.txt"}
+    draft   ~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/d8146845bf94fe6ff229da9e926d6ad4473ea8da43421500f5310a9d2742b429/draft.md
+    pages   ["~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/aab97556cecaa26d836e8f909d66208e47f10f98842760b68016079475cac8d7/first.txt","~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/2a12e0273d1838442e88cfcf23fa81372295a568ca3df92d0bb6bcbe1cbb285c/second.txt"]
