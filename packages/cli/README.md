@@ -382,6 +382,8 @@ ruling. The ruling is stored, nothing performs, and the command prints the `maes
 again. To take back a stored ruling, resume with `--from` on the approval. A request's block and every refusal are in
 `src/transcripts/approval.txt`, those of an approval that asks for an answer in `src/transcripts/typed-approval.txt`.
 
+- The text lists the inputs under the prompt, but for each one that the author's prompt shows as `{name}`. Before IR 1.7
+  a prompt shows no input, so every row stays.
 - `approval --json` lists the requests, each with `concert`, `node`, `expansion`, `key`, `prompt`, `inputs`, `askedAt`,
   `instance` and `live`. `live` is `false` for a hold with no process. One that asks for an answer also has
   `answerType`: `{"kind": "text"}`, or `{"kind": "option", "options": [...]}`. Options that another node gave are not

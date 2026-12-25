@@ -58,8 +58,9 @@ lists them; every other flag is in `maestro <verb> --help`.
    124 means still running. Exit 4 means the concert holds at an approval, and stderr names it. A user who wants to see
    it live runs `maestro watch <id>` in their own terminal. On exit 4, run `maestro approval` to read the request:
    - Rule only on a request of the concert you started.
-   - Read the prompt and the inputs of its request, and read each artifact file an input names. The text shows an input
-     on one line, so use `maestro approval --json` when an input has more than one line.
+   - Read the prompt and the inputs of its request, and read each artifact file an input names. The text leaves out the
+     row of an input that the prompt shows. It shows any other on one line, so use `maestro approval --json` when an
+     input has more than one line.
    - Rule only when the user told you to. Else give the user the prompt and the inputs, and ask for the ruling.
    - Rule with `maestro approval <id> ok` or `maestro approval <id> reject "<reason>"`, then wait again. Where the
      request asks for an answer, copy a command that `wait` prints:

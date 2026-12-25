@@ -25,6 +25,8 @@ import {
 	indexGraph,
 	isGroup,
 	MS_PER_UNIT,
+	placeholdersOf,
+	showsInputs,
 	tokensOf,
 } from "@maestro/ir";
 import {
@@ -1613,13 +1615,24 @@ const inputsOf = (
 		pathOf,
 	);
 
+// Read from the author's prompt, as the filled one can hold braces from a value.
+function shownInPrompt({ ir }: ConcertRecord, { node }: ApprovalRequest) {
+	const asked = ir.nodes.find((n) => n.id === node);
+	return asked?.kind === "approval" && showsInputs(ir.irVersion, asked.prompt)
+		? placeholdersOf(asked.prompt)
+		: [];
+}
+
 // A value that holds an artifact is never cut: its path is what the operator copies.
 function inputRows(
 	row: ConcertRecord,
 	request: ApprovalRequest,
 	{ color, columns, pathOf }: Drawing,
 ) {
-	const shown = Object.entries(inputsOf(row, request, pathOf(row.id)));
+	const inPrompt = shownInPrompt(row, request);
+	const shown = Object.entries(inputsOf(row, request, pathOf(row.id))).filter(
+		([name]) => !inPrompt.includes(name),
+	);
 	const width = Math.max(0, ...shown.map(([name]) => Bun.stringWidth(name)));
 	const room = columns - INPUT_INDENT.length - width - "  ".length;
 	let cut = false;

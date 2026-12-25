@@ -37,6 +37,8 @@ import {
 	type Verdict,
 } from "./types";
 
+export { callMarkdown, callText } from "./call";
+
 export function toMarkdown(
 	{ text }: { text: string },
 	ctx: CodeContext,

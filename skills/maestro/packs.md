@@ -83,18 +83,20 @@ it loads, so your entry adds `export * from "@maestro/classics/code"`, or compos
   `checklist`, and relays it to its skeptic; `tally` takes the lenses' and relays them to the consolidator. `challenged`
   makes a lens and its skeptic one member, counting the lens's sightings when the skeptic stands down.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Sighting`,
-  `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Promotion`, `Masterclass`, with `KINDS`
-  and `TARGET`.
-- Code-node functions for your own nodes: `toMarkdown`, `briefOf` and `settle`. From `@maestro/classics/code` alone,
-  those its own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`,
-  `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`.
+  `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Call`, `Promotion`, `Masterclass`, with
+  `KINDS` and `TARGET`.
+- Code-node functions for your own nodes: `toMarkdown`, `briefOf`, `settle`, `callText` and `callMarkdown`. From
+  `@maestro/classics/code` alone, those its own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`, `heldOf`,
+  `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
+- To ask the owner for a decision, have a seat reply with a `Call`. `callText` draws its `text` and `labels` for
+  `approval("{call}", { in: { call: text }, answer: labels })`, and `callMarkdown` its `markdown` for a forge comment.
 - Seats: `builder`, `tester`, `lens`, `deepLens`, `topLens`, `crossLens`, `skeptic`, `consolidator`, `scout`, `planner`,
   `agent`.
 
 Take the layer you need: perform an entry, `use` a pattern in a composition, or call a move or seat among your own
-nodes. `src/recipes.ts` in the pack holds five compositions of these blocks as test fixtures to copy from.
+nodes. `src/recipes.ts` in the pack holds six compositions of these blocks as test fixtures to copy from.
 
 ## Profiles, never models
 

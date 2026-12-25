@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Settled } from "@maestro/sdk";
-import { transcript } from "@maestro/transcript";
+import { transcript, until } from "@maestro/transcript";
 import {
 	compositionFile,
 	F1,
@@ -436,4 +436,33 @@ describe("recipes", () => {
 		expect(ran.ls).toMatch(/^plan +ok/m);
 		expect(ran.ls).toMatch(/^panel\/lenses\[plan\]\/lens +ok/m);
 	});
+
+	test("ask_owner: the approval takes the labels of the seat's call, and the same call gives the Markdown", async () => {
+		const option = { text: "Ship it", effect: "Users get it" };
+		const performing = performed("ask_owner", "askOwner", {
+			"decide/call.json": {
+				ask: "Ship today?",
+				options: [
+					{ ...option, label: "ship", reversible: false },
+					{ ...option, label: "wait", reversible: true },
+				],
+				context: [],
+			},
+		});
+		const open = async () =>
+			JSON.parse((await maestro(["approval", "--json"])).out)[0];
+		await until(async () => Boolean(await open()), 30_000);
+		const request = await open();
+		expect(request.prompt).toStartWith("Ship today?\n");
+		expect(request.answerType).toEqual({
+			kind: "option",
+			options: ["ship", "wait"],
+		});
+		await maestro(["approval", request.concert, "ok", "wait"]);
+		const ran = await performing;
+		expect(ran.code).toBe(0);
+		expect(await recipeStep(ran.id, "comment")).toMatchObject({
+			outputs: { markdown: expect.stringContaining("**Ship today?**") },
+		});
+	}, 60_000);
 });

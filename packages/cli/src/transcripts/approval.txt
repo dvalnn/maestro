@@ -134,3 +134,12 @@ Rule on it with 'maestro approval lvmvmout ok' or 'maestro approval lvmvmout rej
 No partial work was saved, and no changeset has changes
 A resume discards what unfinished steps left in their lanes, saved or not. Take what you need first
 Go on from its settled steps and their sealed lane versions: maestro resume lvmvmout
+
+## maestro approval, one input shown by the prompt and one not
+───────────────────────────────────────────────────────────────────────────────┐
+qsysyqkz  ask  asked 0s ago
+  Drop the old flag?
+
+  - keep: Both flags work
+  - drop: Old scripts fail
+    region  eu

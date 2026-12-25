@@ -1,5 +1,6 @@
 /// <reference path="./md.d.ts" />
 export { buildThenReview } from "./build-then-review";
+export { Call, callMarkdown, callText } from "./call";
 export { targetChecks } from "./check";
 export { briefOf, settle, toMarkdown } from "./code";
 export { fixFindings } from "./fix-findings";

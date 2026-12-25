@@ -23,8 +23,8 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
   Composed config, Gap
 - [Engine and hosts](#engine-and-hosts): Engine, Host, Host setup, Operator, Conductor, Approval node, Ruling
 - [Agents](#agents): Agent node, Harness, Runtime, Agent environment, Probe, Instructions, Seat, Seat call, Work agent,
-  Verdict agent, Blocked, Obstacle, Lesson, Envelope, Relay, Task, Checklist, Attachment, Sighting, Outbox, Session,
-  Context policy, Handoff, Handoff note
+  Verdict agent, Blocked, Obstacle, Lesson, Envelope, Call, Relay, Task, Checklist, Attachment, Sighting, Outbox,
+  Session, Context policy, Handoff, Handoff note
 - [Profiles](#profiles): Profile, Preset, Namespace directory, Shadow, Harness extras, Bind
 - [Lanes and changesets](#lanes-and-changesets): Target, Lane, Lane ref, Prepare, Changeset, Partial, Changeset node,
   Commits node, Apply node
@@ -286,6 +286,9 @@ report; the owner promotes it by hand.
 
 **Envelope**: An agent's final reply, carrying a report, the typed fields its seat call declares and, for a verdict
 agent, an outcome. [Home](packages/host-repo/README.md#envelope)
+
+**Call**: A decision asked of a person as one typed value: the question, its options with their effects, a
+recommendation and its context. Unlike a Seat call, it runs no agent. [Home](packs/classics/README.md#a-call)
 
 **Relay**: A value an earlier node produced, a typed field or a Markdown output, that a composition inlines into a later
 agent's task. [Home](packages/host-repo/README.md#task-layout) _Avoid_: handoff, which is a context reset within one

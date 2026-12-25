@@ -8,6 +8,7 @@ import {
 } from "@maestro/host-repo-sdk";
 import {
 	allSettled,
+	approval,
 	code,
 	composition,
 	Int,
@@ -26,6 +27,9 @@ import {
 	Brief,
 	briefOf,
 	builder,
+	Call,
+	callMarkdown,
+	callText,
 	challenge,
 	challengeConcerted,
 	Excused,
@@ -385,5 +389,40 @@ export const planReview = composition(
 			{ change: base, spec: planned.out.plan },
 			{ params: { lenses: { plan: PLAN_LENS } } },
 		);
+	},
+);
+
+const decider = seat("decider", {
+	profile: "classics/planner",
+	reply: { call: Call },
+});
+
+export const askOwner = composition(
+	"ask_owner",
+	{
+		doc: "Have a seat reply with a call, hold at an approval drawn from it, and give the Markdown of the same call for a forge comment.",
+		examples: [{}],
+	},
+	() => {
+		const { call } = decider({
+			label: "decide",
+			task: "Reply with the one decision the owner must make before the next release.",
+			lane: read(sealedBase()),
+		}).out;
+		code(callMarkdown, {
+			label: "comment",
+			in: { call },
+			out: { markdown: Text() },
+		});
+		const { text, labels } = code(callText, {
+			label: "drawn",
+			in: { call },
+			out: { text: Text(), labels: List(Text()) },
+		}).out;
+		return approval("{call}", {
+			label: "ask",
+			in: { call: text },
+			answer: labels,
+		});
 	},
 );

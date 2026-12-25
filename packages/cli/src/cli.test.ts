@@ -8359,6 +8359,104 @@ describe("approval", () => {
 		}
 	});
 
+	test("approval omits only inputs shown by the author's prompt and keeps them in JSON", async () => {
+		for (const [irVersion, prompt] of [
+			["1.6", "Does this work? {brief}"],
+			["1.7", "Does this work? Keep {details} ready"],
+		] as const) {
+			const w = await world();
+			const file = join(w.cwd, "review.json");
+			const brief = "Keep {details} ready";
+			const details = "An operator must sign off";
+			const text = { type: "string" };
+			await Bun.write(
+				file,
+				JSON.stringify({
+					irVersion,
+					composition: { id: "review", version: "0.1.0", pack: "fixtures" },
+					emitter: { name: "hand", version: "1" },
+					scopes: [],
+					nodes: [
+						{
+							id: "review",
+							kind: "approval",
+							prompt: "Does this work? {brief}",
+							in: { brief: text, details: text },
+							literals: { brief, details },
+						},
+					],
+					edges: [],
+					result: { node: "review" },
+				}),
+			);
+			const performing = w.call(["perform", file], { hosts: [] });
+			const listed = async () => json(await w.call(["approval", "--json"]));
+			await until(async () => (await listed()).length === 1, 5000);
+			const [request] = await listed();
+			try {
+				const shown = await w.call(["approval"]);
+				expect(shown.code).toBe(0);
+				expect(request.inputs).toEqual({ brief, details });
+				expect(shown.out).toContain(prompt);
+				expect(shown.out).toContain(details);
+				expect(shown.out.split(brief)).toHaveLength(2);
+			} finally {
+				await w.call(["approval", request.concert, "ok"]);
+				await performing;
+			}
+		}
+	});
+
+	test("approval shows a call at every limit, but for its context, on the first 80x24 screen", async () => {
+		const words = `${"w".repeat(17)} `.repeat(5) + "w".repeat(10);
+		const label = (at: string) => at.repeat(20);
+		const call = {
+			ask: words,
+			options: ["a", "b", "c", "d"].map((at) => ({
+				label: label(at),
+				text: words,
+				effect: words,
+				reversible: false,
+			})),
+			recommend: { label: label("e"), why: `${words.slice(0, -4)} end` },
+			context: [{ topic: "Rests", text: "on this" }],
+		};
+		const w = await world();
+		const file = join(w.cwd, "ask.ts");
+		const classics = join(
+			import.meta.dir,
+			"../../../packs/classics/src/index.ts",
+		);
+		await Bun.write(
+			file,
+			`import { approval, code, composition, List, Text } from "@maestro/sdk";
+			import { callText } from ${JSON.stringify(classics)};
+			export { callText };
+			export const ask = composition("ask", { examples: [{}] }, () => {
+				const { text, labels } = code(callText, {
+					in: { call: ${JSON.stringify(call)} },
+					out: { text: Text(), labels: List(Text()) },
+				}).out;
+				return approval("{call}", { in: { call: text }, answer: labels });
+			});`,
+		);
+		const performing = w.call(["perform", file], { hosts: [] });
+		const listed = async () => json(await w.call(["approval", "--json"]));
+		await until(async () => (await listed()).length === 1, 5000);
+		const [{ concert }] = await listed();
+		try {
+			const env = { PAGER: "", NO_COLOR: "1" };
+			const { out } = await w.call(["approval"], { env, ...terminals(80) });
+			// A pager keeps the last of the 24 rows for itself.
+			const screen = out.split("\n").slice(0, 23);
+			expect(screen.at(-1)).toEndWith(" end");
+			expect(out).toContain("Rests: on this");
+		} finally {
+			await w.call(["approval", concert, "ok", label("a")]);
+			await performing;
+		}
+	});
+
 	test("a typed approval refuses a missing, blank or unknown answer and stays open for rejection", async () => {
 		const { w, concert, issue, wait, first, close } = await choosing();
 		try {
@@ -8858,6 +8956,31 @@ describe("approval", () => {
 				0,
 				met,
 			);
+			const other = await world();
+			const asking = join(other.cwd, "ask.ts");
+			await Bun.write(
+				asking,
+				`import { approval, composition } from "@maestro/sdk";
+				export const ask = composition("ask", { examples: [{}] }, () =>
+					approval("{question}", { label: "ask", in: {
+						question: "Drop the old flag?\\n\\n- keep: Both flags work\\n- drop: Old scripts fail",
+						region: "eu",
+					} }));`,
+			);
+			const answered = other.call(["perform", asking], { hosts: [] });
+			let asked: { concert: string }[] = [];
+			await until(async () => {
+				asked = json(await other.call(["approval", "--json"]));
+				return asked.length === 1;
+			}, 5000);
+			const listed = await other.call(["approval"], met);
+			sections.push({
+				name: "maestro approval, one input shown by the prompt and one not",
+				columns: 80,
+				shown: listed.out,
+			});
+			await other.call(["approval", asked[0]?.concert ?? "", "ok"]);
+			expect((await answered).code).toBe(0);
 		});
 		await transcript(
 			new URL("./transcripts/approval.txt", import.meta.url),

@@ -327,17 +327,32 @@ sightings to pass on, and the `consolidator` seat. Given `consolidators`, that s
 | `Overrule`, `Overrules`    | A tester's test a builder rejects, and why                                                                                                                                                                                                                                                                                                                                                                   |
 | `Answers`                  | A scout's answer per question: `grounded`, or `unsure` with what is `missing`                                                                                                                                                                                                                                                                                                                                |
 | `Promotion`, `Masterclass` | A proposal: `target, title, body, kind, lessons, reports, concerts, after`. A `Masterclass` holds `proposals`, which `settle` trims to concerts the reports and lessons name, dropping one with none or only those marked `· read`.                                                                                                                                                                          |
+| `Call`                     | A decision asked of a person: `ask`, one to four `options`, each with `label`, `text`, `effect` and `reversible`, an optional `recommend` with `label` and `why`, and `context`, a list of `topic` and `text`                                                                                                                                                                                                |
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
-`toMarkdown`, `briefOf` and `settle` are code-node functions for a composition's own nodes, in both exports. In
-`@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`,
-`heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`, and `groupPorts`, which
-names the two ports a group of `heldOf` takes. `classOf` tells a test path from a source path, `lensLead` opens a lens's
-task, and `gated` is the param of that name. `TARGET` is the pattern a proposal's `target` matches, and `KINDS` its
-`kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES` and `LENS_CHECKLISTS` its role and
-its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and `maxFixes` are the params of those
-names, for a composition built on the pack to reuse.
+`toMarkdown`, `briefOf`, `settle`, `callText` and `callMarkdown` are code-node functions for a composition's own nodes,
+in both exports. In `@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `concertOf`,
+`copyMarkdown`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and
+`tieredOf`, and `groupPorts`, which names the two ports a group of `heldOf` takes. `classOf` tells a test path from a
+source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern a proposal's
+`target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES`
+and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and
+`maxFixes` are the params of those names, for a composition built on the pack to reuse.
+
+### A call
+
+A seat replies with a `Call`, or a code node builds one. Its question, option texts, effects and reason take at most 100
+characters each. A label is one word of at most 20, and each option needs its own. The host asks a seat to correct a
+reply past a limit.
+
+- `callText({ call })` gives `text` and `labels`. Pass `text` as an input that the approval's prompt shows, as in
+  `approval("{call}", { in: { call: text }, answer: labels })`. At the limits, all but the context fits the first 80x24
+  screen of `maestro approval`. Wide characters, a word over 20 characters or a header over one line can take more.
+- `callMarkdown({ call })` gives `markdown`, with the context in a closed fold. HTML in a field shows as text. The
+  composition posts it, as the pack writes to no forge.
+
+Both say when an option is not reversible, and when the recommendation names no option.
 
 ## Seats and profiles
 
@@ -382,7 +397,7 @@ tends to share its blind spots. In a tiered review, set each tier's seat to a st
 
 ## Recipes
 
-`src/recipes.ts` holds five compositions of these blocks as test fixtures to copy from, not exports:
+`src/recipes.ts` holds six compositions of these blocks as test fixtures to copy from, not exports:
 
 - fix ladder: fix rounds on a cheap builder seat, then a gated, reviewed fix on a stronger one while their last tally is
   `fixable`. The strong panel takes the owner's items as `owed` and the accepted declines as `excused`. The ladder ends
@@ -391,6 +406,8 @@ tends to share its blind spots. In a tiered review, set each tier's seat to a st
 - ruling vote: three skeptics over one lens, a finding standing when most hold it.
 - audit sweep: a lens per area over the base, with no change under review.
 - plan review: a planner writes the plan, and the panel rules on it over `sealedBase`.
+- ask owner: a seat replies with a call, and an approval drawn from it takes the option labels as answers. The same call
+  gives the Markdown for a forge comment.
 
 ## Testing
 
