@@ -73,14 +73,18 @@ export type HostSetup = {
 export const hostStore = (dataRoot: string, host: string) =>
 	join(dataRoot, HOSTS_DIR, host);
 
+export function storeOf(host: Host, config: Composed): string {
+	const { dataRoot } = config.values;
+	if (typeof dataRoot !== "string")
+		throw new Error("the composed config has no 'dataRoot'");
+	return hostStore(dataRoot, host.name);
+}
+
 export function hostSetup(
 	host: Host,
 	config: Composed,
 	roots: Roots,
 ): HostSetup {
-	const { dataRoot } = config.values;
-	if (typeof dataRoot !== "string")
-		throw new Error("the composed config has no 'dataRoot'");
 	const namespaces = Object.keys(host.config).map((ns) => [
 		ns,
 		Object.hasOwn(config.values, ns) ? config.values[ns] : {},
@@ -101,7 +105,7 @@ export function hostSetup(
 			),
 			replaced: replaced.filter(owned),
 		},
-		store: hostStore(dataRoot, host.name),
+		store: storeOf(host, config),
 		roots,
 	};
 }
@@ -272,13 +276,14 @@ export interface HostText {
 	readonly bookkeeping?: readonly string[];
 }
 
+/** Each member gets `store`, the host's own directory as in `HostSetup.store`, and no config (ADR 0010). */
 export interface HostResources {
-	release(concert: string, setup: HostSetup): Awaitable<void>;
+	release(concert: string, store: string): Awaitable<void>;
 	/**
 	 * Frees what the host can make again for the settled concert `concert`, such as prepared working copies, and keeps
 	 * what reading, forking or resuming it needs.
 	 */
-	dropWork?(concert: string, setup: HostSetup): Awaitable<void>;
+	dropWork?(concert: string, store: string): Awaitable<void>;
 	/** The bytes the host holds on disk for `concert`. */
-	usage(concert: string, setup: HostSetup): Awaitable<number>;
+	usage(concert: string, store: string): Awaitable<number>;
 }

@@ -50,6 +50,7 @@ import {
 	type HostSetup,
 	hostSetup,
 	type Roots,
+	storeOf,
 } from "../host";
 import type { Inputs, LoadCode } from "../node";
 import { instanceKey, kindLookup, loadFunction } from "../shared";
@@ -356,10 +357,7 @@ async function conduct(
 async function dropWork(options: Opened, concert: string) {
 	for (const host of options.hosts)
 		try {
-			await host.resources?.dropWork?.(
-				concert,
-				hostSetup(host, options.config, options.roots),
-			);
+			await host.resources?.dropWork?.(concert, storeOf(host, options.config));
 		} catch {
 			// Its disk use is measured with what it kept.
 		}
@@ -370,14 +368,13 @@ async function keepDiskUse(
 	options: Opened,
 	concerts: readonly (string | undefined)[],
 ) {
-	const setup = (host: Host) => hostSetup(host, options.config, options.roots);
 	for (const concert of concerts) {
 		if (concert === undefined) continue;
 		const use = await diskUseOf(
 			resolve(options.dir),
 			concert,
 			options.hosts,
-			setup,
+			(host) => storeOf(host, options.config),
 		);
 		try {
 			options.record.setDiskUse(concert, use);

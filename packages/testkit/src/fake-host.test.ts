@@ -169,9 +169,11 @@ test("validate, bounds, release and usage return what the script says, and nothi
 	expect(scripted.bounds(node)).toEqual({ "fake.tasks": 2 });
 	expect(await fakeHost().validate(graph, setup)).toEqual([]);
 	expect(fakeHost().bounds(node)).toEqual({});
-	await scripted.resources?.release("abc", setup);
+	await scripted.resources?.release("abc", setup.store);
 	expect(released).toEqual(["abc"]);
-	expect(await scripted.resources?.usage("abc", setup)).toBe(3);
-	expect(await fakeHost().resources?.release("abc", setup)).toBeUndefined();
-	expect(await fakeHost().resources?.usage("abc", setup)).toBe(0);
+	expect(await scripted.resources?.usage("abc", setup.store)).toBe(3);
+	expect(
+		await fakeHost().resources?.release("abc", setup.store),
+	).toBeUndefined();
+	expect(await fakeHost().resources?.usage("abc", setup.store)).toBe(0);
 });

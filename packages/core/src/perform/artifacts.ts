@@ -21,7 +21,7 @@ import {
 	type Ports,
 	replaceAt,
 } from "@maestro/ir";
-import type { Host, HostSetup } from "../host";
+import type { Host } from "../host";
 import type { Outputs } from "../node";
 import { sha256Hex, walk } from "../shared";
 
@@ -71,12 +71,12 @@ export async function diskUseOf(
 	root: string,
 	concert: string,
 	hosts: readonly Host[],
-	setup: (host: Host) => HostSetup,
+	storeOf: (host: Host) => string,
 ): Promise<DiskUse> {
 	const failures: Unmeasured[] = [];
 	const usage = async (host: Host) => {
 		try {
-			return (await host.resources?.usage(concert, setup(host))) ?? 0;
+			return (await host.resources?.usage(concert, storeOf(host))) ?? 0;
 		} catch (error) {
 			failures.push({ part: "host", host: host.name, error });
 			return 0;

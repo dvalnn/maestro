@@ -315,9 +315,9 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 		// A resume reruns what stale instances extended; a reused extender keeps its own sealed version.
 		resume: (concert, setup) => releaseExtensions(setup.store, concert),
 		resources: {
-			release: (concert, setup) => releaseConcert(setup.store, concert),
-			dropWork: (concert, setup) => dropWork(setup.store, concert),
-			usage: (concert, setup) => concertUsage(setup.store, concert),
+			release: (concert, store) => releaseConcert(store, concert),
+			dropWork: (concert, store) => dropWork(store, concert),
+			usage: (concert, store) => concertUsage(store, concert),
 		},
 	};
 }

@@ -179,7 +179,8 @@ below and records what they return, never inspecting a host's types or rules (AD
     It gets the events of the current attempt and only reads. The CLI passes the host's own fields on unread, except a
     name the row already has. Ctrl-C, SIGTERM or SIGHUP aborts `sig`, and the CLI waits for the read to clean up.
 
-`HostSetup`, `HostContext` and the naming rule are in the `Host` TSDoc.
+The `resources` hooks get the concert's id and the host's store, not a setup. `HostSetup`, `HostContext` and the naming
+rule are in the `Host` TSDoc.
 
 Refs: CORE-10, CORE-12, CORE-19, D-23, ADR 0007.
 

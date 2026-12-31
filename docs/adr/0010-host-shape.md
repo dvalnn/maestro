@@ -19,6 +19,8 @@ The shape is:
     since a host may hold nothing it can make again.
   - Core calls `dropWork` as a concert settles, before it measures the disk use, and a throw keeps the outcome.
     `maestro prune --work` calls it for older concerts.
+  - All three get the concert's id and the host's store, never a setup. Freeing a concert then cannot depend on its
+    config, which may be missing or no longer compose. A host keeps in its store whatever it needs to free one.
 - **`text` is optional and holds `progress`, `actor`, `notes`, `report`, `actorFields`, `details`, `detailLines`,
   `reportFields`, `summary` and `bookkeeping`.** They word one of the host's progress events, as a word and a detail,
   name who ran an instance, give an instance's notes as headed lists of one-line entries, such as an agent's obstacles
@@ -54,17 +56,16 @@ The shape is:
   profile's `profile.yaml`. The first merge leaves a merge tag there that finds nothing beneath pending. The composed
   config keeps its layers, and core's `layeredOver` merges a setup's layers again over that subtree with the base as the
   lowest layer, when the host asks, so every merge tag acts on the base as on any layer.
-- **A setup goes to `validate`, `environment`, `resume`, `running`, `resources.release`, `resources.usage` and
-  `resources.dropWork`**, and to `execute` through `HostContext.setup`. It holds the values of the config namespaces the
-  host owns, as compose checked them, their sources and the layers they merged from, each cut to those namespaces, the
-  part of them the preset and `-c` layers set (`commandLine`, at its key paths), and its store,
-  `<data root>/hosts/<host name>`. The host creates its store on first write, so core holds no host directory a host
-  never uses. It also holds the roots the CLI builds, which core never reads: the workspace's `.maestro`, `maestro` in
-  the user's config directory, and each installed pack's directory by pack id. A host keeps its own entries under them.
-  The context also names, in `HostContext.encore`, the concert an encore repeats, and each instance gives in
-  `HostInstance.groups` the kind of each group enclosing it, outermost first. Core reads nothing a host keeps of them: a
-  host that continues work across concerts matches an instance to its counterpart from its own store, never from the
-  record.
+- **A setup goes to `validate`, `environment`, `resume` and `running`**, and to `execute` through `HostContext.setup`.
+  It holds the values of the config namespaces the host owns, as compose checked them, their sources and the layers they
+  merged from, each cut to those namespaces, the part of them the preset and `-c` layers set (`commandLine`, at its key
+  paths), and its store, `<data root>/hosts/<host name>`. The host creates its store on first write, so core holds no
+  host directory a host never uses. It also holds the roots the CLI builds, which core never reads: the workspace's
+  `.maestro`, `maestro` in the user's config directory, and each installed pack's directory by pack id. A host keeps its
+  own entries under them. The context also names, in `HostContext.encore`, the concert an encore repeats, and each
+  instance gives in `HostInstance.groups` the kind of each group enclosing it, outermost first. Core reads nothing a
+  host keeps of them: a host that continues work across concerts matches an instance to its counterpart from its own
+  store, never from the record.
 - **No host version, and no host range in a pack manifest.** Hosts ship inside the binary, and the `sdk` range a pack
   declares pins them. The interface is frozen for V1 as an exercise, not as a promise to third parties.
 
@@ -74,6 +75,8 @@ The shape is:
   or two members, and a host would spell out a nested object to say what the flat form says directly.
 - **Leave `release` and `usage` flat and optional.** A host could implement one and not the other, and `prune` would
   then free a concert it cannot size, or size one it cannot free.
+- **Give the resource hooks a setup of built-in defaults.** The change is smaller. But a host then gets an empty config
+  that looks real. A setup from the current config files would let a broken file block every prune.
 - **Version the host interface now.** Nothing yet loads a host that did not ship with the binary, so a version has no
   reader and would be checked against nothing.
 - **Hold a deferred subtree back raw**, unmerged, for the host to merge. The host would reimplement the merge tags, and

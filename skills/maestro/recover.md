@@ -81,8 +81,8 @@ with `--all`, every settled concert, asks before deleting (`--yes` without a ter
 pruned concert with it. It refuses a running concert named by id or `--status running`. It leaves running ones out of a
 filter. When it cannot measure all of a concert, its sizes read `at least` and `--json` leaves them out.
 
-It keeps a concert whose config snapshot is missing, unreadable or no longer composes. It releases what the hosts hold
-under that config, so it cannot prune the concert without it.
+It deletes a concert whatever the state of its config snapshot, with all that the hosts hold for it. A concert that a
+host cannot free stays listed, and prune prints the reason and exits 1. Fix that, then prune it again.
 
 A `resume` of a concert that a prune is deleting is refused until the prune ends. If a prune was stopped midway, prune
 the concert again rather than resume it: some of its files are gone.

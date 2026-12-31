@@ -329,7 +329,7 @@ the fields of `ranOn`, which are `null` then:
   `settledAt - startedAt`, or the time since `startedAt` while the concert runs. It has `heldMs` and `stoppedMs` beside
   it, as a row of `ls` has.
 - `ls`, `wait`, `watch`, `kill`, `approval`, `tour`, `prune`, `artifact` and `config <concert>` read no config file, and
-  take no `--preset` or `-c`. `prune` measures a concert's disk use and releases what its hosts hold under its snapshot.
+  take no `--preset` or `-c`. `prune` does not use the concert's snapshot either.
 
 ### Watching
 
@@ -479,9 +479,10 @@ and the exit is 1.
 
 ### Pruning
 
-`prune` deletes a settled concert's files and what its hosts hold, releasing them under the concert's snapshot. A
-concert whose snapshot is missing, unreadable or no longer composes stays, and prune says why. Without `--before` there
-is no age cutoff, and `--status running` is refused. `prune --all` takes no concert ids or filters.
+`prune` deletes a settled concert's files and what its hosts hold, whatever the state of its config snapshot. Each host
+measures and frees a concert from its own store under the data root. A concert that a host cannot free stays listed.
+Prune then prints the host's reason and exits 1. Without `--before` there is no age cutoff, and `--status running` is
+refused. `prune --all` takes no concert ids or filters.
 
 While `prune` deletes a concert, with `--work` too, the concert keeps its status in `ls`. A `resume` of it is refused
 until the prune ends, and another prune keeps it and exits 1. A concert whose prune was stopped midway stays listed with

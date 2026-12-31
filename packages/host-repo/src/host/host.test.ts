@@ -2820,9 +2820,9 @@ describe("perform", () => {
 		const patch = await changed(config, config.values.target.repo, `${id}.x`);
 		expect(patch.split("\n")).toContain("+hi");
 		expect(openSession(root, `${id}.x`).id).toBe(`${id}.x`);
-		expect(await host.resources?.usage(id, setup)).toBeGreaterThan(0);
-		await host.resources?.release(id, setup);
-		expect(await host.resources?.usage(id, setup)).toBe(0);
+		expect(await host.resources?.usage(id, setup.store)).toBeGreaterThan(0);
+		await host.resources?.release(id, setup.store);
+		expect(await host.resources?.usage(id, setup.store)).toBe(0);
 		expect(readdirSync(join(root, "sessions"))).toEqual([]);
 		expect(() => openSession(root, `${id}.x`)).toThrow(`${id}.x`);
 	});
@@ -2887,7 +2887,7 @@ describe("perform", () => {
 		const sessions = join(root, "sessions");
 		const [session = ""] = readdirSync(sessions);
 		writeFileSync(join(sessions, session, "session.json"), "{not json");
-		const before = (await host.resources?.usage(id, setup)) ?? 0;
+		const before = (await host.resources?.usage(id, setup.store)) ?? 0;
 		const legacy = (v: string, uuid: string) => {
 			mkdirSync(join(sessions, uuid), { recursive: true });
 			writeFileSync(join(sessions, uuid, "session.json"), "x".repeat(1024));
@@ -2896,11 +2896,11 @@ describe("perform", () => {
 		};
 		legacy(`${id}.x`, "old");
 		legacy("another.y", "foreign");
-		expect(await host.resources?.usage(id, setup)).toBeGreaterThan(
+		expect(await host.resources?.usage(id, setup.store)).toBeGreaterThan(
 			before + 1024,
 		);
-		await host.resources?.release(id, setup);
-		expect(await host.resources?.usage(id, setup)).toBe(0);
+		await host.resources?.release(id, setup.store);
+		expect(await host.resources?.usage(id, setup.store)).toBe(0);
 		expect(readdirSync(sessions).sort()).toEqual(["foreign", "written"]);
 		expect(readdirSync(join(sessions, "written"))).toEqual(["another.y"]);
 		expect(existsSync(join(root, "lanes", id))).toBe(false);

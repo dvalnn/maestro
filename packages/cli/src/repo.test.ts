@@ -173,6 +173,44 @@ export const smoke = composition("smoke", { examples: [{}] }, () => {
 	return file;
 }
 
+test("prune frees a repo concert's artifacts, sessions and lane version refs without a snapshot", async () => {
+	const w = await repoWorld(SMOKE_RUNTIME("stub"));
+	const performed = await w.call(["perform", await smokeFile()]);
+	expect(performed.code).toBe(0);
+	const id = idOf(performed);
+	const data = join(w.env.XDG_DATA_HOME, "maestro");
+	const store = join(data, "hosts/repo");
+	const [target = ""] = readdirSync(store);
+	const root = join(store, target);
+	const artifacts = join(data, "concerts", id, "artifacts");
+	const sessions = join(root, "sessions");
+	const refs = () =>
+		gitIn(
+			root,
+			"--git-dir=store.git",
+			"for-each-ref",
+			"--format=%(refname)",
+			`refs/maestro/${id}/`,
+		);
+	expect(readdirSync(artifacts).length).toBeGreaterThan(0);
+	expect(readdirSync(sessions).length).toBeGreaterThan(0);
+	expect(refs()).not.toBe("");
+
+	const [{ diskUse }] = json(await w.call(["ls", "--json"]));
+	const db = new Database(join(data, "record.db"));
+	db.run("UPDATE concerts SET snapshot = NULL, disk_use = NULL WHERE id = ?", [
+		id,
+	]);
+	db.close();
+	const pruned = await w.call(["prune", id, "--yes", "--json"]);
+	expect(pruned).toMatchObject({ code: 0 });
+	expect(json(pruned)).toEqual({ pruned: [id], freed: diskUse, failures: [] });
+	expect(json(await w.call(["ls", "--json"]))).toEqual([]);
+	expect(existsSync(artifacts)).toBe(false);
+	expect(existsSync(sessions) ? readdirSync(sessions) : []).toEqual([]);
+	expect(refs()).toBe("");
+});
+
 // Seams: compose's full JSON and saved IR, perform's exit and diagnostics, and the public record reader.
 async function schemaFile() {
 	const file = join(await scratch(), "schemas.ts");
@@ -1887,7 +1925,7 @@ describe("changeset", () => {
 		db.close();
 	};
 
-	test("prune --work measures afresh and keeps the concert and its changeset", async () => {
+	test("prune --work measures afresh and keeps the concert and its changeset without a snapshot", async () => {
 		const w = await edited();
 		const { id } = w;
 		const store = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
@@ -1940,6 +1978,15 @@ describe("changeset", () => {
 			);
 		}
 
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		const saved = db
+			.query<{ snapshot: string | null }, [string]>(
+				"SELECT snapshot FROM concerts WHERE id = ?",
+			)
+			.get(id);
+		expect(saved?.snapshot).toEqual(expect.any(String));
+		db.run("UPDATE concerts SET snapshot = NULL WHERE id = ?", [id]);
+		db.close();
 		const pruned = await w.call(["prune", "--work", id, "--yes", "--json"]);
 		expect(pruned.code).toBe(0);
 		expect(existsSync(lane)).toBe(false);
@@ -1952,6 +1999,11 @@ describe("changeset", () => {
 			freed: before - after,
 			failures: [],
 		});
+		if (saved?.snapshot != null)
+			amend(w, "UPDATE concerts SET snapshot = ? WHERE id = ?", [
+				saved.snapshot,
+				id,
+			]);
 		expect(await w.cs("show", id)).toMatchObject({ code: 0, out: shown.out });
 		expect((await w.cs("apply", id)).code).toBe(0);
 		expect(a(w.target)).toBe("edited\n");

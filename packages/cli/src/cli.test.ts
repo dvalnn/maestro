@@ -4,7 +4,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import type { Host, HostSetup } from "@maestro/core/host";
+import type { Host } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
 import { repoHost } from "@maestro/host-repo";
 import { IR_VERSION } from "@maestro/ir";
@@ -1361,7 +1361,7 @@ export const listFlags = composition(
 		expect(common(composition.out)).toContain("-c/--config");
 	});
 
-	test("config refuses a concert whose snapshot no longer composes and names the key", async () => {
+	test("a snapshot that no longer composes blocks config but not prune", async () => {
 		const w = await world();
 		const former: Host = {
 			...hostOf(),
@@ -1383,6 +1383,10 @@ export const listFlags = composition(
 		expect(broken.code).toBe(1);
 		expect(broken.out).toBe("");
 		expect(broken.err.split(/[\s'"`,:;()]+/)).toContain("retired.missing");
+		expect(
+			await w.call(["prune", id, "--yes"], { hosts: [hostOf()] }),
+		).toMatchObject({ code: 0 });
+		expect(json(await w.call(["ls", "--json"]))).toEqual([]);
 	});
 
 	test("config refuses a concert with a missing or unreadable snapshot", async () => {
@@ -7057,44 +7061,19 @@ describe("prune", () => {
 		});
 	});
 
-	test("releases what the hosts hold under the recorded config, and keeps a concert whose snapshot cannot be read", async () => {
+	test("prune deletes a settled concert when the installed packs folder cannot be listed", async () => {
 		const w = await world();
-		const seen: unknown[] = [];
-		const host: Host = {
-			...hostOf(ECHO, {
-				release: (_id: string, setup: HostSetup) =>
-					void seen.push(setup.config),
-			}),
-			config: { mode: { type: "object" } },
-		};
-		const config = join(w.cwd, ".maestro/config.yaml");
-		await Bun.write(config, `packs: [${w.pack}]\nmode: { tag: recorded }\n`);
-		const perform = async () =>
-			idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
-		const [kept, unread, gone] = [
-			await perform(),
-			await perform(),
-			await perform(),
-		];
-		await Bun.write(config, `packs: [${w.pack}]\nmode: { tag: current }\n`);
-		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
-		db.run("UPDATE concerts SET snapshot = NULL WHERE id = ?", [kept]);
-		db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", ["[", unread]);
-		db.close();
-
-		for (const id of [kept, unread])
-			expect(
-				await w.call(["prune", id, "--yes"], { hosts: [host] }),
-			).toMatchObject({
-				code: 1,
-			});
-		expect(await ids(w)).toEqual(expect.arrayContaining([kept, unread]));
-		expect(seen).toEqual([]);
-
-		expect(
-			await w.call(["prune", gone, "--yes"], { hosts: [host] }),
-		).toMatchObject({ code: 0 });
-		expect(seen).toEqual([{ mode: { tag: "recorded" } }]);
+		const deps = { hosts: [hostOf()] };
+		const performed = await w.call(["perform", ...GREET], deps);
+		expect(performed.code).toBe(0);
+		const id = idOf(performed);
+		const packs = join(w.env.XDG_DATA_HOME, "maestro/packs");
+		await rm(packs, { force: true, recursive: true });
+		await Bun.write(packs, "not a directory");
+		const result = await w.call(["prune", id, "--yes"], deps);
+		await rm(packs);
+		expect(result).toMatchObject({ code: 0 });
+		expect(await ids(w)).toEqual([]);
 	});
 
 	test("--before takes the settled concerts older than it, narrowed by --tour", async () => {
@@ -7574,7 +7553,7 @@ describe("prune", () => {
 		expect(bytes.get(kept)).toBe(4096);
 	});
 
-	test("prune --work keeps a concert a host cannot drop, or whose snapshot is gone, and exits 1", async () => {
+	test("prune --work keeps a concert a host cannot drop and exits 1", async () => {
 		const w = await world();
 		const host = hostOf(ECHO, {
 			dropWork: () => Promise.reject(new Error("boom")),
@@ -7589,18 +7568,11 @@ describe("prune", () => {
 			freed: 0,
 			failures: [{ id, reason: "host 'fake' could not drop it: boom" }],
 		});
-		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
-		db.run("UPDATE concerts SET snapshot = NULL WHERE id = ?", [id]);
-		db.close();
-		const refused = await w.call(["prune", "--work", id, "--yes", "--json"], {
-			hosts: [hostOf()],
-		});
-		expect(refused.code).toBe(1);
-		expect(json(refused)).toMatchObject({ pruned: [], failures: [{ id }] });
+
 		expect(await ids(w)).toEqual([id]);
 	});
 
-	test("tells the user to fix a host's release failure, and a refused snapshot is left without that line", async () => {
+	test("tells the user to fix a host's release or drop failure", async () => {
 		await fixed(async () => {
 			const w = await world();
 			const host = hostOf(ECHO, {
@@ -7609,32 +7581,6 @@ describe("prune", () => {
 			});
 			const id = idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
 			const released = await w.call(["prune", id, "--yes"], { hosts: [host] });
-			const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
-			db.run("UPDATE concerts SET snapshot = NULL WHERE id = ?", [id]);
-			db.close();
-			const refused = await w.call(["prune", id, "--yes"], { hosts: [host] });
-			expect(refused.code).not.toBe(0);
-			const stale = await world();
-			const former: Host = {
-				...hostOf(),
-				config: { retired: { type: "object" } },
-				deferred: [["retired"]],
-			};
-			await Bun.write(
-				join(stale.cwd, ".maestro/config.yaml"),
-				`packs: [${stale.pack}]\nretired:\n  missing: !delete\n`,
-			);
-			const old = idOf(
-				await stale.call(["perform", ...GREET], { hosts: [former] }),
-			);
-			await Bun.write(
-				join(stale.cwd, ".maestro/config.yaml"),
-				`packs: [${stale.pack}]\n`,
-			);
-			const unfit = await stale.call(["prune", old, "--yes"], {
-				hosts: [hostOf()],
-			});
-			expect(unfit.code).not.toBe(0);
 			const dropper = hostOf(ECHO, {
 				dropWork: () =>
 					Promise.reject(new Error("cannot drop\nCheck x, then retry")),
@@ -7666,16 +7612,6 @@ describe("prune", () => {
 						name: "maestro prune, a host cannot release the concert",
 						columns: 80,
 						shown: released.err,
-					},
-					{
-						name: "maestro prune, the concert's config snapshot is missing",
-						columns: 80,
-						shown: refused.err,
-					},
-					{
-						name: "maestro prune, the concert's config snapshot no longer composes",
-						columns: 80,
-						shown: unfit.err,
 					},
 					{
 						name: "maestro prune --work -n, on stderr",
@@ -7743,21 +7679,10 @@ describe("prune --dry-run", () => {
 		expect(after.map((row) => row.id)).toEqual([b, a]);
 	});
 
-	test("prune measures the disk use under the recorded config outside the recorded workspace", async () => {
+	test("prune measures and frees a concert outside the recorded workspace when its snapshot is unreadable", async () => {
 		const w = await world();
-		const host: Host = {
-			...hostOf(ECHO, {
-				usage: (
-					_id: string,
-					setup: { config: { mode?: { bytes?: number } } },
-				) => setup.config.mode?.bytes ?? 0,
-			}),
-			config: { mode: { type: "object" } },
-		};
-		const performed = await w.call(
-			["perform", ...GREET, "-c", "mode.bytes=10000"],
-			{ hosts: [host] },
-		);
+		const host = hostOf(ECHO, { usage: () => 10000 });
+		const performed = await w.call(["perform", ...GREET], { hosts: [host] });
 		expect(performed.code).toBe(0);
 		const id = idOf(performed);
 		await Bun.write(
@@ -7765,8 +7690,10 @@ describe("prune --dry-run", () => {
 			"1234567",
 		);
 		const cwd = await scratch();
-		await Bun.write(join(cwd, ".maestro/config.yaml"), "mode: { bytes: 37 }\n");
 		const outside = { cwd, hosts: [host] };
+		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", ["[", id]);
+		db.close();
 		unmeasured(w, id);
 		const dry = await w.call(["prune", id, "--dry-run", "--json"], outside);
 		expect(dry.code).toBe(0);
@@ -7780,7 +7707,12 @@ describe("prune --dry-run", () => {
 		unmeasured(w, id);
 		const pruned = await w.call(["prune", id, "--yes", "--json"], outside);
 		expect(pruned.code).toBe(0);
-		expect(json(pruned)).toEqual({ pruned: [id], freed: 10007, failures: [] });
+		expect(json(pruned)).toEqual({
+			pruned: [id],
+			freed: 10007,
+			failures: [],
+		});
+		expect(json(await w.call(["ls", "--json"]))).toEqual([]);
 	});
 
 	test("lists each concert it would prune with its status, time and size, then the total, and prunes nothing", async () => {

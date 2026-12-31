@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import type { Host, HostSetup } from "@maestro/core/host";
+import { type Host, hostStore } from "@maestro/core/host";
 import {
 	type ConcertFilter,
 	type ConcertRecord,
@@ -34,14 +34,7 @@ import {
 	table,
 	usageError,
 } from "./output";
-import {
-	concertsOf,
-	type Located,
-	openRecorded,
-	type Stored,
-	setupsOf,
-	withStore,
-} from "./session";
+import { concertsOf, type Located, type Stored, withStore } from "./session";
 
 const SETTLED = STATUSES.filter((s) => s !== "running");
 
@@ -73,7 +66,7 @@ const PRUNE_OPTIONS = {
 	},
 } as const satisfies Options;
 
-type Failure = { id: string; reason: string; fix: boolean };
+type Failure = { id: string; reason: string };
 
 const FILTER_FLAGS = [
 	"before",
@@ -153,15 +146,19 @@ const unmeasuredText = (id: string, failure: Unmeasured) =>
 		? `host '${failure.host}' cannot measure concert ${id}: ${messageOf(failure.error)}`
 		: `cannot measure the directory of concert ${id}: ${messageOf(failure.error)}`;
 
+// From the data root alone: a concert is freed whatever the state of its config (ADR 0010).
+const storeOf = ({ dataPaths }: Located, host: Host) =>
+	hostStore(dataPaths.root, host.name);
+
 async function measured(
-	{ session, store, values }: Stored,
+	{ session, values }: Stored,
 	concert: ConcertRecord,
 ): Promise<DiskUse> {
 	const use = await diskUseOf(
 		session.dataPaths.concerts,
 		concert.id,
 		session.deps.hosts,
-		await setupsOf(session, openRecorded(session, store, concert)),
+		(host) => storeOf(session, host),
 	);
 	for (const failure of use.failures)
 		warn(session.deps, values, unmeasuredText(concert.id, failure));
@@ -208,39 +205,31 @@ async function diskOf(
 
 type Freeing = {
 	verb: "release" | "drop";
-	free: (host: Host, concert: string, setup: HostSetup) => unknown;
+	free: (host: Host, concert: string, store: string) => unknown;
 };
 
 const RELEASE: Freeing = {
 	verb: "release",
-	free: (host, concert, setup) => host.resources?.release(concert, setup),
+	free: (host, concert, store) => host.resources?.release(concert, store),
 };
 
 const DROP: Freeing = {
 	verb: "drop",
-	free: (host, concert, setup) => host.resources?.dropWork?.(concert, setup),
+	free: (host, concert, store) => host.resources?.dropWork?.(concert, store),
 };
 
-// Only the host's failure is one the user can fix and prune again.
 async function released(
-	{ session, store }: Stored,
-	row: ConcertRecord,
+	{ session }: Stored,
+	id: string,
 	{ verb, free }: Freeing,
-): Promise<Pick<Failure, "reason" | "fix"> | undefined> {
-	const opened = openRecorded(session, store, row);
-	if (opened.kind !== "composes")
-		return {
-			reason: "problem" in opened ? opened.problem : messageOf(opened.error),
-			fix: false,
-		};
-	const setup = await setupsOf(session, opened);
+): Promise<Failure | undefined> {
 	for (const host of session.deps.hosts) {
 		try {
-			await free(host, row.id, setup(host));
+			await free(host, id, storeOf(session, host));
 		} catch (error) {
 			return {
+				id,
 				reason: `host '${host.name}' could not ${verb} it: ${messageOf(error)}`,
-				fix: true,
 			};
 		}
 	}
@@ -262,17 +251,16 @@ async function claimed<T>(
 		if (!left) return undefined;
 		const { status, pid } = left;
 		if (status === "running")
-			return { id, reason: `it is running in process ${pid}`, fix: true };
-		if (refused)
-			return { id, reason: `process ${pid} is pruning it`, fix: true };
+			return { id, reason: `it is running in process ${pid}` };
+		if (refused) return { id, reason: `process ${pid} is pruning it` };
 		throw error;
 	}
 }
 
 const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
-	claimed(stored, id, async (row) => {
-		const kept = await released(stored, row, RELEASE);
-		if (kept) return { id, ...kept };
+	claimed(stored, id, async () => {
+		const kept = await released(stored, id, RELEASE);
+		if (kept) return kept;
 		const dir = join(stored.session.dataPaths.concerts, id);
 		try {
 			await rm(dir, { recursive: true, force: true });
@@ -280,7 +268,6 @@ const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
 			return {
 				id,
 				reason: `cannot delete its directory ${dir}: ${messageOf(error)}`,
-				fix: true,
 			};
 		}
 		// Last, so a concert whose files stay is still listed and can be pruned again.
@@ -351,7 +338,6 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 				{
 					...outcome,
 					freed: outcome.freed && wholeBytes(outcome.freed),
-					failures: outcome.failures.map(({ id, reason }) => ({ id, reason })),
 				},
 				deps,
 			),
@@ -364,9 +350,7 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 	deps.stderr(`pruned ${outcome.pruned.length}, ${freed}`);
 	for (const f of outcome.failures)
 		deps.stderr(
-			f.fix
-				? `concert ${f.id} kept: ${f.reason}\nFix that, then prune it again`
-				: `concert ${f.id} kept: ${f.reason}`,
+			`concert ${f.id} kept: ${f.reason}\nFix that, then prune it again`,
 		);
 }
 
@@ -461,8 +445,8 @@ async function leanOne(
 	{ concert: { id }, size }: Sized,
 ): Promise<Freed | Failure> {
 	const done = await claimed(stored, id, async (row) => {
-		const kept = await released(stored, row, DROP);
-		if (kept) return { id, ...kept };
+		const kept = await released(stored, id, DROP);
+		if (kept) return kept;
 		return freedBetween(size, await remeasured(stored, row));
 	});
 	return done ?? { freed: size };

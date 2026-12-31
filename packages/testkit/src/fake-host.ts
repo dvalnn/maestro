@@ -38,11 +38,11 @@ export type FakeScript = {
 	steps?: Readonly<Record<string, Steps>>;
 	validate?: Host["validate"];
 	bounds?: Host["bounds"];
-	/** Called with the concert and the host's setup when the host is asked to release it. Releases nothing by default. */
+	/** Called with the concert and the host's store when the host is asked to release it. Releases nothing by default. */
 	release?: HostResources["release"];
 	/** The bytes the host reports holding for a concert. 0 by default. */
 	usage?: HostResources["usage"];
-	/** Called with the concert and the host's setup when its concert settles. Drops nothing by default. */
+	/** Called with the concert and the host's store when its concert settles. Drops nothing by default. */
 	dropWork?: HostResources["dropWork"];
 };
 
