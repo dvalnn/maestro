@@ -201,10 +201,12 @@ export type Run = {
 	sessions?: number;
 };
 
+const CHECKOUT =
+	"The current directory is your working copy: a checkout of the repository your task is about. Look there for its code, tests and docs.";
 const LANE_TEXT = {
 	write:
-		"Your working copy is the current directory. Leave your changes uncommitted: the run records the working copy as a version when you finish. `git checkout -- <path>` restores a file to the lane's commit.",
-	read: "Your working copy is the current directory, and it is discarded when you finish: change files freely to try something, and restore one with `git checkout -- <path>`. Keep a draft you will revise in the working copy.",
+		"Leave your changes uncommitted: the run records the working copy as a version when you finish. `git checkout -- <path>` restores a file to the lane's commit.",
+	read: "The working copy is discarded when you finish: change files freely to try something, and restore one with `git checkout -- <path>`. Keep a draft you will revise in the working copy.",
 };
 const GIT =
 	"Git works here, writes included, but the run records only your working copy: a commit or a staged change adds nothing to it. `/tmp` is empty again at the start of each turn: keep nothing there that a later turn needs.";
@@ -220,7 +222,7 @@ const section = (heading: string, paragraphs: string[]) =>
 
 const workingCopy = (lane: Run["lane"]) =>
 	section("Working copy", [
-		...(lane ? [`${LANE_TEXT[lane]} ${GIT}`] : []),
+		...(lane ? [`${CHECKOUT} ${LANE_TEXT[lane]} ${GIT}`] : []),
 		SHELL,
 	]);
 
