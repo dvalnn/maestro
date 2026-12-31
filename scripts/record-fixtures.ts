@@ -56,8 +56,8 @@ type Scenario = {
 	prompt: string;
 	/** Scenarios that name one session resume it. */
 	session?: string;
-	/** A prompt run first in the session and not recorded. */
-	before?: string;
+	/** Prompts run first in the session, in order and without `context`, and not recorded. */
+	before?: string[];
 	context?: ContextPolicy;
 	end: End;
 	harness(setup: Setup, backend: SandboxBackend): Harness;
@@ -84,8 +84,8 @@ function invalidKeyDir(work: string): string {
 	return dir;
 }
 
-// About 90,000 tokens, near the least compaction window claude takes.
-const FILLER = "The quick brown fox jumps over the lazy dog. ".repeat(9_000);
+// About 120,000 tokens, past the least compaction window claude takes and within the model's own.
+const FILLER = "The quick brown fox jumps over the lazy dog. ".repeat(6_500);
 const PI_PROMPT =
 	'Write the word "hi" to hello.txt using the write tool, then reply with exactly: done';
 const PI_MODEL = "github-copilot/claude-haiku-4.5";
@@ -130,7 +130,11 @@ const SCENARIOS: Record<HarnessName, Scenario[]> = {
 		{
 			name: "compaction",
 			model: "haiku",
-			before: `Keep this text in mind, then reply with ok only.\n\n${FILLER}`,
+			// Two turns, as claude does not compact a session of one.
+			before: [
+				`Keep this text in mind, then reply with ok only.\n\n${FILLER}`,
+				"Reply with yes only.",
+			],
 			prompt: "Reply with ok only.",
 			context: { strategy: "compact", at: 100_000 },
 			end: { kind: "compacted" },
@@ -221,9 +225,13 @@ async function perform(
 		session: { dir: dir(`${session}-session`), id },
 		context: scenario.context,
 	};
-	if (scenario.before) {
+	for (const prompt of scenario.before ?? []) {
 		const first = scenario.harness(setup, bubblewrap);
-		const { result } = await run(first, { ...req, prompt: scenario.before });
+		const { result } = await run(first, {
+			...req,
+			context: undefined,
+			prompt,
+		});
 		if (result.outcome !== "ok") return { lines: [], fault: result.reason };
 	}
 	const { backend, lines } = recordingBackend();
