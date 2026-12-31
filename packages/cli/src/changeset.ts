@@ -200,8 +200,12 @@ function borrowing({ repo, env }: Checkout, dir: string): Checkout {
 
 type Picked = {
 	checkout: Checkout;
-	/** The object directory of the target's store, which may hold a base the checkout lacks. */
-	stored?: string;
+	/** The checkout's path, as `-C` or the concert's snapshot names it. */
+	repo: string;
+	/** The recorded checkout no longer exists. */
+	gone: boolean;
+	/** The git directory of the target's store, which may hold a base the checkout lacks. */
+	storeDir?: string;
 	row: ConcertRecord;
 	short: string;
 	instance: string;
@@ -408,15 +412,12 @@ async function checkoutOf(deps: Deps, values: Values): Promise<Checkout> {
 
 type StoredRead = Pick<Stored, "session" | "store" | "values">;
 
-// Reads the checkout from the concert's snapshot (ADR 0019) unless `-C` names one.
-async function recordedCheckout(
-	{ session, store, values }: StoredRead,
+// The `target.repo` of the concert's snapshot (ADR 0019).
+function recordedRepo(
+	{ session, store }: StoredRead,
 	row: ConcertRecord,
 	label: string,
-): Promise<Checkout> {
-	const { deps } = session;
-	const flagged = flagRepo(deps, values);
-	if (flagged !== undefined) return { repo: flagged, env: deps.env };
+): string {
 	const opened = openRecorded(session, store, row);
 	if (opened.kind === "does-not-compose")
 		throw new CliError(
@@ -431,26 +432,39 @@ async function recordedCheckout(
 		throw new CliError(
 			`concert ${label} ran with no target.repo\nPass -C <repo>`,
 		);
-	if (!(await stat(repo).catch(() => undefined))?.isDirectory())
-		throw new CliError(
-			`the checkout ${repo} of concert ${label} is gone\nPass -C <repo> to name another checkout of it`,
-		);
-	return { repo, env: deps.env };
+	return repo;
 }
 
-function storedObjects(
+const isDirectory = async (path: string) =>
+	(await stat(path).catch(() => undefined))?.isDirectory() === true;
+
+// A checkout `-C` names is never gone: git reports what is wrong with it.
+async function checkoutFor(
+	stored: StoredRead,
+	row: ConcertRecord,
+	label: string,
+) {
+	const { deps } = stored.session;
+	const flagged = flagRepo(deps, stored.values);
+	const repo = flagged ?? recordedRepo(stored, row, label);
+	const gone = flagged === undefined && !(await isDirectory(repo));
+	return { checkout: { repo, env: deps.env }, repo, gone };
+}
+
+function storeDirOf(
 	{ dataPaths }: Located,
 	row: ConcertRecord,
 	changeset: string,
+	goneRepo?: string,
 ) {
 	const store = hostStore(dataPaths.root, HOST_NAME);
 	const target = row.facts?.[HOST_NAME]?.target;
+	if (typeof target === "string") return targetGitDir(store, target);
 	// A resume clears the facts while it starts. The store that holds a partial also holds its base.
-	const dir =
-		typeof target === "string"
-			? targetGitDir(store, target)
-			: holdingGitDir(store, changeset);
-	return dir && join(dir, "objects");
+	return (
+		holdingGitDir(store, changeset) ??
+		(goneRepo === undefined ? undefined : targetGitDir(store, goneRepo))
+	);
 }
 
 async function readChangeset(dir: string, short: string) {
@@ -485,10 +499,12 @@ async function picked(stored: StoredRead, prefix: string): Promise<Picked> {
 		isSet(values, "partial"),
 	);
 	const short = shortIds(store.ids()).label(row.id, false);
+	const changeset = await readChangeset(dir, short);
+	const at = await checkoutFor(stored, row, short);
 	return {
-		...(await readChangeset(dir, short)),
-		checkout: await recordedCheckout(stored, row, short),
-		stored: storedObjects(session, row, dir),
+		...changeset,
+		...at,
+		storeDir: storeDirOf(session, row, dir, at.gone ? at.repo : undefined),
 		row,
 		short,
 		instance: instance.name,
@@ -498,15 +514,37 @@ async function picked(stored: StoredRead, prefix: string): Promise<Picked> {
 const holds = (checkout: Checkout, base: string) =>
 	run(checkout, ["cat-file", "-e", `${base}^{commit}`]).code === 0;
 
-const lentTo = ({ checkout, stored }: Picked) =>
-	stored === undefined ? checkout : borrowing(checkout, stored);
+const lentTo = ({ checkout, storeDir }: Picked) =>
+	storeDir === undefined
+		? checkout
+		: borrowing(checkout, join(storeDir, "objects"));
+
+// A read of a gone checkout takes the store alone. `GIT_DIR` satisfies `safe.bareRepository=explicit`, and the base's
+// `.gitattributes` stand in for the checkout's.
+function readable(p: Picked): Picked {
+	const { gone, storeDir, base } = p;
+	if (!gone || storeDir === undefined) return p;
+	const env = { ...p.checkout.env, GIT_DIR: storeDir, GIT_ATTR_SOURCE: base };
+	return { ...p, checkout: { repo: storeDir, env } };
+}
+
+function requireCheckout({ gone, repo, short }: Picked) {
+	if (gone)
+		throw new CliError(
+			`the checkout ${repo} of concert ${short} is gone\nPass -C <repo> to name another checkout of it`,
+		);
+}
+
+const missingBase = ({ base, repo, gone }: Picked) =>
+	new CliError(
+		gone
+			? `base ${base} is neither in the checkout ${repo}, which is gone, nor in maestro's store\nPass -C <repo> to name another checkout of it`
+			: `base ${base} is neither in ${repo} nor in maestro's store\nFetch it there, or pass -C <repo>`,
+	);
 
 function checked(p: Picked, { session, values }: Stored) {
-	const { checkout, row, short, instance, base } = p;
-	if (!holds(lentTo(p), base))
-		throw new CliError(
-			`base ${base} is not in ${checkout.repo}\nFetch it first`,
-		);
+	const { row, short, instance, base } = p;
+	if (!holds(lentTo(p), base)) throw missingBase(p);
 	if (row.status !== "ok")
 		warn(
 			session.deps,
@@ -563,7 +601,7 @@ export async function changesOf(
 ): Promise<Changes | undefined> {
 	if (!session.deps.terminal) return undefined;
 	try {
-		const p = await picked({ session, store, values: {} }, id);
+		const p = readable(await picked({ session, store, values: {} }, id));
 		const stat = await reading(p, (r) => diffOf(r, treeOf(r), ["--numstat"]));
 		const rows = new TextDecoder()
 			.decode(stat)
@@ -681,6 +719,7 @@ async function applied(stored: Stored, prefix: string) {
 	const { session, values } = stored;
 	const { deps } = session;
 	const p = await picked(stored, prefix);
+	requireCheckout(p);
 	checked(p, stored);
 	const commit = isSet(values, "commit");
 	if (commit && !p.message?.trim())
@@ -750,7 +789,7 @@ async function changesetRun(args: readonly string[], deps: Deps) {
 	return withLocated(deps, async (session, store) => {
 		const stored = { session, store, values, json: false };
 		if (action === "apply") return applied(stored, prefix);
-		const p = await picked(stored, prefix);
+		const p = readable(await picked(stored, prefix));
 		checked(p, stored);
 		return reading(p, (r) => shown(stored, r));
 	});

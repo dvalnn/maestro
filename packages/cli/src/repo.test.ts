@@ -2366,15 +2366,141 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		expect(a(w.target)).toBe("edited\n");
 	});
 
-	test("a gone snapshot checkout is named with the -C recovery for show and apply", async () => {
+	const storeOf = (w: World) => {
+		const targets = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
+		return join(targets, readdirSync(targets)[0] ?? "", "store.git");
+	};
+
+	test("a gone checkout is shown and counted from the store by the base's attributes, and apply still asks for one", async () => {
 		const w = await edited();
+		writeFileSync(join(w.target, ".gitattributes"), "a.txt -diff\n");
+		gitIn(w.target, "add", ".gitattributes");
+		gitIn(w.target, "commit", "-q", "-m", "attributes");
+		const id = idOf(await w.call(["perform", join(REPO, "edit.ts")]));
+		const expected = (await w.cs("show", id)).out;
+		expect(expected).toContain("Binary files");
+		// A checkout that exists is read with its own settings, and a wrong `-C` is never replaced by the store.
+		const local = join(w.target, ".git/info/attributes");
+		mkdirSync(dirname(local), { recursive: true });
+		writeFileSync(local, "a.txt diff\n");
+		expect((await w.cs("show", id)).out).toContain("+edited");
+		expect(await w.cs("show", id, "-C", join(w.root, "typo"))).toMatchObject({
+			code: 1,
+			out: "",
+		});
 		rmSync(w.target, { recursive: true });
-		const outside = { cwd: await scratch(), env: GIT_ENV };
-		for (const action of ["show", "apply"]) {
-			const refused = await w.call(["cs", action, w.id], outside);
-			expect(refused.code).not.toBe(0);
-			const words = refused.err.split(/[\s'"`,:;.()]+/);
+		const env = {
+			...GIT_ENV,
+			GIT_CONFIG_COUNT: "1",
+			GIT_CONFIG_KEY_0: "safe.bareRepository",
+			GIT_CONFIG_VALUE_0: "explicit",
+		};
+		const outside = { cwd: await scratch(), env };
+		expect(await w.call(["cs", "show", id], outside)).toMatchObject({
+			code: 0,
+			out: expected,
+		});
+
+		const refused = async (action: string) => {
+			const ran = await w.call(["cs", action, id], outside);
+			expect(ran).toMatchObject({ code: 1, out: "" });
+			const words = ran.err.split(/[\s'"`,:;.()]+/);
 			expect(words).toEqual(expect.arrayContaining([w.target, "-C", "<repo>"]));
+			return ran.err;
+		};
+		expect(await refused("apply")).not.toContain("base");
+		expect(existsSync(w.target)).toBe(false);
+		renameSync(storeOf(w), join(w.root, "gone"));
+		const missing = await refused("show");
+		expect(missing).toContain("maestro's store");
+		expect(missing).not.toContain("Fetch");
+	});
+
+	test("without a target fact, a gone checkout is read from its store, through links or past a file", async () => {
+		const w = await edited();
+		const parent = join(w.root, "parent");
+		symlinkSync(dirname(w.target), parent);
+		const leaf = join(w.root, "leaf");
+		symlinkSync(w.target, leaf);
+		// A `..` in a link's text follows the link before it.
+		const real = join(w.root, "real/project");
+		gitIn(w.target, "clone", "-q", w.target, real);
+		mkdirSync(join(w.root, "real/child"));
+		symlinkSync(join(w.root, "real/child"), join(w.root, "inner"));
+		const dotted = join(w.root, "dotted");
+		symlinkSync("inner/../project", dotted);
+		const filed = join(w.root, "filed/project");
+		gitIn(w.target, "clone", "-q", w.target, filed);
+		const performed: { id: string; out: string }[] = [];
+		for (const repo of [
+			join(parent, basename(w.target)),
+			leaf,
+			dotted,
+			filed,
+		]) {
+			const id = idOf(
+				await w.call([
+					"perform",
+					join(REPO, "edit.ts"),
+					"-c",
+					`target.repo=${repo}`,
+				]),
+			);
+			performed.push({ id, out: (await w.cs("show", id)).out });
+		}
+		amend(w, "UPDATE concerts SET facts = NULL", []);
+		for (const gone of [w.target, real, dirname(filed)])
+			rmSync(gone, { recursive: true });
+		writeFileSync(dirname(filed), "");
+		const shown = [];
+		for (const { id } of performed) shown.push(await w.cs("show", id));
+		expect(shown).toMatchObject(performed.map(({ out }) => ({ code: 0, out })));
+	});
+
+	test("with the checkout gone, show and wait print as transcripts/gone-checkout.txt shows", async () => {
+		const run = fixedRun(Date.UTC(2026, 0, 1));
+		try {
+			const w = await repoWorld();
+			fixDates(w.target);
+			// Artifact directories have random names, so the result is a value and the closing block names none.
+			const file = join(await scratch(), "checked.ts");
+			await Bun.write(
+				file,
+				`import { changeset, check, fresh } from "@maestro/host-repo-sdk";
+import { code, composition, Text } from "@maestro/sdk";
+export const reply = () => ({ text: "done" });
+export const checked = composition("checked", { examples: [{}] }, () => {
+	changeset(check(fresh(), { run: "echo edited > a.txt" }, { label: "edit" }).out.lane, { label: "saved" });
+	return code(reply, { out: { text: Text() } });
+});
+`,
+			);
+			const id = idOf(await w.call(["perform", file]));
+			rmSync(w.target, { recursive: true });
+			const columns = 100;
+			const sections = [];
+			for (const [name, command] of [
+				["maestro changeset show", ["cs", "show", id]],
+				["maestro wait", ["wait", id]],
+			] as const) {
+				const done = await w.callRaw([...command], {
+					env: GIT_ENV,
+					terminal: () => ({ columns, rows: 24 }),
+					stderrTerminal: () => ({ columns }),
+				});
+				expect(done.code).toBe(0);
+				sections.push({
+					name: `${name}, with the checkout gone`,
+					columns,
+					shown: done.shown.trimEnd(),
+				});
+			}
+			await transcript(
+				new URL("./transcripts/gone-checkout.txt", import.meta.url),
+				sections,
+			);
+		} finally {
+			run.restore();
 		}
 	});
 
@@ -2714,7 +2840,7 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 		for (const action of ["show", "apply"])
 			expect(await w.cs(action, w.id, "-C", other)).toMatchObject({
 				code: 1,
-				err: `error: base ${base} is not in ${other}\n  Fetch it first`,
+				err: expect.stringContaining(base),
 			});
 		const env = {
 			...GIT_ENV,
@@ -2724,11 +2850,6 @@ export const nestedfans = composition("nestedfans", { examples: [{}] }, () => {
 			await w.call(["cs", "show", w.id, "-C", other], { env }),
 		).toMatchObject({ code: 0, out });
 	});
-
-	const storeOf = (w: World) => {
-		const targets = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
-		return join(targets, readdirSync(targets)[0] ?? "", "store.git");
-	};
 
 	// Every file under `.git` with its content: refs, index and objects.
 	const gitFiles = (repo: string) => {
@@ -2920,6 +3041,17 @@ test("kill keeps the partial and nonempty changeset, and changeset show gives bo
 	}
 });
 
+// A transcript names the base commit, so its dates are fixed.
+function fixDates(target: string) {
+	const date = "2026-01-01T00:00:00Z";
+	const env = { ...GIT_ENV, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+	const amend = ["--amend", "--no-edit", "--reset-author"];
+	Bun.spawnSync(["git", "commit", "--allow-empty", ...amend], {
+		cwd: target,
+		env,
+	});
+}
+
 describe("changeset --partial", () => {
 	const failer = repoHost({
 		harnesses: [
@@ -3016,20 +3148,7 @@ export const expanded = composition("expanded", { examples: [{}] }, () =>
 	test("after a resume ends the agent ok, show and apply print as transcripts/partial-resumed.txt shows", async () => {
 		const run = fixedRun(Date.UTC(2026, 0, 1));
 		try {
-			const w = await failed(undefined, ({ target }) => {
-				// The transcript names the base commit, so its dates are fixed.
-				const date = "2026-01-01T00:00:00Z";
-				const env = {
-					...GIT_ENV,
-					GIT_AUTHOR_DATE: date,
-					GIT_COMMITTER_DATE: date,
-				};
-				const amend = ["--amend", "--no-edit", "--reset-author"];
-				Bun.spawnSync(["git", "commit", "--allow-empty", ...amend], {
-					cwd: target,
-					env,
-				});
-			});
+			const w = await failed(undefined, ({ target }) => fixDates(target));
 			await resumedOk(w);
 			const columns = 100;
 			const sections = [];

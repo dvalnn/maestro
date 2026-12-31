@@ -7,7 +7,8 @@ alone.
 ## Show
 
 `maestro cs show <id>` prints the concert's changeset as a diff on its base, the message first, without touching the
-checkout; `--stat` or `--summary` for less. Hand that to the user.
+checkout; `--stat` or `--summary` for less. Hand that to the user. It still works once the checkout is gone, while
+maestro's store holds the base.
 
 - It shows the `result` node's changeset, else the last `ok` instance's; `--node <instance>` picks another. On a concert
   that is not `ok`, stderr warns it is that instance's, not a delivered result.
@@ -36,9 +37,9 @@ maestro cs apply <id> -C ~/verify/<id>
 Applying is the user's step, taken on their yes.
 
 - `maestro cs apply <id>` stages it on the checkout's `HEAD`: the `target.repo` the concert recorded, or `-C <repo>`.
-  `-C` also serves an older concert, or one whose checkout is gone. It refuses an empty changeset, uncommitted tracked
-  changes, and a base that neither the checkout nor maestro's store for the concert's target holds (fetch it). Exit 3: a
-  patch left conflict markers in the files.
+  `-C` also serves an older concert, and `apply` needs it when the checkout is gone. It refuses an empty changeset,
+  uncommitted tracked changes, and a base that neither the checkout nor maestro's store for the concert's target holds
+  (fetch it). Exit 3: a patch left conflict markers in the files.
 - After `target.seed`, the seeded work is committed first, never stashed: the changeset builds on it. That commit is the
   user's too.
 - `--commit` then commits it with the changeset's `message` and the user's git identity; with no `message` it stages

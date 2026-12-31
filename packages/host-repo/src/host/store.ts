@@ -3,12 +3,13 @@ import {
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	readlinkSync,
 	realpathSync,
 	renameSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { sha256Hex } from "@maestro/core";
 import { isPlainObject } from "@maestro/ir";
 import {
@@ -56,12 +57,43 @@ export type Session = {
 const targetRoot = (store: string, target: string) =>
 	join(store, sha256Hex(target).slice(0, TARGET_ID_LENGTH));
 
+// Links followed before a chain is taken to be a loop.
+const MAX_LINKS = 40;
+
+// `undefined` for anything but a link, including a path below a file.
+function linkAt(path: string) {
+	try {
+		return readlinkSync(path);
+	} catch {
+		return undefined;
+	}
+}
+
+const partsOf = (path: string) => path.split(sep).filter(Boolean);
+
+// `realpathSync` for an absolute path that may be gone: the links that remain are followed, in the filesystem's order, so
+// a `..` in a link's text applies after the link before it.
+function remainingRealPath(path: string): string {
+	const rest = partsOf(path);
+	let real: string = sep;
+	let links = 0;
+	for (let part = rest.shift(); part !== undefined; part = rest.shift()) {
+		// `join` applies `.` and `..`, and `real` holds no link for them to skip.
+		const here = join(real, part);
+		const link = links < MAX_LINKS ? linkAt(here) : undefined;
+		if (link === undefined) real = here;
+		else {
+			links += 1;
+			if (isAbsolute(link)) real = sep;
+			rest.unshift(...partsOf(link));
+		}
+	}
+	return real;
+}
+
 /** The git directory of the store `repo` has, or `undefined` while it has none. It opens and creates nothing. */
 export function targetGitDir(store: string, repo: string): string | undefined {
-	const path = resolve(repo);
-	const dir = gitDirOf(
-		targetRoot(store, existsSync(path) ? realpathSync(path) : path),
-	);
+	const dir = gitDirOf(targetRoot(store, remainingRealPath(resolve(repo))));
 	return existsSync(dir) ? dir : undefined;
 }
 

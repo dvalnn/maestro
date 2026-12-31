@@ -1,0 +1,17 @@
+## maestro changeset show, with the checkout gone
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+rrsrssxk (node saved, concert ok) on base 4797bd3 one
+diff --git a/a.txt b/a.txt
+new file mode 100644
+index 0000000..7663aa7
+--- /dev/null
++++ b/a.txt
+@@ -0,0 +1 @@
++edited
+
+## maestro wait, with the checkout gone
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concert    rrsrssxk  ok  0.0s
+text       done
+changes    1 file  +1 −0
+Details: maestro ls rrsrssxk --json

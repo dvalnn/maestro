@@ -422,10 +422,15 @@ again. To take back a stored ruling, resume with `--from` on the approval. A req
 ### Changesets
 
 `show` and `apply` work in `-C <repo>`, else the `target.repo` of the concert's snapshot; they read no config file and
-take no `--preset` or `-c`. A gone checkout, or a snapshot that no longer composes, is named with `-C <repo>` as the
-fix, and `-C` also reads a concert recorded before snapshots. `drop` takes no concert and uses the config files, its own
-flags and `-C` as `-c target.repo=<repo>`. `show` leaves the checkout untouched, `apply` stages on its `HEAD` and `drop`
-resets its tracked files.
+take no `--preset` or `-c`. A snapshot that no longer composes is named with `-C <repo>` as the fix, and `-C` also reads
+a concert recorded before snapshots.
+
+When the recorded checkout is gone, `show` and the closing block's `changes` row read the store of the concert's target
+alone. The diff follows the `.gitattributes` committed in the base, so settings kept only in the deleted checkout are
+lost. `apply` needs a checkout and names `-C <repo>` as the fix.
+
+`drop` takes no concert and uses the config files, its own flags and `-C` as `-c target.repo=<repo>`. `show` leaves the
+checkout untouched, `apply` stages on its `HEAD` and `drop` resets its tracked files.
 
 - The changeset is the result node's when it made one, else the last `ok` instance's that did; `--node <id>` names one.
   Only instances `maestro ls <concert>` lists count. A concert that is not `ok` is warned of on stderr.
@@ -433,8 +438,8 @@ resets its tracked files.
   changeset; an instance with none is refused (exit 1). It stays readable after a resume, until a new one replaces it
   ([Partials](../host-repo/README.md#partials)).
 - `show` and `apply` exit 1 for a concert with no changeset or an empty one. They look for the base in the checkout,
-  then in the store of the concert's target. When neither holds it, they exit 1 (fetch it first). `apply` exits 1 on
-  uncommitted tracked changes and 3 when a patch leaves conflicts.
+  then in the store of the concert's target. When neither holds it, they exit 1 and offer `-C <repo>`. `apply` exits 1
+  on uncommitted tracked changes and 3 when a patch leaves conflicts.
 - A flag the action does not take is a usage error, and so is `--json`.
 - Git runs with the user's own config, and `apply` stages patch by patch with `git apply --index --3way`. A base only
   the store holds is lent to that merge, and the checkout keeps every object it then needs. Nothing is committed unless

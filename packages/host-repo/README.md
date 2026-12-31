@@ -472,7 +472,7 @@ that version), then `0001.patch`, `0002.patch` and on, one commit each, subject 
 `message` file when made with one. Each patch opens with `git format-patch`'s `From <sha>` line, naming the commit it
 was made from: a target commit for a Commits node's version. An empty changeset holds `base` alone. A changeset made
 with `since`, or from a [seed](#seeds), has a base that exists only in maestro's store. `cs show` and `cs apply` look
-there for a base the checkout lacks.
+there for a base the checkout lacks, and `cs show` reads from the store alone when the checkout is gone.
 
 - `maestro cs` takes the `result` node's changeset, else the last `ok` instance's, or the one a flag picks: another
   instance, or a failed, blocked or cancelled agent's kept work.
