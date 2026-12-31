@@ -1,4 +1,5 @@
 import { KINDS, type Promotion as Proposal } from "@maestro/classics";
+import { sha256Hex } from "@maestro/core";
 import { tokensOf, validator } from "@maestro/ir";
 import type { Comment } from "../../.maestro/forge";
 import { isJson, type Json } from "../../.maestro/json";
@@ -97,6 +98,10 @@ type TriageData = {
 	version?: number;
 	specBase?: string;
 	approved?: number;
+	/** `askHashOf` the body `result` was recorded with; absent on an older record. */
+	askHash?: string;
+	/** `askHashOf` the body the running triage was given. */
+	triageAskHash?: string;
 	result?: Triage;
 	pending?: true;
 	filed?: number[];
@@ -304,6 +309,8 @@ function exactAsk(body: string) {
 
 export const askOf = (body: string) => exactAsk(body).trimEnd();
 
+export const askHashOf = (body: string) => sha256Hex(askOf(body));
+
 const opensWith = (marker: string) => (comment: Comment) =>
 	comment.body.split("\n")[0]?.trimEnd() === marker;
 const isFactory = opensWith(MARKER);
@@ -354,6 +361,8 @@ function parseData(data: unknown): Data {
 		version: optional(data, "version", isNumber, "a count"),
 		specBase: optional(data, "specBase", isString, "a commit"),
 		approved: optional(data, "approved", isNumber, "a version"),
+		askHash: optional(data, "askHash", isString, "a hash"),
+		triageAskHash: optional(data, "triageAskHash", isString, "a hash"),
 		result: data.result === undefined ? undefined : parseTriage(data.result),
 		pending: data.pending === true || undefined,
 		filed: optional(data, "filed", isNumbers, "a list of issue numbers"),

@@ -74,6 +74,7 @@ import {
 } from "./publish";
 import {
 	ATTEMPTS,
+	askHashOf,
 	askOf,
 	type Change,
 	type Child,
@@ -265,8 +266,18 @@ async function apply(tick: Tick, number: number, data: Data, result: Triage) {
 	tick.say(`routed #${number} to ${state}`);
 }
 
-const isApproved = ({ approved, version }: Data) =>
-	approved !== undefined && approved === version;
+const isApproved = ({ approved, version, askHash }: Data, body: string) =>
+	approved !== undefined &&
+	approved === version &&
+	(askHash === undefined || askHash === askHashOf(body));
+
+// A restored spec was approved for its own ask, which an edit undone during this triage does not change. A tick cut
+// after the triage's start recorded no hash, so the ask found now stands in.
+const recordedAsk = (
+	{ askHash, triageAskHash }: Data,
+	body: string,
+	restored: boolean,
+) => (restored && askHash) || (triageAskHash ?? askHashOf(body));
 
 // (factory.md, Routing a settle).
 async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
@@ -276,7 +287,7 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 		typeof triaged === "string"
 			? triaged
 			: await liveOriginal(tick, issue.number, triaged);
-	const approved = isApproved(data) ? data.result : undefined;
+	const approved = isApproved(data, issue.body) ? data.result : undefined;
 	const reapproved =
 		typeof live !== "string" && live.kept === true && approved !== undefined;
 	// A kept spec builds as the owner approved it, word for word.
@@ -292,6 +303,7 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 			...data,
 			concert: id,
 			read: undefined,
+			triageAskHash: undefined,
 		});
 		await halt(
 			tick,
@@ -311,6 +323,8 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 		version: (data.version ?? 0) + 1,
 		specBase: await tick.maestro.base(id),
 		approved: undefined,
+		askHash: recordedAsk(data, issue.body, reapproved),
+		triageAskHash: undefined,
 		// A new result is a new split, so the children the last one filed do not carry over.
 		filed: undefined,
 	};
@@ -518,6 +532,7 @@ async function park(tick: Tick, { issue, data }: Entry, concert: Concert) {
 	await writeSpec(tick, issue.number, "needs-info", {
 		...data,
 		encore: undefined,
+		triageAskHash: undefined,
 		concert: concert.id,
 		...(slice ? { parked: concert.id } : await dropped(tick, concert.id)),
 	});
@@ -1701,7 +1716,12 @@ async function recordBody(tick: Tick, entry: Entry) {
 		tick.say(`#${issue.number}: its body is no spec, moved to needs-info`);
 		return undefined;
 	}
-	const data: Data = { result: spec.result, version: 1, specBase: tick.main };
+	const data: Data = {
+		result: spec.result,
+		version: 1,
+		specBase: tick.main,
+		askHash: askHashOf(issue.body),
+	};
 	const { labels } = await tick.forge.issue(issue.number);
 	await tick.forge.setLabels(issue.number, triaged(labels, spec.result));
 	await writeSpec(tick, issue.number, "ready-for-agent", data);
@@ -1894,7 +1914,14 @@ async function triage(tick: Tick, entries: Entry[]) {
 	}
 	const last = data.triage ? data.result : undefined;
 	const text = [
-		issueText(entry.issue, fed, tick.login, last, isApproved(data), data.filed),
+		issueText(
+			entry.issue,
+			fed,
+			tick.login,
+			last,
+			isApproved(data, entry.issue.body),
+			data.filed,
+		),
 		...citedComments(comments, fed, tick.login),
 	].join("\n");
 	const [closed, pulls, cited] = await Promise.all([
@@ -1920,12 +1947,11 @@ async function triage(tick: Tick, entries: Entry[]) {
 	});
 	if (id === undefined) return false;
 	tick.say(`triaging #${number}: concert ${id}`);
-	const read = considered.at(-1)?.id;
-	if (read !== undefined)
-		await writeSpec(tick, number, stateOf(entry.issue) ?? "needs-triage", {
-			...data,
-			read,
-		});
+	await writeSpec(tick, number, stateOf(entry.issue) ?? "needs-triage", {
+		...data,
+		read: considered.at(-1)?.id ?? data.read,
+		triageAskHash: askHashOf(entry.issue.body),
+	});
 	return false;
 }
 

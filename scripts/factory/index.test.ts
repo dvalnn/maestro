@@ -163,6 +163,8 @@ test("the floor and later maestro versions let the tick reach the forge", async 
 
 const OTHER_MILESTONE_ID = 12;
 const ASK = "Make greet.sh greet by name.";
+const ASK_HASH =
+	"59ee277a7d593358699910b8a2b04e37c46b3bd0eea83c37f247ed2173a82be7";
 
 const OWNER = "tiago";
 const argAfter = (args: string[], flag: string) =>
@@ -467,6 +469,7 @@ describe("a tick", () => {
 				result: triage,
 				version: 1,
 				specBase: "base-c1",
+				askHash: ASK_HASH,
 			});
 			const writes = t.writes.length;
 			await t.run();
@@ -1695,8 +1698,8 @@ describe("sightings at triage", () => {
 			"- packages/host-repo/src/report.ts · Reports retain sightings · The reader drops sightings.",
 		]);
 		intake.comments.push({ id: 900, body: "@forge-bot go on", author: OWNER });
-		await t.forge.comment(
-			7,
+		await t.forge.editComment(
+			specAt(intake)?.id ?? 0,
 			commentOf(
 				{ concert: "started", triage: "started", result: ready },
 				"needs-triage",
@@ -1767,7 +1770,12 @@ describe("a spec ticket", () => {
 				requirements: [REQ],
 			},
 		});
-		expect(data).toMatchObject({ version: 1, specBase: "sha-main" });
+		expect(data).toMatchObject({
+			version: 1,
+			specBase: "sha-main",
+			askHash:
+				"f2f9c568ed9cb1cc274a906e7f0bae92493a85844c81a1c4f82a295a322bdc74",
+		});
 		expect(t.find(7).labels).toContain("state/in-progress");
 		expect(slicesOf(t)).toHaveLength(1);
 		expect(argAfter(slicesOf(t)[0] ?? [], "--preset")).toBe("medium");
@@ -1861,23 +1869,45 @@ describe("a stale spec", () => {
 		...(kept && { kept: true }),
 	});
 
-	test.each([
+	test.each<[string, boolean, Data, string, string]>([
 		[
 			"builds the approved spec word for word when triage keeps it",
 			true,
-			1,
+			{ approved: 1, askHash: ASK_HASH, triageAskHash: "edit-undone" },
 			"ready-for-agent",
+			ASK_HASH,
 		],
-		["asks again when triage changes the spec", false, 1, "needs-approval"],
+		[
+			"builds a spec recorded with no hash when triage keeps it, and records the given ask",
+			true,
+			{ approved: 1, triageAskHash: "given" },
+			"ready-for-agent",
+			"given",
+		],
+		[
+			"asks again when the ask changed since the approved spec was recorded",
+			true,
+			{ approved: 1, askHash: "outdated", triageAskHash: "given" },
+			"needs-approval",
+			"given",
+		],
+		[
+			"asks again when triage changes the spec",
+			false,
+			{ approved: 1 },
+			"needs-approval",
+			ASK_HASH,
+		],
 		[
 			"asks again when no stale bounce approved it",
 			true,
-			undefined,
+			{},
 			"needs-approval",
+			ASK_HASH,
 		],
-	])("%s", async (_, kept, approved, state) => {
+	])("%s", async (_, kept, recorded, state, askHash) => {
 		const t = setup(
-			[specced(7, "needs-triage", { version: 1, approved })],
+			[specced(7, "needs-triage", { version: 1, ...recorded })],
 			[triageConcert("c1", 7)],
 			settled(gated(kept)),
 		);
@@ -1886,6 +1916,8 @@ describe("a stale spec", () => {
 		expect(t.find(7).labels).toContain(`state/${state}`);
 		const data = dataAt(t.find(7));
 		expect(data.approved).toBeUndefined();
+		expect(data.askHash).toBe(askHash);
+		expect(data.triageAskHash).toBeUndefined();
 		expect(data.result?.spec).toEqual(
 			state === "ready-for-agent" ? spec : gated(kept).spec,
 		);
@@ -1893,6 +1925,50 @@ describe("a stale spec", () => {
 			state === "ready-for-agent" ? 1 : 0,
 		);
 	});
+
+	test.each([
+		["unchanged", ASK_HASH, "## The spec the owner approved"],
+		["changed", "outdated", "## The spec the last triage proposed"],
+	])(
+		"shows a re-triage the old spec under its heading when the ask is %s",
+		async (_, askHash, heading) => {
+			const t = setup([
+				specced(7, "needs-triage", { version: 1, approved: 1, askHash }),
+			]);
+			answeredOnce(t.find(7));
+			await t.run();
+			expect(t.starts[0]?.join(" ")).toContain(heading);
+		},
+	);
+
+	test("keeps the last comment read when a triage start has none newer", async () => {
+		const t = setup([issue(7, "needs-triage", { read: 900 })]);
+		await t.run();
+		expect(t.starts).toHaveLength(1);
+		expect(dataAt(t.find(7)).read).toBe(900);
+	});
+
+	test.each([
+		["ok", settled(ready).c1, ASK_HASH],
+		["failed", failed("boom"), undefined],
+	])(
+		"holds the ask given to a triage until it settles %s, past an edit",
+		async (_, result, recorded) => {
+			const concerts: Recorded[] = [];
+			const results: Record<string, Result> = {};
+			const t = setup([issue(7, "needs-triage")], concerts, results);
+			await t.run();
+			expect(dataAt(t.find(7)).triageAskHash).toBe(ASK_HASH);
+
+			t.find(7).body = t.find(7).body.replace(ASK, "Greet in French.");
+			concerts.push(triageConcert("started", 7));
+			if (result) results.started = result;
+			t.options.routeOnly = true;
+			await t.run();
+			expect(dataAt(t.find(7)).askHash).toBe(recorded);
+			expect(dataAt(t.find(7)).triageAskHash).toBeUndefined();
+		},
+	);
 
 	test.each([
 		["main changed none of its files", "b1", ["other.sh"], false],
@@ -2980,6 +3056,7 @@ describe("a build", () => {
 						triage: "c0",
 						result: ready,
 						version: 2,
+						triageAskHash: "given",
 					}),
 				],
 				[triageConcert("c1", 7)],
@@ -8084,7 +8161,9 @@ describe("masterclass", () => {
 		);
 		t.closed.push({ number: 9, title: "nine", body: "x", labels: [] });
 		await t.run();
-		expect(t.writes).toEqual(["depend #8 on #7"]);
+		expect(t.writes.filter((w) => w.startsWith("depend"))).toEqual([
+			"depend #8 on #7",
+		]);
 	});
 
 	test("files two proposals with one fingerprint once", async () => {
