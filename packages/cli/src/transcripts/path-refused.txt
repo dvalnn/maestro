@@ -1,0 +1,9 @@
+## maestro repertoire with a file as the data root
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: cannot use /tmp/maestro-refused/maestro/packs: not a directory
+  Correct the permissions or the file type of that path or a folder above it
+
+## maestro ls with a file as the data root
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: cannot use /tmp/maestro-refused/maestro: file already exists
+  Correct the permissions or the file type of that path or a folder above it

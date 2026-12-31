@@ -7893,6 +7893,63 @@ describe("exit codes and error states", () => {
 		);
 	});
 
+	const throwing = (fields: { code: string; path?: string }) => ({
+		stdout: () => {
+			throw Object.assign(new Error("the system's message"), fields);
+		},
+	});
+
+	test.each(["EACCES", "EPERM", "ENOTDIR", "EISDIR", "EEXIST", "EROFS"])(
+		"a path the system refuses with %s is named as the user's to fix, exiting 1",
+		async (code) => {
+			const w = await world();
+			await w.call(["perform", ...GREET]);
+			const shown = await w.call(["ls"], throwing({ code, path: "/x/y" }));
+			expect(shown.code).toBe(1);
+			expect(shown.err).toStartWith("error: cannot use /x/y: ");
+			expect(shown.err).not.toContain("bug in maestro");
+		},
+	);
+
+	test.each([
+		["another code", { code: "ENOENT", path: "/x/y" }],
+		["no path", { code: "EISDIR", path: undefined }],
+	])("a system error with %s is reported as unexpected", async (_, fields) => {
+		const w = await world();
+		await w.call(["perform", ...GREET]);
+		const shown = await w.call(["ls"], throwing(fields));
+		expect(shown.err).toContain("bug in maestro");
+	});
+
+	test("a refused path keeps its stack under --debug and the system's message under --json", async () => {
+		const w = await world();
+		const data = join(w.root, "refused");
+		await Bun.write(join(data, "maestro"), "");
+		const env = { XDG_DATA_HOME: data };
+		const debugged = await w.call(["repertoire", "--debug"], { env });
+		expect(debugged.err).toMatch(/ENOTDIR.*\n\s+at /);
+		const document = await w.call(["repertoire", "--json"], { env });
+		expect(json(document).error).toStartWith("ENOTDIR: not a directory");
+	});
+
+	test("a file in place of the data root is refused as transcripts/path-refused.txt shows", async () => {
+		const w = await world();
+		// The output names the path, so the directory is fixed.
+		const data = "/tmp/maestro-refused";
+		await Bun.write(join(data, "maestro"), "");
+		const refused = async (command: string) => {
+			const shown = await w.call([command, "--color"], {
+				env: { XDG_DATA_HOME: data },
+			});
+			const name = `maestro ${command} with a file as the data root`;
+			return { name, columns: 100, shown: shown.err };
+		};
+		await transcript(
+			new URL("./transcripts/path-refused.txt", import.meta.url),
+			[await refused("repertoire"), await refused("ls")],
+		);
+	});
+
 	test("a perform cancelled by Ctrl-C exits 130 and hints maestro resume, and SIGTERM exits 143", async () => {
 		const w = await world();
 		const stopped = (signal: "SIGINT" | "SIGTERM") =>

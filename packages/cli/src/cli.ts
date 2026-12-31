@@ -262,10 +262,29 @@ function plain(error: unknown, debug: boolean, at?: At): string {
 const unexpected = (message: string) =>
 	`unexpected: ${message.replace(/\s*\n\s*/g, " ")}\nThis is a bug in maestro. Rerun with --debug and report it upstream with the output`;
 
+// The system's codes for a path that its permissions or file type rule out, in plain words.
+const REFUSALS: ReadonlyMap<unknown, string> = new Map([
+	["EACCES", "permission denied"],
+	["EPERM", "operation not permitted"],
+	["ENOTDIR", "not a directory"],
+	["EISDIR", "is a directory"],
+	["EEXIST", "file already exists"],
+	["EROFS", "read-only file system"],
+]);
+
+function refusedPath(error: unknown): string | undefined {
+	if (!(error instanceof Error && "code" in error && "path" in error))
+		return undefined;
+	const reason = REFUSALS.get(error.code);
+	if (!reason || typeof error.path !== "string") return undefined;
+	return `cannot use ${error.path}: ${reason}\nCorrect the permissions or the file type of that path or a folder above it`;
+}
+
 const describe = (error: unknown, debug: boolean, look: Look, at?: At) => {
 	const message = plain(error, debug, at);
 	if (debug) return message;
-	if (!(error instanceof CliError)) return hinted(unexpected(message), look);
+	if (!(error instanceof CliError))
+		return hinted(refusedPath(error) ?? unexpected(message), look);
 	return hinted(
 		message,
 		look,
