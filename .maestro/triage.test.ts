@@ -29,6 +29,7 @@ import {
 	child,
 	claiming,
 	diagnosing,
+	effectless,
 	failed,
 	grounded,
 	groups,
@@ -43,7 +44,13 @@ import {
 } from "./triage/fixtures";
 import DIAGNOSE from "./triage/prompts/diagnose.md" with { type: "text" };
 import SCOUT from "./triage/prompts/scout.md" with { type: "text" };
-import { Checked, Proposal, Question, Ruling, Triage } from "./triage/schemas";
+import {
+	AskedQuestion,
+	Checked,
+	Proposal,
+	Ruling,
+	Triage,
+} from "./triage/schemas";
 
 function rejectsExtraField(file: string) {
 	const dir = mkdtempSync(join(scratch, "fixture-types-"));
@@ -762,7 +769,7 @@ test("the planner and checker receive the scouts' answers as a file attachment",
 	}
 });
 
-test("the Question schema describes itself and each of its fields, nested ones too", () => {
+test("the AskedQuestion schema describes itself and each of its fields, nested ones too", () => {
 	const missing = (schema: unknown, path: string): string[] => {
 		const s = schema as {
 			description?: string;
@@ -777,7 +784,7 @@ test("the Question schema describes itself and each of its fields, nested ones t
 			...(s.items ? missing(s.items, `${path}[]`) : []),
 		];
 	};
-	expect(missing(Question.schema, "Question")).toEqual([]);
+	expect(missing(AskedQuestion.schema, "Question")).toEqual([]);
 });
 
 test("the scouts and the planner are attached the triager's cut of the backlog, never the snapshot", async () => {
@@ -945,6 +952,18 @@ const outputs: [string, Type<unknown>, object, boolean][] = [
 			questions: [claiming, askAlone("Who?")],
 		},
 		true,
+	],
+	[
+		"a needs-info ruling asking an option with no effect",
+		Ruling(4),
+		{ ...planning, verdict: "needs-info", questions: [effectless] },
+		false,
+	],
+	[
+		"a proposal asking an option with no effect",
+		Proposal,
+		{ ...ready, questions: [effectless] },
+		false,
 	],
 	[
 		"a needs-info ruling asking a string",

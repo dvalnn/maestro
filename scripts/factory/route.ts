@@ -762,7 +762,10 @@ const contextLines = (context: Question["context"]) => [
 ];
 
 const optionLine = (o: Option) =>
-	`- **${oneLine(o.label)}**: ${continued(o.text, "  ")}`;
+	[
+		`- **${oneLine(o.label)}**: ${continued(o.text, "  ")}`,
+		...(o.effect ? [`  - Effect: ${oneLine(o.effect)}`] : []),
+	].join("\n");
 
 const closingLines = (how: string) => [RULE, "", `<sub>${how}</sub>`];
 

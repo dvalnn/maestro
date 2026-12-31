@@ -53,7 +53,7 @@ const claiming = {
 	ask: "Where should a loose file's config live?",
 	lead: "A loose file has params.",
 	options: [
-		{ label: "A", text: "top-level keys" },
+		{ label: "A", text: "top-level keys", effect: "A file sets\nparams." },
 		{ label: "B", text: "a `files.` namespace\nunder core" },
 	],
 	recommend: { label: "B", why: "it keeps D-24." },
@@ -81,6 +81,7 @@ test("a question comment lays out each question between rules, an ask alone when
 			"A loose file has params.",
 			"",
 			"- **A**: top-level keys",
+			"  - Effect: A file sets params.",
 			"- **B**: a `files.` namespace",
 			"  under core",
 			"",

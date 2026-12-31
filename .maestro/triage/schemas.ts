@@ -173,64 +173,76 @@ const Children = Json<Child[]>({
 	minItems: 1,
 });
 
-export const Question = shape(
-	{
-		ask: Text({ description: "The question, one line." }),
-		options: List(
-			Struct(
-				{
-					label: Text({ description: "The option's label, such as A." }),
-					text: Text({ description: "The option, a line or two." }),
-				},
-				{ description: "One option: a label and a line or two of text." },
-			),
-			{
+const OPTION = {
+	label: Text({ description: "The option's label, such as A." }),
+	text: Text({ description: "The option, a line or two." }),
+};
+const EFFECT = {
+	effect: Text({
+		description:
+			"One short sentence: what picking it builds, drops, delays or changes for a user.",
+	}),
+};
+const OPTION_DOC = "One option: a label, its text and what picking it causes.";
+
+const questionWith = <O>(option: Type<O>) =>
+	shape(
+		{
+			ask: Text({ description: "The question, one line." }),
+			options: List(option, {
 				description:
 					"Short options for the owner to pick from. An open answer gives an empty list.",
-			},
-		),
-		context: List(
-			Struct(
+			}),
+			context: List(
+				Struct(
+					{
+						topic: Text({
+							description:
+								"A one- or two-word topic, such as Claiming, D-24 or Cost.",
+						}),
+						text: Text({
+							description: "One point of evidence, with its file:line.",
+						}),
+					},
+					{ description: "One point of evidence under a topic." },
+				),
 				{
-					topic: Text({
-						description:
-							"A one- or two-word topic, such as Claiming, D-24 or Cost.",
+					description:
+						"The evidence, one point per item, so the options stay short.",
+				},
+			),
+		},
+		{
+			lead: Text({
+				description:
+					"A sentence of background. Leave it out when the ask says it all.",
+			}),
+			recommend: Struct(
+				{
+					label: Text({
+						description: "The label of one of the options.",
 					}),
-					text: Text({
-						description: "One point of evidence, with its file:line.",
+					why: Text({
+						description: "The reason, read on from 'Recommended: <label>,'.",
 					}),
 				},
-				{ description: "One point of evidence under a topic." },
+				{
+					description:
+						"The option you recommend. Give it only with a reason; leave it out otherwise.",
+				},
 			),
-			{
-				description:
-					"The evidence, one point per item, so the options stay short.",
-			},
-		),
-	},
-	{
-		lead: Text({
-			description:
-				"A sentence of background. Leave it out when the ask says it all.",
-		}),
-		recommend: Struct(
-			{
-				label: Text({
-					description: "The label of one of the options.",
-				}),
-				why: Text({
-					description: "The reason, read on from 'Recommended: <label>,'.",
-				}),
-			},
-			{
-				description:
-					"The option you recommend. Give it only with a reason; leave it out otherwise.",
-			},
-		),
-	},
-	[],
-	"A question for the owner, who reads it as a comment: keep the options short and put the evidence in context.",
+		},
+		[],
+		"A question for the owner, who reads it as a comment: keep the options short and put the evidence in context.",
+	);
+
+/** A question as an agent replies with it. */
+export const AskedQuestion = questionWith(
+	Struct({ ...OPTION, ...EFFECT }, { description: OPTION_DOC }),
 );
+
+/** A question as a triage stores it, where an option recorded by an older triage has no effect. */
+export const Question = questionWith(shape(OPTION, EFFECT, [], OPTION_DOC));
 export type Question = ValueOf<typeof Question>;
 
 /** A revision adds the `questions` its spec check left for the owner. `kept` says the spec the owner approved still holds as written. */
@@ -244,7 +256,7 @@ export const Proposal = shape(
 		spec: SpecPart,
 		children: Children,
 		related: List(Int()),
-		questions: List(Question),
+		questions: List(AskedQuestion),
 		kept: Bool(),
 	},
 	[
@@ -283,7 +295,7 @@ export const Ruling = (maxGroups: number) =>
 				items: Group.schema,
 				maxItems: maxGroups,
 			}),
-			questions: List(Question),
+			questions: List(AskedQuestion),
 		},
 		{
 			what: Text(),

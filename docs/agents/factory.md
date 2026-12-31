@@ -501,7 +501,8 @@ What the tick writes on an issue. `<login>` is the account it acts as (`maestro-
   of a bump is a new comment that opens with `<!-- maestro-tm-bump -->`: held, or failed at a step. A failure shows the
   end of its output, unless that holds a credential.
 - **Question comments.** A new comment per routed triage with questions, and per question the tick itself asks, built by
-  `questionOf`. Only a comment by `<login>` counts as one. Its last line says how to answer, by comment:
+  `questionOf`. An option's effect, when it has one, shows under it as `Effect: …`. Only a comment by `<login>` counts
+  as one. Its last line says how to answer, by comment:
   - triage's questions: ``Reply `@<login> Q1: …`, then label `needs-triage`.``;
   - a blocked slice's: the same, then label your choice;
   - a re-triage with nothing to feed: ``Reply `@<login> …`, then label `needs-triage`.``;

@@ -1,13 +1,6 @@
 import type { Answers } from "@maestro/classics";
 import type { ValueOf } from "@maestro/sdk";
-import type {
-	Child,
-	Group,
-	Proposal,
-	Question,
-	Ruling,
-	Triage,
-} from "./schemas";
+import type { Child, Group, Proposal, Ruling, Triage } from "./schemas";
 
 type Answer = ValueOf<typeof Answers>[number];
 
@@ -110,15 +103,20 @@ export const unsure: Answer = {
 	answer: "Could not run it.",
 };
 
-export const claiming: Question = {
+export const claiming: NonNullable<Proposal["questions"]>[number] = {
 	ask: "Where should a loose file's config live?",
 	lead: "A loose file has params.",
 	options: [
-		{ label: "A", text: "top-level keys" },
-		{ label: "B", text: "a files. namespace" },
+		{ label: "A", text: "top-level keys", effect: "A file sets params." },
+		{ label: "B", text: "a files. namespace", effect: "A file sets `files.`." },
 	],
 	recommend: { label: "B", why: "it keeps D-24." },
 	context: [{ topic: "D-24", text: "A shared config breaks nothing." }],
+};
+
+export const effectless = {
+	...claiming,
+	options: [{ label: "B", text: "a files. namespace" }],
 };
 
 export const failed =
