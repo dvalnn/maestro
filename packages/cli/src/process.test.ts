@@ -25,6 +25,7 @@ afterEach(cleanup);
 
 const CLI = join(import.meta.dir, "cli");
 const SPEC = join(import.meta.dir, "fixtures/spec.ts");
+const FILES = join(import.meta.dir, "fixtures/files.ts");
 const APPROVE = join(import.meta.dir, "fixtures/approve.ts");
 const NONBLOCKING = join(import.meta.dir, "fixtures/nonblocking.ts");
 const ROUNDS = join(import.meta.dir, "fixtures/rounds.ts");
@@ -1992,6 +1993,24 @@ export const docs = composition("docs", { pack: "demo", examples: [{}], params: 
 				`${out} feeds input 'spec' of node 'read' the file param 'spec.md', which an IR file cannot stage\n  Perform the composition file instead, passing the file to its param`,
 			),
 		});
+	});
+
+	test("held by a group's items in a saved IR refuses to perform, as the transcript holds", async () => {
+		const w = await world();
+		await Bun.write(join(w.cwd, "a.md"), "v1");
+		const out = join(w.cwd, "fan.json");
+		await w.call(["compose", FILES, "--docs", "a.md", "--out", out]);
+		const refused = await w.callRaw(["perform", "fan.json", "--color"], {
+			stderrTerminal: () => ({ columns: 80 }),
+		});
+		expect(refused.code).toBe(2);
+		await transcript(new URL("./transcripts/saved-ir.txt", import.meta.url), [
+			{
+				name: "maestro perform, a saved IR whose group items hold a param's file",
+				columns: 80,
+				shown: refused.shown,
+			},
+		]);
 	});
 
 	test("of JsonFile refuses a file that is not JSON at compose", async () => {

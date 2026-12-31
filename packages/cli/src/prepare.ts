@@ -480,10 +480,18 @@ function outsidePaths(value: unknown): string[] {
 	return Object.values(value).flatMap(outsidePaths);
 }
 
+// Each value a node holds in the IR itself, under the input it feeds.
+function plainValues(node: Ir["nodes"][number]): [string, unknown][] {
+	const literals = Object.entries(node.literals ?? {});
+	return "items" in node && node.items
+		? [...literals, ["items", node.items]]
+		: literals;
+}
+
 /** Refuses an IR that feeds a node a file a param staged when composed; only performing its composition stages it. */
 export function requireNoParamFiles(ir: Ir, target: string): void {
 	for (const node of ir.nodes)
-		for (const [port, value] of Object.entries(node.literals ?? {})) {
+		for (const [port, value] of plainValues(node)) {
 			const [path] = outsidePaths(value);
 			if (path !== undefined)
 				throw usageError(
@@ -664,7 +672,8 @@ function recordedCopy(
 	const named = (path: string) => basename(path) === basename(source);
 	const copies = new Set(
 		nodes
-			.flatMap((n) => outsidePaths([n.literals, "items" in n && n.items]))
+			.flatMap(plainValues)
+			.flatMap(([, value]) => outsidePaths(value))
 			.filter(named),
 	);
 	const [path] = copies;
