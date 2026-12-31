@@ -27,8 +27,8 @@ wins over the file:
 
 [^t]:
     `.maestro/release.ts` uses the same token: it reads the release's milestone, and after its approval it pushes
-    `main`, creates the forge release and closes the milestone. `just bump-harness` finds a harness's Renovate PR and
-    pushes to it with this token.
+    `main`, creates the forge release and closes the milestone. `just bump-harness`, which the tick also starts, finds a
+    harness's Renovate PR and pushes to it with this token.
 
 [^k]: `just bump-harness` signs its commit with the same key, and refuses to run without it.
 
@@ -53,6 +53,11 @@ bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-
     A build layers them last, after its risk's preset and its area's; a triage and a masterclass layer them after the
     `triage` preset, which they name themselves. An area preset is an optional file,
     `.maestro/presets/area-<area>.yaml`, whose content grows from the masterclass.
+
+For a claude or pi update the tick starts `scripts/bump-harness.ts` in a process of its own (`docs/agents/factory.md`,
+Rules, Landing and PRs: Harness bumps). That needs `bwrap` on `PATH` and, for claude, `CLAUDE_CODE_OAUTH_TOKEN` in the
+`.env`; for pi, a GitHub Copilot login in pi's own login file. The log of the run is
+`$XDG_CACHE_HOME/maestro-factory/bumps/<harness>-<commit>/log`.
 
 It exits 0 when it acted or had nothing to do, 1 when the forge or maestro failed, its config is missing a key, the
 milestone does not exist or a concert's tree cannot be made (the next tick retries) and 2 on a bad flag. It keeps its

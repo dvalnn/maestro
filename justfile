@@ -58,7 +58,7 @@ fmt:
 record-fixtures harness:
     bun scripts/record-fixtures.ts "$@"
 
-# test, record and sign the open Renovate PR of <harness> (claude or pi), then push it for a person to merge; run by hand, since a real harness spends
+# test, record and sign the open Renovate PR of <harness> (claude or pi), then push it for a person to merge; the tour manager starts it too, and a real harness spends
 [positional-arguments]
 bump-harness harness:
     bun scripts/bump-harness.ts "$@"

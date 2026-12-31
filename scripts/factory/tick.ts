@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import type { Comment, Forge, Issue, Pull } from "../../.maestro/forge";
+import type { Run } from "./bump-runs";
 import type { Landing } from "./land";
 import type { Concert, Maestro } from "./maestro";
 import { riskOf } from "./pick";
@@ -42,6 +43,14 @@ export type Deps = {
 	/** Returns false when another tick holds the lock. */
 	lock: () => boolean;
 	say: (line: string) => void;
+	/** In milliseconds since the epoch. */
+	now: () => number;
+	bumps: {
+		/** Tests the release in a process that outlives the tick, once `begin` made the run's folder. */
+		start: (run: Run) => void;
+		/** Whether the tour manager's key signed `commit`. */
+		signed: (commit: string) => Promise<boolean>;
+	};
 	/** `path` is relative to the repo root. */
 	has: (path: string) => boolean;
 };

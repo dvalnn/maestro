@@ -31,6 +31,9 @@ if (command === 'install') {
     if (aliased(s)) console.log('/installs/aliased');
     else if (fs.existsSync(marker(s))) console.log('/installs/' + s.replace('@', '/'));
   }
+} else if (command === 'ls-remote') {
+  if (!trusted || specs[0] !== '--json') { console.error('config files are not trusted'); process.exit(1); }
+  console.log(JSON.stringify([{ version: '1.11.0' }, { version: '1.12.0', created_at: '2026-12-01T00:00:00Z' }]));
 }
 `,
 );
@@ -116,5 +119,12 @@ describe("the pinned tools", () => {
 		await expect(directories(pins('"9.0.0"', '"0.0.2"'))).rejects.toThrow(
 			"just@0.0.2",
 		);
+	});
+
+	test("lists the releases of a tool, a date only where mise gives one", async () => {
+		expect(await tools(bin).releases("pi")).toEqual([
+			{ version: "1.11.0" },
+			{ version: "1.12.0", published: Date.UTC(2026, 11, 1) },
+		]);
 	});
 });

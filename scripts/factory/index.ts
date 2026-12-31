@@ -1,7 +1,5 @@
 // One tick of the tour manager (docs/agents/factory.md, One tick).
-import { dlopen, FFIType, read } from "bun:ffi";
-import { existsSync, mkdirSync, openSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { isTourSlug, TOUR_MAX_LENGTH } from "@maestro/core";
@@ -17,6 +15,9 @@ import {
 	signingKeyOf,
 } from "../../.maestro/forge";
 import { childBody } from "../../.maestro/triage/spec-body";
+import { isSigned, startBump } from "../bump-harness";
+import { cacheOf } from "./bump-runs";
+import { followBumps, readBumpNotes } from "./bumps";
 import {
 	busySlots,
 	fillsCode,
@@ -36,6 +37,7 @@ import {
 } from "./concerts";
 import { HALT, halt, openHalt } from "./halt";
 import { type Conflicts, type Fix, landing } from "./land";
+import { lock } from "./lock";
 import {
 	type Concert,
 	checkMaestroVersion,
@@ -145,14 +147,10 @@ import {
 import { tools } from "./tools";
 import type { State } from "./transitions";
 
-export { type Deps, HALT, type Options };
+export { type Deps, HALT, lock, type Options };
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
-const LOCK_EX = 2;
-const LOCK_NB = 4;
-// Linux's EWOULDBLOCK, which is EAGAIN.
-const EWOULDBLOCK = 11;
 function requireSlug(milestone: string): void {
 	if (isTourSlug(masterclassTour(milestone))) return;
 	throw new Error(
@@ -171,22 +169,6 @@ const PUBLISH_STATES: readonly (State | undefined)[] = [
 	"in-progress",
 	"in-review",
 ];
-
-/**
- * The descriptor stays open, holding the lock, until the process exits.
- * @throws Error when `flock` fails for any other reason.
- */
-export function lock(path: string): boolean {
-	const libc = dlopen("libc.so.6", {
-		flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
-		__errno_location: { args: [], returns: FFIType.ptr },
-	});
-	if (libc.symbols.flock(openSync(path, "w"), LOCK_EX | LOCK_NB) === 0)
-		return true;
-	const errno = read.i32(libc.symbols.__errno_location() ?? 0, 0);
-	if (errno === EWOULDBLOCK) return false;
-	throw new Error(`cannot lock ${path}: errno ${errno}`);
-}
 
 async function load(tick: Tick): Promise<Entry[] | undefined> {
 	const issues = (await tick.forge.open({ milestone: tick.milestone })).filter(
@@ -2153,11 +2135,14 @@ async function sayFull(tick: Tick, entries: Entry[]) {
 const stepsFor = (busy: Slots) => [
 	route,
 	sync,
+	followBumps,
 	// Ahead of the rebase, which can end the tick.
 	...(busy.code ? [sayFull] : []),
 	rebaseBehind,
 	...(busy.code ? [] : [stackFix, stackReview, build]),
-	...(busy.second ? [] : [publishDue, overdueMasterclass, triage, masterclass]),
+	...(busy.second
+		? []
+		: [publishDue, readBumpNotes, overdueMasterclass, triage, masterclass]),
 ];
 
 /**
@@ -2261,10 +2246,7 @@ if (import.meta.main) {
 			codeSlots,
 			milestone: milestoneOf(values.milestone, process.env),
 			snapshotDir: join(runtime, "maestro-factory"),
-			workspaceCache: join(
-				process.env.XDG_CACHE_HOME || join(homedir(), ".cache"),
-				"maestro-factory",
-			),
+			workspaceCache: cacheOf(process.env),
 		};
 	} catch (error) {
 		console.error(`tour manager: ${message(error)}`);
@@ -2283,6 +2265,11 @@ if (import.meta.main) {
 				tools: tools(),
 				lock: () => lock(join(options.snapshotDir, "lock")),
 				say: console.log,
+				now: Date.now,
+				bumps: {
+					start: startBump,
+					signed: (commit) => isSigned(REPO, commit),
+				},
 				has: (path) => existsSync(join(REPO, path)),
 			},
 			options,

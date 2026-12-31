@@ -65,7 +65,7 @@ async function openPull(forge: Forge, pull: NewPull, open?: Pull) {
 }
 
 // A failure is a warning, since the next landing replaces a leftover.
-async function closeWorkspace(tick: Tick, dir: string, name: string) {
+export async function closeWorkspace(tick: Tick, dir: string, name: string) {
 	try {
 		await tick.landing.close(dir, name);
 	} catch (error) {
@@ -369,7 +369,7 @@ const MAIN_SCRIPT = "prove.sh";
 const RESULT_FILE = /^(\d+)\.json$/;
 
 const isText = (v: unknown): v is string => typeof v === "string";
-const isTexts = (v: unknown): v is string[] =>
+export const isTexts = (v: unknown): v is string[] =>
 	Array.isArray(v) && v.every(isText);
 
 const parsed = (text: string): unknown => {
@@ -923,9 +923,16 @@ async function recordLanding(
 	);
 }
 
-// The one way onto an open batch PR: it pushes only while the PR is at `pull.sha`.
-// @throws Error when the push fails with the head unchanged.
-async function pushOnto(tick: Tick, dir: string, commit: string, pull: Pull) {
+/**
+ * The one way onto an open PR that others push to: it pushes only while the PR is at `pull.sha`.
+ * @throws Error when the push fails with the head unchanged.
+ */
+export async function pushOnto(
+	tick: Tick,
+	dir: string,
+	commit: string,
+	pull: Pull,
+) {
 	try {
 		await tick.forge.push(dir, commit, pull.head, { lease: pull.sha });
 	} catch (error) {

@@ -36,6 +36,7 @@ import {
 import {
 	BOT,
 	FIRST_PULL,
+	fakeBumps,
 	fakeForge,
 	fakeLanding,
 	fakeMaestro,
@@ -281,6 +282,7 @@ function setup(
 	const forge = fakeForge(issues, cut, landing.events, milestone);
 	const maestro = fakeMaestro(concerts, results, reports, landing.events);
 	const tools = fakeTools();
+	const bumps = fakeBumps();
 	const said: string[] = [];
 	const files: string[] = [];
 	const options: Options = {
@@ -299,6 +301,8 @@ function setup(
 				tools: tools.tools,
 				lock: () => locked,
 				say: (l) => said.push(l),
+				now: () => 0,
+				bumps: bumps.bumps,
 				has: (path) => files.includes(path),
 			},
 			options,
@@ -317,6 +321,7 @@ function setup(
 		...forge,
 		...maestro,
 		...tools,
+		...bumps,
 		published,
 		steps: landing.steps,
 		events: landing.events,
@@ -6430,8 +6435,8 @@ describe("a split's children", () => {
 		);
 		t.pulls.push(batchPull());
 		const { pulls } = t.forge;
-		// The sixth read of this tick is the build's own.
-		let left = 6;
+		// The seventh read of this tick is the build's own.
+		let left = 7;
 		t.forge.pulls = async () => {
 			const found = await pulls();
 			if (--left === 0) moveHead(t, "moved");
@@ -8599,6 +8604,8 @@ process.exit(2);
 					tools: fakeTools().tools,
 					lock: () => true,
 					say: (line) => said.push(line),
+					now: () => 0,
+					bumps: fakeBumps().bumps,
 					has: () => false,
 				},
 				{

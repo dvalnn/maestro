@@ -5,7 +5,7 @@ For the owner and agents looking up how the tour manager moves a ticket and what
 The Maestro Tour Manager ("tour manager") is maestro in factory mode, and the name it signs on a ticket. A **tick** is
 one run of `scripts/factory` (install and flags in its `README.md`). The terms **settle**, **slice**, **publish**,
 **stack review**, **restack** and **masterclass** are in the [glossary](../../GLOSSARY.md); the concerts are
-`.maestro/{slice,publish,review,restack,masterclass}.ts`.
+`.maestro/{slice,publish,review,restack,masterclass}.ts`. A **bump** is one test of a new claude or pi release.
 
 ## State machine
 
@@ -103,7 +103,8 @@ flowchart TD
     H -->|no| B["pin main ²"]
     B --> S[["route"]]
     S --> SY["sync ³"]
-    SY --> P[["pick ⁴"]]
+    SY --> HB["harness PRs ⁶"]
+    HB --> P[["pick ⁴"]]
     P --> W["write back ⁵"] --> X
 ```
 
@@ -115,6 +116,7 @@ flowchart TD
 4. At most one PR rebased or restacked, then at most one concert started, in a free slot (Rules, Policy), even with
    several code slots free. `--route-only` routes and syncs but does neither.
 5. Labels, the spec comment, any question comment and the closing line (Forge surfaces).
+6. Rules, Landing and PRs: Harness bumps. A bump takes no slot, and `--route-only` skips this step.
 
 The first step that starts a concert ends the pick; one that starts none passes on.
 
@@ -129,7 +131,8 @@ flowchart TD
     E -->|none| SL{"build?"}
     SL -->|none| Q{"second slot free?"}
     Q -->|yes| PB{"publish?"}
-    PB -->|none| MO{"overdue masterclass?"}
+    PB -->|none| BN{"notes read?"}
+    BN -->|none| MO{"overdue masterclass?"}
     Q -->|no| X(["none started"])
     MO -->|none| TR{"triage?"}
     TR -->|none| MC{"due masterclass?"}
@@ -139,6 +142,7 @@ flowchart TD
     E -->|starts| S
     SL -->|starts| S
     PB -->|starts| S
+    BN -->|starts| S
     MO -->|starts| S
     TR -->|starts| S
     MC -->|starts| S
@@ -240,10 +244,10 @@ what code cannot say.
   passes.
 
 - **Slots.** A code slot holds a slice, its encore, a stack fix, a stack review or a restack. `--code-slots` sets how
-  many there are: one by default, two in the factory's unit. The one second slot holds a publish, a triage, its encore
-  or a masterclass. A concert holds its slot while it runs. With every code slot busy the tick skips the whole build
-  step, and an issue whose own concert runs is neither triaged nor built. Unrelated tickets may build at once on the
-  same files, so link a known clash "blocked by" (Build: Dependencies).
+  many there are: one by default, two in the factory's unit. The one second slot holds a publish, a notes read, a
+  triage, its encore or a masterclass. A concert holds its slot while it runs. With every code slot busy the tick skips
+  the whole build step, and an issue whose own concert runs is neither triaged nor built. Unrelated tickets may build at
+  once on the same files, so link a known clash "blocked by" (Build: Dependencies).
 - **Build choice.** A `ready-for-agent` ticket whose spec has no children is one change, whatever its `kind/` label.
   Starting its build turns `kind/epic` into `kind/enhancement`. The build step logs why it passes over a ready ticket:
   - its own concert runs;
@@ -259,7 +263,7 @@ what code cannot say.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage, build, stack review, restack or masterclass that fails to start; a triage that gives malformed output (the
     ticket keeps its state and is triaged again). A publish that maestro or a pinned tool refuses files no halt: the PR
-    opens from the build's report;
+    opens from the build's report. A notes read or a bump files none either: the harness PR says that it failed;
   - a stack review that settles neither `ok` nor `rejected`, or rejects because no lens delivered a review;
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the ticket is requeued to
     `ready-for-agent` with its attempts kept;
@@ -438,6 +442,25 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
 - **Opened head.** A PR the tick opens must show the commit it pushed, since CI passes an `opened` event the tour
   manager sent unchecked. When a hand push made the head differ, the tick drafts the PR, arms nothing and halts. Once
   the halt closes, a split's child is built again on that head (Build: Moved head).
+- **Harness bumps.** Renovate opens one PR per claude or pi update, and `scripts/factory/bumps.ts` owns its life. A PR
+  from a fork is left alone.
+  - The tick starts one read of the release notes (`.maestro/bump-notes.ts`) per PR and release, in the second slot. A
+    file in `$XDG_CACHE_HOME/maestro-factory/bump-notes/` keeps the PR, the release, the read's own tour and its concert
+    id until the read is posted. So a read is posted on its PR even after the PR moves to another release. With no valid
+    read, the PR says so.
+  - The file is written before the start, so a tick cut during the start leaves no concert id. The next tick then looks
+    for the concert on the read's tour. It starts the read anew only when it finds none and no live process performs on
+    that tour.
+  - The tick starts `just bump-harness` once on each commit that Renovate pushes, in a process that outlives the tick.
+    The release must be at least 3 days old by the date `mise` gives. With no date, no bump starts.
+  - Each run has a folder, `$XDG_CACHE_HOME/maestro-factory/bumps/<harness>-<commit>/`, with its start time, last step
+    and result, and the log of a run the tick started. A run stops after 30 minutes. A run with no result counts as
+    running for one minute, or while it holds the lock of its harness. After that it counts as failed.
+  - A failure is told on the PR while the PR is still at the tested commit. The tick does not try that commit again.
+  - A PR counts as tested when its head is one commit past `main`'s history, signed with the tour manager's key. The
+    tick never arms it: the owner's merge approves it.
+  - When `main` moves past a tested PR, the tick rebases and signs its commit with no new bump, and the PR stays held.
+    On a conflict it pushes nothing, and Renovate rebases the PR.
 
 ### Masterclass
 
@@ -473,6 +496,10 @@ What the tick writes on an issue. `<login>` is the account it acts as (`maestro-
   (below), and above it `<turn>` says whose turn it is: the tick's, or the owner's with each move out of the state.
 - **Stack review, Restack fix and Stack fix comment.** A new comment on the epic or the batch PR. Only the last line of
   a stack review comment is ever edited. `restackComment` and `stackFixComment` build the fixes'.
+- **Harness PR comments.** On a claude or pi PR, built by `bumps.ts`. One comment per release opens with
+  `<!-- maestro-tm-bump-notes <harness> <version> -->` and holds the notes read, or why there is none. Each new outcome
+  of a bump is a new comment that opens with `<!-- maestro-tm-bump -->`: held, or failed at a step. A failure shows the
+  end of its output, unless that holds a credential.
 - **Question comments.** A new comment per routed triage with questions, and per question the tick itself asks, built by
   `questionOf`. Only a comment by `<login>` counts as one. Its last line says how to answer, by comment:
   - triage's questions: ``Reply `@<login> Q1: …`, then label `needs-triage`.``;

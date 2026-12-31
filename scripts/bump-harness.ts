@@ -1,7 +1,9 @@
 // `just bump-harness <harness>`: tests and signs the open Renovate PR of a harness. A real harness spends.
 import {
+	closeSync,
 	mkdirSync,
 	mkdtempSync,
+	openSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
@@ -13,6 +15,7 @@ import { copyPiLogin } from "@maestro/harness-pi";
 import { resolveBin } from "@maestro/host-repo/harness";
 import {
 	type Account,
+	basicOf,
 	type Forge,
 	forge,
 	GIT_ENV,
@@ -21,7 +24,19 @@ import {
 	SIGNING_KEY,
 	signedAs,
 	signingKeyOf,
+	TOKEN_KEY,
 } from "../.maestro/forge";
+import { capture } from "../.maestro/process";
+import {
+	begin,
+	cacheOf,
+	enter,
+	finish,
+	lockBump,
+	logOf,
+	type Outcome,
+	type Run as RunFolder,
+} from "./factory/bump-runs";
 import { message } from "./factory/text";
 import { type Run, tools } from "./factory/tools";
 import {
@@ -35,59 +50,43 @@ import {
 
 const REPO = resolve(import.meta.dir, "..");
 const PIN_FILE = "mise.toml";
-const RELEASE = /^\d+\.\d+\.\d+$/;
+export const RELEASE = /^\d+\.\d+\.\d+$/;
 const MAIN = "origin/main";
 const PI_LOGIN = "github-copilot";
 const CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
 const LIVE_GATE = { claude: "MAESTRO_CLAUDE", pi: "MAESTRO_PI" };
 // What the recorder and the tests start, beside the harness and the system's own commands.
 const STEP_TOOLS = ["bun", "git", "bwrap"];
+const LIMIT_MS = 30 * 60_000;
+// How much of a failure's output its text keeps, in characters.
+const OUTPUT_TAIL = 2000;
+const COMMIT = /^[0-9a-f]{40}$/;
 
 type Deps = {
 	forge: Pick<Forge, "pulls" | "account" | "head" | "push">;
 	/** The checkout whose origin is the forge; only read. */
 	checkout: string;
 };
-// `signal` stops the running step; what the command made is still removed.
-type Running = Deps & { signal: AbortSignal };
+// `signal` stops the running step, for the limit as for a signal; what the command made is still removed.
+type Running = Deps & {
+	signal: AbortSignal;
+	limit: AbortSignal;
+	step: Step;
+	secrets: Secrets;
+};
 
 type Env = Record<string, string | undefined>;
-
-async function capture(
-	cwd: string,
-	command: string[],
-	env: Env,
-	signal: AbortSignal,
-) {
-	signal.throwIfAborted();
-	const child = Bun.spawn(command, {
-		cwd,
-		env,
-		signal,
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "pipe",
-	});
-	const [out, err, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
-	signal.throwIfAborted();
-	return { out, err, code };
-}
 
 type Git = (args: string[], env?: Env) => Promise<string>;
 
 const gitIn =
-	(tree: string, signal: AbortSignal): Git =>
+	(tree: string, signal?: AbortSignal): Git =>
 	async (args, env = GIT_ENV) => {
-		const { out, err, code } = await capture(
-			tree,
-			["git", ...args],
+		const { out, err, code } = await capture(["git", ...args], {
+			cwd: tree,
 			env,
 			signal,
-		);
+		});
 		if (code !== 0)
 			throw new Error(`git ${args.join(" ")} exited ${code}: ${err.trim()}`);
 		return out.trim();
@@ -99,13 +98,17 @@ type Workspace = { root: string; home: string; tree: string; git: Git };
 const listed = (pulls: Pull[]) =>
 	pulls.map((p) => `#${p.number} ${p.head}`).join(", ") || "none";
 
-async function pullOf(harness: HarnessName, { forge }: Running) {
-	const renovate = (await forge.pulls()).filter((p) =>
-		p.head.startsWith("renovate/"),
-	);
-	// Renovate names a branch `renovate/<tool>-<major>.x`.
+/** Renovate's PRs of `harness`: it names a branch `renovate/<tool>-<major>.x`. */
+export function pullsOf(harness: HarnessName, pulls: readonly Pull[]) {
 	const branch = new RegExp(`^renovate/${harness}-\\d`);
-	const matching = renovate.filter((p) => branch.test(p.head));
+	return pulls.filter((p) => !p.fork && branch.test(p.head));
+}
+
+async function pullOf({ harness, commit }: Asked, { forge, signal }: Running) {
+	const pulls = await forge.pulls(signal);
+	const matching = pullsOf(harness, pulls);
+	if (commit) return pullAt(commit, matching);
+	const renovate = pulls.filter((p) => p.head.startsWith("renovate/"));
 	const [pull] = matching;
 	if (!pull)
 		throw new Error(
@@ -118,13 +121,20 @@ async function pullOf(harness: HarnessName, { forge }: Running) {
 	return pull;
 }
 
+function pullAt(commit: string, pulls: readonly Pull[]) {
+	const pull = pulls.find((p) => p.sha === commit);
+	if (pull) return pull;
+	throw new Moved(
+		`no open Renovate PR is at commit ${commit}, so nothing was pushed\nRun the command again`,
+	);
+}
+
+const originOf = ({ checkout, signal }: Running) =>
+	gitIn(checkout, signal)(["remote", "get-url", "origin"]);
+
 // The maintainer's own git settings and login fetch, as in their checkout.
-async function fetchInto(git: Git, branch: string, deps: Running) {
+async function fetchInto(git: Git, branch: string, origin: string) {
 	await git(["init", "-q", "-b", "main"]);
-	const origin = await gitIn(
-		deps.checkout,
-		deps.signal,
-	)(["remote", "get-url", "origin"]);
 	const refs = ["main", branch].map(
 		(name) => `+refs/heads/${name}:refs/remotes/origin/${name}`,
 	);
@@ -148,13 +158,17 @@ function setPin(tree: string, harness: HarnessName, version: string) {
 
 async function isSignedWith(
 	key: string,
-	{ root, git }: Workspace,
+	{ root, git }: Pick<Workspace, "root" | "git">,
 	commit: string,
-	signal: AbortSignal,
+	signal?: AbortSignal,
 ) {
 	// The empty passphrase makes a locked key fail here, not wait on the terminal.
 	const read = ["ssh-keygen", "-y", "-P", "", "-f", key];
-	const { out, err, code } = await capture(root, read, GIT_ENV, signal);
+	const { out, err, code } = await capture(read, {
+		cwd: root,
+		env: GIT_ENV,
+		signal,
+	});
 	if (code !== 0)
 		throw new Error(
 			`cannot read the public half of ${key}: ${err.trim()}\nPoint ${SIGNING_KEY} at an SSH private key without a passphrase`,
@@ -171,6 +185,18 @@ async function isSignedWith(
 		() => true,
 		() => false,
 	);
+}
+
+/** Whether the key that signs the tour manager's commits signed `commit`, in the repository at `repo`. */
+export async function isSigned(repo: string, commit: string) {
+	const key = signingKeyOf(process.env);
+	if (!key) return false;
+	const root = mkdtempSync(join(tmpdir(), "bump-signed-"));
+	try {
+		return await isSignedWith(resolve(key), { root, git: gitIn(repo) }, commit);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
 }
 
 type Bump = { harness: HarnessName; pull: Pull; key: string };
@@ -192,11 +218,16 @@ async function checkFixtures(
 	);
 }
 
-// Reads the PR's head and the version it pins, and refuses it when it changes anything it may not.
-async function accept(bump: Bump, workspace: Workspace, signal: AbortSignal) {
+// Reads the version the PR's head pins, and refuses the PR when it changes anything it may not. Returns main's config
+// with that pin, which the tree now holds.
+async function accept(
+	bump: Bump,
+	workspace: Workspace,
+	head: string,
+	signal: AbortSignal,
+) {
 	const { harness, pull } = bump;
 	const { git, tree } = workspace;
-	const head = await git(["rev-parse", `origin/${pull.head}`]);
 	const base = await git(["merge-base", MAIN, head]);
 	const version = pinOf(await git(["show", `${head}:${PIN_FILE}`]), harness);
 	if (!RELEASE.test(version))
@@ -222,37 +253,141 @@ async function accept(bump: Bump, workspace: Workspace, signal: AbortSignal) {
 			`PR #${pull.number} changes more than the ${harness} pin and its fixtures: ${others.split("\n").join(", ")}\nHave Renovate rebase the PR, which drops those changes`,
 		);
 	await checkFixtures(bump, workspace, { base, head }, signal);
-	return { head, version };
+	await git(["checkout", "-q", "--force", "--detach", MAIN]);
+	return { version, config: setPin(tree, harness, version) };
 }
 
-class Withheld extends Error {}
+class Withheld extends Error {
+	constructor() {
+		super("its output holds a credential, so it is withheld");
+	}
+}
+
+// The PR's head is not the commit the run is for.
+class Moved extends Error {}
+
+class CommandFailed extends Error {
+	constructor(
+		message: string,
+		readonly output: string,
+	) {
+		super(message);
+	}
+}
+
+const base64 = (text: string) =>
+	Buffer.from(text).toString("base64").replace(/=+$/, "");
+
+const formsOf = (secret: string) => [
+	secret,
+	encodeURIComponent(secret),
+	base64(secret),
+	basicOf(secret).replace(/=+$/, ""),
+];
+
+type Secrets = {
+	add(...secrets: string[]): void;
+	/** Reads the harness login anew, and keeps each credential it held before. */
+	readLogin(): void;
+	/** Whether `text` holds a known credential, plain or encoded. */
+	in(text: string): boolean;
+};
+
+function secretsOf(login: () => string[]): Secrets {
+	const known = new Set<string>();
+	const add = (...secrets: string[]) => {
+		for (const secret of secrets) if (secret) known.add(secret);
+	};
+	const readLogin = () => add(...login());
+	return {
+		add,
+		readLogin,
+		in: (text) => {
+			readLogin();
+			return holds(text, [...known].flatMap(formsOf));
+		},
+	};
+}
+
+// A login in the address of `origin`: a forge also takes a token as the user name alone.
+function loginIn(origin: string): string[] {
+	if (!URL.canParse(origin)) return [];
+	const { protocol, username, password } = new URL(origin);
+	if (!password)
+		return protocol.startsWith("http")
+			? [username, decodeURIComponent(username)]
+			: [];
+	const [user, pass] = [username, password].map(decodeURIComponent);
+	return [password, pass ?? "", `${user}:${pass}`];
+}
 
 // One child process with a short environment of its own. Its output is printed once it holds no credential.
 const stepRunner =
-	(login: () => string[], base: Env, signal: AbortSignal) =>
+	(secrets: Secrets, base: Env, signal: AbortSignal) =>
 	async (cwd: string, command: string[], env: Env) => {
-		const before = login();
-		const ran = await capture(cwd, command, { ...base, ...env }, signal);
+		secrets.readLogin();
+		const ran = await capture(command, {
+			cwd,
+			env: { ...base, ...env },
+			signal,
+		});
 		const output = `${ran.out}${ran.err}`;
-		if (holds(output, [...before, ...login()]))
-			throw new Withheld("its output holds a credential, so it is withheld");
+		if (secrets.in(output)) throw new Withheld();
 		// The stdout of a command that passed is its answer to the caller, such as the folder mise installed into.
 		const shown = ran.code === 0 ? ran.err : output;
 		if (shown) console.error(shown.trimEnd());
 		if (ran.code !== 0)
-			throw new Error(`\`${command.join(" ")}\` exited ${ran.code}`);
+			throw new CommandFailed(
+				`\`${command.join(" ")}\` exited ${ran.code}\nNothing was pushed`,
+				output,
+			);
 		return ran.out;
 	};
 
-async function step<T>(name: string, work: () => Promise<T>) {
-	console.error(`${name} …`);
-	try {
-		return await work();
-	} catch (error) {
-		throw new Error(
-			`the step '${name}' failed: ${message(error)}\nNothing was pushed`,
-		);
-	}
+type Step = <T>(name: string, work: () => Promise<T>) => Promise<T>;
+
+type Journal = {
+	step: Step;
+	/** Names the commit the run is for, which names its folder. A hand run learns it from the forge. */
+	open(commit: string): void;
+	/** The text of the failure `error`, to print. */
+	fail(error: unknown, secrets: Secrets): string;
+	pushed(): void;
+};
+
+// Follows the run step by step, and keeps that in the run's folder once there is one.
+function journalOf(place: Omit<RunFolder, "commit">): Journal {
+	let run: RunFolder | undefined;
+	let at = "";
+	const settle = (outcome: Outcome) => run && finish(run, outcome);
+	return {
+		step: (name, work) => {
+			console.error(`${name} …`);
+			at = name;
+			if (run) enter(run, name);
+			return work();
+		},
+		open: (commit) => {
+			if (run) return;
+			run = { ...place, commit };
+			begin(run, Date.now());
+			enter(run, at);
+		},
+		fail: (error, secrets) => {
+			const output = error instanceof CommandFailed ? error.output : "";
+			const clean = !secrets.in(`${output}\n${message(error)}`);
+			const text = clean ? message(error) : new Withheld().message;
+			if (error instanceof Moved) settle({ outcome: "moved" });
+			else
+				settle({
+					outcome: "failed",
+					step: at,
+					text: `${clean ? output : ""}\n${text}`.trim().slice(-OUTPUT_TAIL),
+				});
+			return `the step '${at}' failed: ${text}`;
+		},
+		pushed: () => settle({ outcome: "pushed" }),
+	};
 }
 
 // Returns a folder that holds the harness alone: the steps run outside a sandbox, and a release may ship a `bun`.
@@ -297,7 +432,7 @@ async function runSteps(
 	harness: HarnessName,
 	config: string,
 	{ root, home, tree }: Workspace,
-	signal: AbortSignal,
+	{ signal, step, secrets }: Running,
 ) {
 	const token = process.env[CLAUDE_TOKEN];
 	const path = [
@@ -306,9 +441,7 @@ async function runSteps(
 		"/bin",
 	].join(delimiter);
 	const base = { PATH: path, HOME: home, TMPDIR: join(root, "tmp") };
-	const agentDir = piDirIn(home);
-	const login = () => credentialsOf(harness, { token, agentDir });
-	const exec = stepRunner(login, base, signal);
+	const exec = stepRunner(secrets, base, signal);
 	const installed = await step("install the release", () =>
 		installHarness(harness, config, root, exec),
 	);
@@ -356,25 +489,36 @@ async function commit(
 	return git(["rev-parse", "HEAD"]);
 }
 
+// Undefined when it cannot be read, as after the limit, which also ends the read.
+const headOf = async ({ forge, limit }: Running, branch: string) =>
+	limit.aborted ? undefined : forge.head(branch, limit).catch(() => undefined);
+
 async function push(
-	{ forge, signal }: Running,
+	deps: Running,
 	{ number, head: branch }: Pull,
 	tree: string,
 	made: string,
 	head: string,
 ) {
 	try {
-		await forge.push(tree, made, branch, { lease: head }, signal);
+		await deps.forge.push(tree, made, branch, { lease: head }, deps.signal);
 	} catch (error) {
-		const now = await forge.head(branch);
+		const now = await headOf(deps, branch);
 		// The forge can take the commit before the push is cut off.
 		if (now === made) return;
-		if (now === head) throw error;
-		throw new Error(
-			`the head of PR #${number} moved during the run, so nothing was pushed\nRun the command again`,
-		);
+		if (now === undefined)
+			throw new Error(
+				`${message(error)}\nThe commit ${made} may have reached PR #${number}`,
+			);
+		if (now === head) throw new Error(`${message(error)}\nNothing was pushed`);
+		throw movedFrom(number);
 	}
 }
+
+const movedFrom = (pull: number) =>
+	new Moved(
+		`the head of PR #${pull} moved, so nothing was pushed\nRun the command again`,
+	);
 
 const piDirIn = (home: string) => join(home, ".pi", "agent");
 
@@ -392,25 +536,45 @@ function copyLogin(home: string) {
 		);
 }
 
+async function setUp(harness: HarnessName, home: string, deps: Running) {
+	// First, since the address may hold a login that a later error quotes.
+	const origin = await originOf(deps);
+	deps.secrets.add(...loginIn(origin));
+	const key = requiredKey();
+	if (harness === "pi") copyLogin(home);
+	return { origin, key };
+}
+
 async function bumpIn(
 	workspace: Workspace,
-	harness: HarnessName,
-	key: string,
+	{ harness, commit: asked, open }: Asked & Pick<Journal, "open">,
 	deps: Running,
 ) {
-	const { forge, signal } = deps;
+	const { forge, signal, step } = deps;
 	const { home, tree, git } = workspace;
-	if (harness === "pi") copyLogin(home);
-	const pull = await pullOf(harness, deps);
-	const account = await forge.account();
+	const { origin, key } = await step("check the setup", () =>
+		setUp(harness, home, deps),
+	);
+	const { pull, account } = await step("find the PR", async () => ({
+		pull: await pullOf({ harness, commit: asked }, deps),
+		account: await forge.account(signal),
+	}));
+	const head = await step("fetch the PR", async () => {
+		await fetchInto(git, pull.head, origin);
+		const fetched = await git(["rev-parse", `origin/${pull.head}`]);
+		if (asked && fetched !== asked) throw movedFrom(pull.number);
+		open(fetched);
+		return fetched;
+	});
 	const bump = { harness, pull, key };
-	await fetchInto(git, pull.head, deps);
-	const { head, version } = await accept(bump, workspace, signal);
-	await git(["checkout", "-q", "--force", "--detach", MAIN]);
-	const config = setPin(tree, harness, version);
-	await runSteps(harness, config, workspace, signal);
-	const made = await commit(bump, version, account, git);
-	await push(deps, pull, tree, made, head);
+	const { version, config } = await step("check the PR", () =>
+		accept(bump, workspace, head, signal),
+	);
+	await runSteps(harness, config, workspace, deps);
+	const made = await step("commit the bump", () =>
+		commit(bump, version, account, git),
+	);
+	await step("push the commit", () => push(deps, pull, tree, made, head));
 	return `pushed one signed commit to PR #${pull.number}\nReview its diff, then merge it`;
 }
 
@@ -422,14 +586,63 @@ function requiredKey() {
 	);
 }
 
-async function bumpHarness(harness: HarnessName, deps: Running) {
-	const key = requiredKey();
+// `commit` is the one the tick checked: the run is for that head of the PR, or for none.
+type Asked = { harness: HarnessName; commit?: string };
+
+function secretsIn(harness: HarnessName, home: string) {
+	const token = process.env[CLAUDE_TOKEN];
+	const secrets = secretsOf(() =>
+		credentialsOf(harness, { token, agentDir: piDirIn(home) }),
+	);
+	secrets.add(process.env[TOKEN_KEY] ?? "");
+	return secrets;
+}
+
+// Returns the exit code.
+async function bumpHarness(
+	asked: Asked,
+	deps: Deps & Pick<Running, "signal" | "limit">,
+	cache: string,
+) {
+	const { harness, commit } = asked;
+	const journal = journalOf({ cache, harness });
+	if (commit) journal.open(commit);
 	const root = mkdtempSync(join(tmpdir(), `bump-${harness}-`));
+	const workspace = makeWorkspace(root, deps.signal);
+	const secrets = secretsIn(harness, workspace.home);
 	try {
-		return await bumpIn(makeWorkspace(root, deps.signal), harness, key, deps);
+		const { step, open } = journal;
+		const running = { ...deps, step, secrets };
+		const done = await bumpIn(workspace, { ...asked, open }, running);
+		journal.pushed();
+		console.log(done);
+		return 0;
+	} catch (error) {
+		console.error(journal.fail(error, secrets));
+		return 1;
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+}
+
+/** Starts the command on `commit` in a process of its own, which outlives this one. */
+export function startBump(run: RunFolder) {
+	const log = openSync(logOf(run), "w");
+	const command = [import.meta.path, run.harness, run.commit];
+	Bun.spawn([process.execPath, ...command], {
+		cwd: REPO,
+		detached: true,
+		stdio: ["ignore", log, log],
+	}).unref();
+	closeSync(log);
+}
+
+function limitOf(ms: number) {
+	const limit = new AbortController();
+	const stop = () =>
+		limit.abort(new Error("the run reached its time limit, so it was stopped"));
+	const timer = setTimeout(stop, ms);
+	return { limit: limit.signal, clear: () => clearTimeout(timer) };
 }
 
 function stopOnSignal() {
@@ -439,8 +652,32 @@ function stopOnSignal() {
 	return stop.signal;
 }
 
-/** Runs the command and returns its exit code. */
-export async function main(asked: string | undefined, deps: Deps) {
+async function bumpLocked(asked: Asked, deps: Deps) {
+	const { harness } = asked;
+	const cache = cacheOf(process.env);
+	const free = lockBump({ cache, harness });
+	if (!free) {
+		console.error(
+			`a bump of ${harness} already runs\nWait for it to end, then run the command again`,
+		);
+		return 1;
+	}
+	const { limit, clear } = limitOf(LIMIT_MS);
+	const signal = AbortSignal.any([stopOnSignal(), limit]);
+	try {
+		return await bumpHarness(asked, { ...deps, signal, limit }, cache);
+	} finally {
+		clear();
+		free();
+	}
+}
+
+/** Runs the command and returns its exit code. `commit` stops the run when the PR's head is another one. */
+export async function main(
+	asked: string | undefined,
+	deps: Deps,
+	commit?: string,
+) {
 	const harness = HARNESSES.find((h) => h === asked);
 	if (!harness) {
 		console.error(
@@ -448,12 +685,13 @@ export async function main(asked: string | undefined, deps: Deps) {
 		);
 		return 2;
 	}
+	if (commit !== undefined && !COMMIT.test(commit)) {
+		console.error(`bump-harness takes a whole commit id, not '${commit}'`);
+		return 2;
+	}
 	try {
 		loadEnvFile();
-		console.log(
-			await bumpHarness(harness, { ...deps, signal: stopOnSignal() }),
-		);
-		return 0;
+		return await bumpLocked({ harness, commit }, deps);
 	} catch (error) {
 		console.error(message(error));
 		return 1;
@@ -461,4 +699,10 @@ export async function main(asked: string | undefined, deps: Deps) {
 }
 
 if (import.meta.main)
-	process.exit(await main(process.argv[2], { forge: forge(), checkout: REPO }));
+	process.exit(
+		await main(
+			process.argv[2],
+			{ forge: forge(), checkout: REPO },
+			process.argv[3],
+		),
+	);

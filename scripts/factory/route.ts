@@ -396,13 +396,13 @@ function parseData(data: unknown): Data {
 }
 
 // So agent-written text opens no comment. A `-->` with none open is plain text, and stays whole for Mermaid's edges.
-const inert = (text: string) => text.replaceAll("<!--", "<! --");
+export const inert = (text: string) => text.replaceAll("<!--", "<! --");
 
 const list = (items: readonly string[]) => items.map((i) => `- ${i}`);
 export const refs = (numbers: readonly number[]) =>
 	numbers.map((n) => `#${n}`).join(", ");
 
-const section = (heading: string, lines: string[]) =>
+export const section = (heading: string, lines: string[]) =>
 	lines.length ? [`#### ${heading}`, "", ...lines, ""] : [];
 
 const pointLines = (items: readonly Point[]) =>
@@ -740,7 +740,7 @@ const asks = (count: number) =>
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-const continued = (text: string, prefix: string) =>
+export const continued = (text: string, prefix: string) =>
 	text.replaceAll("\n", `\n${prefix}`);
 
 const tipLines = ({ label, why }: NonNullable<Question["recommend"]>) => [

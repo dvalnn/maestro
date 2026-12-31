@@ -554,3 +554,22 @@ test("a signing key at a missing path is refused by name", () => {
 		/MAESTRO_TM_SIGNING_KEY.*\/nope\/key/s,
 	);
 });
+
+test("a pull whose branch is in another repository is a fork", async () => {
+	const from = (number: number, repo_id: number) => ({
+		number,
+		title: "Update pi",
+		body: "",
+		additions: 1,
+		deletions: 1,
+		changed_files: 1,
+		head: { ref: "renovate/pi-1.x", sha: "abc123", repo_id },
+		base: { ref: "main", repo_id: 1 },
+	});
+	const { send } = recording((url) => [
+		200,
+		/[?&]page=([2-9]|\d\d)/.test(url) ? [] : [from(30, 1), from(31, 2)],
+	]);
+	const pulls = await withShims(() => forge(signedIn, send).pulls());
+	expect(pulls.map((p) => p.fork)).toEqual([undefined, true]);
+});

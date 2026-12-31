@@ -12,8 +12,9 @@
 			"description": "A harness bump changes what the adapters parse, which CI cannot check without credentials",
 			"matchManagers": ["mise"],
 			"matchDepNames": ["pi", "claude"],
+			"minimumReleaseAge": "3 days",
 			"prBodyNotes": [
-				"Before merging: run `just bump-harness {{depName}}`, which tests the new release and pushes one signed commit with its fixtures here, and review the diff."
+				"The tour manager tests this release and holds it here for your merge. Only if no comment of the tour manager holds it yet: run `just bump-harness {{depName}}`, which tests the new release and pushes one signed commit with its fixtures here."
 			]
 		},
 		{

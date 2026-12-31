@@ -153,6 +153,8 @@ export type Maestro = {
 	spend(id: string): Promise<Spend>;
 	/** Whether maestro's record still holds concert `id`, which `maestro prune` may have deleted. */
 	has(id: string): Promise<boolean>;
+	/** Whether a process that performs on exactly `tour` is alive, its concert recorded or not. */
+	isPerforming(tour: string): Promise<boolean>;
 	/**
 	 * The `.maestro/` directory of concert `id`'s tree, which an encore of it reopens.
 	 * @throws Error when maestro's record of it names none.
@@ -642,6 +644,21 @@ function listOf(doc: unknown): unknown[] {
 	throw new Error(typeof error === "string" ? error : "maestro ls: not a list");
 }
 
+// The arguments of every live process. One that ends during the look has none.
+const commandLines = () =>
+	readdirSync("/proc")
+		.filter((name) => /^\d+$/.test(name))
+		.map((pid) => {
+			try {
+				return readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0");
+			} catch {
+				return [];
+			}
+		});
+
+const isOnTour = (tour: string) => (args: string[]) =>
+	args.some((arg, i) => arg === "--tour" && args[i + 1] === tour);
+
 export function maestro(bin = "maestro"): Maestro {
 	return {
 		concerts: async (tour, limit = WINDOW, kind) => {
@@ -732,6 +749,7 @@ export function maestro(bin = "maestro"): Maestro {
 			const doc = await json(bin, ["ls", id]);
 			return !(isJson(doc) && doc.ok === false);
 		},
+		isPerforming: async (tour) => commandLines().some(isOnTour(tour)),
 		tree: async (id) => {
 			const doc = await json(bin, ["config", id]);
 			if (!isJson(doc) || typeof doc.moduleDir !== "string")

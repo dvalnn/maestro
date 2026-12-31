@@ -23,7 +23,11 @@ export type Tools = {
 	 * @throws Error when it pins no exact version of each, or mise cannot install one.
 	 */
 	directories(config: string | undefined, cut: string): Promise<string[]>;
+	releases(tool: string): Promise<Release[]>;
 };
+
+/** `published` is in milliseconds since the epoch, absent when mise knows no date. */
+export type Release = { version: string; published?: number };
 
 function pinsOf(config: string, file: string) {
 	let doc: unknown;
@@ -71,8 +75,15 @@ function aliasFreeDir(pins: Pin[]) {
 	return dir;
 }
 
-async function locate(bin: string, pins: Pin[], dir: string, exec: Run) {
-	const specs = pins.map(({ tool, version }) => `${tool}@${version}`);
+type Mise = (...args: string[]) => Promise<string>;
+
+async function withMise<T>(
+	bin: string,
+	pins: Pin[],
+	exec: Run,
+	work: (mise: Mise) => Promise<T>,
+) {
+	const dir = aliasFreeDir(pins);
 	// The ceiling keeps out configs that others may write above the directory. An inherited filename override or ignored
 	// path would hide the directory's own config. A private state directory takes the notes mise leaves on it.
 	const env = {
@@ -82,7 +93,15 @@ async function locate(bin: string, pins: Pin[], dir: string, exec: Run) {
 		MISE_IGNORED_CONFIG_PATHS: "",
 		MISE_STATE_DIR: join(dir, "state"),
 	};
-	const mise = (...args: string[]) => exec(dir, [bin, ...args], env);
+	try {
+		return await work((...args) => exec(dir, [bin, ...args], env));
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+async function locate(mise: Mise, pins: Pin[]) {
+	const specs = pins.map(({ tool, version }) => `${tool}@${version}`);
 	await mise("install", ...specs);
 	// Exits 0 and prints nothing for a version that is not installed.
 	const paths = (await mise("bin-paths", ...specs)).split("\n").filter(Boolean);
@@ -91,6 +110,19 @@ async function locate(bin: string, pins: Pin[], dir: string, exec: Run) {
 			`mise gives no directory for one of ${specs.join(" ")}\nCheck \`mise --no-config bin-paths ${specs.join(" ")}\``,
 		);
 	return paths;
+}
+
+function releasesIn(listed: string): Release[] {
+	const rows: unknown = JSON.parse(listed);
+	if (!Array.isArray(rows))
+		throw new Error("`mise ls-remote --json` printed no list of releases");
+	return rows.filter(isJson).map(({ version, created_at }) => {
+		const published = Date.parse(String(created_at));
+		return {
+			version: String(version),
+			published: Number.isNaN(published) ? undefined : published,
+		};
+	});
 }
 
 /** Installs `names` with the mise at `bin`, each command through `exec`. */
@@ -102,12 +134,13 @@ export function tools(
 	return {
 		directories: async (config, cut) => {
 			const pins = pinned(names, config, cut);
-			const dir = aliasFreeDir(pins);
-			try {
-				return await locate(bin, pins, dir, exec);
-			} finally {
-				rmSync(dir, { recursive: true, force: true });
-			}
+			return withMise(bin, pins, exec, (mise) => locate(mise, pins));
 		},
+		releases: async (tool) =>
+			releasesIn(
+				await withMise(bin, [], exec, (mise) =>
+					mise("ls-remote", "--json", tool),
+				),
+			),
 	};
 }

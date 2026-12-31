@@ -8,6 +8,7 @@ import type {
 	Pull,
 	Review,
 } from "../../.maestro/forge";
+import type { Run } from "./bump-runs";
 import type { Conflicts, Fix, Landing } from "./land";
 import type {
 	Check,
@@ -18,7 +19,7 @@ import type {
 	SliceRead,
 	Spend,
 } from "./maestro";
-import type { Tools } from "./tools";
+import type { Release, Tools } from "./tools";
 
 export const MILESTONE = "v0.1.0";
 export const MILESTONE_ID = 11;
@@ -186,7 +187,10 @@ export function fakeForge(
 			write(`request review of #${n} from ${reviewers.join(", ")}`),
 		head: async (branch) => {
 			events.push(`head ${branch}`);
-			return heads[branch] ?? `sha-${branch}`;
+			return (
+				heads[branch] ??
+				(pulls.find((p) => p.head === branch)?.sha || `sha-${branch}`)
+			);
 		},
 		release: unused,
 		createRelease: unused,
@@ -248,6 +252,8 @@ export function fakeMaestro(
 	const moduleDirById: Record<string, string> = {};
 	const applied: string[] = [];
 	const pruned = new Set<string>();
+	// The tours a live process performs on.
+	const performing = new Set<string>();
 	let refusal: string | undefined;
 	// What each `apply` answers, in order, before it answers `applied`.
 	const replies: ("applied" | "conflicted")[] = [];
@@ -302,6 +308,7 @@ export function fakeMaestro(
 		spend: async (id) => spendOf(id),
 		rejected: async () => 0,
 		has: async (id) => !pruned.has(id),
+		isPerforming: async (tour) => performing.has(tour),
 		tree: async (id) =>
 			moduleDirById[id] ??
 			`/cache/maestro-factory/trees/${TREE_COMMIT}/maestro-tm/.maestro`,
@@ -318,6 +325,7 @@ export function fakeMaestro(
 		cwds,
 		moduleDirById,
 		pruned,
+		performing,
 		applied,
 		checks,
 		refuse: (r: string) => (refusal = r),
@@ -332,14 +340,30 @@ export const TOOL_DIRS = ["/tools/bun/bin", "/tools/just"];
 
 export function fakeTools() {
 	const pinned: Record<string, string[]> = {};
+	const releases: Release[] = [];
 	let refusal: string | undefined;
 	const tools: Tools = {
 		directories: async (config) => {
 			if (refusal) throw new Error(refusal);
 			return pinned[config ?? ""] ?? TOOL_DIRS;
 		},
+		releases: async () => releases,
 	};
-	return { tools, pinned, refuseTools: (r: string) => (refusal = r) };
+	return { tools, pinned, releases, refuseTools: (r: string) => (refusal = r) };
+}
+
+/** Records each bump the tick starts, and holds the commits that count as signed. */
+export function fakeBumps() {
+	const bumped: Run[] = [];
+	const signed = new Set<string>();
+	return {
+		bumps: {
+			start: (run: Run) => void bumped.push(run),
+			signed: async (commit: string) => signed.has(commit),
+		},
+		bumped,
+		signed,
+	};
 }
 
 const SMALL_FIX: Fix = { small: true, diff: "", files: [] };

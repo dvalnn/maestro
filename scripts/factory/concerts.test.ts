@@ -31,6 +31,7 @@ import { landing } from "./land";
 import { type Concert, maestro } from "./maestro";
 import {
 	BOT,
+	fakeBumps,
 	fakeForge,
 	fakeLanding,
 	fakeMaestro,
@@ -73,6 +74,8 @@ function setup({
 		tools: tools.tools,
 		lock: () => true,
 		say: (line) => said.push(line),
+		now: () => 0,
+		bumps: fakeBumps().bumps,
 		has: (path) => files.includes(path),
 		milestone: MILESTONE,
 		milestoneId: MILESTONE_ID,

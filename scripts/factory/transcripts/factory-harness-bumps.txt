@@ -1,0 +1,12 @@
+## Renovate opens a harness PR
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+testing pi 1.12.0 of PR #41
+reading the notes of pi 1.12.0: concert started
+
+## main moves past a tested harness PR
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+PR #41 of pi fell behind main, rebased
+
+## main moves past a tested harness PR and conflicts
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+PR #41 of pi conflicts with main, so it waits for Renovate

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { isJson, type Json } from "./json";
+import { capture, type Options } from "./process";
 
 const REPO = resolve(import.meta.dir, "..");
 const DOTENV = "maestro/.env";
@@ -57,6 +58,8 @@ export type Pull = {
 	additions: number;
 	deletions: number;
 	files: number;
+	/** Its head branch is in another repository. */
+	fork?: true;
 };
 export type ReviewComment = { path: string; line?: number; body: string };
 /**
@@ -103,7 +106,7 @@ export type Account = { login: string; name: string; email: string };
 /** Labels are named, never given by id. */
 export type Forge = {
 	/** Read once from `GET /user`. */
-	account(): Promise<Account>;
+	account(signal?: AbortSignal): Promise<Account>;
 	login(): Promise<string>;
 	milestone(title: string): Promise<number | undefined>;
 	issue(number: number): Promise<Issue>;
@@ -112,7 +115,7 @@ export type Forge = {
 	/** The `count` most recently updated closed issues. */
 	closed(count: number): Promise<Issue[]>;
 	pinned(): Promise<number[]>;
-	pulls(): Promise<Pull[]>;
+	pulls(signal?: AbortSignal): Promise<Pull[]>;
 	setLabels(issue: number, labels: string[]): Promise<void>;
 	edit(issue: number, change: { body?: string; closed?: true }): Promise<void>;
 	/** Oldest first. */
@@ -142,7 +145,7 @@ export type Forge = {
 	reviews(pull: number, after: number): Promise<Review[]>;
 	/** Asks each of `reviewers` to review `pull` again. */
 	requestReview(pull: number, reviewers: string[]): Promise<void>;
-	head(branch: string): Promise<string>;
+	head(branch: string, signal?: AbortSignal): Promise<string>;
 	release(tag: string): Promise<Release | undefined>;
 	createRelease(release: NewRelease): Promise<Release>;
 	upload(id: number, path: string): Promise<void>;
@@ -211,27 +214,11 @@ export function loadEnvFile(env: NodeJS.ProcessEnv = process.env) {
 	}
 }
 
-async function run(
-	command: string[],
-	{
-		cwd,
-		env,
-		signal,
-	}: { cwd?: string; env?: Record<string, string>; signal?: AbortSignal } = {},
-) {
-	const child = Bun.spawn(command, {
-		cwd,
-		signal,
-		stdin: "ignore",
-		stdout: "pipe",
-		stderr: "pipe",
+async function run(command: string[], { env, ...options }: Options = {}) {
+	const { out, err, code } = await capture(command, {
+		...options,
 		env: { ...process.env, ...env },
 	});
-	const [out, err, code] = await Promise.all([
-		new Response(child.stdout).text(),
-		new Response(child.stderr).text(),
-		child.exited,
-	]);
 	if (code !== 0) throw new Error(`forge: ${err.trim() || `exit ${code}`}`);
 	return out;
 }
@@ -256,15 +243,24 @@ async function credentials(env: NodeJS.ProcessEnv, checkout: string) {
 	return { host, owner, repo, token };
 }
 
+/** The form in which a push gives git the token. */
+export const basicOf = (token: string) =>
+	Buffer.from(`${token}:`).toString("base64");
+
 type Credentials = Awaited<ReturnType<typeof credentials>>;
+
+type CallOptions = {
+	body?: unknown;
+	repoScoped?: boolean;
+	signal?: AbortSignal;
+};
 
 async function call(
 	creds: () => Promise<Credentials>,
 	send: Send,
 	method: string,
 	path: string,
-	body?: unknown,
-	repoScoped = true,
+	{ body, repoScoped = true, signal }: CallOptions = {},
 ) {
 	const form = body instanceof FormData;
 	const { host, owner, repo, token } = await creds();
@@ -273,6 +269,7 @@ async function call(
 		`${base}${repoScoped ? `/repos/${owner}/${repo}` : ""}${path}`,
 		{
 			method,
+			signal,
 			headers: {
 				Authorization: `token ${token}`,
 				Accept: "application/json",
@@ -306,7 +303,6 @@ async function push(
 	const lease =
 		typeof mode === "object" ? [`--force-with-lease=${ref}:${mode.lease}`] : [];
 	const { host, owner, repo, token } = await creds();
-	const basic = Buffer.from(`${token}:`).toString("base64");
 	// The header goes through git's environment, so the token reaches no argv, config file or remote URL.
 	await run(
 		["git", "push", ...lease, `https://${host}/${owner}/${repo}.git`, refspec],
@@ -317,7 +313,7 @@ async function push(
 				GIT_TERMINAL_PROMPT: "0",
 				GIT_CONFIG_COUNT: "1",
 				GIT_CONFIG_KEY_0: "http.extraHeader",
-				GIT_CONFIG_VALUE_0: `Authorization: Basic ${basic}`,
+				GIT_CONFIG_VALUE_0: `Authorization: Basic ${basicOf(token)}`,
 			},
 		},
 	);
@@ -376,17 +372,22 @@ const commentOf = (o: Json): Comment => ({
 	author: authorOf(o),
 });
 
-const pullOf = (o: Json): Pull => ({
-	number: num(o, "number"),
-	head: text(object(o.head, "head"), "ref"),
-	sha: text(object(o.head, "head"), "sha"),
-	base: text(object(o.base, "base"), "ref"),
-	title: text(o, "title"),
-	body: text(o, "body"),
-	additions: num(o, "additions"),
-	deletions: num(o, "deletions"),
-	files: num(o, "changed_files"),
-});
+function pullOf(o: Json): Pull {
+	const head = object(o.head, "head");
+	const base = object(o.base, "base");
+	return {
+		number: num(o, "number"),
+		head: text(head, "ref"),
+		sha: text(head, "sha"),
+		base: text(base, "ref"),
+		title: text(o, "title"),
+		body: text(o, "body"),
+		additions: num(o, "additions"),
+		deletions: num(o, "deletions"),
+		files: num(o, "changed_files"),
+		fork: head.repo_id === base.repo_id ? undefined : true,
+	};
+}
 
 const releaseOf = (body: unknown): Release => {
 	const o = object(body, "release");
@@ -408,7 +409,12 @@ async function formOf(path: string) {
 	return form;
 }
 
-type Api = (method: string, path: string, body?: unknown) => Promise<unknown>;
+type Api = (
+	method: string,
+	path: string,
+	body?: unknown,
+	signal?: AbortSignal,
+) => Promise<unknown>;
 
 function reviewCommentOf(o: Json): ReviewComment {
 	for (const line of [o.position, o.original_position])
@@ -453,11 +459,17 @@ async function all(
 	api: Api,
 	path: string,
 	params: Record<string, string | undefined>,
+	signal?: AbortSignal,
 ) {
 	const items: Json[] = [];
 	for (let page = 1; ; page++) {
 		const got = objects(
-			await api("GET", `${path}?${query({ ...params, limit: PAGE, page })}`),
+			await api(
+				"GET",
+				`${path}?${query({ ...params, limit: PAGE, page })}`,
+				undefined,
+				signal,
+			),
 			path,
 		);
 		items.push(...got);
@@ -475,20 +487,16 @@ export function forge(
 		credentialsOnce ??= credentials(env, checkout);
 		return credentialsOnce;
 	};
-	const api: Api = async (method, path, body) =>
-		(await call(creds, send, method, path, body)).decoded;
+	const api: Api = async (method, path, body, signal) =>
+		(await call(creds, send, method, path, { body, signal })).decoded;
 	const readIssue = async (number: number): Promise<Issue> =>
 		issueOf(object(await api("GET", `/issues/${number}`), "issue"));
 	let account: Promise<Account> | undefined;
-	const whoami = async (): Promise<Account> => {
-		const { decoded, host } = await call(
-			creds,
-			send,
-			"GET",
-			"/user",
-			undefined,
-			false,
-		);
+	const whoami = async (signal?: AbortSignal): Promise<Account> => {
+		const { decoded, host } = await call(creds, send, "GET", "/user", {
+			repoScoped: false,
+			signal,
+		});
 		const user = object(decoded, "user");
 		const login = text(user, "login");
 		if (!login) throw new Error("forge: GET /user gave no login");
@@ -509,8 +517,8 @@ export function forge(
 			throw new Error(`forge: no label ${name}\nCreate it on the forge`);
 		return id;
 	};
-	const cached = () => {
-		account ??= whoami();
+	const cached = (signal?: AbortSignal) => {
+		account ??= whoami(signal);
 		return account;
 	};
 	return {
@@ -547,8 +555,8 @@ export function forge(
 			objects(await api("GET", "/issues/pinned"), "/issues/pinned").map((i) =>
 				num(i, "number"),
 			),
-		pulls: async () =>
-			(await all(api, "/pulls", { state: "open" })).map(pullOf),
+		pulls: async (signal) =>
+			(await all(api, "/pulls", { state: "open" }, signal)).map(pullOf),
 		setLabels: async (issue, labels) => {
 			await api("PUT", `/issues/${issue}/labels`, { labels });
 		},
@@ -634,8 +642,9 @@ export function forge(
 		requestReview: async (pull, reviewers) => {
 			await api("POST", `/pulls/${pull}/requested_reviewers`, { reviewers });
 		},
-		head: async (branch) => {
-			const found = object(await api("GET", `/branches/${branch}`), "branch");
+		head: async (branch, signal) => {
+			const path = `/branches/${branch}`;
+			const found = object(await api("GET", path, undefined, signal), "branch");
 			return text(object(found.commit, "commit"), "id");
 		},
 		release: async (tag) =>

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readdirSync,
@@ -9,7 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { transcript } from "@maestro/transcript";
+import { transcript, until } from "@maestro/transcript";
+import { isSigned } from "./bump-harness";
 
 test("a bump for an unsupported harness exits 2 and names pi and claude", () => {
 	const run = Bun.spawnSync(["just", "bump-harness", "agy"], {
@@ -38,6 +40,7 @@ type Pins = Partial<Record<Harness | "just", string>>;
 const configOf = ({ pi = PIN.pi, claude = PIN.claude, just = "1.0.0" }: Pins) =>
 	`[tools]\njust = "${just}"\npi = "${pi}"\nclaude = "${claude}"\n`;
 
+const DATE = "2026-12-10T00:00:00Z";
 const GIT_ENV = {
 	PATH: process.env.PATH,
 	GIT_CONFIG_GLOBAL: "/dev/null",
@@ -45,6 +48,8 @@ const GIT_ENV = {
 	GIT_AUTHOR_EMAIL: "bot@renovate",
 	GIT_COMMITTER_NAME: "Renovate",
 	GIT_COMMITTER_EMAIL: "bot@renovate",
+	GIT_AUTHOR_DATE: DATE,
+	GIT_COMMITTER_DATE: DATE,
 };
 
 function sh(cwd: string, ...command: string[]) {
@@ -161,16 +166,30 @@ esac`,
 		gitconfig: `[url "${at("remote")}/"]\n\tinsteadOf = https://forge.test/\n`,
 	});
 
-	const run = ({
+	const headOf = (ref: string) =>
+		sh(
+			remote,
+			"git",
+			"for-each-ref",
+			"--format=%(objectname)",
+			`refs/heads/${ref}`,
+		);
+
+	const invocation = ({
 		branches = [branch],
 		env = {},
+		commit,
+		listed,
 	}: {
 		branches?: string[];
 		env?: Record<string, string>;
+		commit?: string;
+		/** The head the forge lists for every PR, else each branch's own. */
+		listed?: string;
 	} = {}) => {
 		const pulls = branches.map((ref, i) => ({
 			number: 41 + i,
-			head: { ref, sha: "" },
+			head: { ref, sha: listed ?? headOf(ref) },
 			base: { ref: "main" },
 			additions: 1,
 			deletions: 1,
@@ -191,10 +210,19 @@ const send = async (url, init) => {
 		return Response.json({ login: "tm", full_name: "Tour Manager", email: "tm@forge.test" });
 	return Response.json(searchParams.get("page") === "1" ? ${JSON.stringify(pulls)} : []);
 };
+// The 30 minutes pass when a step sends USR2.
+const { setTimeout } = globalThis;
+globalThis.setTimeout = (work, ms, ...args) => {
+	if (ms === 1_800_000) process.once("SIGUSR2", work);
+	return setTimeout(work, ms, ...args);
+};
 const checkout = "${at("checkout")}";
-process.exit(await main("${harness}", { forge: forge(process.env, send, checkout), checkout }));`;
-		const ran = Bun.spawnSync([process.execPath, "-e", script], {
+process.exit(await main("${harness}", { forge: forge(process.env, send, checkout), checkout }, ${JSON.stringify(commit)}));`;
+		return {
+			cmd: [process.execPath, "-e", script],
 			cwd: import.meta.dir,
+			stdout: "pipe" as const,
+			stderr: "pipe" as const,
 			env: {
 				PATH: `${at("bin")}:${process.env.PATH}`,
 				HOME: at("home"),
@@ -207,7 +235,10 @@ process.exit(await main("${harness}", { forge: forge(process.env, send, checkout
 				MAESTRO_PI_MODEL: "openai/gpt",
 				...env,
 			},
-		});
+		};
+	};
+	const run = (options?: Parameters<typeof invocation>[0]) => {
+		const ran = Bun.spawnSync(invocation(options));
 		return {
 			code: ran.exitCode,
 			err: ran.stderr.toString(),
@@ -223,6 +254,7 @@ process.exit(await main("${harness}", { forge: forge(process.env, send, checkout
 	};
 	return {
 		run,
+		start: () => Bun.spawn(invocation()),
 		commit,
 		read,
 		fixture,
@@ -232,8 +264,33 @@ process.exit(await main("${harness}", { forge: forge(process.env, send, checkout
 			const pin = configOf({ [harness]: NEXT[harness] });
 			return commit(branch, { "mise.toml": pin, ...files }, key);
 		},
+		// Gives the command's commit the same id in every run: a fixed key and a fixed date.
+		fixCommits: () => {
+			const seed = `302e020100300506032b657004220420${"01".repeat(32)}`;
+			const der = Buffer.from(seed, "hex").toString("base64");
+			const label = "PRIVATE KEY-----";
+			const pem = `-----BEGIN ${label}\n${der}\n-----END ${label}\n`;
+			rmSync(at("key"));
+			write(root, { key: pem }, 0o600);
+			write(root, { "key.pub": sh(root, "ssh-keygen", "-y", "-f", at("key")) });
+			const dates = `GIT_AUTHOR_DATE=${DATE} GIT_COMMITTER_DATE=${DATE}`;
+			stand("git", `${dates} exec ${Bun.which("git")} "$@"`);
+		},
+		// The forge takes the commit, then the time limit passes before it answers.
+		limitAtPush: () => {
+			write(at("hooks"), { live: `echo $PPID > ${at("pid")}` });
+			const hook = `#!/bin/sh\nkill -USR2 $(cat ${at("pid")})\nsleep 60\n`;
+			write(`${remote}/hooks`, { "post-receive": hook }, 0o755);
+		},
 		on: (step: string, script: string) =>
 			write(at("hooks"), { [step]: script }),
+		// What the run on `commit` recorded for the tick.
+		result: (commit: string) =>
+			JSON.parse(
+				read(
+					`home/.cache/maestro-factory/bumps/${harness}-${commit}/result.json`,
+				) || "null",
+			),
 		steps: () => read("log/steps").split("\n").filter(Boolean),
 		tip: (name = branch) => sh(remote, "git", "rev-parse", name),
 		remote: (...args: string[]) => sh(remote, "git", ...args),
@@ -460,8 +517,17 @@ test("a bump prints its steps and what it pushed, or why it pushed nothing", asy
 			w.on("live", `git -C ${remote} update-ref ${ref} main`);
 			return undefined;
 		}),
+		drawn("a step reaches the limit", (w) => {
+			w.on("mise-install", "kill -USR2 $PPID; sleep 60");
+			return undefined;
+		}),
+		drawn("the limit cuts off the push", (w) => {
+			w.fixCommits();
+			w.limitAtPush();
+			return undefined;
+		}),
 	];
-	expect(drawings.map(({ code }) => code)).toEqual([0, 1, 1, 1, 1, 1]);
+	expect(drawings.map(({ code }) => code)).toEqual([0, 1, 1, 1, 1, 1, 1, 1]);
 	await transcript(
 		new URL("./transcripts/bump-harness.txt", import.meta.url),
 		drawings.map(({ section }) => section),
@@ -485,12 +551,51 @@ test("a PR that holds the tour manager's signed commit is tested again on a main
 	);
 });
 
-test("a step that fails exits 1, and nothing is pushed", () => {
+test("a second bump for a harness is refused while the first is running", async () => {
 	const w = world();
 	const head = w.open();
-	w.on("live", "exit 1");
+	const ready = w.path("first-live");
+	const release = w.path("finish-live");
+	w.on(
+		"live",
+		`if mkdir '${ready}' 2>/dev/null; then
+	while [ ! -f '${release}' ]; do sleep 0.02; done
+fi`,
+	);
+	const first = w.start();
+	try {
+		await until(() => existsSync(ready) || first.exitCode !== null);
+		expect(existsSync(ready)).toBe(true);
+		const second = w.start();
+		try {
+			await until(() => second.exitCode !== null);
+			expect(second.exitCode).not.toBe(0);
+			expect((await new Response(second.stderr).text()).trim()).not.toBe("");
+		} finally {
+			if (second.exitCode === null) second.kill();
+		}
+		expect(w.tip()).toBe(head);
+		expect(w.steps()).toEqual(STEPS);
+	} finally {
+		writeFileSync(release, "");
+		await first.exited;
+	}
+	expect(first.exitCode).toBe(0);
+});
+
+test("a step that fails exits 1 and records the step with the end of its output, and nothing is pushed", () => {
+	const w = world();
+	const head = w.open();
+	w.on("live", "seq 9000; echo '2 tests failed'; exit 1");
 	expect(w.run().code).toBe(1);
 	expect(w.tip()).toBe(head);
+	const { outcome, step, text } = w.result(head);
+	expect({ outcome, step }).toEqual({
+		outcome: "failed",
+		step: "run the live tests",
+	});
+	expect(text).toContain("2 tests failed");
+	expect(text.length).toBeLessThan(3000);
 	expect(w.left()).toEqual([]);
 });
 
@@ -534,6 +639,145 @@ test("a push the forge refuses for another reason than a moved head gives the fo
 	expect(err).toContain("protected branch");
 	expect(err).not.toContain("moved");
 	expect(w.tip()).toBe(head);
+});
+
+test.each([
+	["plain", FORGE_TOKEN],
+	["in its Basic form", "Zm9yZ2UtdG9rZW4tMTIzNDo="],
+])(
+	"a push error that holds the forge token %s is withheld",
+	(_, credential) => {
+		const w = world();
+		const head = w.open();
+		const hook = `#!/bin/sh\nprintf '%s\\n' 'credential diagnostic: ${credential}' >&2\nexit 1\n`;
+		write(w.path("remote/o/r.git/hooks"), { "pre-receive": hook }, 0o755);
+		const { code, all } = w.run();
+		expect(code).not.toBe(0);
+		expect(all).not.toContain(credential);
+		expect(all).not.toContain("credential diagnostic:");
+		expect(w.tip()).toBe(head);
+		const { step, text } = w.result(head);
+		expect(step).toBe("push the commit");
+		expect(text).not.toContain("credential diagnostic:");
+	},
+);
+
+test.each([
+	["https://bot:s%20cret@forge.test/o/r.git", ["s%20cret", "s cret"]],
+	["https://origin-token@forge.test/o/r.git", ["origin-token"]],
+])(
+	"a fetch error that holds the login of origin %s is withheld",
+	(origin, credentials) => {
+		const w = world();
+		const head = w.open();
+		sh(w.path("checkout"), "git", "remote", "set-url", "origin", origin);
+		write(w.path(""), {
+			gitconfig: "[http]\n\tproxy = http://127.0.0.1:1\n",
+		});
+		const { code, all } = w.run({ commit: head });
+		expect(code).toBe(1);
+		const { step, text } = w.result(head);
+		expect(step).toBe("fetch the PR");
+		const shown = `${all}${text}`;
+		expect(credentials.filter((c) => shown.includes(c))).toEqual([]);
+	},
+);
+
+test.each([
+	["lists its new head", false],
+	["still lists the old one", true],
+])(
+	"a run for a commit the PR has moved past installs nothing and records that it moved, when the forge %s",
+	(_, stale) => {
+		const w = world();
+		const old = w.open();
+		const head = w.open({ "mise.toml": configOf({ pi: "1.12.1" }) });
+		const listed = stale ? old : undefined;
+		expect(w.run({ commit: old, listed }).code).toBe(1);
+		expect(w.steps()).toEqual([]);
+		expect(w.tip()).toBe(head);
+		expect(w.result(old)).toEqual({ outcome: "moved" });
+		expect(w.run({ commit: head }).code).toBe(0);
+		expect(w.result(head)).toEqual({ outcome: "pushed" });
+	},
+);
+
+test("a run for a commit whose PR closed meanwhile installs nothing and records that it moved", () => {
+	const w = world();
+	const head = w.open();
+	expect(w.run({ commit: head, branches: [] }).code).toBe(1);
+	expect(w.steps()).toEqual([]);
+	expect(w.result(head)).toEqual({ outcome: "moved" });
+});
+
+test("a run for a commit tests the PR that holds it while another PR of the harness is open", () => {
+	const w = world();
+	const minor = w.open();
+	const files = { "mise.toml": configOf({ pi: "2.0.0" }) };
+	w.work("checkout", "-q", "-B", "major", "main");
+	const major = w.commit("renovate/pi-2.x", files);
+	const branches = ["renovate/pi-1.x", "renovate/pi-2.x"];
+	expect(w.run({ branches, commit: major }).code).toBe(0);
+	expect(w.result(major)).toEqual({ outcome: "pushed" });
+	expect(w.read("log/mise.args").trim()).toBe("install pi@2.0.0");
+	expect(w.tip()).toBe(minor);
+	expect(w.tip("renovate/pi-2.x")).not.toBe(major);
+});
+
+test("a commit counts as signed only by the tour manager's key, and never while that key is unset", async () => {
+	const w = world();
+	const commits = [
+		w.open({ a: "1" }, "key"),
+		w.open({ a: "2" }),
+		w.open({ a: "3" }, "other-key"),
+	];
+	const signed = () =>
+		Promise.all(commits.map((commit) => isSigned(w.path("work"), commit)));
+	const before = process.env.MAESTRO_TM_SIGNING_KEY;
+	try {
+		process.env.MAESTRO_TM_SIGNING_KEY = w.path("key");
+		expect(await signed()).toEqual([true, false, false]);
+		delete process.env.MAESTRO_TM_SIGNING_KEY;
+		expect(await signed()).toEqual([false, false, false]);
+	} finally {
+		if (before === undefined) delete process.env.MAESTRO_TM_SIGNING_KEY;
+		else process.env.MAESTRO_TM_SIGNING_KEY = before;
+	}
+});
+
+const alive = (pid: string) => {
+	try {
+		return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+	} catch {
+		return false;
+	}
+};
+
+test("a run that reaches its limit names its step and leaves no process alive", () => {
+	const w = world();
+	const head = w.open();
+	const pids = w.path("log/pids");
+	w.on(
+		"mise-install",
+		`sleep 60 & echo $! >> ${pids}; echo $$ >> ${pids}; kill -USR2 $PPID; wait`,
+	);
+	expect(w.run().code).toBe(1);
+	expect(w.result(head).step).toBe("install the release");
+	const started = w.read("log/pids").trim().split("\n");
+	expect(started).toHaveLength(2);
+	expect(started.filter(alive)).toEqual([]);
+	expect(w.left()).toEqual([]);
+});
+
+test("a push the limit cuts off names the commit that may have reached the PR", () => {
+	const w = world();
+	const head = w.open();
+	w.limitAtPush();
+	expect(w.run().code).toBe(1);
+	expect(w.tip()).not.toBe(head);
+	const { step, text } = w.result(head);
+	expect(step).toBe("push the commit");
+	expect(text).toContain(w.tip());
 });
 
 test("a command stopped by a signal pushes nothing and leaves nothing on disk", () => {

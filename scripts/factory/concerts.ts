@@ -41,6 +41,11 @@ const MASTERCLASS: Kind = {
 	pack: "masterclass",
 	composition: "masterclass",
 };
+const BUMP_NOTES: Kind = {
+	file: "bump-notes.ts",
+	pack: "bump-notes",
+	composition: "bump-notes",
+};
 // No factory kind: it fills no slot, and no slice, spend or masterclass counts it.
 const LANDING_CHECK: Kind = {
 	file: "landing-check.ts",
@@ -60,6 +65,7 @@ const FACTORY_KINDS = [
 	STACK_REVIEW,
 	RESTACK,
 	MASTERCLASS,
+	BUMP_NOTES,
 ];
 
 const is = (kind: Kind) => (c: Concert) =>
@@ -276,7 +282,10 @@ async function launch(tick: Tick, run: Run, dir: string) {
 
 async function tryConcert(tick: Tick, run: Run) {
 	const dir = await treeOf(tick, run);
-	if (!dir) return undefined;
+	return dir && tryLaunch(tick, run, dir);
+}
+
+async function tryLaunch(tick: Tick, run: Run, dir: string) {
 	try {
 		return await launch(tick, run, dir);
 	} catch (error) {
@@ -391,6 +400,45 @@ export function startPublish(
 		presets: [riskOf(issue, input.risk)],
 		...named(tick, issue),
 	});
+}
+
+const TOUR_HASH_CHARS = 10;
+
+/** One read's own tour. It is hashed to be no longer than the masterclass's, which bounds the milestone. */
+export function bumpNotesTour(milestone: string, key: string) {
+	const hash = new Bun.CryptoHasher("sha256").update(key).digest("hex");
+	return `${milestone}.n${hash.slice(0, TOUR_HASH_CHARS)}`;
+}
+
+/** Returns a refused start as an `Error` and files no halt: the PR says that it has no read. */
+export async function startBumpNotes(
+	tick: Tick,
+	input: {
+		harness: string;
+		version: string;
+		/** Oldest first, `version` last. */
+		releases: readonly string[];
+		notes: string;
+		tour: string;
+	},
+) {
+	const run: Run = {
+		kind: BUMP_NOTES,
+		what: `notes read of ${input.harness} ${input.version}`,
+		cut: tick.main,
+		params: [
+			"--harness",
+			input.harness,
+			"--releases",
+			input.releases.join(","),
+			"--notes",
+			input.notes,
+		],
+		presets: [TRIAGE_PRESET],
+		tour: input.tour,
+		title: `factory: notes of ${input.harness} ${input.version}`,
+	};
+	return tryLaunch(tick, run, await mainTree(tick));
 }
 
 const RANGES = {

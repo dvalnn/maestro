@@ -8,4 +8,5 @@ profiles:
   triager: { runtime: { harness: claude, model: claude-sonnet-5-6, thinking: medium } }
   classics/scout: { runtime: { harness: claude, model: claude-haiku-5-5, thinking: medium } }
   classics/planner: { runtime: { harness: claude, model: claude-opus-5-6, thinking: high } }
+  notes-reader: { runtime: { harness: claude, model: claude-sonnet-5-6, thinking: medium } }
   checker: { runtime: !replace { harness: pi, model: github-copilot/gpt-6.1-terra, thinking: medium } }
