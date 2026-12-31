@@ -176,6 +176,30 @@ export const solo = composition("solo", { examples: [{}] }, () =>
 );
 `;
 
+// A rename puts the file there whole, for test runs that overlap in one fixed directory.
+async function place(file: string, text: string) {
+	const whole = `${file}.${crypto.randomUUID()}`;
+	await Bun.write(whole, text);
+	await rename(whole, file);
+}
+
+async function compositionWithFont(root: string) {
+	const file = join(root, "print.ts");
+	const marker = join(root, "printed.txt");
+	await place(join(root, "assets/body.woff2"), "wOF2");
+	await place(
+		file,
+		`import { code, composition } from "@maestro/sdk";
+import font from "./assets/body.woff2";
+export async function printPage() {
+	await Bun.write(${JSON.stringify(marker)}, font);
+	return {};
+}
+export const print = composition("print", { examples: [{}] }, () => code(printPage));`,
+	);
+	return { file, marker };
+}
+
 describe("compose and config", () => {
 	test("config fits its values and locations to a terminal and hints at full values", async () => {
 		const w = await world();
@@ -901,15 +925,10 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 	test("compose blames a throw on the author's file as transcripts/compose-throws.txt shows, exiting 1 with BUILD.threw", async () => {
 		const w = await world();
 		// The output names the files, so a scratch directory would change the transcript. Runs that overlap share this one:
-		// it is never removed, and a rename puts each file there whole.
+		// it is never removed.
 		const dir = "/tmp/maestro-compose-throws";
 		const broken = join(dir, "broken.ts");
 		const draft = join(dir, "draft.ts");
-		const place = async (file: string, text: string) => {
-			const whole = `${file}.${crypto.randomUUID()}`;
-			await Bun.write(whole, text);
-			await rename(whole, file);
-		};
 		const thrown = async (file: string, name: string) => {
 			const shown = await w.call(["compose", file], {
 				stderrTerminal: () => ({ columns: 100 }),
@@ -1482,6 +1501,57 @@ export const listFlags = composition(
 		).out;
 		expect(text).toMatch(/^concurrency +preset risky +4 +.*risky\.yaml:1$/m);
 		expect(text).toMatch(/^workspace +preset stub +.*stub\.yaml:1$/m);
+	});
+
+	test("compose refuses a plain font import and writes no files with --out", async () => {
+		const w = await world();
+		const { file } = await compositionWithFont(w.root);
+		const dir = join(w.root, "out");
+		await mkdir(dir);
+		const plain = await w.call(["compose", file]);
+		const saved = await w.call([
+			"compose",
+			file,
+			"--out",
+			join(dir, "print.json"),
+		]);
+
+		expect([plain.code, saved.code]).toEqual([1, 1]);
+		expect(await readdir(dir)).toEqual([]);
+	});
+
+	test("compose and perform refuse a font outside the bundle as transcripts/outside-bundle.txt shows", async () => {
+		const w = await world();
+		// The output names the file, so the directory is fixed.
+		const dir = "/tmp/maestro-outside-bundle";
+		const { file } = await compositionWithFont(dir);
+		const refused = async (command: string) => {
+			const shown = await w.call([command, file, "--color"], {
+				stderrTerminal: () => ({ columns: 100 }),
+			});
+			const name = `maestro ${command} print.ts, which imports a font by path`;
+			return { name, columns: 100, shown: shown.err };
+		};
+		// Bun names an import relative to the process's directory, which would follow the checkout.
+		const original = process.cwd();
+		process.chdir(dir);
+		try {
+			await transcript(
+				new URL("./transcripts/outside-bundle.txt", import.meta.url),
+				[await refused("compose"), await refused("perform")],
+			);
+		} finally {
+			process.chdir(original);
+		}
+	});
+
+	test("perform refuses a font outside the bundle before running any node", async () => {
+		const w = await world();
+		const { file, marker } = await compositionWithFont(w.root);
+		const performed = await w.call(["perform", file], { hosts: [] });
+
+		expect(performed.code).not.toBe(0);
+		expect(existsSync(marker)).toBe(false);
 	});
 
 	test("--out of a pack writes an IR that performs, and of a bare file or a concert of one writes its bundle beside it", async () => {

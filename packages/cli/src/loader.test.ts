@@ -561,6 +561,61 @@ export const texted = composition("texted", { examples: [{}] }, () =>
 		expect(JSON.stringify(ir)).toContain("# Task\\n\\nMarkdown marker.");
 	});
 
+	test.each([
+		["view/theme.css", "body { color: red; }", 'import "./view/theme.css";'],
+		[
+			"view/page.html",
+			'<!doctype html><script type="module" src="./page.js"></script>',
+			'export { default as page } from "./view/page.html";',
+		],
+	])(
+		"refuses a plain import of %s by its source path",
+		async (path, content, assetImport) => {
+			const dir = await scratch();
+			const file = join(dir, "view.ts");
+			await Promise.all([
+				Bun.write(join(dir, path), content),
+				Bun.write(join(dir, "view/page.js"), 'export const title = "Page";'),
+				Bun.write(
+					file,
+					`${assetImport}
+import { code, composition } from "@maestro/sdk";
+export const show = () => ({});
+export const view = composition("view", { examples: [{}] }, () => code(show));`,
+				),
+			]);
+
+			const refusal = await openFile(file).then(
+				() => "",
+				(error: Error) => error.message,
+			);
+			expect(refusal.split(path)).toHaveLength(2);
+			expect(refusal).not.toContain("view/page.js");
+		},
+	);
+
+	test("inlines binary imports with base64 and bytes into the IR", async () => {
+		const dir = await scratch();
+		const file = join(dir, "binary.ts");
+		await Promise.all([
+			Bun.write(join(dir, "encoded.bin"), Uint8Array.of(0, 255)),
+			Bun.write(join(dir, "raw.bin"), Uint8Array.of(128, 1)),
+			Bun.write(
+				file,
+				`import { code, composition, Text } from "@maestro/sdk";
+import encoded from "./encoded.bin" with { type: "base64" };
+import raw from "./raw.bin" with { type: "bytes" };
+export const same = (i: { text: string }) => i;
+export const binary = composition("binary", { examples: [{}] }, () =>
+	code(same, { in: { text: encoded + ":" + raw.join(",") }, out: { text: Text() } }),
+);`,
+			),
+		]);
+
+		const ir = built((await openFile(file)).build("binary", {}));
+		expect(ir.nodes[0]).toMatchObject({ literals: { text: "AP8=:128,1" } });
+	});
+
 	test("refuses a file whose import does not resolve, naming the import and where it sits", async () => {
 		const file = join(await scratch(), "lost.ts");
 		await Bun.write(file, 'import x from "./nope";\nexport const y = x;\n');

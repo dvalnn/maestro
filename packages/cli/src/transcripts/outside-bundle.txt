@@ -1,0 +1,11 @@
+## maestro compose print.ts, which imports a font by path
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: cannot bundle /tmp/maestro-outside-bundle/print.ts: the bundle leaves out
+  'assets/body.woff2'; import it with `type: "text"`, or with `type: "base64"` for a binary file
+  Fix the file or its imports
+
+## maestro perform print.ts, which imports a font by path
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: cannot bundle /tmp/maestro-outside-bundle/print.ts: the bundle leaves out
+  'assets/body.woff2'; import it with `type: "text"`, or with `type: "base64"` for a binary file
+  Fix the file or its imports

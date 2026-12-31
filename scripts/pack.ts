@@ -7,6 +7,7 @@ import {
 	bundlerMessage,
 	GLUE_FILE,
 	glue,
+	requireOneFile,
 	SDK_VERSION,
 } from "@maestro/sdk/loader";
 
@@ -47,12 +48,16 @@ async function bundleOf(root: string): Promise<Blob> {
 		files: { [entry]: glue(`./${source}`) },
 		target: "bun",
 		format: "esm",
+		metafile: true,
 		// Without whitespace, Bun writes each source path as a comment, and the bundle would follow the checkout's path.
 		minify: { whitespace: true },
 		throw: false,
 	});
 	const [bundle] = built.outputs;
-	if (built.success && bundle) return bundle;
+	if (built.success && bundle) {
+		requireOneFile(built);
+		return bundle;
+	}
 	const file = built.logs.find((l) => l.position)?.position?.file;
 	return fail(
 		bundlerMessage(built.logs) || "the bundler wrote nothing",

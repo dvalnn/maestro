@@ -24,6 +24,8 @@ Done when the file composes and a stub concert of it settles as intended.
   keys.
 - Import `@maestro/sdk`, `@maestro/host-repo-sdk`, `node:` builtins and relative files. The binary resolves the two SDK
   imports to its own copies, so no install step.
+- Import any other file, such as a stylesheet, page or font, with `type: "text"`, or with `type: "base64"` for a binary
+  file. Compose refuses an import that stays outside the bundle.
 - A prompt longer than a line is a Markdown file in `.maestro/<id>/prompts/`, by [prompts.md](prompts.md).
 - A code node's function is exported by the composition file or by a relative file it imports, or compose fails it.
   `import { tally } from "./lib/util";` then `code(tally, ...)` needs no re-export. In a pack, the entry exports it.

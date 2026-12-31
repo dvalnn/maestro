@@ -36,6 +36,7 @@ import {
 	type Described,
 	GLUE_FILE,
 	glue,
+	requireOneFile,
 	SDK_VERSION,
 	STDLIB_HASH,
 	STDLIB_MODULE,
@@ -245,6 +246,7 @@ async function bundle(
 				},
 			],
 		});
+		requireOneFile(out);
 		const [output, map] = out.outputs;
 		if (!output || !map || !out.metafile)
 			throw new Error("the bundler wrote nothing");

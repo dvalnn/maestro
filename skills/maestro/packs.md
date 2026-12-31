@@ -39,7 +39,7 @@ the `describe` and `build` exports maestro loads a pack through:
 ```ts
 // build.ts: `bun build.ts` writes the pack into dist/
 import { cp } from "node:fs/promises";
-import { glue, SDK_VERSION } from "@maestro/sdk/loader";
+import { glue, requireOneFile, SDK_VERSION } from "@maestro/sdk/loader";
 
 const entry = `${import.meta.dir}/.entry.js`;
 const built = await Bun.build({
@@ -47,14 +47,19 @@ const built = await Bun.build({
   files: { [entry]: glue("./src/index.ts") },
   target: "bun",
   format: "esm",
+  metafile: true,
 });
 if (!built.success) throw new AggregateError(built.logs, "the pack did not bundle");
+requireOneFile(built);
 await Bun.write("dist/index.js", built.outputs[0]);
 await Bun.write("dist/README.md", Bun.file("README.md"));
 await cp("profiles", "dist/profiles", { recursive: true });
 const manifest = { id: "shop", version: "0.1.0", entry: "index.js", sdk: `^${SDK_VERSION}` };
 await Bun.write("dist/maestro-pack.json", JSON.stringify(manifest, null, 2));
 ```
+
+`requireOneFile` fails the build when an import, such as a plain font or stylesheet import, stays outside `index.js`.
+Import that file with `type: "text"`, or with `type: "base64"` for a binary file.
 
 `dist/` is the pack directory: list it under `packs`, or ship a tarball whose top directory is the pack id:
 `tar -czf shop-0.1.0.tar.gz --transform 's,^dist,shop,' dist`. Installing is in [config.md](config.md), section Packs.

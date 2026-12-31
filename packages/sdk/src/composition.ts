@@ -438,6 +438,55 @@ export const bundlerMessage = (logs: readonly BundlerLog[]) =>
 		)
 		.join("; ");
 
+/** What `Bun.build` returns with `metafile: true`; without it, a refusal names outputs in place of sources. */
+export type FinishedBuild = {
+	outputs: readonly { path: string; kind: string }[];
+	metafile?: {
+		outputs: Readonly<
+			Record<
+				string,
+				{ inputs: Readonly<Record<string, unknown>>; entryPoint?: string }
+			>
+		>;
+	};
+};
+
+// Bun ends the path of an input with its import type where one file is imported under two.
+const TYPE_SUFFIX = / with \{ type: '[^']*' \}$/;
+
+function leftOutside({ outputs, metafile }: FinishedBuild): string[] {
+	const [bundle, ...others] = outputs;
+	const built = metafile?.outputs ?? {};
+	const bundleEntry = bundle && built[bundle.path]?.entryPoint;
+	const sourcesOf = (path: string): string[] => {
+		const output = built[path];
+		if (!output) return [path];
+		const { entryPoint, inputs } = output;
+		// Bun gives a stylesheet the entry of the bundle that imports it, a file the author never wrote.
+		return entryPoint && entryPoint !== bundleEntry
+			? [entryPoint]
+			: Object.keys(inputs);
+	};
+	const sources = others
+		.filter(({ kind }) => kind !== "sourcemap")
+		.flatMap(({ path }) => sourcesOf(path))
+		.map((path) => path.replace(TYPE_SUFFIX, ""));
+	return [...new Set(sources)];
+}
+
+/**
+ * Refuses a successful build that is more than its bundle and source maps, since only the bundle is kept.
+ *
+ * @throws an `Error` naming each source left outside, and the fix.
+ */
+export function requireOneFile(build: FinishedBuild): void {
+	const outside = leftOutside(build);
+	if (outside.length)
+		throw new Error(
+			`the bundle leaves out '${outside.join("', '")}'; import it with \`type: "text"\`, or with \`type: "base64"\` for a binary file`,
+		);
+}
+
 // The export name of the module at `path`: `/` separators, `%` written `%25` and `.` written `%2E`, so it never holds a
 // `.` and never clashes with an identifier (ADR 0008).
 const moduleExportName = (path: string): string =>

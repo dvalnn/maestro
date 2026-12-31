@@ -5,8 +5,10 @@ export {
 	bundlerMessage,
 	type Described,
 	describe,
+	type FinishedBuild,
 	GLUE_FILE,
 	glue,
+	requireOneFile,
 } from "./composition";
 export {
 	type BuildContext,

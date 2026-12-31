@@ -41,6 +41,10 @@ and declares no examples.
 - A file imports `@maestro/sdk`, `@maestro/host-repo-sdk`, `node:` builtins and relative files; the binary supplies the
   two SDKs. `@maestro/classics` needs Bun and a `bun install`, by
   [INSTALL: Authoring packs](../INSTALL.md#7-authoring-packs-needs-bun).
+- A bundle is one file that holds all its source imports. Import a stylesheet, page or other text file with
+  `type: "text"`, and a binary file with `type: "base64"` or `type: "bytes"`. A plain import of a font, stylesheet or
+  page leaves a file outside the bundle, as `type: "file"` does. Compose, perform and the pack build refuse it. A file
+  that code opens by path as a node runs is not checked, nor is a `type: "sqlite"` import.
 - A prompt longer than a line is a Markdown file beside the composition, by
   [Prompts](../packages/host-repo/README.md#prompts).
 - A composition with several prompt texts keeps one `TASKS` table near its top: each call's task file, then the
