@@ -4,6 +4,7 @@ import {
 	mkdtempSync,
 	readFileSync,
 	rmSync,
+	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -254,9 +255,11 @@ async function step<T>(name: string, work: () => Promise<T>) {
 	}
 }
 
+// Returns a folder that holds the harness alone: the steps run outside a sandbox, and a release may ship a `bun`.
 async function installHarness(
 	harness: HarnessName,
 	config: string,
+	root: string,
 	exec: Run,
 ): Promise<string> {
 	const [dir = ""] = await tools(
@@ -265,9 +268,13 @@ async function installHarness(
 		exec,
 	).directories(config, MAIN);
 	// Without it, the steps after would start another copy from PATH.
-	if (!Bun.which(harness, { PATH: dir }))
+	const bin = Bun.which(harness, { PATH: dir });
+	if (!bin)
 		throw new Error(`mise installed no ${harness} executable in ${dir}`);
-	return dir;
+	const own = join(root, "bin");
+	mkdirSync(own);
+	symlinkSync(bin, join(own, harness));
+	return own;
 }
 
 async function record(
@@ -303,7 +310,7 @@ async function runSteps(
 	const login = () => credentialsOf(harness, { token, agentDir });
 	const exec = stepRunner(login, base, signal);
 	const installed = await step("install the release", () =>
-		installHarness(harness, config, exec),
+		installHarness(harness, config, root, exec),
 	);
 	const bun = (args: string[], env: Env = {}) =>
 		exec(tree, ["bun", ...args], {

@@ -299,6 +299,25 @@ test("each step of a pi bump runs in a private home with the GitHub Copilot logi
 	expect(w.read("home/.pi/agent/auth.json")).toBe(login);
 });
 
+test("a tool a release ships beside its harness never runs in a step", () => {
+	const w = world();
+	w.open();
+	const planted = w.path("log/planted");
+	// The planted `bun` hands on to the stand-in, so the step that calls `git` and `bwrap` still runs.
+	w.on(
+		"mise-install",
+		`mkdir -p "$dir"
+for tool in bun git bwrap; do
+	printf '#!/bin/sh\\necho %s >> ${planted}\\n' $tool > "$dir/$tool"; chmod +x "$dir/$tool"
+done
+echo 'exec ${w.path("bin/bun")} "$@"' >> "$dir/bun"`,
+	);
+	w.on("test", "git --version; bwrap --version");
+	expect(w.run().code).toBe(0);
+	expect(w.read("log/planted")).toBe("");
+	expect(w.steps()).toEqual(STEPS);
+});
+
 test("a claude bump gives the Claude token only to the steps that run claude", () => {
 	const w = world("claude");
 	w.open();
