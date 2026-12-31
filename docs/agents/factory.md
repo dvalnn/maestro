@@ -292,8 +292,9 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   feed starts nothing: the tick asks for a reply mentioning `@<login>` and moves the ticket to `needs-info`.
 - **Splits.** Once the owner approves a split, the tick files the children as `ready-for-agent` in the epic's milestone,
   each with `Part of #N` and its spec as a Spec ticket's body; the epic moves to `in-progress` and a child skips triage.
-  A retry reuses the issue recorded in `filed` for a child's position. The tick links only a dependency on an earlier
-  child, so the stack keeps the order shown.
+  A child whose subject has the type `fix` is labelled `kind/bug`, any other `kind/enhancement`, whatever the epic's
+  labels. A retry reuses the issue recorded in `filed` for a child's position, which keeps any `kind/` label it has. The
+  tick links only a dependency on an earlier child, so the stack keeps the order shown.
 - **Epic close.** The tick closes an epic once every filed child is closed and neither its batch PR nor a blocker of it
   is open. So a closed epic's batch has landed or was dropped, unless the owner closed the epic by hand. Closing the
   children does not drop a batch: the owner closes its PR without a merge.

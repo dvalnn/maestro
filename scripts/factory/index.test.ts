@@ -647,20 +647,24 @@ describe("a tick", () => {
 			...base,
 			verdict: "split",
 			risk: "medium",
-			children,
+			children: [
+				children[0] as typeof CHILD,
+				{ ...(children[1] as typeof CHILD), subject: "fix(cli)!: greet" },
+			],
 		};
 		const unlabelled = issue(50, "needs-triage", undefined, "Parse the name");
 		unlabelled.body = `Part of #7\n\n${childBody(children[0] as typeof CHILD)}`;
 		unlabelled.labels = [];
 		const elsewhere = issue(51, "needs-triage", undefined, "Greet it");
 		elsewhere.body = "Part of #70\n\nother";
+		const epic = issue(7, "ready-for-agent", {
+			concert: "c1",
+			triage: "c1",
+			result,
+		});
+		epic.labels = ["kind/epic", "state/ready-for-agent"];
 		const t = setup(
-			[
-				issue(7, "ready-for-agent", { concert: "c1", triage: "c1", result }),
-				unlabelled,
-				elsewhere,
-				issue(70, "in-progress"),
-			],
+			[epic, unlabelled, elsewhere, issue(70, "in-progress")],
 			[],
 			{},
 			"depend",
@@ -677,12 +681,12 @@ describe("a tick", () => {
 			),
 		).toEqual([
 			"labels #50 state/ready-for-agent kind/enhancement",
-			"file #100 Greet it: state/ready-for-agent kind/enhancement",
+			"file #100 Greet it: state/ready-for-agent kind/bug",
 			"depend #100 on #50",
 			"labels #7 state/in-progress kind/epic",
 		]);
 		expect(t.find(100).body).toStartWith(
-			`Part of #7\n\n${childBody(children[1] as typeof CHILD)}`,
+			`Part of #7\n\n${childBody(result.children?.[1] as typeof CHILD)}`,
 		);
 		expect(t.find(100).milestone).toBe(MILESTONE_ID);
 		expect(dataAt(t.find(7))).toMatchObject({

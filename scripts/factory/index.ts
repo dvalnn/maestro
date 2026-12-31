@@ -14,7 +14,7 @@ import {
 	type Review,
 	signingKeyOf,
 } from "../../.maestro/forge";
-import { childBody } from "../../.maestro/triage/spec-body";
+import { childBody, subjectType } from "../../.maestro/triage/spec-body";
 import { isSigned, startBump } from "../bump-harness";
 import { cacheOf } from "./bump-runs";
 import { followBumps, readBumpNotes } from "./bumps";
@@ -1028,10 +1028,9 @@ async function fileChild(
 	taken: readonly number[],
 ) {
 	const head = partOf(epic.number);
-	const kinds = epic.labels.filter(
-		(l) => l.startsWith("kind/") && l !== "kind/epic",
-	);
-	const labels = ["state/ready-for-agent", ...kinds];
+	const kind =
+		subjectType(child.subject) === "fix" ? "kind/bug" : "kind/enhancement";
+	const labels = ["state/ready-for-agent", kind];
 	const open = entries.find(({ issue }) =>
 		recorded === undefined
 			? issue.title === child.title &&

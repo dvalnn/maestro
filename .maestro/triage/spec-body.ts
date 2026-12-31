@@ -149,6 +149,8 @@ const SUBJECT_TYPES = [
 const SUBJECT_SHAPE = new RegExp(
 	`^(${SUBJECT_TYPES.join("|")})(\\([^()\\s]+\\))?!?: \\S`,
 );
+export const subjectType = (subject: string) =>
+	SUBJECT_SHAPE.exec(subject)?.[1];
 const PLACEHOLDER = /<[^<>\n]+>/;
 
 export const placeholderOf = (text: string) =>
