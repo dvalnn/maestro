@@ -2,6 +2,7 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { NO_TOKENS } from "../../.maestro/forge";
 import { isJson } from "../../.maestro/json";
 import { run } from "./land";
 import { message } from "./text";
@@ -10,11 +11,14 @@ const FACTORY = ["bun", "just"];
 // Nothing else passes: the cut may be an agent's commit, and mise reads forms such as `path:<dir>` as host paths.
 const EXACT = /^v?(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$/;
 
-/** Runs a command to its stdout with `env` over the runner's own environment, and throws when it exits non-zero. */
+/**
+ * Runs a command to its stdout with `env` over the runner's own environment, where `undefined` removes a variable.
+ * @throws Error when it exits non-zero.
+ */
 export type Run = (
 	cwd: string,
 	command: string[],
-	env: Record<string, string>,
+	env: Record<string, string | undefined>,
 ) => Promise<string>;
 
 export type Tools = {
@@ -136,11 +140,13 @@ export function tools(
 			const pins = pinned(names, config, cut);
 			return withMise(bin, pins, exec, (mise) => locate(mise, pins));
 		},
-		releases: async (tool) =>
-			releasesIn(
-				await withMise(bin, [], exec, (mise) =>
-					mise("ls-remote", "--json", tool),
-				),
-			),
+		releases: async (tool) => {
+			const tokenless: Run = (cwd, command, env) =>
+				exec(cwd, command, { ...env, ...NO_TOKENS });
+			const listed = await withMise(bin, [], tokenless, (mise) =>
+				mise("ls-remote", "--json", tool),
+			);
+			return releasesIn(listed);
+		},
 	};
 }

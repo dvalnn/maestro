@@ -171,6 +171,14 @@ export const GIT_ENV = {
 	GIT_TERMINAL_PROMPT: "0",
 };
 
+export const CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
+
+/** Spread over a child's inherited environment, takes the forge's and Claude's tokens out of it. */
+export const NO_TOKENS = {
+	[TOKEN_KEY]: undefined,
+	[CLAUDE_TOKEN]: undefined,
+};
+
 /** The environment and options that make git commit as `account`, signed with the SSH key at `key` when given. */
 export function signedAs(account: Account, key: string | undefined) {
 	const env = {

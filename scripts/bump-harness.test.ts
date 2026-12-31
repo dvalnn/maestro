@@ -148,7 +148,7 @@ ${logged}`,
 	);
 	// Another installed copy of the harness, and the ssh git reaches the forge's origin through.
 	stand(harness, "exit 1");
-	stand("ssh", `cd ${at("remote")}\neval "\${@: -1}"`);
+	stand("ssh", `env >> ${log}/ssh.env\ncd ${at("remote")}\neval "\${@: -1}"`);
 	// Verifiers whose keyring holds the key of every signature they are asked about.
 	const verifier = (name: string, armor: string) =>
 		stand(
@@ -351,6 +351,11 @@ test("each step of a pi bump runs in a private home with the GitHub Copilot logi
 		`=${w.path("key")}\n`,
 	];
 	expect(secrets.flatMap(stepsSeeing)).toEqual([]);
+	const fetched = w.read("log/ssh.env");
+	expect(fetched).toContain(`HOME=${w.path("home")}\n`);
+	expect(
+		[FORGE_TOKEN, CLAUDE_TOKEN].filter((token) => fetched.includes(token)),
+	).toEqual([]);
 	for (const step of ["record", "test", "live"])
 		expect(w.read(`log/${step}.harness`)).toStartWith(w.path("scratch/"));
 	expect(w.read("home/.pi/agent/auth.json")).toBe(login);
@@ -576,11 +581,29 @@ fi`,
 		}
 		expect(w.tip()).toBe(head);
 		expect(w.steps()).toEqual(STEPS);
+		// The refused run left the running one's folder alone.
+		expect(w.left()).toHaveLength(1);
 	} finally {
 		writeFileSync(release, "");
 		await first.exited;
 	}
 	expect(first.exitCode).toBe(0);
+});
+
+test("a run removes the folder a killed run of its harness and cache left, and no other", () => {
+	const w = world();
+	w.open();
+	w.on("live", "kill -KILL $PPID");
+	w.run();
+	const [killed = ""] = w.left();
+	const others = [`${killed}-recordings`, killed.replace("-pi-", "-claude-")];
+	for (const name of others) mkdirSync(w.path(`scratch/${name}`));
+	// Both runs end at their setup check, which comes after the removal.
+	const env = { MAESTRO_TM_SIGNING_KEY: "" };
+	w.run({ env: { ...env, XDG_CACHE_HOME: w.path("other-cache") } });
+	expect(w.left()).toContain(killed);
+	w.run({ env });
+	expect(w.left().sort()).toEqual(others.sort());
 });
 
 test("a step that fails exits 1 and records the step with the end of its output, and nothing is pushed", () => {

@@ -32,6 +32,7 @@ if (command === 'install') {
     else if (fs.existsSync(marker(s))) console.log('/installs/' + s.replace('@', '/'));
   }
 } else if (command === 'ls-remote') {
+  if ('MAESTRO_TM_TOKEN' in process.env || 'CLAUDE_CODE_OAUTH_TOKEN' in process.env) { console.error('a token reached mise'); process.exit(1); }
   if (!trusted || specs[0] !== '--json') { console.error('config files are not trusted'); process.exit(1); }
   console.log(JSON.stringify([{ version: '1.11.0' }, { version: '1.12.0', created_at: '2026-12-01T00:00:00Z' }]));
 }
@@ -121,10 +122,19 @@ describe("the pinned tools", () => {
 		);
 	});
 
-	test("lists the releases of a tool, a date only where mise gives one", async () => {
-		expect(await tools(bin).releases("pi")).toEqual([
-			{ version: "1.11.0" },
-			{ version: "1.12.0", published: Date.UTC(2026, 11, 1) },
-		]);
+	test("lists the releases of a tool, a date only where mise gives one, and gives mise no token", async () => {
+		const names = ["MAESTRO_TM_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+		const inherited = names.map((name) => [name, process.env[name]] as const);
+		for (const name of names) process.env[name] = "fake-token";
+		try {
+			expect(await tools(bin).releases("pi")).toEqual([
+				{ version: "1.11.0" },
+				{ version: "1.12.0", published: Date.UTC(2026, 11, 1) },
+			]);
+		} finally {
+			for (const [name, value] of inherited)
+				if (value === undefined) delete process.env[name];
+				else process.env[name] = value;
+		}
 	});
 });

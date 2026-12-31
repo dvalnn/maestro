@@ -205,7 +205,7 @@ const NO_COLOR = ["--color", "never"];
 async function capture(
 	cwd: string,
 	[program, ...args]: string[],
-	env?: Record<string, string>,
+	env?: Record<string, string | undefined>,
 ) {
 	const command = [
 		program ?? "",
@@ -230,7 +230,7 @@ async function exec(
 	cwd: string,
 	command: string[],
 	codes: number[],
-	env?: Record<string, string>,
+	env?: Record<string, string | undefined>,
 ) {
 	const { out, tail, code } = await capture(cwd, command, env);
 	if (!codes.includes(code))
@@ -241,7 +241,7 @@ async function exec(
 export const run = async (
 	cwd: string,
 	command: string[],
-	env?: Record<string, string>,
+	env?: Record<string, string | undefined>,
 ) => (await exec(cwd, command, [0], env)).out;
 
 // The local bookmark a conflicted merge is committed under for jj to import it, then forgotten, so no ref is left while

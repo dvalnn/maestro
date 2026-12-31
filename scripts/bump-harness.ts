@@ -4,6 +4,7 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	openSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
@@ -16,10 +17,12 @@ import { resolveBin } from "@maestro/host-repo/harness";
 import {
 	type Account,
 	basicOf,
+	CLAUDE_TOKEN,
 	type Forge,
 	forge,
 	GIT_ENV,
 	loadEnvFile,
+	NO_TOKENS,
 	type Pull,
 	SIGNING_KEY,
 	signedAs,
@@ -53,7 +56,6 @@ const PIN_FILE = "mise.toml";
 export const RELEASE = /^\d+\.\d+\.\d+$/;
 const MAIN = "origin/main";
 const PI_LOGIN = "github-copilot";
-const CLAUDE_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
 const LIVE_GATE = { claude: "MAESTRO_CLAUDE", pi: "MAESTRO_PI" };
 // What the recorder and the tests start, beside the harness and the system's own commands.
 const STEP_TOOLS = ["bun", "git", "bwrap"];
@@ -138,7 +140,8 @@ async function fetchInto(git: Git, branch: string, origin: string) {
 	const refs = ["main", branch].map(
 		(name) => `+refs/heads/${name}:refs/remotes/origin/${name}`,
 	);
-	await git(["fetch", "-q", "--no-tags", origin, ...refs], process.env);
+	const env = { ...process.env, ...NO_TOKENS };
+	await git(["fetch", "-q", "--no-tags", origin, ...refs], env);
 }
 
 function setPin(tree: string, harness: HarnessName, version: string) {
@@ -598,6 +601,14 @@ function secretsIn(harness: HarnessName, home: string) {
 	return secrets;
 }
 
+// A run killed outright never reaches its `finally`. The caller holds the lock that `prefix` names, so no run that still
+// goes owns such a folder. The length keeps out the recordings, which are kept on purpose.
+function removeLeft(prefix: string) {
+	for (const name of readdirSync(tmpdir()))
+		if (name.startsWith(prefix) && name.length === prefix.length + 6)
+			rmSync(join(tmpdir(), name), { recursive: true, force: true });
+}
+
 // Returns the exit code.
 async function bumpHarness(
 	asked: Asked,
@@ -607,7 +618,10 @@ async function bumpHarness(
 	const { harness, commit } = asked;
 	const journal = journalOf({ cache, harness });
 	if (commit) journal.open(commit);
-	const root = mkdtempSync(join(tmpdir(), `bump-${harness}-`));
+	// The lock is in `cache`: a run under another cache holds another lock, so its folders get another name.
+	const prefix = `bump-${harness}-${Bun.hash(cache).toString(36)}-`;
+	removeLeft(prefix);
+	const root = mkdtempSync(join(tmpdir(), prefix));
 	const workspace = makeWorkspace(root, deps.signal);
 	const secrets = secretsIn(harness, workspace.home);
 	try {
