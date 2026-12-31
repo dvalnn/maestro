@@ -3386,11 +3386,34 @@ async function claudeReplay(stream: string) {
 	];
 }
 
-function recording(harness: string, name = "run") {
-	const root = join(import.meta.dir, `../../harness-${harness}/fixtures`);
-	const [release] = readdirSync(root);
+const fixturesOf = (harness: string) =>
+	join(import.meta.dir, `../../harness-${harness}/fixtures`);
+
+function recordedRelease(harness: string) {
+	const [release] = readdirSync(fixturesOf(harness));
 	if (!release) throw new Error(`no recording for ${harness}`);
-	return readFileSync(join(root, release, `${name}.jsonl`), "utf8").trim();
+	return release;
+}
+
+function recording(harness: string, name = "run") {
+	const release = recordedRelease(harness);
+	return readFileSync(
+		join(fixturesOf(harness), release, `${name}.jsonl`),
+		"utf8",
+	).trim();
+}
+
+// pi's recording, its last answer from `latest` and each one before it from another model.
+function piAnswers(latest: string | undefined) {
+	const lines = recording("pi")
+		.replaceAll('"text":"done"', `"text":${agentReply}`)
+		.split("\n")
+		.map((line) => JSON.parse(line));
+	for (const { message } of lines)
+		if (message?.role === "assistant")
+			message.responseModel =
+				message.stopReason === "stop" ? latest : "earlier-answer";
+	return lines.map((line) => JSON.stringify(line)).join("\n");
 }
 
 async function replayBin(stream: string) {
@@ -3469,11 +3492,12 @@ describe("ls agent run facts", () => {
 			null,
 		);
 		const version = await maestroVersion(w);
+		const release = recordedRelease("claude");
 		expect(await listAgent(w, named.id, named.hosts)).toMatchObject({
 			model: "haiku",
 			ranOn: {
 				model: "claude-haiku-5-5",
-				harnessVersion: "2.1.357",
+				harnessVersion: release,
 				maestroVersion: version,
 			},
 		});
@@ -3481,7 +3505,7 @@ describe("ls agent run facts", () => {
 			hosts: named.hosts,
 		});
 		expect(text.code).toBe(0);
-		const labels = ["claude-haiku-5-5", "2.1.357", version].map((value) =>
+		const labels = ["claude-haiku-5-5", release, version].map((value) =>
 			factLabels(text.out, value),
 		);
 		expect(labels.map((label) => label.length)).toEqual([1, 1, 1]);
@@ -3505,22 +3529,11 @@ describe("ls agent run facts", () => {
 	});
 
 	test("a pi answer with no reported model clears a preceding fallback", async () => {
-		const source = recording("pi").replaceAll(
-			'"text":"done"',
-			`"text":${agentReply}`,
-		);
-		const noLatest = source.replace(
-			/("stopReason":"stop"[^\n]*?"responseId":"opaque"),"responseModel":"claude-haiku-4-5-20251001"/g,
-			"$1",
-		);
 		const w = await repoWorld(
 			SMOKE_RUNTIME("pi", "github-copilot/claude-haiku-4.5"),
 		);
-		for (const [stream, model] of [
-			[source, "claude-haiku-4-5-20251001"],
-			[noLatest, null],
-		] as const) {
-			const bin = await replayBin(stream);
+		for (const latest of ["latest-answer", undefined]) {
+			const bin = await replayBin(piAnswers(latest));
 			const hosts = [
 				repoHost({
 					harnesses: [piHarness({ bin, agentDir: await scratch() })],
@@ -3532,7 +3545,7 @@ describe("ls agent run facts", () => {
 			expect(done).toMatchObject({ code: 0 });
 			expect(await listAgent(w, idOf(done), hosts)).toMatchObject({
 				model: "github-copilot/claude-haiku-4.5",
-				ranOn: { model },
+				ranOn: { model: latest ?? null },
 			});
 		}
 	});
@@ -3636,7 +3649,7 @@ export const gated = composition("gated", { examples: [{}] }, () => {
 		const kept = await listAgent(w, concert.id, hosts);
 		expect(kept.ranOn).toEqual({
 			model: "claude-haiku-5-5",
-			harnessVersion: "2.1.357",
+			harnessVersion: recordedRelease("claude"),
 			maestroVersion: await maestroVersion(w),
 		});
 	});
