@@ -2073,8 +2073,6 @@ describe("a build", () => {
 
 	test("starts a slice of the oldest ready issue free of open blockers before any triage", async () => {
 		const blocked = specced(5, "ready-for-agent");
-		const epic = specced(6, "ready-for-agent");
-		epic.labels.push("kind/epic");
 		const medium = specced(8, "ready-for-agent", {
 			result: { ...ready, related: [4], contract: "the --json flag" },
 		});
@@ -2082,10 +2080,7 @@ describe("a build", () => {
 			l === "risk/low" ? "risk/medium" : l,
 		);
 		const concerts: Recorded[] = [];
-		const t = setup(
-			[issue(2, "needs-triage"), blocked, epic, medium],
-			concerts,
-		);
+		const t = setup([issue(2, "needs-triage"), blocked, medium], concerts);
 		t.blocking[5] = [3];
 		await t.run();
 		expect(t.starts).toHaveLength(1);
@@ -2650,6 +2645,87 @@ describe("a build", () => {
 			`${requestFor(7)}\n## Reply by ${OWNER}\n\n@forge-bot go on\n`,
 		);
 		expect(routed.labels).toContain("state/in-progress");
+	});
+
+	test("builds a ready one-change ticket filed as an epic, relabelling it an enhancement", async () => {
+		const epic = specced(6, "ready-for-agent");
+		epic.labels = ["kind/epic", "risk/low", "state/ready-for-agent"];
+		const t = setup([epic]);
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		expect(t.find(6).labels).toEqual([
+			"risk/low",
+			"kind/enhancement",
+			"state/in-progress",
+		]);
+	});
+
+	test.each([
+		["kind/enhancement", "kind/epic", "kind/enhancement"],
+		["kind/epic", "kind/bug", "kind/bug"],
+	])(
+		"a build of a ticket loaded as %s and relabelled %s before its start ends as %s",
+		async (loaded, relabelled, ends) => {
+			const ticket = specced(6, "ready-for-agent");
+			ticket.labels = [loaded, "state/ready-for-agent"];
+			const t = setup([ticket]);
+			const { open } = t.forge;
+			t.forge.open = async (query) =>
+				(await open(query)).map((i) => ({ ...i }));
+			// Read by the build step after it loaded the tickets.
+			t.forge.pinned = async () => {
+				t.find(6).labels = [relabelled, "state/ready-for-agent"];
+				return [];
+			};
+			await t.run();
+			expect(t.find(6).labels).toEqual([ends, "state/in-progress"]);
+		},
+	);
+
+	test.each([
+		["at its top", "<!-- batch #5 -->\n# #5 x\n\nCloses #5"],
+		[
+			"between a line that opens with inline backticks and a fence",
+			"```just``` runs it\n<!-- batch #5 -->\n# #5 x\n\n```\nok\n```",
+		],
+		[
+			"between a line of indented code that shows a fence and a fence",
+			"    ```\n<!-- batch #5 -->\n# #5 x\n\n```\nok\n```",
+		],
+		[
+			"after a tilde fence that only a shorter line follows",
+			"~~~~\n    ~~~\n<!-- batch #5 -->\n# #5 x\n\n~~~\nexample\n~~~",
+		],
+	])(
+		"holds a ready ticket whose own open PR has a batch marker %s",
+		async (_, body) => {
+			const t = setup([specced(9, "ready-for-agent")]);
+			t.pulls.push({ ...pullOf(31, 9), body });
+			await t.run();
+			expect(t.starts).toEqual([]);
+		},
+	);
+
+	test.each([
+		["nothing of a split", "Closes #9"],
+		[
+			"a batch marker only in a fenced example",
+			"````md\n```\n<!-- batch #5 -->\n```\n````\n\nCloses #9",
+		],
+		["a batch marker only between tildes", "~~~\n<!-- batch #5 -->\n~~~"],
+		[
+			"a batch marker only in a fence that holds a line of mixed fence characters",
+			"~~~md\n~~~`\n<!-- batch #5 -->\n~~~",
+		],
+		[
+			"a batch marker only in a fence that holds an indented fence and closes with a longer one",
+			"```\n    ```\n<!-- batch #5 -->\n````",
+		],
+	])("builds a ready ticket whose own open PR holds %s", async (_, body) => {
+		const t = setup([specced(9, "ready-for-agent")]);
+		t.pulls.push({ ...pullOf(31, 9), body });
+		await t.run();
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
 	});
 
 	test("queues a ready ticket on its open dependencies once, then builds when they close", async () => {
@@ -4395,6 +4471,15 @@ describe("two slots in a tick", () => {
 		expect(specAt(t.find(8))?.body).toBe(before);
 	});
 
+	test("says nothing of a full code slot while no ticket is ready", async () => {
+		const t = setup(
+			[specced(9, "in-progress")],
+			[sliceConcert("s1", 9, "running")],
+		);
+		await t.run();
+		expect(t.said.join("\n")).not.toContain("code slot");
+	});
+
 	test("with two code slots an unrelated ready ticket builds beside a running slice", async () => {
 		const t = setup(
 			[specced(7, "ready-for-agent"), specced(9, "in-progress")],
@@ -5699,30 +5784,97 @@ describe("a split's children", () => {
 		expect(t.starts.map(started)).toEqual(["perform restack.ts"]);
 	});
 
-	test("a child held while a restack runs builds on the tick after it settles", async () => {
-		const concerts = [restackConcert("rs1", "running")];
-		const t = setup(
-			[
-				epicOf([5, 7], {
-					stackReview: "r1",
-					concert: "r1",
-					reviewHead: "sha9",
-					restack: { head: "sha9", main: "sha-main", concert: "rs1" },
-				}),
-				landed(5),
-				child(7, "ready-for-agent"),
-			],
-			concerts,
-			{ rs1: { status: "failed", outputs: {} } },
+	test.each([
+		["not yet on the batch PR", batchPull().body],
+		["already on the batch PR", both],
+	])(
+		"a child %s held while a restack runs builds on the tick after it settles",
+		async (_, body) => {
+			const concerts = [restackConcert("rs1", "running")];
+			const t = setup(
+				[
+					epicOf([5, 7], {
+						stackReview: "r1",
+						concert: "r1",
+						reviewHead: "sha9",
+						restack: { head: "sha9", main: "sha-main", concert: "rs1" },
+					}),
+					landed(5),
+					child(7, "ready-for-agent"),
+				],
+				concerts,
+				{ rs1: { status: "failed", outputs: {} } },
+			);
+			t.options.codeSlots = 2;
+			t.pulls.push(batchPull(body));
+			await t.run();
+			expect(t.starts).toEqual([]);
+			concerts[0] = restackConcert("rs1");
+			await t.run();
+			expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+			expect(t.starts[0]).toContain(`${MILESTONE}.i7`);
+		},
+	);
+
+	test("the tick says why each ready ticket waits", async () => {
+		const said = async (
+			t: ReturnType<typeof setup>,
+			name: string,
+			codeSlots = 1,
+		) => {
+			t.options.codeSlots = codeSlots;
+			await t.run();
+			return { name, columns: 120, shown: t.said.join("\n") };
+		};
+		const earlier = setup([specced(9, "ready-for-agent")]);
+		earlier.pulls.push(batchPull());
+		const blocked = setup([
+			specced(7, "ready-for-agent"),
+			issue(12, "in-progress"),
+			issue(14, "in-progress"),
+		]);
+		blocked.blocking[7] = [14, 12];
+		const running = setup(
+			[specced(7, "ready-for-agent")],
+			[triageConcert("c1", 7, "running")],
 		);
-		t.options.codeSlots = 2;
-		t.pulls.push(batchPull());
-		await t.run();
-		expect(t.starts).toEqual([]);
-		concerts[0] = restackConcert("rs1");
-		await t.run();
-		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
-		expect(t.starts[0]).toContain(`${MILESTONE}.i7`);
+		const restacked = (body: string) => {
+			const t = setup(
+				[
+					epicOf([5, 7], {
+						restack: { head: "sha9", main: "sha-main", concert: "rs1" },
+					}),
+					landed(5),
+					child(7, "ready-for-agent"),
+				],
+				[restackConcert("rs1", "running")],
+			);
+			t.pulls.push(batchPull(body));
+			return t;
+		};
+		const unspecced = setup([
+			specced(7, "ready-for-agent", { result: undefined }),
+		]);
+		const full = setup(
+			[
+				specced(7, "ready-for-agent"),
+				specced(8, "ready-for-agent"),
+				specced(9, "in-progress"),
+			],
+			[sliceConcert("s1", 9, "running")],
+		);
+		await transcript(
+			new URL("./transcripts/factory-waits.txt", import.meta.url),
+			[
+				await said(earlier, "an earlier split's batch PR is open"),
+				await said(blocked, "a ticket has open dependencies"),
+				await said(running, "a ticket's own concert runs"),
+				await said(restacked(batchPull().body), "a child's batch restacks", 2),
+				await said(restacked(both), "a child on the batch PR restacks", 2),
+				await said(unspecced, "a spec comment holds no spec"),
+				await said(full, "no code slot is free"),
+			],
+		);
 	});
 
 	test("a landed child that is not the tip is not built again, and the tick says so", async () => {

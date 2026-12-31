@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Issue } from "../../.maestro/forge";
-import { buildable, pick, riskOf } from "./pick";
+import { pick, readyTickets, riskOf } from "./pick";
 
 const free = async () => true;
 
@@ -21,13 +21,13 @@ const numbers = (entries: { issue: Issue }[]) =>
 
 test("a pinned newer issue is built before an older unpinned one, and pinned ones in pinned order", () => {
 	const entries = [ready(2), ready(5), ready(9)];
-	expect(numbers(buildable(entries))).toEqual([2, 5, 9]);
-	expect(numbers(buildable(entries, [9, 5]))).toEqual([9, 5, 2]);
+	expect(numbers(readyTickets(entries))).toEqual([2, 5, 9]);
+	expect(numbers(readyTickets(entries, [9, 5]))).toEqual([9, 5, 2]);
 });
 
 test("a pinned issue not eligible to build is skipped", () => {
 	const entries = [ready(2), ready(5)];
-	expect(numbers(buildable(entries, [7, 5]))).toEqual([5, 2]);
+	expect(numbers(readyTickets(entries, [7, 5]))).toEqual([5, 2]);
 });
 
 test("a pinned newer issue is triaged before an older unpinned one, and pinned ones in pinned order", async () => {

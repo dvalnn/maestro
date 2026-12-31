@@ -399,7 +399,7 @@ function parseData(data: unknown): Data {
 const inert = (text: string) => text.replaceAll("<!--", "<! --");
 
 const list = (items: readonly string[]) => items.map((i) => `- ${i}`);
-const refs = (numbers: readonly number[]) =>
+export const refs = (numbers: readonly number[]) =>
 	numbers.map((n) => `#${n}`).join(", ");
 
 const section = (heading: string, lines: string[]) =>
@@ -1529,13 +1529,25 @@ export type ChildSection = { text: string; draft: boolean };
 
 const SECTION = /^<!-- batch #(\d+)( draft)? -->\n/m;
 
+// A closed fenced block; an unclosed fence hides no marker, so a stray one cannot drop a section.
+const FENCED =
+	/^ {0,3}((`)\2{2,}(?=[^`\n]*$)|(~)\3{2,}(?!~)).*\n(?:.*\n)*? {0,3}\1\2*\3*[ \t]*$/gm;
+
+/** A marker quoted in a fenced block starts no section. */
 export function childSectionsOf(body: string) {
-	const parts = body.split(new RegExp(SECTION.source, "gm"));
+	const quoted = [...body.matchAll(FENCED)].map(
+		(m) => [m.index, m.index + m[0].length] as const,
+	);
+	const markers = [...body.matchAll(new RegExp(SECTION.source, "gm"))].filter(
+		({ index }) => !quoted.some(([from, to]) => index > from && index < to),
+	);
 	const sections = new Map<number, ChildSection>();
-	for (let i = 1; i < parts.length; i += 3)
-		sections.set(Number(parts[i]), {
-			draft: parts[i + 1] !== undefined,
-			text: (parts[i + 2] ?? "").trim(),
+	for (const [i, marker] of markers.entries())
+		sections.set(Number(marker[1]), {
+			draft: marker[2] !== undefined,
+			text: body
+				.slice(marker.index + marker[0].length, markers[i + 1]?.index)
+				.trim(),
 		});
 	return sections;
 }

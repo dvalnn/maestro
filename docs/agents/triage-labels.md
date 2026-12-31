@@ -19,6 +19,8 @@ forge keeps it to one.
 | `duplicate`       | `state/duplicate`       | Repeats another issue; close it too                  |
 | `epic`            | `kind/epic`             | An ask split into child issues                       |
 
+The tour manager replaces `kind/epic` with `kind/enhancement` when it builds the ticket as one change.
+
 "Done" is the forge's closed state, not a label. On close, `.forgejo/workflows/clear-state-on-close.yml` drops the
 `state/` label, unless it is `state/wontfix` or `state/duplicate`; the `kind/` label stays.
 

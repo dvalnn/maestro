@@ -50,8 +50,8 @@ export const areaOf = (issue: Issue) =>
 
 export const isEpic = (issue: Issue) => issue.labels.includes("kind/epic");
 
-/** Leaves the forge dependencies to the caller. */
-export const buildable = <T extends { issue: Issue; data: Data }>(
+/** In pick order. Leaves to the caller whether each can build now. */
+export const readyTickets = <T extends { issue: Issue; data: Data }>(
 	entries: readonly T[],
 	pinned: readonly number[] = [],
 ): T[] =>
@@ -60,9 +60,7 @@ export const buildable = <T extends { issue: Issue; data: Data }>(
 			({ issue, data }) =>
 				stateOf(issue) === "ready-for-agent" &&
 				!data.pending &&
-				data.result?.spec !== undefined &&
-				data.result.children === undefined &&
-				!isEpic(issue),
+				data.result?.children === undefined,
 		)
 		.sort((a, b) => pinnedFirst(pinned)(a.issue.number, b.issue.number));
 

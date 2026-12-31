@@ -50,12 +50,13 @@ import {
 	writeUnreadSightings,
 } from "./masterclass";
 import {
-	buildable,
 	citedIn,
 	hasStarted,
+	isEpic,
 	isIntake,
 	issueText,
 	pick,
+	readyTickets,
 	snapshot,
 	stateOf,
 } from "./pick";
@@ -93,6 +94,7 @@ import {
 	parseTriage,
 	questionOf,
 	type Restack,
+	refs,
 	relabelled,
 	repliesOf,
 	replyHow,
@@ -504,9 +506,10 @@ function unrouted(tick: Tick, entry: Entry) {
 	return concert?.id === data.concert ? undefined : concert;
 }
 
-function idle(tick: Tick, issue: Issue) {
-	return !onTour(tick, issue).some((c) => c.status === "running");
-}
+const runningOn = (tick: Tick, issue: Issue) =>
+	onTour(tick, issue).find((c) => c.status === "running");
+
+const idle = (tick: Tick, issue: Issue) => !runningOn(tick, issue);
 
 function expected(concert: Concert, issue: Issue) {
 	const state = stateOf(issue);
@@ -1191,6 +1194,17 @@ const claimsOf = (result: Triage) =>
 
 type Start = Awaited<ReturnType<typeof startOf>>;
 
+// `kind/epic` means an ask split into children, which a ticket built as one change is not.
+// Read afresh: the owner may have changed the kind since this tick loaded the ticket.
+async function relabelEpic({ forge }: Tick, number: number) {
+	const issue = await forge.issue(number);
+	if (!isEpic(issue)) return;
+	await forge.setLabels(
+		number,
+		relabelled(issue.labels, ["kind"], ["kind/enhancement"]),
+	);
+}
+
 async function startBuild(
 	tick: Tick,
 	{ issue, data }: Entry,
@@ -1199,6 +1213,8 @@ async function startBuild(
 ) {
 	const result = data.result;
 	if (!result) return;
+	// Ahead of the start: a tick cut after it routes the concert without coming back here.
+	await relabelEpic(tick, issue.number);
 	const saved = headMoved(perform.data, start.head)
 		? undefined
 		: perform.data.revisionBase;
@@ -1742,13 +1758,24 @@ async function fromBodies(tick: Tick, entries: Entry[]) {
 	return out;
 }
 
+function buildSpec(tick: Tick, { issue, data }: Entry) {
+	const running = runningOn(tick, issue);
+	const spec = data.result?.spec;
+	if (running)
+		tick.say(`#${issue.number} waits: its concert ${running.id} still runs`);
+	else if (!spec)
+		tick.say(
+			`#${issue.number} waits: its spec comment holds no spec, so label it needs-triage to triage it again`,
+		);
+	else return spec;
+	return undefined;
+}
+
 async function build(tick: Tick, entries: Entry[]) {
 	if (!(await revise(tick, entries))) return false;
 	const specced = await fromBodies(tick, entries);
-	for (const entry of buildable(specced, await tick.forge.pinned()).filter(
-		(e) => idle(tick, e.issue),
-	)) {
-		const spec = entry.data.result?.spec;
+	for (const entry of readyTickets(specced, await tick.forge.pinned())) {
+		const spec = buildSpec(tick, entry);
 		if (!spec) continue;
 		const split = await splitOf(tick, entry.issue);
 		if (await held(tick, entry, entries, split)) continue;
@@ -1768,23 +1795,47 @@ async function held(
 	entries: readonly Entry[],
 	split: Split | undefined,
 ) {
-	if (await buried(tick, entry.issue.number, entries, split)) return true;
+	const { number } = entry.issue;
+	if (await buried(tick, number, entries, split)) return true;
 	const waiting = await waitingOn(tick, entry, entries, split);
-	if (waiting.length) await queue(tick, entry, waiting);
-	return waiting.length > 0 || inFlight(tick, entries, split);
+	if (!waiting.length) return waitsForBatch(tick, number, entries, split);
+	await queue(tick, entry, waiting);
+	tick.say(`#${number} waits on ${refs(waiting)}`);
+	return true;
 }
 
+function waitsForBatch(
+	tick: Tick,
+	number: number,
+	entries: readonly Entry[],
+	split: Split | undefined,
+) {
+	if (!inFlight(tick, entries, split)) return false;
+	tick.say(`#${number} waits: its batch has work in flight`);
+	return true;
+}
+
+// Whether building would force-push over commits of the open PR on the ticket's branch.
 async function buried(
 	tick: Tick,
 	number: number,
 	entries: readonly Entry[],
 	split: Split | undefined,
 ) {
-	const pull = split && pullOf(await tick.forge.pulls(), number, split);
-	if (!pull || !childSectionsOf(pull.body).has(number)) return false;
-	if (inFlight(tick, entries, split)) return true;
-	if (split && tipOf(split, childSectionsOf(pull.body)) === number)
-		return false;
+	const pull = pullOf(await tick.forge.pulls(), number, split);
+	if (!pull) return false;
+	const sections = childSectionsOf(pull.body);
+	// A ticket with no split owns its branch, so sections there are of a split it no longer is.
+	if (!split) {
+		if (!sections.size) return false;
+		tick.say(
+			`#${number} waits: PR #${pull.number} holds children of an earlier split, so land or close it`,
+		);
+		return true;
+	}
+	if (!sections.has(number)) return false;
+	if (waitsForBatch(tick, number, entries, split)) return true;
+	if (tipOf(split, sections) === number) return false;
 	tick.say(
 		`#${number} is not the tip of PR #${pull.number}, so building it again would drop the later children's commits`,
 	);
@@ -2090,10 +2141,20 @@ async function publishDue(tick: Tick, entries: Entry[]) {
 	return false;
 }
 
+// Stands in for the build step, which a tick with no free code slot skips.
+async function sayFull(tick: Tick, entries: Entry[]) {
+	const waiting = readyTickets(entries).map((e) => e.issue.number);
+	if (waiting.length)
+		tick.say(`no code slot is free, so ready tickets wait: ${refs(waiting)}`);
+	return true;
+}
+
 // The publish of a landed slice comes first in the second slot, since it finishes work.
 const stepsFor = (busy: Slots) => [
 	route,
 	sync,
+	// Ahead of the rebase, which can end the tick.
+	...(busy.code ? [sayFull] : []),
 	rebaseBehind,
 	...(busy.code ? [] : [stackFix, stackReview, build]),
 	...(busy.second ? [] : [publishDue, overdueMasterclass, triage, masterclass]),

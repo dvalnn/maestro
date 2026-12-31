@@ -75,6 +75,8 @@ PR, fixes of an epic's stack, bench replays and running builds. A build with no 
 It needs `maestro` on `PATH` and `MAESTRO_TM_TOKEN`, to read each ticket's labels. A narrow terminal cuts the area and
 column names, which `--json` prints whole. It exits 1 when maestro or the forge fails and 2 on a bad flag.
 
+One exception: when a split becomes one change after a stack fix ran, the report counts that fix as a first build.
+
 Each seat is named by its profile. Each of its models and thinking levels heads a table with one row per risk and area,
 and one over `all` areas. Every row has the number of builds the seat ran in and its mean tokens per build, weighed as
 `maestro ls` weighs them.

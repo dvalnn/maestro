@@ -244,6 +244,16 @@ what code cannot say.
   or a masterclass. A concert holds its slot while it runs. With every code slot busy the tick skips the whole build
   step, and an issue whose own concert runs is neither triaged nor built. Unrelated tickets may build at once on the
   same files, so link a known clash "blocked by" (Build: Dependencies).
+- **Build choice.** A `ready-for-agent` ticket whose spec has no children is one change, whatever its `kind/` label.
+  Starting its build turns `kind/epic` into `kind/enhancement`. The build step logs why it passes over a ready ticket:
+  - its own concert runs;
+  - its spec comment holds no spec, which the label `needs-triage` mends;
+  - it has open dependencies, or its batch has work in flight;
+  - it is a child that is not its batch PR's tip;
+  - its own branch's open PR holds children of an earlier split, until the owner lands or closes that PR.
+
+  With every code slot busy, the tick logs the ready tickets instead.
+
 - **Pick order.** Within builds and within triage, an issue the owner pinned on the forge comes first, then the rest
   oldest first; a ticket with an open dependency is skipped, a pinned one included.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:

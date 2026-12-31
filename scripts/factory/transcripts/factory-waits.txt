@@ -1,0 +1,33 @@
+## an earlier split's batch PR is open
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#9 waits: PR #31 holds children of an earlier split, so land or close it
+nothing to triage
+
+## a ticket has open dependencies
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7 waits on #12, #14
+nothing to triage
+
+## a ticket's own concert runs
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7 waits: its concert c1 still runs
+
+## a child's batch restacks
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7 waits: its batch has work in flight
+nothing to triage
+
+## a child on the batch PR restacks
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7 waits: its batch has work in flight
+nothing to triage
+
+## a spec comment holds no spec
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+#7 waits: its spec comment holds no spec, so label it needs-triage to triage it again
+nothing to triage
+
+## no code slot is free
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+no code slot is free, so ready tickets wait: #7, #8
+nothing to triage
