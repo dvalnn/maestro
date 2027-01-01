@@ -36,6 +36,7 @@ import {
 	tourOf,
 } from "./concerts";
 import { HALT, halt, openHalt } from "./halt";
+import { type Keeper, keeper } from "./keep";
 import { type Conflicts, type Fix, landing } from "./land";
 import { lock } from "./lock";
 import {
@@ -2144,13 +2145,7 @@ const stepsFor = (busy: Slots) => [
 		: [publishDue, readBumpNotes, overdueMasterclass, triage, masterclass]),
 ];
 
-/**
- * The order is in `docs/agents/factory.md`, One tick. Each step returns whether the tick goes on.
- * @throws Error when the milestone does not exist, or the forge or maestro fails or answers what the tick cannot read.
- */
-export async function tick(deps: Deps, options: Options): Promise<void> {
-	requireSlug(options.milestone);
-	if (!deps.lock()) return deps.say("another tick holds the lock");
+async function advance(deps: Deps, options: Options, keeps: Keeper) {
 	if (await openHalt(deps.forge))
 		return deps.say(`halted: close the open ${HALT} issue to resume`);
 	const milestoneId = await deps.forge.milestone(options.milestone);
@@ -2170,6 +2165,7 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 		milestoneId,
 		concerts,
 		login,
+		keeper: keeps,
 		main,
 		closed: () => (closed ??= deps.forge.closed(SNAPSHOT_CLOSED_ISSUES)),
 	};
@@ -2180,6 +2176,34 @@ export async function tick(deps: Deps, options: Options): Promise<void> {
 	}
 	if (options.routeOnly)
 		tick.say("route-only: routed and synced, started nothing");
+}
+
+/**
+ * The order is in `docs/agents/factory.md`, One tick. Each step returns whether the tick goes on.
+ * @throws Error when the milestone is unknown, the forge or maestro fails, or a keep mark cannot change.
+ */
+export async function tick(deps: Deps, options: Options): Promise<void> {
+	requireSlug(options.milestone);
+	if (!deps.lock()) return deps.say("another tick holds the lock");
+	const keeps = keeper(deps);
+	// Swept before the halt check, so a halt stops no mark.
+	await keeps.sweep(await deps.forge.open({}));
+	await advance(deps, options, keeps);
+	keeps.check();
+}
+
+/** The exit code of `run` as the command ends it: a failure goes to `warn`. */
+export async function exitCodeOf(
+	warn: Deps["warn"],
+	run: () => Promise<void>,
+): Promise<number> {
+	try {
+		await run();
+		return 0;
+	} catch (error) {
+		warn(`tour manager: ${message(error)}`);
+		return EXIT_FAILED;
+	}
 }
 
 function codeSlotsOf(flag = "1") {
@@ -2203,12 +2227,6 @@ export function milestoneOf(
 }
 
 if (import.meta.main) {
-	try {
-		loadEnvFile();
-	} catch (error) {
-		console.error(`tour manager: ${message(error)}`);
-		process.exit(EXIT_FAILED);
-	}
 	let values: {
 		milestone?: string;
 		preset?: string[];
@@ -2232,14 +2250,14 @@ if (import.meta.main) {
 		);
 		process.exit(EXIT_USAGE);
 	}
-	let options: Options;
-	try {
+	const code = await exitCodeOf(console.error, async () => {
+		loadEnvFile();
 		const runtime = process.env.XDG_RUNTIME_DIR;
 		if (!runtime)
 			throw new Error(
 				"XDG_RUNTIME_DIR is not set\nRun the tick in a user session, such as under systemctl --user",
 			);
-		options = {
+		const options: Options = {
 			presets: values.preset ?? [],
 			routeOnly: values["route-only"],
 			codeSlots,
@@ -2247,12 +2265,7 @@ if (import.meta.main) {
 			snapshotDir: join(runtime, "maestro-factory"),
 			workspaceCache: cacheOf(process.env),
 		};
-	} catch (error) {
-		console.error(`tour manager: ${message(error)}`);
-		process.exit(EXIT_FAILED);
-	}
-	mkdirSync(options.snapshotDir, { recursive: true });
-	try {
+		mkdirSync(options.snapshotDir, { recursive: true });
 		await checkMaestroVersion();
 		const tm = forge();
 		const account = await tm.account();
@@ -2269,12 +2282,11 @@ if (import.meta.main) {
 					start: startBump,
 					signed: (commit) => isSigned(REPO, commit),
 				},
+				warn: console.error,
 				has: (path) => existsSync(join(REPO, path)),
 			},
 			options,
 		);
-	} catch (error) {
-		console.error(`tour manager: ${message(error)}`);
-		process.exit(EXIT_FAILED);
-	}
+	});
+	if (code !== 0) process.exit(code);
 }

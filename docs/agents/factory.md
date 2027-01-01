@@ -98,25 +98,27 @@ closed issue is no label: the forge's closed state.
 flowchart TD
     T(["timer"]) --> L{"locked?"}
     L -->|yes| X(["exit"])
-    L -->|no| H{"halted? ¹"}
+    L -->|no| K["keep marks ¹"]
+    K --> H{"halted? ²"}
     H -->|yes| X
-    H -->|no| B["pin main ²"]
+    H -->|no| B["pin main ³"]
     B --> S[["route"]]
-    S --> SY["sync ³"]
-    SY --> HB["harness PRs ⁶"]
-    HB --> P[["pick ⁴"]]
-    P --> W["write back ⁵"] --> X
+    S --> SY["sync ⁴"]
+    SY --> HB["harness PRs ⁷"]
+    HB --> P[["pick ⁵"]]
+    P --> W["write back ⁶"] --> X
 ```
 
-1. Until the `maestro-tm:halt` issue closes (Rules, Policy: Halt).
-2. Read the forge's `main` commit, then fetch `origin`; a failed fetch fails the tick (Rules, Landing and PRs: Tick
+1. Set and clear the marks that keep concerts, even while a halt is open (Rules, Policy: Keep).
+2. Until the `maestro-tm:halt` issue closes (Rules, Policy: Halt).
+3. Read the forge's `main` commit, then fetch `origin`; a failed fetch fails the tick (Rules, Landing and PRs: Tick
    base).
-3. A merged PR closes its issue; closed dependencies free tickets; an approved split files its children; a batch PR's
+4. A merged PR closes its issue; closed dependencies free tickets; an approved split files its children; a batch PR's
    draft prefix follows what holds it.
-4. At most one PR rebased or restacked, then at most one concert started, in a free slot (Rules, Policy), even with
+5. At most one PR rebased or restacked, then at most one concert started, in a free slot (Rules, Policy), even with
    several code slots free. `--route-only` routes and syncs but does neither.
-5. Labels, the spec comment, any question comment and the closing line (Forge surfaces).
-6. Rules, Landing and PRs: Harness bumps. A bump takes no slot, and `--route-only` skips this step.
+6. Labels, the spec comment, any question comment and the closing line (Forge surfaces).
+7. Rules, Landing and PRs: Harness bumps. A bump takes no slot, and `--route-only` skips this step.
 
 The first step that starts a concert ends the pick; one that starts none passes on.
 
@@ -260,6 +262,18 @@ what code cannot say.
 
 - **Pick order.** Within builds and within triage, an issue the owner pinned on the forge comes first, then the rest
   oldest first; a ticket with an open dependency is skipped, a pinned one included.
+- **Keep.** The tick marks the concerts of open tickets with `maestro keep`, so that a broad prune leaves them.
+  - A concert is marked in the tick that starts it, the landing check too.
+  - Each tick also works out every mark afresh. A ticket's concerts are the factory concerts on a tour that ends in
+    `.i<n>` ([ADR 0029](../adr/0029-what-a-result-rests-on-is-computed-from-the-graph.md)).
+  - They are marked while the ticket is open, in any milestone. Once it closes, landed or not, the next tick clears the
+    mark, one set by hand too. It leaves every other concert's mark alone.
+  - An unmarked concert ages by the user's retention rule, like any other. That rule decides how far back a trace can
+    go, and beyond it the git history is what remains.
+  - With a maestro that has no keep mark, the tick says so and goes on. A mark that cannot change is named, and the tick
+    does its other work and then fails. The next tick tries again.
+  - Two gaps stay. A tick can die between a start and its mark, with no tick for more than 24 hours after the concert
+    settles. A mark can fail for that long while a halt is open, with no new alert.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage, build, stack review, restack or masterclass that fails to start; a triage that gives malformed output (the
     ticket keeps its state and is triaged again). A publish that maestro or a pinned tool refuses files no halt: the PR

@@ -254,6 +254,10 @@ export function fakeMaestro(
 	const pruned = new Set<string>();
 	// The tours a live process performs on.
 	const performing = new Set<string>();
+	const marks: string[] = [];
+	const unmarkable = new Set<string>();
+	let marking = true;
+	const row = (c: Recorded): Recorded => (marking ? { keep: false, ...c } : c);
 	let refusal: string | undefined;
 	// What each `apply` answers, in order, before it answers `applied`.
 	const replies: ("applied" | "conflicted")[] = [];
@@ -266,7 +270,7 @@ export function fakeMaestro(
 				// maestro writes a settle time for every settled concert; a fixture without one settled as it started,
 				// and one without either times its place in the record, newest first
 				.map((c, i) => ({
-					...c,
+					...row(c),
 					startedAt: c.startedAt ?? concerts.length - i,
 					settledAt:
 						c.status === "running"
@@ -282,9 +286,16 @@ export function fakeMaestro(
 				.slice(0, limit === "all" ? undefined : limit),
 		running: async () => concerts.filter((c) => c.status === "running"),
 		ofKind: async (kind) =>
-			concerts.filter(
-				(c) => c.pack === kind.pack && c.composition === kind.composition,
-			),
+			concerts
+				.filter(
+					(c) => c.pack === kind.pack && c.composition === kind.composition,
+				)
+				.map(row),
+		hasKeep: async () => marking,
+		keep: async (id, keep) => {
+			if (unmarkable.has(id)) throw new Error(`a prune has ${id}`);
+			marks.push(`${keep ? "keep" : "clear"} ${id}`);
+		},
 		slice: async (id) => slices[id] ?? "untiered",
 		base: async (id) => concerts.find((c) => c.id === id)?.base,
 		check: async (id) => {
@@ -328,6 +339,9 @@ export function fakeMaestro(
 		performing,
 		applied,
 		checks,
+		marks,
+		unmarkable,
+		withoutKeep: () => (marking = false),
 		refuse: (r: string) => (refusal = r),
 		replyApply: (...next: ("applied" | "conflicted")[]) =>
 			replies.push(...next),

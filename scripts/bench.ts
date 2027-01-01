@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { classOf } from "@maestro/classics";
-import { BENCH_TOUR } from "./factory/concerts";
+import { BENCH_REPLAY, BENCH_TOUR } from "./factory/concerts";
 import {
 	type Concert,
 	maestro,
@@ -41,7 +41,6 @@ type Row = {
 };
 
 const tourOf = (arm: string, issue: number) => `${BENCH_TOUR}.${arm}.i${issue}`;
-const TOUR_PATTERN = new RegExp(`^${BENCH_TOUR}\\.([^.]+)\\.i(\\d+)$`);
 
 function recorded(dir: string, issue: number, ext: string) {
 	const file = join(dir, `${issue}.${ext}`);
@@ -133,7 +132,7 @@ async function rows(): Promise<Row[]> {
 	const m = maestro();
 	const found = await Promise.all(
 		(await m.concerts(BENCH_TOUR, WINDOW)).map(async (c) => {
-			const tour = TOUR_PATTERN.exec(c.tour ?? "");
+			const tour = BENCH_REPLAY.exec(c.tour ?? "");
 			if (!tour) return undefined;
 			const [spend, report] = await Promise.all([
 				m.spend(c.id),

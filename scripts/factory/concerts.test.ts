@@ -27,6 +27,7 @@ import {
 	startSlice,
 	startTriage,
 } from "./concerts";
+import { keeper } from "./keep";
 import { landing } from "./land";
 import { type Concert, maestro } from "./maestro";
 import {
@@ -76,6 +77,7 @@ function setup({
 		say: (line) => said.push(line),
 		now: () => 0,
 		bumps: fakeBumps().bumps,
+		warn: (line) => said.push(line),
 		has: (path) => files.includes(path),
 		milestone: MILESTONE,
 		milestoneId: MILESTONE_ID,
@@ -87,6 +89,11 @@ function setup({
 		login: BOT,
 		main: MAIN,
 		closed: async () => [],
+		keeper: keeper({
+			maestro: maestro.maestro,
+			say: (line) => said.push(line),
+			warn: (line) => said.push(line),
+		}),
 	};
 	return { tick, said, ...landing, ...maestro, ...forge, ...tools };
 }
@@ -888,4 +895,19 @@ describe("listing a milestone's concerts", () => {
 		const listed = await listConcerts(maestro, MILESTONE);
 		expect(listed.map((c) => c.id)).toEqual(["c3", "b2", "a1"]);
 	});
+});
+
+test("a started ticket concert is marked to keep, a masterclass is not", async () => {
+	const t = setup();
+	await startTriage(t.tick, issue, TRIAGE_INPUT);
+	await startMasterclass(t.tick, FILES);
+	expect(t.marks).toEqual(["keep started"]);
+});
+
+test("a started concert that cannot be marked is still the ticket's, with no halt", async () => {
+	const t = setup();
+	t.unmarkable.add("started");
+	expect(await startTriage(t.tick, issue, TRIAGE_INPUT)).toBe("started");
+	expect(t.writes).toEqual([]);
+	expect(() => t.tick.keeper.check()).toThrow("started");
 });

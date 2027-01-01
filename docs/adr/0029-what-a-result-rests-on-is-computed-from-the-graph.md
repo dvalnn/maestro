@@ -124,5 +124,6 @@ Left out, and possible later:
 - Older concerts can be traced too, without the new facts and without what a resume deleted.
 - A trace of a factory slice does not show who approved it, because that approval is on the forge.
 - The trace cannot see a file, clock or service that a `code` node reads by itself.
-- The trace lasts as long as the concert. Retention (#1315) must keep each concert that a commit on `main` leads to.
+- The trace lasts as long as the concert. The user's retention rule decides how far back a trace can go, and beyond it
+  the git history is what remains.
 - Whoever owns the record's file can edit it. It supports an audit, and proves none.

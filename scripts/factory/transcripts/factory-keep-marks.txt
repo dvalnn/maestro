@@ -1,0 +1,12 @@
+## a maestro with no keep mark
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+went on without keep marks: the installed maestro has none, so upgrade it
+route-only: routed and synced, started nothing
+
+## a mark that cannot be changed
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+cannot keep concert c1: a prune has c1
+routed #7 to ready-for-agent
+route-only: routed and synced, started nothing
+tour manager: cannot change the keep mark of c1
+The next tick tries again

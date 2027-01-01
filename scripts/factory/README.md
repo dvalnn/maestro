@@ -13,6 +13,10 @@ It needs maestro `0.4.0-rc.2` or later on `PATH`, checked before it reads the fo
 and `--detach`. It needs `jj`, `git` and `bun` to land a slice, `mise` to install and locate each concert's pinned tools
 (`docs/agents/factory.md`, Rules, Landing and PRs: Tools), and no python or `fj`.
 
+It marks the concerts of open tickets to keep where maestro has `keep`, and goes on without marks where it has none
+(`docs/agents/factory.md`, Rules, Policy: Keep). A newer maestro upgrades the shared record, and an older one cannot
+open it. The tick then fails until the installed maestro is upgraded.
+
 It reads `$XDG_CONFIG_HOME/maestro/.env` (`~/.config` by default) if it exists, as maestro does; a variable already set
 wins over the file:
 
@@ -60,10 +64,10 @@ Rules, Landing and PRs: Harness bumps). That needs `bwrap` on `PATH` and, for cl
 `$XDG_CACHE_HOME/maestro-factory/bumps/<harness>-<commit>/log`.
 
 It exits 0 when it acted or had nothing to do, 1 when the forge or maestro failed, its config is missing a key, the
-milestone does not exist or a concert's tree cannot be made (the next tick retries) and 2 on a bad flag. It keeps its
-lock, backlog snapshots and perform logs in `$XDG_RUNTIME_DIR/maestro-factory/`, lands each slice in a jj workspace
-under `$XDG_CACHE_HOME/maestro-factory/`, and performs each fresh concert in a workspace of `main`, and an encore in the
-workspace of its first concert's commit, each with its own installed dependencies, in
+milestone does not exist, a concert's tree cannot be made or a keep mark cannot be changed (the next tick retries) and 2
+on a bad flag. It keeps its lock, backlog snapshots and perform logs in `$XDG_RUNTIME_DIR/maestro-factory/`, lands each
+slice in a jj workspace under `$XDG_CACHE_HOME/maestro-factory/`, and performs each fresh concert in a workspace of
+`main`, and an encore in the workspace of its first concert's commit, each with its own installed dependencies, in
 `$XDG_CACHE_HOME/maestro-factory/trees/<commit>/maestro-tm/`, so `maestro ls` names their workspace `maestro-tm`
 (`docs/agents/factory.md`, Rules, Landing and PRs: Compositions).
 
@@ -125,6 +129,10 @@ journalctl --user -u maestro-factory    # what each tick did
 To stop it, `systemctl --user disable --now maestro-factory.timer`. A failure the tick cannot route halts it with an
 open `maestro-tm:halt` issue; close it to resume. So does the third failed tick in a row, counted by the unit's
 `failing.ts` (`docs/agents/factory.md`, Rules, Policy: Halt).
+
+The first tick with a maestro that has `keep` marks the concerts of the open tickets. Set a retention rule that prunes
+concerts only after that tick: a concert already pruned stays gone. The concerts of a closed ticket age by that rule,
+and beyond it the git history is what remains.
 
 A new environment starts with shakedown runs, each watched by hand: first with the stub harness (`--preset stub`), then
 with a cheap model. The tick does not enforce them.

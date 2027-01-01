@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Comment, Forge, Issue, Pull } from "../../.maestro/forge";
 import type { Run } from "./bump-runs";
+import type { Keeper } from "./keep";
 import type { Landing } from "./land";
 import type { Concert, Maestro } from "./maestro";
 import { riskOf } from "./pick";
@@ -51,6 +52,8 @@ export type Deps = {
 		/** Whether the tour manager's key signed `commit`. */
 		signed: (commit: string) => Promise<boolean>;
 	};
+	/** Takes a diagnostic, for stderr. */
+	warn: (line: string) => void;
 	/** `path` is relative to the repo root. */
 	has: (path: string) => boolean;
 };
@@ -62,6 +65,7 @@ export type Tick = Deps &
 		milestoneId: number;
 		concerts: Concert[];
 		login: string;
+		keeper: Keeper;
 		/** Read once per tick, after its guards. */
 		main: string;
 		/** Read once per tick. */

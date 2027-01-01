@@ -315,6 +315,27 @@ test("a slice's report names the files and brief its publish reads: the review o
 	expect((await fake.report("c2")).built).toBeUndefined();
 });
 
+test("keep marks a concert and takes the mark off, and fails with maestro's message", async () => {
+	const calls = join(dir, "keep.calls");
+	const stub = join(dir, "keep-stub");
+	writeFileSync(
+		stub,
+		`#!/bin/sh\nprintf '%s\\n' "$*" >>'${calls}'\ncase "$*" in *gone) echo "no concert gone" >&2; exit 2;; esac\n`,
+	);
+	chmodSync(stub, 0o755);
+	const marking = maestro(stub);
+	await marking.keep("c1", true);
+	await marking.keep("c1", false);
+	expect(readFileSync(calls, "utf8")).toBe("keep c1\nkeep --clear c1\n");
+	await expect(marking.keep("gone", true)).rejects.toThrow("no concert gone");
+	expect(await marking.hasKeep()).toBe(true);
+	// A maestro with no `keep` command exits 2 on it, as on any unknown command.
+	writeFileSync(stub, "#!/bin/sh\nexit 2\n");
+	expect(await marking.hasKeep()).toBe(false);
+	writeFileSync(stub, "#!/bin/sh\nexit 1\n");
+	await expect(marking.hasKeep()).rejects.toThrow("exit 1");
+});
+
 test("a perform started in the background returns its concert", async () => {
 	expect(await fake.start(["perform", "x.ts"])).toBe("c9");
 });
@@ -436,8 +457,14 @@ test("reads each field the factory's maestro readers need from a concert the rea
 				tour: TOUR,
 				startedAt: expect.any(Number),
 				settledAt: expect.any(Number),
+				keep: false,
 			},
 		]);
+		expect(await reader.hasKeep()).toBe(true);
+		await reader.keep(id, true);
+		expect((await reader.concerts("v"))[0]?.keep).toBe(true);
+		await reader.keep(id, false);
+		expect((await reader.concerts("v"))[0]?.keep).toBe(false);
 		// The reader drops a missing time or tour without a sign, so the list's raw rows are read too.
 		expect(await document(["ls", "--tour", "v"])).toEqual([
 			expect.objectContaining({

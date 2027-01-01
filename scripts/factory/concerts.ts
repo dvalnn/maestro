@@ -67,6 +67,8 @@ const FACTORY_KINDS = [
 	MASTERCLASS,
 	BUMP_NOTES,
 ];
+/** Every kind of concert the factory starts, the landing check too. */
+export const FACTORY_CONCERT_KINDS = [...FACTORY_KINDS, LANDING_CHECK];
 
 const is = (kind: Kind) => (c: Concert) =>
 	c.pack === kind.pack && c.composition === kind.composition;
@@ -120,10 +122,12 @@ export const tourOf = (milestone: string, issue: number) =>
 /** The tour the replay bench performs under. */
 export const BENCH_TOUR = "bench";
 const TICKET_TOUR = /^.+\.i(\d+)$/;
+/** A replay's tour, capturing its arm and ticket. It names an arm, so a milestone called `bench` has ticket tours. */
+export const BENCH_REPLAY = new RegExp(`^${BENCH_TOUR}\\.([^.]+)\\.i(\\d+)$`);
 
 /** The ticket whose tour this is; none for a bench replay or a tour of no ticket. */
 export function ticketOf(tour = ""): number | undefined {
-	if (tour.startsWith(`${BENCH_TOUR}.`)) return undefined;
+	if (BENCH_REPLAY.test(tour)) return undefined;
 	const issue = TICKET_TOUR.exec(tour)?.[1];
 	return issue === undefined ? undefined : Number(issue);
 }
@@ -205,7 +209,7 @@ function treeNameUnder(root: string, dir: string) {
 // "all" when a tree cannot be read, so none is removed on a guess.
 async function busyTrees(tick: Tick, root: string) {
 	const running = (await tick.maestro.running()).filter((c) =>
-		[...FACTORY_KINDS, LANDING_CHECK].some((k) => is(k)(c)),
+		FACTORY_CONCERT_KINDS.some((k) => is(k)(c)),
 	);
 	const reads = await Promise.allSettled(
 		running.map((c) => tick.maestro.tree(c.id)),
@@ -277,7 +281,9 @@ async function launch(tick: Tick, run: Run, dir: string) {
 		"-c",
 		`target.base=${run.cut}`,
 	];
-	return tick.maestro.start(args, run.log, dir);
+	const id = await tick.maestro.start(args, run.log, dir);
+	if (ticketOf(run.tour) !== undefined) await tick.keeper.started(id);
+	return id;
 }
 
 async function tryConcert(tick: Tick, run: Run) {

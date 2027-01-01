@@ -16,7 +16,14 @@ import type { Comment, Pull, Review } from "../../.maestro/forge";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { childBody, readSpec } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
-import { HALT, lock, milestoneOf, type Options, tick } from "./index";
+import {
+	exitCodeOf,
+	HALT,
+	lock,
+	milestoneOf,
+	type Options,
+	tick,
+} from "./index";
 import type { Fix } from "./land";
 import { maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
@@ -292,6 +299,7 @@ function setup(
 		snapshotDir: mkdtempSync(join(tmpdir(), "factory-")),
 		workspaceCache: "/cache/maestro-factory",
 	};
+	const warn = (l: string) => void said.push(l);
 	const run = (locked = true) =>
 		tick(
 			{
@@ -303,6 +311,7 @@ function setup(
 				say: (l) => said.push(l),
 				now: () => 0,
 				bumps: bumps.bumps,
+				warn,
 				has: (path) => files.includes(path),
 			},
 			options,
@@ -334,6 +343,7 @@ function setup(
 		diffed: landing.diffed,
 		said,
 		files,
+		warn,
 		options,
 		run,
 	};
@@ -1387,6 +1397,64 @@ describe("a tick", () => {
 			expect(t.said[0]).toStartWith(said);
 		},
 	);
+
+	test("sets and clears the keep marks while a halt is open", async () => {
+		const t = setup(
+			[issue(7, "needs-triage"), { ...issue(5, "none"), labels: [HALT] }],
+			[triageConcert("c1", 7), { ...triageConcert("c2", 9), keep: true }],
+		);
+		await t.run();
+		expect(t.marks.toSorted()).toEqual(["clear c2", "keep c1"]);
+		expect(t.writes).toEqual([]);
+	});
+
+	test("sets the keep marks before work that fails", async () => {
+		const t = setup([issue(7, "needs-triage")], [triageConcert("c1", 7)]);
+		t.options.milestone = "v9";
+		await expect(t.run()).rejects.toThrow("v9");
+		expect(t.marks).toEqual(["keep c1"]);
+	});
+
+	test("the tick says when it cannot keep concerts", async () => {
+		const older = setup([issue(7, "needs-triage")]);
+		older.withoutKeep();
+		older.options.routeOnly = true;
+		await older.run();
+		const refused = setup(
+			[issue(7, "needs-triage")],
+			[triageConcert("c1", 7)],
+			settled(ready),
+		);
+		refused.unmarkable.add("c1");
+		refused.options.routeOnly = true;
+		expect(await exitCodeOf(refused.warn, refused.run)).toBe(1);
+		await transcript(
+			new URL("./transcripts/factory-keep-marks.txt", import.meta.url),
+			[
+				{
+					name: "a maestro with no keep mark",
+					columns: 120,
+					shown: older.said.join("\n"),
+				},
+				{
+					name: "a mark that cannot be changed",
+					columns: 120,
+					shown: refused.said.join("\n"),
+				},
+			],
+		);
+	});
+
+	test("does its other work and then fails when a mark cannot be changed", async () => {
+		const t = setup([issue(7, "needs-triage")], [triageConcert("c1", 8)]);
+		t.unmarkable.add("c1").add("started");
+		t.find(7).open = true;
+		await expect(t.run()).rejects.toThrow(
+			"cannot change the keep mark of started",
+		);
+		expect(t.starts).toHaveLength(1);
+		expect(t.writes.join()).not.toContain(HALT);
+	});
 });
 
 const sliceConcert = (id: string, n: number, status = "ok"): Recorded => ({
@@ -8580,9 +8648,9 @@ describe("a tick's milestone and maestro list", () => {
 			bin,
 			`#!${process.execPath}
 import { writeFileSync } from "node:fs";
-// The first call is the listing the tick routes by; later calls, such as a concert's config read, leave it.
+// The first tour listing is the one the tick routes by; later calls, such as a concert's config read, leave it.
 try {
-	writeFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)), { flag: "wx" });
+	if (process.argv.includes("--tour")) writeFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)), { flag: "wx" });
 } catch {
 	// a later call: the file already holds the first
 }
@@ -8610,6 +8678,7 @@ process.exit(2);
 					say: (line) => said.push(line),
 					now: () => 0,
 					bumps: fakeBumps().bumps,
+					warn: (line) => said.push(line),
 					has: () => false,
 				},
 				{
@@ -8747,11 +8816,6 @@ process.exit(2);
 		const error = await t.run().catch((e: unknown) => e);
 		expect(error).toBeInstanceOf(Error);
 		expect((error as Error).message).toContain(message);
-		expect(JSON.parse(readFileSync(t.calls, "utf8")).slice(0, 3)).toEqual([
-			"ls",
-			"--tour",
-			"v0.1.0",
-		]);
 	});
 });
 

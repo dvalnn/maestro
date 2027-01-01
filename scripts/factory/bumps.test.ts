@@ -112,6 +112,7 @@ function setup({
 				now: () => NOW,
 				lock: () => true,
 				say: (line) => said.push(line),
+				warn: (line) => said.push(line),
 				has: () => false,
 			},
 			{

@@ -36,6 +36,8 @@ export type Concert = {
 	startedAt?: number;
 	/** When it settled, in milliseconds; absent while it runs. */
 	settledAt?: number;
+	/** Whether it is marked to keep; absent when the installed maestro has no keep mark. */
+	keep?: boolean;
 };
 export type Result = {
 	status: string;
@@ -135,6 +137,13 @@ export type Maestro = {
 	): Promise<Concert[]>;
 	/** Every concert of one composition on every tour. */
 	ofKind(kind: { pack: string; composition: string }): Promise<Concert[]>;
+	/** Whether the installed maestro has the keep mark. */
+	hasKeep(): Promise<boolean>;
+	/**
+	 * Marks concert `id` to keep, or takes the mark off.
+	 * @throws Error with maestro's message when the mark does not change.
+	 */
+	keep(id: string, keep: boolean): Promise<void>;
 	/** A settled slice; `untiered` when its composition has no tiered review. */
 	slice(id: string): Promise<SliceRead>;
 	/** Every running concert on every tour. */
@@ -187,6 +196,7 @@ const concertOf = (o: unknown): Concert => {
 		encoreOf: typeof o.encoreOf === "string" ? o.encoreOf : undefined,
 		startedAt: typeof o.startedAt === "number" ? o.startedAt : undefined,
 		settledAt: typeof o.settledAt === "number" ? o.settledAt : undefined,
+		keep: typeof o.keep === "boolean" ? o.keep : undefined,
 	};
 };
 
@@ -679,6 +689,11 @@ export function maestro(bin = "maestro"): Maestro {
 				`${pack}.${composition}`,
 			]);
 			return listOf(rows).map(concertOf);
+		},
+		// An older maestro exits 2 on `keep`, as on any unknown command.
+		hasKeep: async () => (await run(bin, ["keep", "--help"], [0, 2])) === 0,
+		keep: async (id, keep) => {
+			await run(bin, ["keep", ...(keep ? [] : ["--clear"]), id]);
 		},
 		slice: (id) => sliceOf(bin, id),
 		running: async () => {
