@@ -16,7 +16,7 @@ import {
 	parseLayer,
 	valuesLayer,
 } from "@maestro/core/config";
-import type { Host } from "@maestro/core/host";
+import type { Encore, Host } from "@maestro/core/host";
 import type { Inputs, LoadCode } from "@maestro/core/node";
 import { concertDirs, openRecord, perform } from "@maestro/core/perform";
 import {
@@ -2858,7 +2858,7 @@ describe("perform", () => {
 			values: { ...config.values, concurrency: 2 },
 		};
 		const encore = await performed(host, ir, encoreConfig, {
-			encore: first.id,
+			encore: { of: first.id, guidance: [] },
 		});
 		expect(encore.result.outcome).toBe("ok");
 		expect(readFileSync(marker, "utf8")).toBe("keep me\n");
@@ -3014,7 +3014,7 @@ describe("target.seed", () => {
 		host: Host,
 		ir: Ir,
 		config: Composed,
-		options: { encore?: string; loadCode?: LoadCode } = {},
+		options: { encore?: Encore; loadCode?: LoadCode } = {},
 	) {
 		const loadCode = options.loadCode ?? noCode;
 		const setup = { ir, config, roots: ROOTS, hosts: [host], loadCode };
@@ -3369,7 +3369,9 @@ describe("target.seed", () => {
 			).trim(),
 		).toBe(head);
 		writeFileSync(join(repo, "a.txt"), "edited\n");
-		const encore = await runSeed(host, graph, config, { encore: first.id });
+		const encore = await runSeed(host, graph, config, {
+			encore: { of: first.id, guidance: [] },
+		});
 		expect(encore.result.outcome).toBe("ok");
 		expect(
 			readFileSync(join(encore.artifact("check", "output"), "a.txt"), "utf8"),

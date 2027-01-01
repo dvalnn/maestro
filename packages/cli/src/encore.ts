@@ -1,5 +1,5 @@
 import type { Composed } from "@maestro/core/config";
-import { type HostSetup, hostSetup } from "@maestro/core/host";
+import { type Encore, type HostSetup, hostSetup } from "@maestro/core/host";
 import type {
 	ConcertRecord,
 	InstanceRecord,
@@ -9,8 +9,6 @@ import {
 	carriedStart,
 	changeList,
 	cutsFresh,
-	ENCORE,
-	type EncoreSetup,
 	HOST_NAME,
 	outdatedLanes,
 	targetCommit,
@@ -18,7 +16,6 @@ import {
 import { messageOf } from "@maestro/ir";
 import { shortIds } from "@maestro/render-text/live";
 import { earlierWork } from "./changeset";
-import { withValue } from "./config";
 import { CliError, Diagnosed, encoreRefused, usageError } from "./output";
 import type { Prepared } from "./prepare";
 import type { Session } from "./session";
@@ -45,14 +42,6 @@ export type Improvement = {
 	on?: On;
 };
 
-// Only maestro writes it, and the host's schema checked it.
-const recordedIn = ({ values }: Composed) =>
-	(values[ENCORE] ?? {}) as Partial<EncoreSetup>;
-
-/** The guidance `config` records, oldest first. */
-export const guidanceOf = (config: Composed) =>
-	recordedIn(config).guidance ?? [];
-
 // A value from the encored concert's snapshot carries that concert's id.
 const isTyped = ({ sources }: Composed, key: string) =>
 	sources.some(
@@ -66,7 +55,11 @@ const isTyped = ({ sources }: Composed, key: string) =>
 const typedTarget = (config: Composed) =>
 	["repo", "base", "seed"].find((key) => isTyped(config, key));
 
-type Started = { start?: EncoreSetup["start"]; line?: string };
+/** Whether a target is typed on the encore or resume `config` is for, which wins over the start an encore recorded. */
+export const typesTarget = (config: Composed) =>
+	typedTarget(config) !== undefined;
+
+type Started = Pick<Encore, "start"> & { line?: string };
 
 const named = (commit: string) => commit.slice(0, SHORT_SHA);
 
@@ -128,7 +121,7 @@ async function startOf(
 		shortIds(store.ids()).label(id, false);
 	const on = flagged(config, asked.on);
 	if (on === "base") return plainly(setup, "without the earlier change");
-	const work = workOf(store, row, recordedIn(config).start !== undefined);
+	const work = workOf(store, row, store.encore(row.id)?.start !== undefined);
 	if (!work && on === "result")
 		throw new CliError(
 			`concert ${label(row)} made no changeset, so it has no earlier code to start from\nDrop --on result`,
@@ -148,24 +141,12 @@ async function startOf(
 function rejectionOf(
 	store: Records,
 	row: ConcertRecord,
-	{ rejected }: Partial<EncoreSetup>,
+	rejected: string | undefined,
 ) {
-	if (row.status === "rejected") return row.reason;
+	if (row.status === "rejected") return row.reason || undefined;
 	const unanswered =
 		row.status === "failed" && earlierWork(store, row) === undefined;
 	return unanswered ? rejected : undefined;
-}
-
-/** `config` for a resume: a target typed on it wins over the start an encore recorded. */
-export function resumedConfig({ deps }: Session, config: Composed): Composed {
-	const { start, ...rest } = recordedIn(config);
-	return start && typedTarget(config)
-		? withValue(config, deps.hosts, {
-				key: ENCORE,
-				value: rest,
-				by: "maestro resume",
-			})
-		: config;
 }
 
 /**
@@ -175,24 +156,26 @@ export function resumedConfig({ deps }: Session, config: Composed): Composed {
 export async function onOlderFiles(
 	{ deps, config: { roots } }: Session,
 	{ ir, config }: Pick<Prepared, "ir" | "config">,
-	concert: string,
-	kept: readonly InstanceRecord[],
+	resumed: {
+		concert: string;
+		kept: readonly InstanceRecord[];
+		start: unknown;
+	},
 ): Promise<string[]> {
 	const host = deps.hosts.find((h) => h.name === HOST_NAME);
 	if (!host) return [];
 	const setup = hostSetup(host, config, roots);
-	return outdatedLanes(setup, ir, concert, kept).catch(() => []);
+	return outdatedLanes(setup, { ir, ...resumed }).catch(() => []);
 }
 
-/** The config an encore of `row` performs under, its guidance and starting code kept in it, and a line naming that code. */
-export async function improvedConfig(
+/** What the encore of `row` is asked, and a line naming the code it starts from. */
+export async function askedEncore(
 	session: Session,
 	store: Records,
 	{ ir, config }: Prepared,
 	improvement: Improvement,
-): Promise<{ config: Composed; startsFrom?: string }> {
+): Promise<{ encore: Encore; startsFrom?: string }> {
 	const { row, words } = improvement;
-	const { hosts } = session.deps;
 	const running = store.chainRunning(row.id);
 	if (running) throw encoreRefused(running);
 	if (improvement.on && !cutsFresh(ir))
@@ -207,17 +190,15 @@ export async function improvedConfig(
 				throw new CliError(messageOf(error));
 			})
 		: {};
-	const earlier = row.encoreOf ? recordedIn(config) : {};
-	const rejected = rejectionOf(store, row, earlier);
-	const value: EncoreSetup = {
-		guidance: [...(earlier.guidance ?? []).filter((g) => g !== words), words],
-		...(rejected && { rejected }),
-		...(start && { start }),
-	};
+	const earlier = store.encore(row.id);
+	const before = earlier?.guidance ?? [];
 	return {
-		config: hosts.some((h) => h.name === HOST_NAME)
-			? withValue(config, hosts, { key: ENCORE, value, by: "maestro encore" })
-			: config,
+		encore: {
+			of: row.id,
+			guidance: [...before.filter((g) => g !== words), words],
+			rejected: rejectionOf(store, row, earlier?.rejected),
+			start,
+		},
 		startsFrom: line,
 	};
 }

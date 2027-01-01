@@ -16,6 +16,7 @@ import {
 	edited,
 	type InstanceRecord,
 	keptOf,
+	type Opening,
 	type Records,
 	type Step,
 	Unencorable,
@@ -55,11 +56,11 @@ import {
 } from "./command";
 import { type Overrides, requireNoRetentionPack } from "./config";
 import {
+	askedEncore,
 	type Improvement,
-	improvedConfig,
 	onOf,
 	onOlderFiles,
-	resumedConfig,
+	typesTarget,
 } from "./encore";
 import {
 	ArgumentError,
@@ -254,13 +255,14 @@ async function followHint(deps: Deps, id: string, color: boolean) {
 type Start = {
 	session: Session;
 	prepared: Prepared;
-	resume?: string;
-	from?: Step;
-	encore?: Improvement;
 	overrides?: Overrides;
 	tour?: string;
 	title?: string;
 };
+
+type Encored = Start & { improvement: Improvement; resume?: undefined };
+
+type Resumed = Start & Extract<Opening, { resume: string }>;
 
 const tourOf = (values: Values, env: Deps["env"]) => {
 	const flag = textOf(values, "tour");
@@ -311,7 +313,7 @@ async function encored(
 	{ prefix, ...asked }: { prefix: string } & Omit<Improvement, "row">,
 	own: readonly string[],
 	args: readonly string[],
-): Promise<Start> {
+): Promise<Encored> {
 	const row = concertOf(store, prefix);
 	requireNoRetentionPack(row);
 	const session = await recordedSession(located, store, row, own);
@@ -321,7 +323,7 @@ async function encored(
 	});
 	return {
 		...start,
-		encore: { row, ...asked },
+		improvement: { row, ...asked },
 		overrides: overriding(row, own),
 	};
 }
@@ -336,7 +338,7 @@ async function restart(
 	store: Records,
 	prefix: string,
 	values: Values,
-): Promise<Start> {
+): Promise<Resumed> {
 	const row = concertOf(store, prefix);
 	const refused = unresumable(row);
 	if (refused) throw resumeRefused(refused);
@@ -345,22 +347,24 @@ async function restart(
 	const session = await recordedSession(located, store, row, own);
 	const text = textOf(values, "from");
 	const from = text === undefined ? undefined : stepOf(store, row, text);
-	const built = keyedOnStdlib(
+	const prepared = keyedOnStdlib(
 		await resumable(session, row, values, artifactsOf(session, row.id)),
 	);
-	const prepared = { ...built, config: resumedConfig(session, built.config) };
 	if (from && !holds(prepared.ir, from.node))
 		throw usageError(
 			`the composition no longer has step '${text}'`,
 			"Name a step it still has, or leave --from out",
 		);
 	warnOfEdits(session, store, row, prepared, from);
-	await warnOfOlderFiles(session, store, row, prepared, from);
+	const dropStart = typesTarget(prepared.config);
+	const start = dropStart ? undefined : store.encore(row.id)?.start;
+	await warnOfOlderFiles(session, store, row, prepared, { from, start });
 	return {
 		session,
 		prepared,
 		resume: row.id,
 		from,
+		dropStart,
 		overrides: overriding(row, own),
 	};
 }
@@ -410,14 +414,13 @@ async function warnOfOlderFiles(
 	store: Records,
 	{ id, ir }: ConcertRecord,
 	prepared: Prepared,
-	from: Step | undefined,
+	{ from, start }: { from: Step | undefined; start: unknown },
 ) {
 	const { instances: kept } = keptOf(prepared.ir, store.attempt(id), from);
 	const steps = await onOlderFiles(
 		session,
 		{ ir, config: prepared.config },
-		id,
-		kept,
+		{ concert: id, kept, start },
 	);
 	if (steps.length === 0) return;
 	const label = shortIds(store.ids()).label(id, false);
@@ -523,11 +526,12 @@ async function conducted(
 	{ session, prepared, ...start }: Start,
 	store: Records,
 	json: boolean,
+	opening: Opening,
 ): Promise<number> {
 	const { deps } = session;
 	const color = colorOf(deps, prepared.values);
 	const before =
-		start.resume === undefined ? undefined : store.result(start.resume);
+		opening.resume === undefined ? undefined : store.result(opening.resume);
 	const concert = await conduct({
 		hosts: deps.hosts,
 		config: prepared.config,
@@ -538,9 +542,7 @@ async function conducted(
 		concurrency: session.config.core.concurrency,
 		limits: session.config.core.limits,
 		ir: prepared.ir,
-		encore: start.encore?.row.id,
-		resume: start.resume,
-		from: start.from,
+		...opening,
 		stage: prepared.staged,
 		workspaceDir: session.config.workspace,
 		origin: {
@@ -602,30 +604,34 @@ function liveBlock(
 async function inStore(
 	deps: Deps,
 	json: boolean,
-	started: (located: Located, store: Records) => Promise<Start>,
+	started: (located: Located, store: Records) => Promise<Encored | Resumed>,
 ) {
 	return withLocated(deps, async (located, store) => {
 		const start = await started(located, store);
 		await warned(start);
-		return conducted(await improved(start, store, json), store, json);
+		const opening = await openingOf(start, store, json);
+		return conducted(start, store, json, opening);
 	});
 }
 
-async function improved(
-	start: Start,
+async function openingOf(
+	start: Encored | Resumed,
 	store: Records,
 	json: boolean,
-): Promise<Start> {
-	const { session, prepared, encore } = start;
-	if (!encore) return start;
-	const { config, startsFrom } = await improvedConfig(
+): Promise<Opening> {
+	if (start.resume !== undefined) {
+		const { resume, from, dropStart } = start;
+		return { resume, from, dropStart };
+	}
+	const { session, prepared, improvement } = start;
+	const { encore, startsFrom } = await askedEncore(
 		session,
 		store,
 		prepared,
-		encore,
+		improvement,
 	);
 	if (startsFrom && !json) session.deps.stderr(`Starts from: ${startsFrom}`);
-	return { ...start, prepared: { ...prepared, config } };
+	return { encore };
 }
 
 export const perform: Command = {
@@ -664,7 +670,7 @@ export const perform: Command = {
 		const start = await begin(session, args);
 		await warned(start);
 		return withRecord(session, (store) =>
-			conducted(start, store, isSet(early, "json")),
+			conducted(start, store, isSet(early, "json"), {}),
 		);
 	},
 };

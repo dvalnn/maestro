@@ -96,21 +96,30 @@ function cutsAtTarget(node: Ir["nodes"][number] | undefined): boolean {
 export const cutsFresh = ({ nodes }: Ir) => nodes.some(cutsAtTarget);
 
 /**
- * The names of `kept`, finished instances of `concert` with the graph `ir`, whose fresh lane was cut from other files than the target's base
- * or seed has now. None in an encore that recorded where its lanes start.
+ * The names of `kept`, finished instances of `concert` with the graph `ir`, whose fresh lane was cut from other files
+ * than the target's base or seed has now. None in an encore with a `start`.
  */
 export async function outdatedLanes(
 	setup: HostSetup,
-	ir: Ir,
-	concert: string,
-	kept: readonly { node: string; expansion: string }[],
+	{
+		ir,
+		concert,
+		kept,
+		start,
+	}: {
+		ir: Ir;
+		concert: string;
+		kept: readonly { node: string; expansion: string }[];
+		start: unknown;
+	},
 ): Promise<string[]> {
+	if (start !== undefined) return [];
 	const { nodes, instanceName } = indexGraph(ir);
 	const names = kept
 		.filter((i) => cutsAtTarget(nodes.get(i.node)))
 		.map(instanceName);
 	const repo = repoSetup(setup);
-	if (names.length === 0 || repo.encore?.start) return [];
+	if (names.length === 0) return [];
 	const { lanes } = openTarget(repo.store, requireTarget(repo).repo);
 	const at = (name: string) => `${concert}.${name}`;
 	const outdated = await lanes.outdated(

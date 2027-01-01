@@ -7,6 +7,7 @@ import {
 	statSync,
 } from "node:fs";
 import { extname, join } from "node:path";
+import type { Encore } from "@maestro/core/host";
 import { attachmentPath, mountedName } from "../profile/index";
 
 export const MAX_LISTED_ENTRIES = 12;
@@ -142,7 +143,7 @@ function tree(attached: Attached[]): string {
 
 export type Relayed = { title: string; text: string };
 
-export type Asked = { guidance: string[]; rejected?: string };
+export type Asked = Pick<Encore, "guidance" | "rejected">;
 
 const quoted = (text: string) =>
 	text

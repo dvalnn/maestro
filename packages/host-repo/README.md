@@ -359,7 +359,8 @@ A fresh lane at the target's base or seed starts from the earlier result instead
   base without the earlier change. `--on result` starts from the earlier code, on its old base.
 - A `target.repo`, `target.base` or `target.seed` typed on the encore, or on a resume of it, starts the lanes exactly
   there.
-- maestro keeps the words and the start under the config key `encore`, which only an encore reads.
+- maestro keeps the words and the start in the [record](../../docs/architecture.md#resume-and-encore), not in the
+  config. An encore with no recorded request continues the earlier sessions, and its agents are told no words.
 - `Starts from:` on stderr names the code. A concert that made no changeset starts from the base.
 
 ## Lanes

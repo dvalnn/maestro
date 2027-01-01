@@ -43,7 +43,7 @@
 	"docs/requirements.md": 6,
 	"docs/rulings.md": 13,
 	"docs/sdk-spec.md": 15,
-	"packages/cli/README.md": 30,
+	"packages/cli/README.md": 29,
 	"packages/core/src/compose/README.md": 3,
 	"packages/host-repo/README.md": 34,
 	"packages/ir/README.md": 8,

@@ -190,7 +190,7 @@ warning: files changed after build ran
 ```
 
 It compares whole trees, so under `target.sparse` a change outside the sparse set warns too. It says nothing in an
-encore that recorded where its lanes start.
+encore that recorded where its lanes start, unless the resume types a target.
 
 `resume --from <step>` runs a finished step again too, and all that reads from it. The step is an instance as
 `ls <concert>` names it, such as `loop[1]/repair`, or a scope such as `loop[1]`. An unknown one is refused before the
@@ -205,7 +205,8 @@ param's flag. It takes `--tour` and `--title`, and no composition. A line on std
 Starts from: the result of concert 7f3c2a, on commit 81260952
 ```
 
-`ls <concert>` shows the words as `Encore asked`. An agent that starts fresh says why in its `Fresh session` note there.
+`ls <concert>` shows the words as `Encore asked`, whatever the state of the config snapshot. `config <concert> --json`
+gives the whole request. An agent that starts fresh says why in its `Fresh session` note there.
 
 ## Listing and watching
 
@@ -660,13 +661,18 @@ schema. A key for a param that the using composition sets itself does nothing th
 `maestro config <concert>` shows the config the concert was performed under, its recorded snapshot composed as above; it
 runs from any folder. A bare file's params are left out.
 
-Its `--json` is the document of `config <composition> --json`, plus six fields: `presets` and `flags` hold each
-`--preset` and each `-c` as typed, in order; `limits` holds the concert's limits, `timeout` in milliseconds, left out
-when it had none; `params` holds the root composition's params as given, a bare file's included. It leaves out each
-recorded param that a later `-c` set, unless an encore's flag gave it again. `flags` holds that `-c`. `values` shows
-what it made of the param, maybe nothing after `!delete`. `moduleDir` is the directory the composition's modules load
-from, and `file` a bare file's name in it. A concert whose snapshot is missing, unreadable or no longer composes exits 1
-and says why.
+Its `--json` is the document of `config <composition> --json`, plus these fields:
+
+- `presets` and `flags`: each `--preset` and each `-c` as typed, in order.
+- `limits`: the concert's limits, `timeout` in milliseconds, left out when it had none.
+- `params`: the root composition's params as given, a bare file's included. It leaves out each recorded param that a
+  later `-c` set, unless an encore's flag gave it again. `flags` holds that `-c`. `values` shows what it made of the
+  param, maybe nothing after `!delete`.
+- `encore`: what an encore was asked, as `{of, guidance, rejected, start}`. It is left out when the record holds no
+  request.
+- `moduleDir`: the directory the composition's modules load from. `file` is a bare file's name in it.
+
+A concert whose snapshot is missing, unreadable or no longer composes exits 1 and says why.
 
 A preset is `<name>.yaml` in the workspace's `.maestro/presets/`, else in `$XDG_CONFIG_HOME/maestro/presets/`; the
 workspace's file wins the name whole. A compose or perform error that a missing setting raised, such as a profile with

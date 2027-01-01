@@ -13,10 +13,9 @@ import {
 import { join } from "node:path";
 import { sha256Hex } from "@maestro/core";
 import { validator, violations } from "@maestro/ir";
-import type { Lane, Standing } from "../lane/index";
+import type { Carried, Lane, Standing } from "../lane/index";
 import { attachmentPath } from "../profile/index";
 import type { Bind } from "../sandbox/index";
-import type { EncoreSetup } from "./config";
 import { previousPath } from "./frame";
 import type { Session } from "./store";
 import { type Asked, rejection } from "./task";
@@ -167,7 +166,7 @@ export type ChatFacts = {
 	asked: Asked;
 	lane: Pick<Lane, "base" | "standing">;
 	reads: boolean;
-	start?: EncoreSetup["start"];
+	start?: Carried;
 	/** Its profile's attachments. The graph's are unchanged, or this would be no chat turn. */
 	own: ReadonlySet<string>;
 };

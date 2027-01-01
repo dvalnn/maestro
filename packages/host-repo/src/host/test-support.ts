@@ -14,8 +14,8 @@ import { CORE_CONFIG, valuesLayer } from "@maestro/core/config";
 import type { Host, HostSetup, Roots } from "@maestro/core/host";
 import {
 	concertDirs,
+	type Opening,
 	openRecord,
-	type PerformOptions,
 	perform,
 } from "@maestro/core/perform";
 import {
@@ -369,13 +369,11 @@ export const setupOf = (config: ReturnType<typeof configOf>): HostSetup => ({
 
 export const noCode = async () => () => ({});
 
-type Earlier = Pick<PerformOptions, "resume" | "from" | "encore">;
-
 export async function start(
 	host: Host,
 	ir: Ir,
 	config: ReturnType<typeof configOf>,
-	earlier: Earlier = {},
+	earlier: Opening = {},
 ) {
 	const composed = await compose({
 		ir,
@@ -408,7 +406,7 @@ export async function performed(
 	host: Host,
 	ir: Ir,
 	config: ReturnType<typeof configOf>,
-	earlier: Earlier = {},
+	earlier: Opening = {},
 ) {
 	const { concert, dir, recordPath } = await start(host, ir, config, earlier);
 	const result = await concert.done;

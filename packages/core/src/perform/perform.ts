@@ -45,6 +45,7 @@ import {
 } from "@maestro/ir";
 import type { Composed, ConcertLimits } from "../config";
 import {
+	type Encore,
 	type Host,
 	type HostNodeResult,
 	type HostSetup,
@@ -108,17 +109,29 @@ type PerformBase = {
 
 const APPROVAL_POLL_MS = 1000;
 
+type NewConcert = {
+	encore?: Encore;
+	resume?: undefined;
+	from?: undefined;
+	dropStart?: undefined;
+};
+
+type ResumedConcert = {
+	resume: string;
+	/** A step to perform again, and so all that reads from it. */
+	from?: Step;
+	/** Deletes where the encore starts from the record for good. */
+	dropStart?: boolean;
+	encore?: undefined;
+};
+
+export type Opening = NewConcert | ResumedConcert;
+
 /**
  * `ir` passed `parseIr`, and each code reference carries its current `codeHash` (ADR 0008). With `resume`, `ir` replaces
- * the stored IR, `keptOf` says what performs again, and `encore` is ignored.
+ * the stored IR, `keptOf` says what performs again, and the record gives what an encore is asked.
  */
-export type PerformOptions = PerformBase & {
-	ir: Ir;
-	resume?: string;
-	/** With `resume`, a step to perform again, and so all that reads from it. */
-	from?: Step;
-	encore?: string;
-};
+export type PerformOptions = PerformBase & { ir: Ir } & Opening;
 
 export type Concert = {
 	id: string;
@@ -129,13 +142,13 @@ export type Concert = {
 	cancel(): Promise<void>;
 };
 
-type Opened = Omit<PerformOptions, "recordPath"> & {
+type Opened = PerformOptions & {
 	record: RecordWriter;
 	kinds: Kit["kinds"];
 	env: () => Promise<Record<string, Facts>>;
 };
 
-type Entered = { kept: Map<string, InstanceRecord>; encore?: string };
+type Entered = { kept: Map<string, InstanceRecord>; encore?: Encore };
 
 // Never recorded: the call is abandoned only on a halt, and `executeIn` settles it with that halt.
 const ABANDONED: HostNodeResult = { outcome: "failed", reason: "abandoned" };
@@ -283,23 +296,30 @@ function enter(
 	opened: Opened,
 	facts: Record<string, Facts> | undefined,
 ): Entered {
-	const { record, resume, from, encore, ir, limits } = opened;
+	const { record, resume, from, dropStart, encore, ir, limits } = opened;
 	const snapshot = snapshotOf(opened.config, opened.workspaceDir);
 	if (resume !== undefined) {
 		const { moduleDir, config, params } = opened.origin ?? {};
-		const { concert, kept } = record.resume({
+		const {
+			concert,
+			kept,
+			encore: asked,
+		} = record.resume({
 			id,
 			ir,
 			limits,
 			from,
 			snapshot,
+			dropStart,
 			moduleDir,
 			config,
 			params,
 		});
+		const { encoreOf: of } = concert;
+		const unasked = of === undefined ? undefined : { of, guidance: [] };
 		return {
 			kept: new Map(kept.map((i) => [instanceKey(i), i])),
-			encore: concert.encoreOf,
+			encore: asked ?? unasked,
 		};
 	}
 	record.begin({
@@ -307,7 +327,7 @@ function enter(
 		ir,
 		startedAt: Date.now(),
 		...opened.origin,
-		encoreOf: encore,
+		encore,
 		limits,
 		facts,
 		snapshot,
@@ -346,7 +366,7 @@ async function conduct(
 		await rmdir(dirs.scratch).catch(() => undefined);
 		await dropWork(options, id);
 	}
-	await keepDiskUse(options, [id, entered.encore]);
+	await keepDiskUse(options, [id, entered.encore?.of]);
 	keepNotes(options, id, ir);
 	if (!record.performs(id)) return { outcome: "failed", reason: LOST };
 	record.finish(id, result, Date.now());

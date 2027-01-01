@@ -66,7 +66,6 @@ import {
 	type Values,
 	warn,
 } from "./command";
-import { guidanceOf } from "./encore";
 import {
 	type Activity,
 	activityOf,
@@ -1116,16 +1115,13 @@ const askedLine = (words: string, color: boolean, columns: number) => {
 };
 
 function concertLines(
-	{ session, store }: Stored,
+	{ store }: Stored,
 	row: ConcertRecord,
 	short: string,
 	color: boolean,
 	columns: number,
 ): string[] {
-	const asked =
-		row.encoreOf === undefined
-			? undefined
-			: guidanceOf(openRecorded(session, store, row).composed).at(-1);
+	const asked = store.encore(row.id)?.guidance.at(-1);
 	const mark = `Marked to keep. Clear the mark: maestro keep --clear ${short}`;
 	return [
 		...(asked === undefined ? [] : [askedLine(asked, color, columns)]),

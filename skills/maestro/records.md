@@ -41,6 +41,7 @@ How to read what a concert left: its instances, their outputs and artifacts, and
 - `maestro ls --report <field> --json`, such as `--report sightings`, gives each entry of that report field across the
   concerts `ls` lists, as `{concert, node, instance, entry}`; add `--tour`, `--all` or another filter to choose them.
 - `maestro config <id> --json` gives the params, presets, `-c` flags, limits and config a concert was performed under.
+  An encore's adds `encore`, what it was asked: `{of, guidance, rejected, start}`, its own words last in `guidance`.
 
 ## What each node leaves
 

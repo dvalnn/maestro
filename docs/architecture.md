@@ -315,14 +315,18 @@ concert's result. It performs that concert's composition again: every instance r
 resumed encore stays one.
 
 - Guidance: the words for its agents. An encore without them is refused, a changed param or config value alone included.
-  The config snapshot keeps them, under the key of the host that reads them.
+  They follow the words of the encores before it, and words said again count once, in the last place.
+- Request: the record keeps what an encore is asked whole, in a row of its own. That is the words of its chain, the
+  rejection it answers and where its work starts. So a prune of an earlier concert loses none of it. A resume keeps the
+  request, but one that types a target drops the start for good.
 - Params and config: the earlier concert's recorded params and snapshot, the encore's own `-c` and flags on top, as
   [Configuration](#8-configuration) ranks them. An encore takes no `--preset`; a new preset or seat is a new `perform`.
 - Refusal: an encore is refused before it is recorded while its concert or another in its encore chain is running. It is
   also refused while a prune has its concert or one that this builds on.
 - Hosts: a host tells its agents the words, and may start their work from the earlier result. The repo host does both:
   [host-repo: Sessions across an encore](../packages/host-repo/README.md#sessions-across-an-encore).
-- Hosts: core passes `HostContext.encore` to each host instance and reads nothing of it.
+- Hosts: core passes the request as `HostContext.encore` to each host instance. It never reads the start, whose form is
+  the host's own.
 
 Refs: CORE-09, ADR 0008, `rulings.md` "Resume".
 
@@ -535,7 +539,7 @@ Refs: CORE-14, NFR-05, ADR 0009.
 The **record store** is local and embedded: SQLite in WAL mode through `bun:sqlite`. Concerts may run concurrently with
 no coordination beyond lane isolation. It holds concerts (the IR, the performing process, config snapshot, params,
 `limits` and host facts), node instances (outcomes, reasons, metrics, artifact references) and events. It also holds the
-latest approval request of each approval instance, with its ruling. The tables are in
+latest approval request of each approval instance, with its ruling, and the request of each encore. The tables are in
 `packages/core/src/perform/record.ts`.
 
 - **Stale rows.** A resume marks **stale** each instance row it does not keep. The ones it keeps are not marked, and one

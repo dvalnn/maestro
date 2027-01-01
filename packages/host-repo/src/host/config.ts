@@ -40,9 +40,6 @@ export const LEGACY_ROLE = "role";
 /** The config namespace profiles replace, which `validate` refuses by name. */
 export const ROLES = "roles";
 
-/** The config key an encore records its guidance and starting code under. Outside an encore the host ignores it. */
-export const ENCORE = "encore";
-
 /** The `target.seed` that takes the checkout's uncommitted work. */
 export const WORKING_COPY = "working-copy";
 
@@ -173,23 +170,16 @@ export const HOST_CONFIG = {
 		additionalProperties: false,
 		properties: { readOnly: PATHS, path: PATHS },
 	},
-	[ENCORE]: {
-		type: "object",
-		additionalProperties: false,
-		properties: {
-			guidance: { type: "array", items: NAME, minItems: 1 },
-			rejected: NAME,
-			start: {
-				type: "object",
-				required: ["commit", "base", "result", "was"],
-				additionalProperties: false,
-				properties: { commit: NAME, base: NAME, result: NAME, was: NAME },
-			},
-		},
-	},
 	[PROFILES]: PROFILES_CONFIG,
 	[SEATS]: SEATS_CONFIG,
 } as const satisfies Record<string, JsonSchema>;
+
+const START = {
+	type: "object",
+	required: ["commit", "base", "result", "was"],
+	additionalProperties: false,
+	properties: { commit: NAME, base: NAME, result: NAME, was: NAME },
+} as const;
 
 const laneInput = (others: readonly string[]) =>
 	({
@@ -448,19 +438,11 @@ export type Target = {
 	sparse?: Sparse;
 };
 
-export type EncoreSetup = {
-	/** Oldest first: those of the encores before this one, then its own. */
-	guidance: string[];
-	/** The reason the encored concert was rejected with. */
-	rejected?: string;
-	/** Where its fresh lanes start; the target's base or seed when absent. */
-	start?: Carried;
-};
-
 export type RepoSetup = {
 	store: string;
 	target?: Target;
-	encore?: EncoreSetup;
+	/** Where an encore's fresh lanes start; the target's base or seed when absent. */
+	start?: Carried;
 	/** The sandbox's read-only host paths: `sandbox.readOnly`, then the `sandbox.path` directories. */
 	readOnly: string[];
 	/** The PATH of every sandboxed process: the `sandbox.path` directories in order, then the system's. */
@@ -545,17 +527,21 @@ export function repoSetup(setup: HostSetup): RepoSetup {
 	return {
 		store: setup.store,
 		target: targetOf(namespace<RawSetup["target"]>("target")),
-		encore: namespace<EncoreSetup>(ENCORE),
 		readOnly: [...readOnly, ...path],
 		path: [...path, SYSTEM_PATH].join(":"),
 		sandbox: { readOnly, path },
 	};
 }
 
-export const setupIn = ({ setup, encore }: HostContext): RepoSetup => {
-	const read = repoSetup(setup);
-	return encore === undefined ? { ...read, encore: undefined } : read;
-};
+const startOf = (start: unknown): Carried | undefined =>
+	start === undefined
+		? undefined
+		: parsed<Carried>(START, start, "the encore's start");
+
+export const setupIn = ({ setup, encore }: HostContext): RepoSetup => ({
+	...repoSetup(setup),
+	start: startOf(encore?.start),
+});
 
 export const isLegacyAgent = (config: unknown) =>
 	typeof config === "object" &&

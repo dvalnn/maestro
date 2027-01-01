@@ -536,7 +536,7 @@ describe("agent encore", () => {
 	const optedOut = agent("x", { config: { ...agentOn(fresh), encore: false } });
 
 	test("an encore continues each counterpart's session, but at a session input, an opted-out seat or a released one", async () => {
-		const { host } = stubHost(() => [OK]);
+		const { host, requests } = stubHost(() => [OK]);
 		const config = configOf(toyTarget());
 		const again = (n: number) => ({
 			...config,
@@ -560,12 +560,18 @@ describe("agent encore", () => {
 			[agent("w"), agent("r", { session: "w" }), optedOut, agent("y")],
 			"w",
 		);
-		const second = await performed(host, ir, again(2), { encore: first.id });
-		const third = await performed(host, ir, again(1), { encore: second.id });
+		const second = await performed(host, ir, again(2), {
+			encore: { of: first.id, guidance: [] },
+		});
+		const third = await performed(host, ir, again(1), {
+			encore: { of: second.id, guidance: [] },
+		});
 		const { store } = setupOf(config);
 		await releaseConcert(store, first.id);
 		expect(await concertUsage(store, first.id)).toBe(0);
-		const last = await performed(host, ir, again(3), { encore: third.id });
+		const last = await performed(host, ir, again(3), {
+			encore: { of: third.id, guidance: [] },
+		});
 
 		const [a, b, c, d] = [first.id, second.id, third.id, last.id];
 		expect(seated(second)).toEqual({
@@ -589,6 +595,8 @@ describe("agent encore", () => {
 			x: [`${d}.x`, undefined],
 			y: [`${b}.y`, undefined],
 		});
+		const beyondTask = requests.filter((r) => !r.prompt.endsWith("go"));
+		expect(beyondTask).toEqual([]);
 	});
 
 	test("a continuation on a lane sealed past its cut, after main moved, is told to diff from the cut commit across histories", async () => {
@@ -613,7 +621,9 @@ describe("agent encore", () => {
 			.stdout.toString()
 			.trim();
 		const again = { ...config, values: { ...config.values, concurrency: 2 } };
-		const second = await performed(host, ir, again, { encore: first.id });
+		const second = await performed(host, ir, again, {
+			encore: { of: first.id, guidance: [] },
+		});
 		const before = await changed(config, target, `${first.id}.w`);
 		const after = await changed(config, target, `${second.id}.w`);
 		const beforeHead = /^From ([0-9a-f]{40})/m.exec(before)?.[1];
@@ -647,13 +657,11 @@ describe("agent encore", () => {
 			],
 			"w",
 		);
-		const asking = {
-			...config,
-			values: { ...config.values, encore: { guidance: ["Shorter."] } },
-		};
 		const first = await performed(host, ir, config);
 		writeFileSync(join(dir, "kb.md"), "b\n");
-		await performed(host, ir, asking, { encore: first.id });
+		await performed(host, ir, config, {
+			encore: { of: first.id, guidance: ["Shorter."] },
+		});
 		const prompt = requests.at(-1)?.prompt;
 		expect(prompt).toStartWith("Shorter.");
 		expect(prompt).toMatch(/(?<![\w./-])\/in\/kb\.md(?![\w/-]|\.\w)/);
@@ -1733,7 +1741,9 @@ go`);
 		const config = configOf(toyTarget());
 		const first = await performed(host, ir, config);
 		const again = { ...config, values: { ...config.values, concurrency: 2 } };
-		const encore = await performed(host, ir, again, { encore: first.id });
+		const encore = await performed(host, ir, again, {
+			encore: { of: first.id, guidance: [] },
+		});
 		expect(encore.result).toMatchObject({ outcome: "ok" });
 		expect(encore.instances[0]?.outputs?.session).toBe(`${first.id}.w#2`);
 		expect(requests).toHaveLength(4);

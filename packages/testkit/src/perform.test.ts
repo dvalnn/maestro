@@ -16,6 +16,7 @@ import {
 	type ApprovalRequest,
 	edited,
 	type InstanceRecord,
+	type Opening,
 	openRecord,
 	type PerformOptions,
 	perform,
@@ -116,10 +117,14 @@ const storage = async (options: { dir?: string }) =>
 	options.dir ?? (await workspace()).dir;
 
 const start = (
-	options: Omit<PerformOptions, "config" | "recordPath" | "roots"> & {
-		dir: string;
-		config?: PerformOptions["config"];
-	},
+	options: Omit<
+		PerformOptions,
+		"config" | "recordPath" | "roots" | keyof Opening
+	> &
+		Opening & {
+			dir: string;
+			config?: PerformOptions["config"];
+		},
 ) =>
 	perform({
 		config: { values: { dataRoot: options.dir }, sources: [], layers: [] },
@@ -4450,6 +4455,7 @@ test.each<[string, Attempt[], Ir?]>([
 			killed.resolve();
 			return pending();
 		};
+		const opening: Opening = id === undefined ? {} : { resume: id, from };
 		const concert = await start({
 			ir: graph,
 			hosts: [
@@ -4463,7 +4469,7 @@ test.each<[string, Attempt[], Ir?]>([
 			}),
 			dir,
 			concurrency: 1,
-			...(id && { resume: id, from }),
+			...opening,
 		});
 		id = concert.id;
 		if (cut) await concert.cancel();
@@ -4824,9 +4830,13 @@ describe("an encore", () => {
 			...base,
 			config,
 			ir: looped,
-			encore: first.id,
+			encore: { of: first.id, guidance: [] },
 		});
 		expect(await encore.done).toMatchObject({ outcome: "failed" });
+		const old = new Database(join(base.dir, "record.db"));
+		// As an encore whose request the upgrade could not read.
+		old.exec("DELETE FROM encores");
+		old.close();
 		fail = false;
 		const resumed = await start({
 			...base,
@@ -4842,9 +4852,9 @@ describe("an encore", () => {
 		expect(seen).toEqual([
 			[undefined, nested, "[x][0]"],
 			[undefined, nested, "[x][1]"],
-			[first.id, nested, "[x][0]"],
-			[first.id, nested, "[x][0]"],
-			[first.id, nested, "[x][1]"],
+			[{ of: first.id, guidance: [] }, nested, "[x][0]"],
+			[{ of: first.id, guidance: [] }, nested, "[x][0]"],
+			[{ of: first.id, guidance: [] }, nested, "[x][1]"],
 		]);
 	});
 
@@ -4862,7 +4872,7 @@ describe("an encore", () => {
 		const live = await start({ ...base, ir: looped });
 		await started.promise;
 		await expect(
-			start({ ...base, ir: looped, encore: live.id }),
+			start({ ...base, ir: looped, encore: { of: live.id, guidance: [] } }),
 		).rejects.toThrow(carries(live.id, String(process.pid)));
 		await live.cancel();
 		await live.done;
@@ -4877,9 +4887,17 @@ describe("an encore", () => {
 				},
 			],
 		};
-		const encore = await start({ ...settles, ir: looped, encore: live.id });
+		const encore = await start({
+			...settles,
+			ir: looped,
+			encore: { of: live.id, guidance: [] },
+		});
 		expect(await encore.done).toMatchObject({ outcome: "ok" });
-		const again = await start({ ...settles, ir: looped, encore: encore.id });
+		const again = await start({
+			...settles,
+			ir: looped,
+			encore: { of: encore.id, guidance: [] },
+		});
 		expect(await again.done).toMatchObject({ outcome: "ok" });
 	});
 });

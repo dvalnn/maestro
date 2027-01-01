@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { type ConfigSnapshot, openRecord } from "@maestro/core/perform";
 import { repoHost } from "@maestro/host-repo";
 import {
 	type HarnessRequest,
@@ -10,7 +11,14 @@ import {
 } from "@maestro/host-repo/harness";
 import { fixedRun, transcript } from "@maestro/transcript";
 import { cleanup, scratch } from "./fixtures/packs";
-import { idOf, json, type Outcome, shortOf, world } from "./fixtures/world";
+import {
+	configValues,
+	idOf,
+	json,
+	type Outcome,
+	shortOf,
+	world,
+} from "./fixtures/world";
 
 afterEach(cleanup);
 
@@ -25,9 +33,10 @@ const GIT_ENV = {
 };
 
 const IMPORTS = `import { changeset, check, extend, fresh, read, seat } from "@maestro/host-repo-sdk";
-import { code, composition, Dir, loop, not, type ArtifactRef, Text } from "@maestro/sdk";
+import { code, composition, Dir, loop, not, reject, type ArtifactRef, Text } from "@maestro/sdk";
 
 export const passOn = ({ changeset }: { changeset: ArtifactRef }) => ({ changeset });
+export const rejects = (_: { changeset: ArtifactRef }) => reject("");
 
 `;
 
@@ -46,6 +55,11 @@ const PACK = {
 	passed: `export const passed = composition("passed", { examples: [{}] }, () => {
 	const { lane } = check(fresh(), { run: "sed -i s/^one$/ONE/ a.txt" }, { label: "edit" }).out;
 	return code(passOn, { in: { changeset: changeset(lane).out.changeset }, out: { changeset: Dir() } });
+});
+`,
+	silent: `export const silent = composition("silent", { examples: [{}] }, () => {
+	const built = seat("builder")({ label: "build", task: "Improve it", lane: fresh() });
+	return code(rejects, { in: { changeset: changeset(built.out.lane).out.changeset } });
 });
 `,
 	// Its result is a changeset of the second change alone.
@@ -184,6 +198,20 @@ async function improving() {
 			.split("\n")
 			.filter((l) => /^[+-](?![+-])/.test(l));
 	const last = (node: "build" | "lens") => sent[node]?.at(-1);
+	const recordPath = join(w.env.XDG_DATA_HOME, "maestro/record.db");
+	const snapshotOf = (id: string) => {
+		const record = openRecord(recordPath);
+		try {
+			return record.find(id)?.snapshot;
+		} finally {
+			record.close();
+		}
+	};
+	const configOf = async (id: string) => {
+		const shown = await call(["config", id, "--json"]);
+		expect(shown.code, shown.err).toBe(0);
+		return shown;
+	};
 	const edit = (over: Record<string, string>) =>
 		writeFileSync(join(target, "a.txt"), text(over));
 	const nest = () => {
@@ -195,6 +223,10 @@ async function improving() {
 		edit,
 		nest,
 		dataHome: w.env.XDG_DATA_HOME,
+		recordPath,
+		snapshotOf,
+		configOf,
+		target,
 		base,
 		call,
 		commit,
@@ -210,6 +242,11 @@ async function improving() {
 const lines = (over: Record<string, string>) => LINES.map((l) => over[l] ?? l);
 const text = (over: Record<string, string>) => `${lines(over).join("\n")}\n`;
 const short = (commit: string) => commit.slice(0, 8);
+
+const legacyAsk = (by: "maestro encore" | "maestro resume", text: string) => ({
+	text: `encore: !replace ${text}\n`,
+	from: { layer: "flag" as const, flag: by, key: "encore", base: "/" },
+});
 
 describe("a resume after the target's files changed", () => {
 	const SEEDED = [
@@ -339,17 +376,62 @@ describe("a resume after the target's files changed", () => {
 		expect(startsFrom(encore)).toContain(short(commit ?? ""));
 	});
 
-	test("says nothing in an encore that recorded where its lanes start", async () => {
+	test("says nothing in an encore that recorded where its lanes start, until a target is typed", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [] });
 		const no = { outcome: "rejected", report: { summary: "no" } };
 		const encore = idOf(await w.encored(id, [WORDS], { build: [], lens: no }));
 		w.commit(lines({ one: "edited" }));
 		expect((await w.call(["resume", encore])).err).not.toContain("warning:");
+		const typed = await w.call(["resume", encore, "-c", "target.base=main"]);
+		expect(typed.err).toStartWith(warning(encore));
 	});
 });
 
 describe("an encore with guidance", () => {
+	test("config shows the whole request and ls JSON leaves it out", async () => {
+		const w = await improving();
+		const id = await w.performed({
+			build: [swap("one", "ONE")],
+			lens: { outcome: "rejected", report: { summary: "too long" } },
+		});
+		const encore = await w.encored(id, [WORDS]);
+		expect(encore.code, encore.err).toBe(0);
+		const asked = idOf(encore);
+		const config = await w.configOf(asked);
+		expect(json(config).encore).toEqual({
+			of: id,
+			guidance: [WORDS],
+			rejected: "too long",
+			start: expect.objectContaining({ base: w.base }),
+		});
+		expect(
+			Object.keys(configValues(config)).some((key) =>
+				/^encore(?:\.|$)/.test(key),
+			),
+		).toBe(false);
+		for (const args of [[], ["--all"], [asked]]) {
+			const listed = await w.call(["ls", ...args, "--json"]);
+			expect(listed.code, listed.err).toBe(0);
+			expect(listed.out).not.toContain(WORDS);
+		}
+	});
+
+	test("ls shows an encore's last words even without a readable snapshot", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "looked");
+		const encore = await w.encored(id, [WORDS]);
+		expect(encore.code, encore.err).toBe(0);
+		const asked = idOf(encore);
+		{
+			using db = new Database(w.recordPath);
+			db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", ["[", asked]);
+		}
+		const shown = await w.call(["ls", asked]);
+		expect(shown.code, shown.err).toBe(0);
+		expect(shown.out).toContain(WORDS);
+	});
+
 	test("sends the builder the words alone and the lens its task with them, on the earlier code", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [swap("one", "ONE")] });
@@ -512,6 +594,16 @@ describe("an encore with guidance", () => {
 		expect(w.last("lens")).toMatch(/First ask[\s\S]*Second ask[\s\S]*too long/);
 	});
 
+	test("tells its agents of no rejection when that one gave no reason", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "silent");
+		const encore = idOf(await w.encored(id, [WORDS]));
+		expect(w.last("build")).toBe(WORDS);
+		expect(json(await w.configOf(encore)).encore).not.toHaveProperty(
+			"rejected",
+		);
+	});
+
 	test("does not look past an encore on the base, nor repeat a rejection its result answered", async () => {
 		const w = await improving();
 		const id = await w.performed({
@@ -536,7 +628,10 @@ describe("an encore with guidance", () => {
 				build: [{ emit: { type: "fault", reason: "quota" } }],
 			}),
 		);
+		const request = json(await w.configOf(failed)).encore;
 		expect((await w.call(["prune", id, "--yes"])).code).toBe(0);
+		expect(json(await w.configOf(failed)).encore).toEqual(request);
+		expect(request).toMatchObject({ of: id, guidance: [WORDS] });
 		expect(await w.encored(failed, [WORDS])).toMatchObject({
 			code: 1,
 			err: expect.stringContaining("was pruned\n  Pass --on base"),
@@ -580,6 +675,42 @@ describe("an encore with guidance", () => {
 		expect(w.starts.at(-1)).toBe(text({ seven: "7" }));
 	});
 
+	test("a resume keeps the words and rejection but drops the start for good when a target is typed", async () => {
+		const w = await improving();
+		const id = await w.performed(
+			{
+				build: [swap("one", "ONE")],
+				lens: { outcome: "rejected", report: { summary: "too long" } },
+			},
+			"pair",
+			"-c",
+			"target.base=!delete",
+		);
+		const retained = { of: id, guidance: [WORDS], rejected: "too long" };
+		for (const flags of [
+			["-c", `target.repo=${w.target}`],
+			["-c", "target.base=main"],
+			["-c", "target.seed=working-copy"],
+		]) {
+			const failed = await w.encored(id, [WORDS], {
+				build: [{ emit: { type: "fault", reason: "quota" } }],
+			});
+			expect(failed.code).toBe(1);
+			const asked = idOf(failed);
+			const before = json(await w.configOf(asked)).encore;
+			expect(before).toMatchObject({ ...retained, start: expect.any(Object) });
+			const resume = async (...flags: string[]) => {
+				const previous = w.starts.length;
+				const done = await w.call(["resume", asked, ...flags]);
+				expect(w.starts.length, done.err).toBeGreaterThan(previous);
+				return json(await w.configOf(asked)).encore;
+			};
+			expect(await resume()).toEqual(before);
+			expect(await resume(...flags)).toEqual(retained);
+			expect(await resume()).toEqual(retained);
+		}
+	});
+
 	test("is refused as still running before the code it would start from is looked at", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [swap("one", "ONE")] });
@@ -611,6 +742,83 @@ describe("an encore with guidance", () => {
 		const again = idOf(await w.encored(id, [WORDS], { build: [], lens: {} }));
 		await w.encored(again, [WORDS]);
 		expect(w.last("lens")?.split(WORDS)).toHaveLength(2);
+	});
+
+	test("a repeated ask moves to the end without growing the config snapshot", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] }, "looked");
+		const first = await w.encored(id, ["First ask"]);
+		const second = await w.encored(idOf(first), ["Second ask"]);
+		const repeated = await w.encored(idOf(second), ["First ask"]);
+		expect(repeated.code, repeated.err).toBe(0);
+		const asked = idOf(repeated);
+		const snapshot = w.snapshotOf(id);
+		expect(snapshot).toMatchObject({ layers: expect.any(Array) });
+		const layerCount = (snapshot: ConfigSnapshot | "unreadable" | undefined) =>
+			snapshot && snapshot !== "unreadable"
+				? snapshot.layers.length
+				: undefined;
+		expect(layerCount(w.snapshotOf(idOf(second)))).toBe(layerCount(snapshot));
+		expect(layerCount(w.snapshotOf(asked))).toBe(layerCount(snapshot));
+		expect(json(await w.configOf(asked)).encore).toMatchObject({
+			guidance: ["Second ask", "First ask"],
+		});
+	});
+
+	test("an older record moves the last request out of each readable snapshot and resumes with it", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [] });
+		const unreadable = idOf(
+			await w.encored(id, ["Unreadable ask"], { build: [], lens: {} }),
+		);
+		const readable = idOf(
+			await w.encored(id, ["Original ask"], { build: [], lens: {} }),
+		);
+		const original = w.snapshotOf(id);
+		expect(original).toMatchObject({ layers: expect.any(Array) });
+		if (!original || original === "unreadable") return;
+		const broken = {
+			...original,
+			layers: [...original.layers, legacyAsk("maestro encore", "{")],
+		};
+		const older = {
+			...original,
+			layers: [
+				...original.layers,
+				legacyAsk("maestro encore", '{"guidance":["Superseded ask"]}'),
+				legacyAsk(
+					"maestro resume",
+					'{"guidance":["First ask","Latest ask"],"rejected":"too long"}',
+				),
+			],
+		};
+		{
+			using db = new Database(w.recordPath);
+			db.run("DROP TABLE IF EXISTS encores");
+			db.run("PRAGMA user_version = 16");
+			for (const [concert, snapshot] of [
+				[unreadable, broken],
+				[readable, older],
+			] as const) {
+				db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", [
+					JSON.stringify(snapshot),
+					concert,
+				]);
+			}
+		}
+		expect(json(await w.configOf(readable)).encore).toEqual({
+			of: id,
+			guidance: ["First ask", "Latest ask"],
+			rejected: "too long",
+		});
+		expect(w.snapshotOf(readable)).toEqual(original);
+		expect(w.snapshotOf(unreadable)).toEqual(broken);
+		const sent = w.sent.lens?.length ?? 0;
+		await w.call(["resume", readable]);
+		const prompt = w.sent.lens?.[sent];
+		expect(prompt).toContain("Latest ask");
+		expect(prompt).toContain("too long");
+		expect(prompt).not.toContain("Superseded ask");
 	});
 
 	test("takes guidance that starts with a dash", async () => {

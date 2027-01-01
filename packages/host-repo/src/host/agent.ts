@@ -68,7 +68,6 @@ import {
 	type AgentConfig,
 	agentCheck,
 	agentConfig,
-	type EncoreSetup,
 	isLegacyAgent,
 	LANE_PORT,
 	listed,
@@ -115,7 +114,13 @@ import {
 	replacePartial,
 	type Session,
 } from "./store";
-import { type Attached, askedOf, type Relayed, taskOf } from "./task";
+import {
+	type Asked,
+	type Attached,
+	askedOf,
+	type Relayed,
+	taskOf,
+} from "./task";
 import type { RanOn } from "./text";
 import { chatTurn, continuation, digests, keepTurn, type Turn } from "./turn";
 import { contextIn, keepWindow } from "./windows";
@@ -893,7 +898,7 @@ function sessionOf(
 	const matched =
 		encore === undefined || !encoreMatches(instance, config)
 			? undefined
-			: counterpartSession(root, encore, instance, {
+			: counterpartSession(root, encore.of, instance, {
 					harness,
 					profile: profile.name,
 				});
@@ -957,7 +962,7 @@ type Job = {
 // an encore of the job the agent last answered, in a session that has not `heard` it.
 function tasksOf(
 	{ prompt, relayed, attached, given }: Job,
-	encore: EncoreSetup | undefined,
+	encore: Asked | undefined,
 	earlier: {
 		job?: string;
 		verdict?: boolean;
@@ -1034,6 +1039,7 @@ async function execute(
 	live: Live,
 ): Promise<HostNodeResult> {
 	const setup = setupIn(context);
+	const asked = context.encore?.guidance.length ? context.encore : undefined;
 	const config = agentConfig(instance.node.config);
 	const owner = {
 		pack: instance.rootPack,
@@ -1118,12 +1124,12 @@ async function execute(
 					attached: extras.attached,
 					given,
 				},
-				setup.encore,
+				asked,
 				{
 					job: seated.job,
 					verdict: config.verdict,
 					heard:
-						setup.encore !== undefined &&
+						asked !== undefined &&
 						heardIn(store.root, context.concert, session.id, instance),
 					handed: typeof inputs[SESSION_PORT] === "string",
 				},
@@ -1141,7 +1147,7 @@ async function execute(
 							asked: tasks.chat,
 							lane,
 							reads: read,
-							start: setup.encore?.start,
+							start: setup.start,
 							own: extras.own,
 						})
 					: continuation(session, now, tasks.sent, {

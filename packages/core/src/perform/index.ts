@@ -7,7 +7,12 @@ export {
 	type Unmeasured,
 } from "./artifacts";
 export { hostTextOf, noteCounts, notesOf, type TextLookup } from "./notes";
-export { type Concert, type PerformOptions, perform } from "./perform";
+export {
+	type Concert,
+	type Opening,
+	type PerformOptions,
+	perform,
+} from "./perform";
 export {
 	type ApprovalRequest,
 	type ConcertFilter,

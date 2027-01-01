@@ -2022,6 +2022,19 @@ async function keptSections(): Promise<Section[]> {
 	});
 }
 
+async function encoreSection(): Promise<Section> {
+	const w = await world();
+	const no = { hosts: [hostOf({ outcome: "rejected", reason: "too long" })] };
+	const id = idOf(await w.call(["perform", ...GREET], no));
+	const again = idOf(await w.call(["encore", id, "Shorter"], no));
+	const { encore } = json(await w.call(["config", again, "--json"], no));
+	return {
+		name: "the shape of maestro config <concert> --json of an encore: its request",
+		columns: 100,
+		shown: shapeOf({ encore }).join("\n"),
+	};
+}
+
 // Values, not only a shape: a later `-c` moves the param out of `params` and becomes its value's source.
 async function movedParamSection(): Promise<Section> {
 	const w = await world();
@@ -3855,6 +3868,7 @@ export const choice = composition(
 				).join("\n"),
 			},
 			await shape("config <concert>", "config", id),
+			await encoreSection(),
 			await movedParamSection(),
 			await shape("ls nope", "ls", "nope"),
 			{
@@ -4463,6 +4477,7 @@ describe("the record", () => {
 		const after = await perform();
 		const db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
 		db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", ["[", unreadable]);
+		db.run("DROP TABLE IF EXISTS encores");
 		db.close();
 		const outside = { cwd: await scratch(), hosts: [hostOf()] };
 		const listed = await w.call(["ls", "--json"], outside);
@@ -4482,6 +4497,13 @@ describe("the record", () => {
 		expect(
 			configValues(await w.call(["config", before, "--json"], outside)),
 		).toMatchObject({ workspace: "ws" });
+		const all = await w.call(["ls", "--all", "--json"], outside);
+		expect(all.code).toBe(0);
+		expect(
+			json(all)
+				.map((row: { id: string }) => row.id)
+				.sort(),
+		).toEqual([before, unreadable, after].sort());
 		const single = await w.call(["ls", unreadable, "--json"], outside);
 		expect(single.code).toBe(0);
 		expect(json(single)).toMatchObject({ id: unreadable, status: "ok" });
@@ -9885,6 +9907,46 @@ describe("prune --dry-run edges", () => {
 });
 
 describe("diagnostics by who set the value", () => {
+	test.each([
+		{ source: "a config file", file: "config.yaml", flags: [], code: 1 },
+		{
+			source: "a preset",
+			file: "presets/ask.yaml",
+			flags: ["--preset", "ask"],
+			code: 1,
+		},
+		{
+			source: "-c",
+			file: undefined,
+			flags: ["-c", "encore={guidance: [Shorter]}"],
+			code: 2,
+		},
+	])(
+		"refuses encore as an unclaimed key from $source",
+		async ({ file, flags, code }) => {
+			const w = await world();
+			if (file !== undefined) {
+				await Bun.write(
+					join(w.cwd, ".maestro", file),
+					`packs: [${w.pack}]\nencore: {guidance: [Shorter]}\n`,
+				);
+			}
+			const refused = await w.call(["compose", ...GREET, "--json", ...flags], {
+				hosts: [hostOf(), repoHost({ harnesses: [] })],
+			});
+			expect(refused.code).toBe(code);
+			expect(json(refused)).toMatchObject({
+				ok: false,
+				diagnostics: expect.arrayContaining([
+					expect.objectContaining({
+						code: "CFG.unclaimed",
+						message: expect.stringMatching(/\bencore\b/),
+					}),
+				]),
+			});
+		},
+	);
+
 	test.each([
 		{
 			flags: ["-c", "dataRoot=x"],

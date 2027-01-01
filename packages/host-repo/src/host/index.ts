@@ -84,8 +84,6 @@ export {
 	AGENT_KIND,
 	CHANGESET_PORT,
 	CHECK_KIND,
-	ENCORE,
-	type EncoreSetup,
 	HOST_NAME,
 	LANE_PORT,
 } from "./config";

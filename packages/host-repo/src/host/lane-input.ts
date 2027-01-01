@@ -60,7 +60,7 @@ async function openLane(
 	at: Version,
 ): Promise<InstanceLane> {
 	if (input.mode === "fresh") {
-		const start = setup.encore?.start;
+		const { start } = setup;
 		const from =
 			input.base ??
 			(start && { kind: "start" as const, ...start }) ??

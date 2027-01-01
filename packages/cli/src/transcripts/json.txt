@@ -219,6 +219,12 @@ values[].value: string
 values[].value: {}
 values[].value[]: string
 
+## the shape of maestro config <concert> --json of an encore: its request
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+encore.guidance[]: string
+encore.of: string
+encore.rejected: string
+
 ## maestro config <concert> --json, after a resume's -c set --name: the fields that tell of it
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 {

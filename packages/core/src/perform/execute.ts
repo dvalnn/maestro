@@ -13,6 +13,7 @@ import {
 } from "@maestro/ir";
 import type { ValidateFunction } from "ajv/dist/2020";
 import type {
+	Encore,
 	Host,
 	HostContext,
 	HostInstance,
@@ -28,7 +29,7 @@ import type { Invocation, Worker } from "./ts-worker";
 
 export type Kit = {
 	concert: string;
-	encore?: string;
+	encore?: Encore;
 	record: RecordWriter;
 	dirs: ConcertDirs;
 	env: Readonly<Record<string, Facts>>;

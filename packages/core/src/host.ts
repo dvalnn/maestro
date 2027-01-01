@@ -110,12 +110,24 @@ export function hostSetup(
 	};
 }
 
+/** What an encore is asked. */
+export type Encore = {
+	/** The id of the concert it improves. */
+	of: string;
+	/** The words of the whole chain, oldest first, its own last. Empty where the record holds none. */
+	guidance: readonly string[];
+	/** The rejection it is to answer. */
+	rejected?: string;
+	/** Where its work starts, in the host's own form: core stores it and never reads it. */
+	start?: unknown;
+};
+
 export type HostContext = Context & {
 	/** Reports a progress event, such as an agent's tool call, which core stores opaquely as a `progress` event. */
 	emit(event: HostEvent): void;
 	readonly setup: HostSetup;
-	/** The id of the concert this one is an encore of, whose counterparts the host may continue; core reads none of it. */
-	readonly encore?: string;
+	/** What this concert is asked as an encore, whose counterparts the host may continue. Absent outside one. */
+	readonly encore?: Encore;
 	/** How many concerts of the data root are running with a live process, this one included. */
 	runningConcerts(): number;
 };

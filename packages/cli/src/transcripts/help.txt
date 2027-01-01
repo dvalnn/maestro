@@ -310,8 +310,10 @@ Arguments:
                  it was given for a pack's composition show as values too, with the layer that set
                  them; a bare file's are left out. --json is {values}, plus presets and flags, each
                  as typed in order, limits with timeout in milliseconds, left out when the concert
-                 had none, params as given, and moduleDir and file, where its composition loads
-                 from. A snapshot that is missing, unreadable or no longer composes exits 1
+                 had none, params as given, encore with what an encore was asked as {of, guidance,
+                 rejected, start}, left out when none is recorded, and moduleDir and file, where its
+                 composition loads from. A snapshot that is missing, unreadable or no longer
+                 composes exits 1
 
 Flags:
       --json  Print one JSON document on stdout

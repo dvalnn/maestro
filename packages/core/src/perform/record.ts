@@ -13,7 +13,7 @@ import {
 	type Outcome,
 } from "@maestro/ir";
 import type { ConcertLimits, KeyPath, LayerName, ParsedLayer } from "../config";
-import type { HostNodeResult, Metrics } from "../host";
+import type { Encore, HostNodeResult, Metrics } from "../host";
 import type { Inputs, Outputs } from "../node";
 import { instanceKey, isRecord } from "../shared";
 import type { DiskUse } from "./artifacts";
@@ -58,6 +58,12 @@ CREATE INDEX events_by_change ON events (concert, seq) WHERE ${IS_CHANGE}`;
 const PROCESS_COLUMN = "ALTER TABLE concerts ADD COLUMN process TEXT";
 const KEEP_COLUMN =
 	"ALTER TABLE concerts ADD COLUMN keep INTEGER NOT NULL DEFAULT 0";
+const ENCORES_TABLE = `CREATE TABLE encores (
+	concert TEXT PRIMARY KEY,
+	guidance TEXT NOT NULL,
+	rejected TEXT,
+	start TEXT
+) STRICT`;
 // A resume before this step saved no split. It shows in a step left stale, reused or performed again.
 const FORGET_RESUMED_SPLITS = `UPDATE concerts SET held_ms = NULL, stopped_ms = NULL WHERE id IN (
 	SELECT concert FROM instances WHERE stale = 1
@@ -82,6 +88,7 @@ const UPGRADE_STEPS: readonly ((db: Database) => void)[] = [
 	adding(`${SPLIT_COLUMNS}; ${FORGET_RESUMED_SPLITS}`),
 	adding(PROCESS_COLUMN),
 	adding(KEEP_COLUMN),
+	storeEncores,
 ];
 // A listing reads these columns alone, and without an index reads every row to reach them. An index changes no row, so
 // it takes no version step: an older maestro still opens the store.
@@ -103,6 +110,7 @@ const CONCERT_TABLES = [
 	"artifacts",
 	"events",
 	"approvals",
+	"encores",
 ];
 const WAIT_POLL_MS = 50;
 /** The reason a concert, and its running instances, settle with when its process is gone or a kill cannot signal it. */
@@ -141,6 +149,9 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // `process` identifies the process beyond its `pid`, as `boot=<id> pidns=<number> pid=<number> start=<clock ticks>`. It
 // is NULL in a row from before it was kept, or where the process could not read its own identity.
 // `keep` is 1 on a concert the operator marked to keep, else 0.
+// `encores` holds what an encore is asked, whole, so a prune of an earlier concert loses none of it. `guidance` (JSON)
+// is the words of its chain, oldest first, and `start` (JSON) is the host's own. An encore has no row where the record
+// holds no request for it.
 const SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -219,6 +230,7 @@ ${ANSWER_COLUMNS};
 ${SPLIT_COLUMNS};
 ${PROCESS_COLUMN};
 ${KEEP_COLUMN};
+${ENCORES_TABLE};
 `;
 
 export const TOUR_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -373,6 +385,8 @@ export interface Records {
 	ids(): string[];
 	/** Concerts matching every field of `filter`, newest first. */
 	concerts(filter?: ConcertFilter): ConcertRecord[];
+	/** What the encore `concert` is asked, left out where the record holds no request for it. */
+	encore(concert: string): Encore | undefined;
 	setTour(concert: string, tour: string | undefined): void;
 	/**
 	 * Marks every one of `concerts` to keep, or clears their marks, in one write.
@@ -467,13 +481,13 @@ export interface Records {
 export interface RecordWriter {
 	/**
 	 * Records a new concert as `running`, performed by this process.
-	 * @throws Unencorable when the chain is running, or a prune has `encoreOf` or an earlier concert in its chain.
-	 * @throws Error for an unknown `encoreOf`.
+	 * @throws Unencorable when the chain is running, or a prune has `encore.of` or an earlier concert in its chain.
+	 * @throws Error for an unknown `encore.of`.
 	 */
 	begin(
 		concert: { id: string; ir: Ir; startedAt: number } & Partial<
 			ConcertOrigin & {
-				encoreOf: string;
+				encore: Encore;
 				limits: ConcertLimits;
 				snapshot: ConfigSnapshot;
 				facts: Record<string, Facts>;
@@ -483,7 +497,7 @@ export interface RecordWriter {
 	/**
 	 * Restarts a concert in this process. What `keptOf` does not keep goes stale and loses its approval request. Clears
 	 * its facts until `setFacts`.
-	 * @returns the concert and the records kept.
+	 * @returns the concert, the records kept and the encore's request.
 	 * @throws Unresumable when running or `ok`.
 	 */
 	resume(
@@ -493,10 +507,13 @@ export interface RecordWriter {
 			limits?: ConcertLimits;
 			from?: Step;
 			snapshot?: ConfigSnapshot;
+			/** Deletes where the encore starts for good. */
+			dropStart?: boolean;
 		} & Partial<Pick<ConcertOrigin, "moduleDir" | "config" | "params">>,
 	): {
 		concert: ConcertRecord;
 		kept: InstanceRecord[];
+		encore?: Encore;
 	};
 	/**
 	 * Records that `instance` started, with its `running` event. A record from before a resume is replaced, its events
@@ -772,6 +789,104 @@ function compactStore(db: Database): void {
 	db.exec(`ALTER TABLE concerts DROP COLUMN ir;
 	ALTER TABLE concerts DROP COLUMN fingerprint;
 	ALTER TABLE instances DROP COLUMN key`);
+}
+
+// What `maestro encore` and `maestro resume` named themselves in the config layer that held an encore's request before
+// version 17. A `-c` carries its own text there.
+const REQUEST_WRITERS: readonly unknown[] = [
+	"maestro encore",
+	"maestro resume",
+];
+const REQUEST_TAG = "encore: !replace ";
+
+const isRequestLayer = ({ from }: ParsedLayer) =>
+	"flag" in from && REQUEST_WRITERS.includes(from.flag);
+
+// @throws Error when `text` is not one that maestro wrote.
+function requestIn({ text }: ParsedLayer): Omit<Encore, "of"> {
+	const request: unknown = JSON.parse(text.replace(REQUEST_TAG, ""));
+	if (!isRecord(request)) throw new Error("no request");
+	const { guidance = [], rejected, start } = request;
+	if (!isStrings(guidance) || !isOptionalString(rejected))
+		throw new Error("no request");
+	return { guidance, rejected, start };
+}
+
+// The request in `column`, and the snapshot without it, or `undefined` when it holds none that can be read.
+function splitRequest(column: string) {
+	const snapshot = snapshotOf(column);
+	if (snapshot === "unreadable") return undefined;
+	const last = snapshot.layers.findLast(isRequestLayer);
+	if (!last) return undefined;
+	const layers = snapshot.layers.filter((layer) => !isRequestLayer(layer));
+	try {
+		return { request: requestIn(last), snapshot: { ...snapshot, layers } };
+	} catch {
+		// A concert whose request cannot be read stays as it is, so it never blocks the store.
+		return undefined;
+	}
+}
+
+// The step to version 17.
+function storeEncores(db: Database): void {
+	db.exec(ENCORES_TABLE);
+	const rows = db.query<{ id: string; snapshot: string }, []>(
+		"SELECT id, snapshot FROM concerts WHERE encore_of IS NOT NULL AND snapshot IS NOT NULL",
+	);
+	for (const { id, snapshot } of rows.all()) {
+		const split = splitRequest(snapshot);
+		if (!split) continue;
+		insertEncore(db, id, split.request);
+		db.exec("UPDATE concerts SET snapshot = ? WHERE id = ?", [
+			JSON.stringify(split.snapshot),
+			id,
+		]);
+	}
+	rows.finalize();
+}
+
+function insertEncore(
+	db: Database,
+	concert: string,
+	{ guidance, rejected, start }: Omit<Encore, "of">,
+) {
+	db.exec(
+		"INSERT INTO encores (concert, guidance, rejected, start) VALUES (?, ?, ?, ?)",
+		[concert, JSON.stringify(guidance), rejected ?? null, json(start)],
+	);
+}
+
+function encoreIn(
+	db: Database,
+	{ id, encore_of: of }: Pick<ConcertRow, "id" | "encore_of">,
+): Encore | undefined {
+	if (of === null) return undefined;
+	const row = db
+		.query<
+			{ guidance: string; rejected: string | null; start: string | null },
+			[string]
+		>("SELECT guidance, rejected, start FROM encores WHERE concert = ?")
+		.get(id);
+	if (!row) return undefined;
+	return {
+		of,
+		guidance: JSON.parse(row.guidance),
+		...(row.rejected !== null && { rejected: row.rejected }),
+		...(row.start !== null && { start: JSON.parse(row.start) }),
+	};
+}
+
+function markStale(
+	db: Database,
+	concert: string,
+	kept: readonly InstanceRecord[],
+) {
+	db.exec("UPDATE instances SET stale = 1 WHERE concert = ?", [concert]);
+	for (const { node, expansion } of kept)
+		db.exec(
+			"UPDATE instances SET stale = 0 WHERE concert = ? AND node = ? AND expansion = ?",
+			[concert, node, expansion],
+		);
 }
 
 // Brings the store to `SCHEMA_VERSION`, with its listing indexes, in one transaction, so a failing step leaves it at
@@ -1116,6 +1231,7 @@ function readerOf(db: Database, look: Lookup): Records {
 				)
 				.map(concertOf);
 		},
+		encore: (id) => encoreIn(db, rowOf(id)),
 		setTour(id, tour) {
 			rowOf(id);
 			db.exec("UPDATE concerts SET tour = ? WHERE id = ?", [tour ?? null, id]);
@@ -1349,6 +1465,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		limits,
 		from,
 		snapshot,
+		dropStart,
 		moduleDir,
 		config,
 		params,
@@ -1387,16 +1504,17 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 				id,
 			],
 		);
-		db.exec("UPDATE instances SET stale = 1 WHERE concert = ?", [id]);
-		for (const { node, expansion } of kept.instances)
-			db.exec(
-				"UPDATE instances SET stale = 0 WHERE concert = ? AND node = ? AND expansion = ?",
-				[id, node, expansion],
-			);
+		if (dropStart)
+			db.exec("UPDATE encores SET start = NULL WHERE concert = ?", [id]);
+		markStale(db, id, kept.instances);
 		dropRequests(db, id, [...kept.instances, ...kept.holds]);
 		const resumed = look.rowOf(id);
 		attempts.set(id, resumed);
-		return { concert: concertOf(resumed), kept: kept.instances };
+		return {
+			concert: concertOf(resumed),
+			kept: kept.instances,
+			encore: encoreIn(db, resumed),
+		};
 	};
 
 	const setNotes = owning((id, notes: string) => {
@@ -1405,12 +1523,13 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 	const setOwnDiskUse = owning((id, use: DiskUse) => setDiskUse(db, id, use));
 
 	const begin: RecordWriter["begin"] = (concert) => {
-		const { encoreOf } = concert;
-		if (encoreOf !== undefined) {
-			look.rowOf(encoreOf);
+		const { id, encore } = concert;
+		if (encore) {
+			look.rowOf(encore.of);
 			const refused =
-				look.chainRunning(encoreOf) ?? look.chainPruning(encoreOf);
+				look.chainRunning(encore.of) ?? look.chainPruning(encore.of);
 			if (refused) throw refused;
+			insertEncore(db, id, encore);
 		}
 		db.exec(
 			`INSERT INTO concerts (id, composition, pack, ir_zstd, pid, status, started_at, workspace, tour, title, module_dir,
@@ -1418,7 +1537,7 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 			VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			beginRow(concert),
 		);
-		attempts.set(concert.id, FIRST_ATTEMPT);
+		attempts.set(id, FIRST_ATTEMPT);
 	};
 
 	return {
@@ -1852,7 +1971,7 @@ function beginRow(concert: Parameters<RecordWriter["begin"]>[0]) {
 		listColumn(concert.presets),
 		listColumn(concert.config),
 		json(concert.params),
-		concert.encoreOf ?? null,
+		concert.encore?.of ?? null,
 		limitsColumn(concert.limits),
 		json(concert.snapshot),
 		json(concert.facts),
@@ -1934,7 +2053,10 @@ const isKeyPaths = (paths: unknown): paths is KeyPath[] =>
 	Array.isArray(paths) &&
 	paths.every((path) => Array.isArray(path) && path.every(isString));
 
-const isOptionalString = (value: unknown) =>
+const isStrings = (value: unknown): value is string[] =>
+	Array.isArray(value) && value.every(isString);
+
+const isOptionalString = (value: unknown): value is string | undefined =>
 	value === undefined || isString(value);
 
 // Every layer name, so that a name `LayerName` gains and this lacks fails the type check.

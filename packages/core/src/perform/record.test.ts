@@ -43,7 +43,7 @@ const IR_FIXTURE = join(
 );
 const A = { node: "a", expansion: "" };
 const V4 = 4;
-const CURRENT_VERSION = 16;
+const CURRENT_VERSION = 17;
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -654,7 +654,12 @@ test("an attempt that lost its concert writes nothing to it, but still measures 
 		const ir = await fixtureIr();
 		newer.begin({ id: "first", ir, startedAt: 1 });
 		newer.finish("first", { outcome: "failed", reason: "x" }, 2);
-		old.begin({ id: "c", ir, startedAt: 3, encoreOf: "first" });
+		old.begin({
+			id: "c",
+			ir,
+			startedAt: 3,
+			encore: { of: "first", guidance: [] },
+		});
 		old.start("c", A, 4);
 		const refused = (reason: string) => {
 			for (const write of [
@@ -819,6 +824,31 @@ test("a concert keeps its origin, tour, title, presets and config, NULL when not
 	expect(ids({ tour: "epi" })).toEqual([]);
 	expect(() => reader.setTour("z", "t1")).toThrow("no concert 'z'");
 	record.close();
+	reader.close();
+});
+
+test("removing an encore deletes its request in the same write", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	const db = new Database(path);
+	const ir = await fixtureIr();
+	const encore = { of: "first", guidance: ["Shorter"] };
+	writer.begin({ id: "first", ir, startedAt: 1 });
+	writer.finish("first", { outcome: "failed", reason: "x" }, 2);
+	writer.begin({ id: "again", ir, startedAt: 3, encore });
+	writer.finish("again", { outcome: "failed", reason: "x" }, 4);
+	db.exec(
+		"CREATE TRIGGER held BEFORE DELETE ON concerts BEGIN SELECT RAISE(ABORT, 'held'); END",
+	);
+	expect(() => reader.remove("again")).toThrow("held");
+	expect(reader.encore("again")).toEqual(encore);
+	db.exec("DROP TRIGGER held");
+	reader.remove("again");
+	expect(db.query("SELECT concert FROM encores").all()).toEqual([]);
+	db.close();
+	writer.close();
 	reader.close();
 });
 
@@ -1497,22 +1527,57 @@ test("an encore is refused while any concert in its encore chain is live, and al
 		`concert '${id}' in the encore chain of '${of}' is still running in process ${process.pid}\n${fix}`;
 	record.begin({ id: "x", ir, startedAt: 1 });
 	record.finish("x", done, 2);
-	record.begin({ id: "e1", ir, startedAt: 3, encoreOf: "x" });
+	record.begin({
+		id: "e1",
+		ir,
+		startedAt: 3,
+		encore: { of: "x", guidance: [] },
+	});
 	expect(() =>
-		record.begin({ id: "e2", ir, startedAt: 4, encoreOf: "x" }),
+		record.begin({
+			id: "e2",
+			ir,
+			startedAt: 4,
+			encore: { of: "x", guidance: [] },
+		}),
 	).toThrow(refusal("e1", "x"));
 	record.finish("e1", done, 5);
-	record.begin({ id: "e2", ir, startedAt: 6, encoreOf: "x" });
+	record.begin({
+		id: "e2",
+		ir,
+		startedAt: 6,
+		encore: { of: "x", guidance: [] },
+	});
 	expect(() =>
-		record.begin({ id: "e3", ir, startedAt: 7, encoreOf: "e1" }),
+		record.begin({
+			id: "e3",
+			ir,
+			startedAt: 7,
+			encore: { of: "e1", guidance: [] },
+		}),
 	).toThrow(refusal("e2", "e1"));
 	record.finish("e2", done, 8);
-	record.begin({ id: "e3", ir, startedAt: 9, encoreOf: "e1" });
+	record.begin({
+		id: "e3",
+		ir,
+		startedAt: 9,
+		encore: { of: "e1", guidance: [] },
+	});
 	record.finish("e3", done, 10);
 	reader.remove("x");
-	record.begin({ id: "e4", ir, startedAt: 11, encoreOf: "e1" });
+	record.begin({
+		id: "e4",
+		ir,
+		startedAt: 11,
+		encore: { of: "e1", guidance: [] },
+	});
 	expect(() =>
-		record.begin({ id: "e5", ir, startedAt: 12, encoreOf: "e1" }),
+		record.begin({
+			id: "e5",
+			ir,
+			startedAt: 12,
+			encore: { of: "e1", guidance: [] },
+		}),
 	).toThrow(refusal("e4", "e1"));
 	reader.close();
 	record.close();
@@ -1528,9 +1593,19 @@ test("a prune's claim on any concert in the source chain refuses an encore witho
 		const done = { ...A, outcome: "ok" as const, outputs: {} };
 		writer.begin({ id: "base", ir, startedAt: 1 });
 		writer.finish("base", done, 2);
-		writer.begin({ id: "source", ir, startedAt: 3, encoreOf: "base" });
+		writer.begin({
+			id: "source",
+			ir,
+			startedAt: 3,
+			encore: { of: "base", guidance: [] },
+		});
 		writer.finish("source", done, 4);
-		const encore = { id: "encore", ir, startedAt: 5, encoreOf: "source" };
+		const encore = {
+			id: "encore",
+			ir,
+			startedAt: 5,
+			encore: { of: "source", guidance: [] },
+		};
 		for (const claimed of ["source", "base"]) {
 			await reader.pruning(claimed, async () => {
 				expect(() => writer.begin(encore)).toThrow();
@@ -1556,8 +1631,9 @@ test("a retention rule's claim spares what the rule must leave whole", async () 
 		const failed = { ...hold, outcome: "failed" as const, reason: "x" };
 		const hour = 3_600_000;
 		const old = Date.now() - 25 * hour;
-		const settles = (id: string, at = old, encoreOf?: string) => {
-			writer.begin({ id, ir, startedAt: 1, encoreOf });
+		const settles = (id: string, at = old, of?: string) => {
+			const encore = of === undefined ? undefined : { of, guidance: [] };
+			writer.begin({ id, ir, startedAt: 1, encore });
 			writer.finish(id, failed, at);
 		};
 		const asks = (id: string) => {
@@ -1855,7 +1931,10 @@ test("a concert records each host's facts at perform start and replaces them on 
 			beta: { mode: "test" },
 		});
 		place = "/checkout/third";
-		const encore = await perform({ ...both, encore: first.id });
+		const encore = await perform({
+			...both,
+			encore: { of: first.id, guidance: [] },
+		});
 		expect((await encore.done).outcome).toBe("ok");
 		expect(reader.find(encore.id)).toHaveProperty("facts", {
 			alpha: { place: "/checkout/third", nested: { n: 2 }, absent: null },
@@ -2148,6 +2227,104 @@ test("a snapshot whose layer holds a fix as a string still reads, without the fi
 	}
 });
 
+const maestroLayer = (by: "encore" | "resume", request: string) => ({
+	text: `encore: !replace ${request}\n`,
+	from: {
+		layer: "flag" as const,
+		flag: `maestro ${by}`,
+		key: "encore",
+		base: "/",
+	},
+});
+const typedLayer = {
+	text: 'encore: {"guidance":["Typed"]}\n',
+	from: {
+		layer: "flag" as const,
+		flag: '-c encore={"guidance":["Typed"]}',
+		key: "encore",
+		base: "/w",
+	},
+};
+const START = { commit: "c0", base: "b0" };
+
+async function upgradedEncore(snapshot: string) {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const ir = await fixtureIr();
+	const writer = openWriter(path);
+	writer.begin({ id: "first", ir, startedAt: 1 });
+	writer.finish("first", { outcome: "failed", reason: "x" }, 2);
+	const encore = { of: "first", guidance: [] };
+	writer.begin({ id: "again", ir, startedAt: 3, encore });
+	writer.finish("again", { outcome: "failed", reason: "x" }, 4);
+	writer.close();
+	const old = new Database(path);
+	old.exec("DROP TABLE encores; PRAGMA user_version = 16");
+	old.exec("UPDATE concerts SET snapshot = ? WHERE id = 'again'", [snapshot]);
+	old.close();
+	const reader = openRecord(path);
+	try {
+		return {
+			request: reader.encore("again"),
+			snapshot: reader.find("again")?.snapshot,
+		};
+	} finally {
+		reader.close();
+	}
+}
+
+test.each([
+	[
+		"with its start, leaving an encore key the operator typed",
+		[
+			typedLayer,
+			maestroLayer(
+				"encore",
+				JSON.stringify({ guidance: ["Shorter"], start: START }),
+			),
+		],
+		{ of: "first", guidance: ["Shorter"], start: START },
+		[typedLayer],
+	],
+	[
+		"from before guidance existed, with no words",
+		[maestroLayer("encore", JSON.stringify({ start: START }))],
+		{ of: "first", guidance: [], start: START },
+		[],
+	],
+])(
+	"the upgrade stores an encore's request %s",
+	async (_, layers, request, left) => {
+		expect(await upgradedEncore(JSON.stringify({ layers }))).toEqual({
+			request,
+			snapshot: { layers: left },
+		});
+	},
+);
+
+test.each([
+	["a request the operator alone typed", [typedLayer]],
+	["a request that is no object", [maestroLayer("encore", "null")]],
+	["guidance that is no list", [maestroLayer("encore", '{"guidance":"x"}')]],
+	["words that are no text", [maestroLayer("encore", '{"guidance":[1]}')]],
+	[
+		"a rejection that is no text",
+		[maestroLayer("encore", '{"guidance":["x"],"rejected":1}')],
+	],
+])("the upgrade leaves an encore with %s as it is", async (_, layers) => {
+	expect(await upgradedEncore(JSON.stringify({ layers }))).toEqual({
+		request: undefined,
+		snapshot: { layers },
+	});
+});
+
+test("the upgrade leaves an encore with an unreadable snapshot as it is", async () => {
+	expect(await upgradedEncore("[")).toEqual({
+		request: undefined,
+		snapshot: "unreadable",
+	});
+});
+
 test.each([
 	["malformed JSON", "["],
 	["a later format", '{"format":"future"}'],
@@ -2429,6 +2606,7 @@ test("an upgrade leaves the split unknown for good where an earlier step is stal
 	const old = new Database(path);
 	old.exec(`UPDATE instances SET stale = 1 WHERE concert = 'stale';
 	INSERT INTO events (concert, node, expansion, at, body) VALUES ('again', 'a', '', 1020, '{"type":"running"}');
+	DROP TABLE encores;
 	DROP INDEX events_by_change;
 	ALTER TABLE concerts DROP COLUMN held_ms;
 	ALTER TABLE concerts DROP COLUMN stopped_ms;
