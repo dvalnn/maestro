@@ -29,13 +29,15 @@ maestro wait <concert> --timeout 15m
 
 A composition is a `.ts` or `.js` file that exports exactly one composition, a `.json` IR file, or
 `<pack>.<composition>` of an installed pack. Its params are kebab-case flags layered over the config; a boolean takes
-`--name` and `--no-name`. `compose` alone fills params neither gives from the composition's example set.
+`--name` and `--no-name`, and no value. `compose` alone fills params neither gives from the composition's example set.
 
 - A root `File`, `Markdown` or `JsonFile` param takes a path: a flag's relative to the working directory, a config
   value's as other config paths are (see [Config](#config)). A `JsonFile` that is not JSON is refused. The record keeps
   a flag's path absolute.
 - A new concert stages a copy of the file. A resume and an encore read it anew. A resume uses the copy when the file is
   gone.
+- `perform`, `compose` and `config` refuse a word left over after the composition or IR file and its flags (exit 2).
+  After a yes-or-no flag, as in `--words false`, the fix names the form to pass, `--no-words`.
 - An IR file is already built and takes no param flags. `perform` refuses one that holds a file param's file: perform
   its composition file instead.
 - `compose --out <file>` of a bare file writes its code as `<file stem>.bundle.js` beside the IR, so the IR loads on its

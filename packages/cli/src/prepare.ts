@@ -31,6 +31,7 @@ import {
 	columnsOf,
 	type Deps,
 	type Options,
+	type Parsed,
 	parse,
 	peek,
 	type Values,
@@ -227,6 +228,31 @@ async function requireFile(session: Session, target: string) {
 		throw usageError(`no such file: ${target}`, "Check the path");
 }
 
+const isBool = (word: string) => word === "true" || word === "false";
+
+function leftOverFix({ switchBefore }: Parsed, word: string): string {
+	// A background run reads `--no-detach` where the operator typed `--detach`, so neither form is named.
+	if (!switchBefore || switchBefore.name === "detach" || !isBool(word))
+		return "Drop it, or quote a flag's value that holds spaces";
+	const { name, on } = switchBefore;
+	const form = on === (word === "true") ? `--${name}` : `--no-${name}`;
+	return `A yes-or-no flag takes no value: pass ${form} alone`;
+}
+
+function refuseLeftOver(reading: Reading, parsed: Parsed): void {
+	const [word] = parsed.positionals;
+	if (word === undefined) return;
+	if (reading.recorded)
+		throw usageError(
+			`encore takes a concert and its guidance, and nothing after them, got '${word}'`,
+			"Quote the guidance as one argument",
+		);
+	throw usageError(
+		`${reading.verb} takes one composition and its flags, and no other word, got '${word}'`,
+		leftOverFix(parsed, word),
+	);
+}
+
 async function loadIr(
 	session: Session,
 	reading: Reading,
@@ -244,18 +270,19 @@ async function loadIr(
 		});
 	const parsed = parseIr(value);
 	if (!parsed.ok) throw new Diagnosed(parsed.diagnostics);
-	const { values } = parse(
+	const read = parse(
 		reading.options,
 		args,
 		"An IR file is already built and takes no param flags: drop them",
 	);
+	refuseLeftOver(reading, read);
 	return {
 		ir: parsed.ir,
 		loader: moduleLoader(dirname(file)),
 		moduleDir: dirname(file),
 		config: session.config.composed,
 		claims: claimsOf(await installed(session)),
-		values,
+		values: read.values,
 	};
 }
 
@@ -271,16 +298,13 @@ function paramsOf(
 ) {
 	const label = `${bundle.pack.id}.${composition.name}`;
 	const flags = paramFlags(composition, RESERVED, label);
-	const { values, positionals } = parse(
+	const parsed = parse(
 		{ ...reading.options, ...flags.options },
 		args,
 		`Flags are ${reading.verb}'s and the params of '${label}', in kebab-case`,
 	);
-	if (reading.recorded && positionals.length)
-		throw usageError(
-			`encore takes a concert and its guidance, and nothing after them, got '${positionals[0]}'`,
-			"Quote the guidance as one argument",
-		);
+	refuseLeftOver(reading, parsed);
+	const { values } = parsed;
 	const typed = flagValues(composition, flags, values, session.deps.cwd);
 	const given = { ...reading.recorded, ...typed };
 	const replacing = reading.replacing?.(typed) ?? [];

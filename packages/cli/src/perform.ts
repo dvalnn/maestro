@@ -38,8 +38,10 @@ import {
 	type Command,
 	colorOf,
 	type Deps,
+	flagsEnd,
 	isProse,
 	isSet,
+	type Options,
 	only,
 	parse,
 	peek,
@@ -124,6 +126,7 @@ const ENCORE_OPTIONS = {
 } as const;
 
 const DETACH = "--detach";
+const NO_DETACH = "--no-detach";
 const DETACH_NONCE = "MAESTRO_DETACH_NONCE";
 const DETACH_POLL_MS = 50;
 const DETACH_TIMEOUT_MS = 2 * MS_PER_UNIT.m;
@@ -149,6 +152,15 @@ function spawnSession(
 	}
 }
 
+// Each `--detach` that `peek` reads must go, or the background run would detach again.
+function backgroundArgs(options: Options, args: readonly string[]): string[] {
+	// In first place no flag can take it for a value, and the composition must come first.
+	const own = args[0] === DETACH ? args.slice(1) : args;
+	const end = flagsEnd(options, own);
+	// Dropped, it would let the flag before it take the next word as its value.
+	return own.map((a, i) => (a === DETACH && i < end ? NO_DETACH : a));
+}
+
 async function detached(
 	deps: Deps,
 	command: string,
@@ -160,11 +172,7 @@ async function detached(
 	const out = join(dir, "out");
 	const err = join(dir, "err");
 	try {
-		const argv = [
-			...deps.selfCommand,
-			command,
-			...args.filter((a) => a !== DETACH),
-		];
+		const argv = [...deps.selfCommand, command, ...args];
 		const nonce = crypto.randomUUID();
 		// Only the parent knows the nonce, so no pre-flight output can pass for the announcement.
 		const announced = new RegExp(`^${nonce} concert (\\S+)\n`, "m");
@@ -213,10 +221,11 @@ async function detach(
 	deps: Deps,
 	command: string,
 	args: readonly string[],
+	options: Options,
 	values: Values,
 ): Promise<number> {
 	const json = isSet(values, "json");
-	const started = await detached(deps, command, args);
+	const started = await detached(deps, command, backgroundArgs(options, args));
 	if ("exit" in started) {
 		if (started.out.length > 0) deps.stdoutBytes(started.out);
 		if (started.err.length > 0) deps.stderrBytes(started.err);
@@ -649,7 +658,8 @@ export const perform: Command = {
 	help: compositionHelp,
 	async execute(args, deps) {
 		const early = peek(PERFORM_OPTIONS, args);
-		if (isSet(early, "detach")) return detach(deps, "perform", args, early);
+		if (isSet(early, "detach"))
+			return detach(deps, "perform", args, PERFORM_OPTIONS, early);
 		const session = await openSession(deps, overridesOf(early));
 		const start = await begin(session, args);
 		await warned(start);
@@ -684,7 +694,8 @@ export const resume: Command = {
 			"Flags are listed in 'maestro resume --help'",
 		);
 		const prefix = only(positionals, "concert", NAME_CONCERT);
-		if (isSet(values, "detach")) return detach(deps, "resume", args, values);
+		if (isSet(values, "detach"))
+			return detach(deps, "resume", args, RESUME_OPTIONS, values);
 		return inStore(deps, isSet(values, "json"), (located, store) =>
 			restart(located, store, prefix, values),
 		);
@@ -743,7 +754,8 @@ export const encore: Command = {
 			);
 		const early = peek(ENCORE_OPTIONS, flags);
 		const asked = { prefix, words, on: onOf(textOf(early, "on")) };
-		if (isSet(early, "detach")) return detach(deps, "encore", args, early);
+		if (isSet(early, "detach"))
+			return detach(deps, "encore", args, ENCORE_OPTIONS, early);
 		return inStore(deps, isSet(early, "json"), (located, store) =>
 			encored(located, store, asked, textsOf(early, "config"), flags),
 		);

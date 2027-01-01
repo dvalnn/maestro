@@ -201,15 +201,42 @@ function parserError(error: unknown, options: Options, fix: string) {
 	);
 }
 
-export function parse(options: Options, args: readonly string[], fix: string) {
+type Switch = { name: string; on: boolean };
+
+export type Parsed = {
+	values: Values;
+	positionals: string[];
+	/** The yes-or-no flag directly before the first positional. */
+	switchBefore?: Switch;
+};
+
+type Token = NonNullable<ReturnType<typeof parseArgs>["tokens"]>[number];
+
+function switchBefore(tokens: readonly Token[]): Switch | undefined {
+	const before = tokens[tokens.findIndex((t) => t.kind === "positional") - 1];
+	return before?.kind === "option" && before.value === undefined
+		? { name: before.name, on: before.rawName !== `--no-${before.name}` }
+		: undefined;
+}
+
+export function parse(
+	options: Options,
+	args: readonly string[],
+	fix: string,
+): Parsed {
 	try {
-		const { values, positionals } = parseArgs({
+		const { values, positionals, tokens } = parseArgs({
 			args: [...args],
 			options: forParser(options),
 			allowPositionals: true,
 			allowNegative: true,
+			tokens: true,
 		});
-		return { values: values as Values, positionals };
+		return {
+			values: values as Values,
+			positionals,
+			switchBefore: switchBefore(tokens),
+		};
 	} catch (error) {
 		throw parserError(error, options, fix);
 	}
@@ -228,16 +255,26 @@ export const peek = (options: Options, args: readonly string[]): Values =>
 /** Whether `arg` is words and no flag, though it starts with a dash as a list does: a flag's name holds no space. */
 export const isProse = (arg: string) => /^-[^=\s]*\s/.test(arg);
 
-export function splitFirst(options: Options, args: readonly string[]) {
-	const { tokens = [] } = parseArgs({
+const peekTokens = (
+	options: Options,
+	args: readonly string[],
+): readonly Token[] =>
+	parseArgs({
 		args: [...args],
 		options: forParser(options),
 		allowPositionals: true,
 		strict: false,
 		allowNegative: true,
 		tokens: true,
-	});
-	const at = tokens.find((t) => t.kind === "positional");
+	}).tokens ?? [];
+
+/** Where the `--` that ends the flags stands in `args`, as `peek` reads them: one that is a flag's value ends nothing. */
+export const flagsEnd = (options: Options, args: readonly string[]): number =>
+	peekTokens(options, args).find((t) => t.kind === "option-terminator")
+		?.index ?? args.length;
+
+export function splitFirst(options: Options, args: readonly string[]) {
+	const at = peekTokens(options, args).find((t) => t.kind === "positional");
 	return {
 		first: at?.value,
 		lead: args.slice(0, at?.index ?? args.length),

@@ -1,0 +1,9 @@
+## maestro perform word-choice.ts --words false, a value after a yes-or-no flag
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: perform takes one composition and its flags, and no other word, got 'false'
+  A yes-or-no flag takes no value: pass --no-words alone
+
+## maestro perform word-choice.ts extra, a word it has no use for
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: perform takes one composition and its flags, and no other word, got 'extra'
+  Drop it, or quote a flag's value that holds spaces

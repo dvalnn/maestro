@@ -3068,6 +3068,119 @@ describe("compose --json", () => {
 
 describe("usage errors", () => {
 	test.each([
+		["perform", "a composition", HELLO],
+		["config", "a composition", HELLO],
+		["perform", "an IR file", join(GOLDEN, "minimal.json")],
+		["config", "an IR file", join(GOLDEN, "minimal.json")],
+	])("%s refuses unused words after %s", async (verb, _, target) => {
+		const w = await world();
+		const refused = await w.call([verb, target, "FirstUnused", "SecondUnused"]);
+		expect(refused.code).toBe(2);
+		expect(refused.err).toMatch(/\bFirstUnused\b/);
+	});
+
+	test.each([
+		["a composition", HELLO],
+		["an IR file", join(GOLDEN, "minimal.json")],
+	])(
+		"compose --out refuses unused words after %s without writing a file",
+		async (_, target) => {
+			const w = await world();
+			const out = join(w.root, "refused.json");
+			const refused = await w.call([
+				"compose",
+				target,
+				"--out",
+				out,
+				"FirstUnused",
+				"SecondUnused",
+			]);
+			expect(existsSync(out)).toBe(false);
+			expect(refused.code).toBe(2);
+			expect(refused.err).toMatch(/\bFirstUnused\b/);
+		},
+	);
+
+	test.each([
+		["foreground", ["extra"]],
+		["detached after --", ["--detach", "--", "--detach"]],
+		[
+			"detached with a missing title",
+			["--detach", "--title", "--detach", "false"],
+		],
+		["detached with a missing param value", ["--name", "--detach", "false"]],
+	])("perform records no concert on refusal: %s", async (_, args) => {
+		const w = await world();
+		const refused = await w.call(["perform", HELLO, ...args]);
+		expect(json(await w.call(["ls", "--all", "--json"]))).toEqual([]);
+		expect(refused.code).toBe(2);
+	});
+
+	test.each([
+		["a word other than true or false", ["--no-color", "extra"]],
+		["false after a flag that took its value", ["--title", "x", "false"]],
+		["false after --detach", ["--detach", "false"]],
+	])("the fix names no flag form for %s", async (_, args) => {
+		const w = await world();
+		const refused = await w.call(["perform", HELLO, ...args]);
+		expect(refused.code).toBe(2);
+		expect(refused.err).not.toMatch(/--[a-z]/);
+	});
+
+	test("a refused yes-or-no flag value names the flag form that sets it, and another word the general fix, as transcripts/left-over-word.txt shows", async () => {
+		const w = await world();
+		const file = join(w.cwd, "word-choice.ts");
+		await Bun.write(
+			file,
+			`import { Bool, code, composition } from "@maestro/sdk";
+export const copy = ({ words }: { words: boolean }) => ({ words });
+export const choice = composition(
+	"choice", { params: { words: Bool({ default: true }) }, examples: [{}] },
+	({ words }) => code(copy, { in: { words }, out: { words: Bool() } }),
+);`,
+		);
+		const drawn = async (name: string, ...args: string[]) => {
+			const columns = 100;
+			const { err } = await w.call([...args, "--color"], {
+				stderrTerminal: () => ({ columns }),
+			});
+			return { name, columns, shown: err };
+		};
+		await transcript(
+			new URL("./transcripts/left-over-word.txt", import.meta.url),
+			[
+				await drawn(
+					"maestro perform word-choice.ts --words false, a value after a yes-or-no flag",
+					"perform",
+					file,
+					"--words",
+					"false",
+				),
+				await drawn(
+					"maestro perform word-choice.ts extra, a word it has no use for",
+					"perform",
+					file,
+					"extra",
+				),
+			],
+		);
+		const corrected = await w.call(["perform", file, "--no-words", "--json"]);
+		expect(corrected.code).toBe(0);
+		expect(json(corrected)).toMatchObject({ outputs: { words: false } });
+		for (const [command, flag, word, fix] of [
+			["perform", "--words", "false", "--no-words"],
+			["compose", "--words", "true", "--words"],
+			["config", "--no-words", "true", "--no-words"],
+			["config", "--no-words", "false", "--words"],
+			["compose", "--no-json", "true", "--no-json"],
+		] as const) {
+			const refused = await w.call([command, file, flag, word]);
+			expect(refused.code).toBe(2);
+			expect(refused.err.match(/(?<![\w-])--[a-z][\w-]*/g)).toContain(fix);
+		}
+	});
+
+	test.each([
 		["refusals", ["compose", "missing.ts", "--json"]],
 		["diagnostics", ["compose", ...GREET, "-c", "concurrency=wrong", "--json"]],
 	] satisfies [string, string[]][])(
@@ -3875,6 +3988,21 @@ describe("usage errors", () => {
 });
 
 describe("help and color", () => {
+	test("--help prints command help despite unused words", async () => {
+		const w = await world();
+		const id = idOf(await w.call(["perform", HELLO]));
+		for (const [verb, ...target] of [
+			["perform", HELLO],
+			["compose", HELLO],
+			["config", HELLO],
+			["encore", id, "Improve it"],
+		] as const) {
+			const help = await w.call([verb, ...target, "extra", "--help"]);
+			expect(help.code).toBe(0);
+			expect(help.out).toContain(`Usage: maestro ${verb} `);
+		}
+	});
+
 	test("prune help shows --all as a selection beside concert ids and filters", async () => {
 		const w = await world();
 		const help = await w.call(["prune", "--help"]);

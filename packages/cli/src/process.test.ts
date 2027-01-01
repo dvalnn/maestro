@@ -705,6 +705,35 @@ describe("a concert in another process", () => {
 		expect(called.errBytes).toEqual(REFUSAL_ERR);
 	});
 
+	test.each([
+		[
+			"drops a --detach before the composition",
+			["--detach", "quiet"],
+			["quiet"],
+		],
+		[
+			"keeps a word after -- as typed",
+			["quiet", "--detach", "--", "--detach"],
+			["quiet", "--no-detach", "--", "--detach"],
+		],
+		[
+			"turns off a --detach behind a -- that is a flag's value",
+			["quiet", "--title", "--", "--detach"],
+			["quiet", "--title", "--", "--no-detach"],
+		],
+	])("the background run %s", async (_, args, passed) => {
+		const w = await world();
+		const script = join(await scratch(), "echo.ts");
+		await Bun.write(
+			script,
+			"console.log(JSON.stringify(process.argv.slice(2)));",
+		);
+		const run = await w.call(["perform", ...args], {
+			selfCommand: [process.execPath, script],
+		});
+		expect(json(run)).toEqual(["perform", ...passed]);
+	});
+
 	test("a detached start shows its warning before the id, as the transcript holds", async () => {
 		const w = await world();
 		const script = await detachedWriter();
