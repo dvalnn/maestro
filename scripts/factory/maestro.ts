@@ -38,6 +38,8 @@ export type Concert = {
 	settledAt?: number;
 	/** Whether it is marked to keep; absent when the installed maestro has no keep mark. */
 	keep?: boolean;
+	/** Its elapsed time less the time it was held or stopped, where the record splits that out. */
+	workMs?: number;
 };
 export type Result = {
 	status: string;
@@ -185,6 +187,12 @@ function str(o: Json, key: string): string {
 	return v;
 }
 
+function workOf({ elapsedMs, heldMs, stoppedMs }: Json) {
+	if (typeof elapsedMs !== "number") return undefined;
+	const idle = [heldMs, stoppedMs].map((ms) => Number(ms ?? 0));
+	return idle.reduce((work, ms) => work - ms, elapsedMs);
+}
+
 const concertOf = (o: unknown): Concert => {
 	if (!isJson(o)) throw new Error("maestro: a concert is not an object");
 	return {
@@ -197,6 +205,7 @@ const concertOf = (o: unknown): Concert => {
 		startedAt: typeof o.startedAt === "number" ? o.startedAt : undefined,
 		settledAt: typeof o.settledAt === "number" ? o.settledAt : undefined,
 		keep: typeof o.keep === "boolean" ? o.keep : undefined,
+		workMs: workOf(o),
 	};
 };
 

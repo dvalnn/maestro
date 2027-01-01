@@ -14,7 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Issue } from "../../.maestro/forge";
 import {
+	bumpNotesTour,
 	busySlots,
+	concertsBetween,
 	isMasterclass,
 	isPublish,
 	isSlice,
@@ -910,4 +912,47 @@ test("a started concert that cannot be marked is still the ticket's, with no hal
 	expect(await startTriage(t.tick, issue, TRIAGE_INPUT)).toBe("started");
 	expect(t.writes).toEqual([]);
 	expect(() => t.tick.keeper.check()).toThrow("started");
+});
+
+test("the concerts of a span are the factory kinds' on the tour manager's tours, started or settled in it", async () => {
+	const on = (id: string, over: Partial<Concert> = {}): Concert => ({
+		id,
+		status: "ok",
+		pack: "slice",
+		composition: "slice",
+		tour: "v0.9.0.i7",
+		startedAt: 10,
+		settledAt: 30,
+		...over,
+	});
+	const { maestro } = fakeMaestro(
+		[
+			on("ticket"),
+			on("master", {
+				pack: "masterclass",
+				composition: "masterclass",
+				tour: `${MILESTONE}.masterclass`,
+			}),
+			on("notes", {
+				pack: "bump-notes",
+				composition: "bump-notes",
+				tour: bumpNotesTour(MILESTONE, "k"),
+			}),
+			on("settled", { startedAt: 1, settledAt: 10 }),
+			on("before", { startedAt: 1, settledAt: 9 }),
+			on("after", { startedAt: 20, settledAt: 25 }),
+			on("bench", { tour: "bench.i7" }),
+			on("hand", { tour: "mine" }),
+			on("landing", { pack: "landing-check", composition: "landing-check" }),
+		],
+		{},
+		{},
+	);
+	const found = await concertsBetween(maestro, 10, 20);
+	expect(found.map((c) => c.id).sort()).toEqual([
+		"master",
+		"notes",
+		"settled",
+		"ticket",
+	]);
 });

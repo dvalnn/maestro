@@ -40,8 +40,27 @@ export type Issue = {
 	milestone?: number;
 	/** When it closed, in ms since the epoch; absent while open. */
 	closed?: number;
+	/** Its web page, which the forge always gives. */
+	url?: string;
 };
 export type Comment = { id: number; body: string; author: string };
+/** A comment with when it was made, and the issue or PR it is on. */
+export type Posted = Comment & {
+	at: number;
+	url: string;
+	issue: number;
+	pull: boolean;
+};
+/** `at` is its committer time. */
+export type Commit = { sha: string; message: string; at: number; url: string };
+/** A PR merged into `main` at `at`. */
+export type Merged = {
+	number: number;
+	url: string;
+	body: string;
+	at: number;
+	commits: Commit[];
+};
 /**
  * How a push replaces its branch: `"force"` whatever it held, `"fast-forward"` only as a descendant of it, or
  * `{ lease }` whatever it held only while it is still at commit `lease`.
@@ -121,6 +140,12 @@ export type Forge = {
 	/** Oldest first. */
 	comments(issue: number): Promise<Comment[]>;
 	comment(issue: number, body: string): Promise<number>;
+	/** The commits on `main` made at `since` or later, by committer time. */
+	commitsSince(since: number): Promise<Commit[]>;
+	/** The PRs merged into `main` at `since` or later, with their commits. */
+	mergedSince(since: number): Promise<Merged[]>;
+	/** The comments made at `since` or later, on `issue` alone, oldest first, when given. */
+	commentsSince(since: number, issue?: number): Promise<Posted[]>;
 	editComment(id: number, body: string): Promise<void>;
 	file(issue: NewIssue): Promise<number>;
 	/** Marks `issue` blocked by `blocker`, unless it already is. */
@@ -365,6 +390,7 @@ function issueOf(o: Json): Issue {
 		labels,
 		milestone: milestone ? num(milestone, "id") : undefined,
 		closed: time(o, "closed_at"),
+		url: text(o, "html_url") || undefined,
 	};
 }
 
@@ -379,6 +405,45 @@ const commentOf = (o: Json): Comment => ({
 	body: text(o, "body"),
 	author: authorOf(o),
 });
+
+function timeOf(o: Json, key: string): number {
+	const at = time(o, key);
+	if (at === undefined) throw new Error(`forge: ${key} is not a time`);
+	return at;
+}
+
+function commitOf(o: Json): Commit {
+	const commit = object(o.commit, "commit");
+	const committer = object(commit.committer, "committer");
+	return {
+		sha: text(o, "sha"),
+		message: text(commit, "message"),
+		at: timeOf(committer, "date"),
+		url: text(o, "html_url"),
+	};
+}
+
+// The forge gives a comment its issue's page or its PR's, never both.
+function postedOf(o: Json): Posted {
+	const pull = text(o, "pull_request_url");
+	const number = /\/(\d+)$/.exec(pull || text(o, "issue_url"))?.[1];
+	if (!number) throw new Error("forge: a comment names no issue");
+	return {
+		...commentOf(o),
+		at: timeOf(o, "created_at"),
+		url: text(o, "html_url"),
+		issue: Number(number),
+		pull: pull !== "",
+	};
+}
+
+const isMergedSince = (since: number) => (o: Json) =>
+	o.merged === true &&
+	timeOf(o, "merged_at") >= since &&
+	text(object(o.base, "base"), "ref") === "main";
+
+// The commit list's extras cost the forge time, and no reader takes them.
+const BARE_COMMITS = { verification: "false", files: "false" };
 
 function pullOf(o: Json): Pull {
 	const head = object(o.head, "head");
@@ -468,6 +533,7 @@ async function all(
 	path: string,
 	params: Record<string, string | undefined>,
 	signal?: AbortSignal,
+	last: (page: Json[]) => boolean = () => false,
 ) {
 	const items: Json[] = [];
 	for (let page = 1; ; page++) {
@@ -481,7 +547,7 @@ async function all(
 			path,
 		);
 		items.push(...got);
-		if (got.length === 0) return items;
+		if (got.length === 0 || last(got)) return items;
 	}
 }
 
@@ -529,7 +595,48 @@ export function forge(
 		account ??= whoami(signal);
 		return account;
 	};
+	const commitsSince = async (since: number) => {
+		const params = { sha: "main", stat: "false", ...BARE_COMMITS };
+		// A later commit can carry an earlier time, so one old commit ends nothing; a whole page of them does.
+		const old = (page: Json[]) => page.every((c) => commitOf(c).at < since);
+		const found = await all(api, "/commits", params, undefined, old);
+		return found.map(commitOf).filter((c) => c.at >= since);
+	};
+	const mergedOf = async (o: Json): Promise<Merged> => {
+		const number = num(o, "number");
+		const path = `/pulls/${number}/commits`;
+		const held = await all(api, path, BARE_COMMITS);
+		return {
+			number,
+			url: text(o, "html_url"),
+			body: text(o, "body"),
+			at: timeOf(o, "merged_at"),
+			commits: held.map(commitOf),
+		};
+	};
+	const mergedSince = async (since: number) => {
+		const params = { state: "closed", sort: "recentupdate" };
+		// A merge updates its PR, so none past a page last updated before `since` merged after it.
+		const old = (page: Json[]) =>
+			page.every((p) => timeOf(p, "updated_at") < since);
+		const closed = await all(api, "/pulls", params, undefined, old);
+		return Promise.all(closed.filter(isMergedSince(since)).map(mergedOf));
+	};
+	const commentsSince = async (since: number, issue?: number) => {
+		const params = { since: new Date(since).toISOString() };
+		// One issue's comments are not paged.
+		const path = `/issues/${issue}/comments?${query(params)}`;
+		const found =
+			issue === undefined
+				? await all(api, "/issues/comments", params)
+				: objects(await api("GET", path), path);
+		// The forge's `since` goes by the last edit.
+		return found.map(postedOf).filter((c) => c.at >= since);
+	};
 	return {
+		commitsSince,
+		mergedSince,
+		commentsSince,
 		account: cached,
 		login: async () => (await cached()).login,
 		milestone: async (title) => {

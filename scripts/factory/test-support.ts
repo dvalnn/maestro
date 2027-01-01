@@ -32,6 +32,10 @@ const unused = async (): Promise<never> => {
 	throw new Error("forge: the factory makes no release call");
 };
 
+const unread = async (): Promise<never> => {
+	throw new Error("forge: the factory reads no history");
+};
+
 /**
  * Like Forgejo given a name it does not know, it ignores every query and lists all open issues. `cut` names a write
  * that fails once, as a tick cut short would.
@@ -116,6 +120,9 @@ export function fakeForge(
 			if (closed) issue.open = false;
 		},
 		comments: async (n) => find(n).comments,
+		commitsSince: unread,
+		mergedSince: unread,
+		commentsSince: unread,
 		comment: async (n, body) => {
 			write(`comment #${n}`);
 			const issue = issues.find((i) => i.number === n);

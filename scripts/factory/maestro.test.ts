@@ -458,6 +458,7 @@ test("reads each field the factory's maestro readers need from a concert the rea
 				startedAt: expect.any(Number),
 				settledAt: expect.any(Number),
 				keep: false,
+				workMs: expect.any(Number),
 			},
 		]);
 		expect(await reader.hasKeep()).toBe(true);
@@ -756,4 +757,17 @@ test("lists every concert of one composition on every tour", async () => {
 	expect(
 		await reader.ofKind({ pack: "slice", composition: "slice" }),
 	).toMatchObject([{ id: "e1", tour: "v.i1", encoreOf: "c0" }]);
+});
+
+test("a listed concert's working time leaves out what it was held or stopped, and is all of it with no split", async () => {
+	const stub = join(mkdtempSync(join(tmpdir(), "factory-work-")), "maestro");
+	const row = { id: "a", status: "ok", pack: "p", composition: "c" };
+	const rows = [
+		{ ...row, elapsedMs: 100, heldMs: 30, stoppedMs: 20 },
+		{ ...row, id: "b", elapsedMs: 100 },
+	];
+	writeFileSync(stub, `#!/bin/sh\necho '${JSON.stringify(rows)}'\n`);
+	chmodSync(stub, 0o755);
+	const listed = await maestro(stub).ofKind({ pack: "p", composition: "c" });
+	expect(listed.map((c) => c.workMs)).toEqual([50, 100]);
 });

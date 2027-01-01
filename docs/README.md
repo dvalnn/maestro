@@ -111,6 +111,8 @@ home; no repo doc links into them for its facts.
 | Spec format, routes, spec check, PR bodies                      | `.maestro/triage/`, `.maestro/publish/` prompts | factory                                         |
 | Plain English for specs, PR bodies and docs                     | `.maestro/prompts/_plain.md`                    | Doc conventions                                 |
 | Forge comments the tick writes[^surfaces]                       | `docs/agents/factory.md`: Forge surfaces        | `scripts/factory/`                              |
+| Day file of the daily digest: what it gathers, exit codes       | `docs/agents/factory.md`: The day file          | issue-tracker                                   |
+| Decision marker                                                 | `docs/agents/issue-tracker.md`                  | factory                                         |
 | Review depth tiers                                              | `packs/classics/`, `.maestro/presets/`          | factory                                         |
 | Tick install, `.env`, flags, exit codes                         | `scripts/factory/README.md`                     | factory                                         |
 | Seat report: columns, what it reads, exit codes                 | `scripts/factory/README.md`                     |                                                 |

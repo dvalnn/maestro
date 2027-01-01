@@ -44,6 +44,20 @@ Create the issue, then set its labels and, if a release ships it, its milestone.
 
 View the issue and its comments. The user normally passes the number.
 
+## A decision marker
+
+For an agent that made a decision the owner did not make. The owner's daily digest lists it (`factory.md`: The day
+file). Write the marker only on a real decision, never to approve or to report:
+
+```text
+<!-- maestro-decision -->
+**Decided:** <what was decided, in one line>
+**Undo:** <what undoing it costs, in one line>
+```
+
+- The two lines stand right under the marker. One comment may hold several markers.
+- Only a comment by `forge-bot` counts. A marker in a quote or a code block does not.
+
 ## A slice brief and its report
 
 The brief is the issue body, in the spec template (`.forgejo/ISSUE_TEMPLATE/spec.md`). Where a picture says it faster,

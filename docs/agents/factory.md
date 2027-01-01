@@ -520,14 +520,18 @@ What the tick writes on an issue. `<login>` is the account it acts as (`maestro-
   of a bump is a new comment that opens with `<!-- maestro-tm-bump -->`: held, or failed at a step. A failure shows the
   end of its output, unless that holds a credential.
 - **Question comments.** A new comment per routed triage with questions, and per question the tick itself asks, built by
-  `questionOf`. An option's effect, when it has one, shows under it as `Effect: …`. Only a comment by `<login>` counts
-  as one. Its last line says how to answer, by comment:
+  `questionOf`. An option's effect, when it has one, shows under it as `Effect: …`. A note on the next round follows the
+  last question, under a hidden `<!-- maestro-tm-ahead -->` line. Only a comment by `<login>` counts as one. Its last
+  line says how to answer, by comment:
   - triage's questions: ``Reply `@<login> Q1: …`, then label `needs-triage`.``;
   - a blocked slice's: the same, then label your choice;
   - a re-triage with nothing to feed: ``Reply `@<login> …`, then label `needs-triage`.``;
   - a moved ticket's, and a spec ticket's whose body is no spec: `Label the ticket with your choice.`;
   - a stale spec's: `No reply needed: the next tick triages it again.`
   - a re-approved stale spec's: `No reply needed: the next tick builds it.`
+
+The day file reads back the question comments, the moves of `<turn>` and the Before and After pairs of PR bodies
+(`questionCommentOf`, `movesOf`, `changesOf`). A change to one of these layouts changes its reader too.
 
 ### Data
 
@@ -567,3 +571,28 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 | `findings`      | stack review no fix has answered        | a rejected stack review                                                                                | a landed stack fix, a batch PR off its settled review's head, or a restack with a large fix                            |
 | `stackFix`      | epic's stack fixes                      | a stack fix's start, its landing; `filed` when its findings are filed                                  | not cleared; `running` by its settle, `filed` by a new stack review                                                    |
 | `unresolved`    | upheld findings left                    | such a landing                                                                                         | the encore fed them, a landing                                                                                         |
+
+## The day file
+
+For an operator who wants one day of this repository as a page. The gatherer prints the day that `classics.digest`
+draws:
+
+```sh
+bun scripts/digest-day.ts --date 2026-12-30 > day.json
+```
+
+Without `--date` it takes the day before today. It reads the forge as `maestro-tm`, with the tick's token, and maestro's
+record. A day and its times are in the machine's time zone. A failed read prints no file and exits 1, and a value that
+is no calendar date exits 2.
+
+- **Shipped.** One item per commit that landed on `main` on the date. A commit in a merged PR landed when the PR merged,
+  any other at its committer time.
+- **Moved.** One item per open ticket that a factory concert started on the date worked on.
+- **Decided.** The decision markers of the date (`issue-tracker.md`: A decision marker). Also the decisions of each new
+  spec that a triage settled on the date ruled ready to build without the owner's approval.
+- **Waits.** The questions and approvals that wait when the gatherer runs, whatever the date. A later comment by another
+  account that asks nothing shows as a reply, with or without a mention.
+- **Foot.** The factory concerts started on the date and their hours of work, less the time held or stopped.
+
+A factory concert is one of a kind that the tour manager performs, on a tour that it uses. A run by hand on a ticket's
+tour counts too, since the record does not say who started a concert.

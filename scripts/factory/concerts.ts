@@ -116,6 +116,27 @@ export async function listConcerts(
 		);
 }
 
+// A ticket's tour, a milestone's masterclass and a notes read's: every tour the tick performs on.
+const FACTORY_TOUR = /\.(i\d+|masterclass|n[0-9a-f]+)$/;
+
+const onFactoryTour = ({ tour = "" }: Concert) =>
+	!tour.startsWith(`${BENCH_TOUR}.`) && FACTORY_TOUR.test(tour);
+
+/** The factory concerts of any milestone that started or settled from `from` to before `to`. */
+export async function concertsBetween(
+	maestro: Maestro,
+	from: number,
+	to: number,
+): Promise<Concert[]> {
+	const lists = await Promise.all(FACTORY_KINDS.map((k) => maestro.ofKind(k)));
+	const within = (at?: number) => at !== undefined && at >= from && at < to;
+	return lists
+		.flat()
+		.filter(
+			(c) => onFactoryTour(c) && (within(c.startedAt) || within(c.settledAt)),
+		);
+}
+
 export const tourOf = (milestone: string, issue: number) =>
 	`${milestone}.i${issue}`;
 

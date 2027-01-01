@@ -311,12 +311,12 @@ export const askOf = (body: string) => exactAsk(body).trimEnd();
 
 export const askHashOf = (body: string) => sha256Hex(askOf(body));
 
-const opensWith = (marker: string) => (comment: Comment) =>
+const opensWith = (marker: string) => (comment: Pick<Comment, "body">) =>
 	comment.body.split("\n")[0]?.trimEnd() === marker;
 const isFactory = opensWith(MARKER);
 const isQuestion = opensWith(QUESTION);
 
-export const specCommentOf = (comments: readonly Comment[]) =>
+export const specCommentOf = <T extends Comment>(comments: readonly T[]) =>
 	comments.find(isFactory);
 
 export const repliesOf = (comments: readonly Comment[], read = 0) =>
@@ -338,6 +338,79 @@ export const isFed = (comment: Comment, login: string) =>
 
 export const isReply = (comment: Comment, login: string) =>
 	!isAsked(comment, login) && mentions(comment.body, login);
+
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
+const INDENTED = /^( {4}|\t)/;
+const QUOTED = /^ {0,3}>/;
+
+// The code fence open after `line`, "" for none.
+function fenceAfter(open: string, line: string) {
+	const [, fence = "", info = ""] = FENCE.exec(line) ?? [];
+	if (!open) return fence;
+	return fence.startsWith(open) && !info.trim() ? "" : open;
+}
+
+// `body`'s lines, each that Markdown shows as a quote or a code block left empty.
+function proseLines(body: string) {
+	let open = "";
+	let code = false;
+	let blank = true;
+	return body.split(/\r?\n/).map((line) => {
+		const inFence = open !== "";
+		open = fenceAfter(open, line);
+		if (inFence) return "";
+		code = INDENTED.test(line) && (blank || code);
+		blank = !line.trim();
+		return open || code || QUOTED.test(line) ? "" : line;
+	});
+}
+
+// A backslash escape, or a backtick run with its span when a run of the same length closes it.
+const INLINE = /\\[\\`]|(`+)(?:[\s\S]*?(?<!`)\1(?!`))?/g;
+// Where a blank line, a list item or a heading, empty or not, ends the block, which no code span crosses.
+const BLOCK_END =
+	/\n(?=[ \t]*\n| {0,3}(?:[-+*]|\d+[.)]|#{1,6})[ \t])|(?<=^ {0,3}#{1,6}(?![^ \t\n]).*)\n/m;
+
+// A comment's text less its quotes and code.
+const ownText = (body: string) =>
+	proseLines(body)
+		.join("\n")
+		.split(BLOCK_END)
+		.map((block) => block.replace(INLINE, ""))
+		.join("\n");
+
+const CLOSING_SUB = /<sub>[^\n]*<\/sub>\s*$/;
+const ENDS_ASKING = /\?[*_~)\]"'”’]*$/;
+
+/** Whether a comment asks: it lays out a question as the tour manager does, or its own text ends with a question mark. */
+export function isAsking(body: string) {
+	const own = ownText(body).trimEnd().replace(CLOSING_SUB, "").trimEnd();
+	return proseLines(body).some((l) => HEADING.test(l)) || ENDS_ASKING.test(own);
+}
+
+/** The questions a comment answers by number, as `Q2:`. */
+export const questionsNamed = (body: string) =>
+	Array.from(ownText(body).matchAll(/\bQ(\d+):/g), (m) => Number(m[1]));
+
+const DECISION = /^ {0,3}<!-- maestro-decision -->\s*$/;
+const DECIDED = /^\*\*Decided:\*\*(.*)$/;
+const UNDO = /^\*\*Undo:\*\*(.*)$/;
+
+export type Marked = { title: string; undo: string } | { lacks: true };
+
+function markedOf(decided = "", cost = ""): Marked {
+	const title = DECIDED.exec(decided)?.[1]?.trim();
+	const undo = UNDO.exec(cost)?.[1]?.trim();
+	return title && undo ? { title, undo } : { lacks: true };
+}
+
+/** The decision markers of a comment (docs/agents/issue-tracker.md); one in a quote or a code block is none. */
+export function decisionsOf(body: string) {
+	const lines = proseLines(body);
+	return lines.flatMap((line, i) =>
+		DECISION.test(line) ? [markedOf(lines[i + 1], lines[i + 2])] : [],
+	);
+}
 
 /**
  * The comment ends with its data line, so the last match is the tick's.
@@ -679,7 +752,7 @@ const maintainerLines = (
 ) => [
 	RULE,
 	"",
-	`**Maintainer's turn · ${waits}**`,
+	`${MAINTAINER_TURN}${waits}**`,
 	"",
 	...moves.map(({ label, text }) =>
 		optionLine({ label: `\`${label}\``, text }),
@@ -688,6 +761,19 @@ const maintainerLines = (
 	...closingLines(how),
 	"",
 ];
+
+const MAINTAINER_TURN = "**Maintainer's turn · ";
+
+/** The moves `text` shows the owner, as its maintainer's turn lists them. */
+export function movesOf(text: string) {
+	const lf = text.replaceAll("\r\n", "\n");
+	const [, ...turns] = lf.split(`\n${MAINTAINER_TURN}`);
+	const moves = turns.at(-1)?.split(/\n\n+/)[1] ?? "";
+	return optionsOf(moves).map(({ label, text }) => ({
+		label: label.replaceAll("`", ""),
+		text,
+	}));
+}
 
 const FIRST_VERSION = 1;
 const versionOf = ({ version }: Data) => version ?? FIRST_VERSION;
@@ -778,6 +864,9 @@ const questionLines = (q: Question, n: number) => [
 	...(q.context.length ? contextLines(q.context) : []),
 ];
 
+// Hidden on the forge. Without it the reader takes `ahead` for the last question's lead.
+const AHEAD = "<!-- maestro-tm-ahead -->";
+
 /** (factory.md, Forge surfaces: Question comments). */
 export const questionOf = (
 	questions: readonly Question[],
@@ -791,11 +880,94 @@ export const questionOf = (
 			asks(questions.length),
 			"",
 			...questions.flatMap((q, i) => [RULE, "", ...questionLines(q, i + 1)]),
-			...(ahead ? [ahead, ""] : []),
-			...closingLines(how),
 		].map(inert),
+		...(ahead ? [AHEAD, inert(ahead), ""] : []),
+		...closingLines(how).map(inert),
 		"",
 	].join("\n");
+
+const HEADING = /^\*\*Q(\d+) · (.*)\*\*$/;
+const OPTION = /^- \*\*(.+?)\*\*: (.*)$/;
+const EFFECT = /^ {2}- Effect: (.*)$/;
+const TIP = /^> \*\*Recommended: (.+?)\*\*, (.*)$/;
+
+export type AskedQuestion = {
+	n: number;
+	ask: string;
+	lead?: string;
+	options: Option[];
+	recommend?: { label: string; why: string };
+};
+
+function optionOf(block: string): Option[] {
+	const [first = "", ...rest] = block.split("\n");
+	const [, label, head] = OPTION.exec(first) ?? [];
+	if (label === undefined) return [];
+	const effect = rest.map((l) => EFFECT.exec(l)?.[1]).find(Boolean);
+	const more = rest
+		.filter((l) => !EFFECT.test(l))
+		.map((l) => l.replace(/^ {2}/, ""));
+	return [{ label, text: [head, ...more].join("\n"), effect }];
+}
+
+const optionsOf = (group: string) =>
+	group.split(/\n(?=- \*\*)/).flatMap(optionOf);
+
+function recommendOf(lines: readonly string[]) {
+	const at = lines.findIndex((l) => TIP.test(l));
+	const [, label, why] = TIP.exec(lines[at] ?? "") ?? [];
+	if (label === undefined) return undefined;
+	const after = lines.slice(at + 1);
+	const end = after.findIndex((l) => !l.startsWith("> "));
+	const more = after.slice(0, end < 0 ? after.length : end);
+	const wrapped = more.map((l) => l.slice(2));
+	return { label, why: [why, ...wrapped].join("\n") };
+}
+
+// Lead and options stand before the recommendation and the context; the options are the last list there.
+function askedOf(
+	n: number,
+	ask: string,
+	lines: readonly string[],
+): AskedQuestion {
+	const cuts = [
+		lines.indexOf("> [!TIP]"),
+		lines.indexOf("<summary>Context</summary>") - 1,
+	].filter((i) => i >= 0);
+	const groups = lines
+		.slice(0, Math.min(lines.length, ...cuts))
+		.join("\n")
+		.trim()
+		.split(/\n\n+/);
+	const at = groups.findLastIndex((g) => OPTION.test(g.split("\n")[0] ?? ""));
+	const lead = groups.slice(0, at < 0 ? groups.length : at).join("\n\n");
+	return {
+		n,
+		ask,
+		lead: lead || undefined,
+		options: optionsOf(groups[at] ?? ""),
+		recommend: recommendOf(lines),
+	};
+}
+
+/** A question comment as `questionOf` wrote it; none for any other comment. */
+export function questionCommentOf(body: string) {
+	if (!opensWith(QUESTION)({ body })) return undefined;
+	const lines = body.split("\n");
+	const starts = lines.flatMap((line, i) =>
+		HEADING.test(line) && lines[i - 2] === RULE ? [i] : [],
+	);
+	const ahead = lines.indexOf(AHEAD);
+	const last = ahead < 0 ? lines.lastIndexOf(RULE) : ahead;
+	const questions = starts.map((start, i) => {
+		const next = starts[i + 1];
+		const end = next === undefined ? last : next - 2;
+		const [, n, ask = ""] = HEADING.exec(lines[start] ?? "") ?? [];
+		return askedOf(Number(n), ask, lines.slice(start + 1, end));
+	});
+	const needsReply = !lines.some((l) => l.startsWith("<sub>No reply needed"));
+	return { needsReply, questions };
+}
 
 export const replyHow = (
 	questions: readonly Question[],
@@ -1596,6 +1768,55 @@ export const batchBody = (
 		),
 	].join("\n\n");
 };
+
+const ticketLines = (keyword: string) =>
+	new RegExp(
+		`^(?:${keyword})((?:[ \\t,]*(?:(?:and|closes)[ \\t]+)?#\\d+)+)`,
+		"gim",
+	);
+const NAMING = ticketLines("Refs:|Closes:?");
+const CLOSING = ticketLines("Closes:?");
+
+function numbersOn(text: string, line: RegExp) {
+	const lines = proseLines(text).join("\n").matchAll(line);
+	const named = [...lines].flatMap(([, list = ""]) =>
+		Array.from(list.matchAll(/#(\d+)/g), (m) => Number(m[1])),
+	);
+	return [...new Set(named)];
+}
+
+/** The tickets the `Refs:` and `Closes` lines of a commit message name, once each. */
+export const ticketsOf = (message: string) => numbersOn(message, NAMING);
+
+/** The tickets a PR's body closes, once each. */
+export const closesOf = (body: string) => numbersOn(body, CLOSING);
+
+export type BeforeAfter = { was: string; now: string };
+
+// Each sentence may wrap, up to a blank line, a comment or the next bold label.
+const PAIR =
+	/^\*\*Before:\*\*(.*(?:\n(?!\*\*|<!--|$).*)*)\n+\*\*After:\*\*(.*(?:\n(?!\*\*|<!--|$).*)*)/gm;
+
+const pairsOf = (text: string) =>
+	Array.from(
+		proseLines(text).join("\n").matchAll(PAIR),
+		([, was = "", now = ""]) => ({ was: oneLine(was), now: oneLine(now) }),
+	).filter(({ was, now }) => was && now);
+
+/**
+ * The Before and After pairs a PR's body gives one of its `commits` commits, which names `tickets`: those of its
+ * tickets' sections in a batch, else the whole body's when the PR landed that commit alone.
+ */
+export function changesOf(
+	body: string,
+	tickets: readonly number[],
+	commits: number,
+): BeforeAfter[] {
+	const sections = childSectionsOf(body);
+	const own = tickets.flatMap((n) => sections.get(n)?.text ?? []);
+	const alone = commits === 1 ? [body] : [];
+	return (own.length ? own : alone).flatMap(pairsOf);
+}
 
 /** `picture` is the URL the forge serves it at, or why the forge refused it. */
 export type Moved = {

@@ -140,10 +140,13 @@ test("an issue the forge does not have is none, other failures throw, and one it
 	});
 	const found = recording(() => [
 		200,
-		{ number: 9, title: "t", state: "open" },
+		{ number: 9, title: "t", state: "open", html_url: "https://f/issues/9" },
 	]);
 	await withShims(async () => {
-		expect((await forge(signedIn, found.send).findIssue(9))?.number).toBe(9);
+		expect(await forge(signedIn, found.send).findIssue(9)).toMatchObject({
+			number: 9,
+			url: "https://f/issues/9",
+		});
 	});
 	const broken = recording(() => [500, { message: "broken" }]);
 	const read = withShims(() => forge(signedIn, broken.send).findIssue(9));
@@ -572,4 +575,112 @@ test("a pull whose branch is in another repository is a fork", async () => {
 	]);
 	const pulls = await withShims(() => forge(signedIn, send).pulls());
 	expect(pulls.map((p) => p.fork)).toEqual([undefined, true]);
+});
+
+const AT = (day: string) => `2030-01-${day}T12:00:00Z`;
+const SINCE = Date.parse(AT("10"));
+const commit = (sha: string, day: string) => ({
+	sha,
+	html_url: `https://f/c/${sha}`,
+	commit: { message: `${sha}\n`, committer: { date: AT(day) } },
+});
+const firstPage = (url: string, items: unknown[]) =>
+	new URL(url).searchParams.get("page") === "1" ? items : [];
+
+test("the reads from a time give main's commits, the merged PRs with theirs, and the comments, each since then only", async () => {
+	const pull = (
+		number: number,
+		day: string,
+		merged: boolean,
+		base = "main",
+	) => ({
+		number,
+		html_url: `https://f/pulls/${number}`,
+		body: "B",
+		merged,
+		merged_at: merged ? AT(day) : null,
+		updated_at: AT(day),
+		base: { ref: base },
+	});
+	const posted = (id: number, day: string, on: object) => ({
+		id,
+		body: "Hi.",
+		user: { login: "ann" },
+		created_at: AT(day),
+		html_url: `https://f/comment/${id}`,
+		...on,
+	});
+	const pages: Record<string, unknown[]> = {
+		"/commits": [commit("new", "11"), commit("old", "09")],
+		"/pulls": [
+			pull(1, "11", true),
+			pull(2, "11", false),
+			pull(3, "11", true, "side"),
+			pull(4, "09", true),
+		],
+		"/pulls/1/commits": [commit("held", "08")],
+		"/issues/comments": [
+			posted(5, "09", { issue_url: "https://f/issues/7" }),
+			posted(6, "11", { pull_request_url: "https://f/pulls/8" }),
+		],
+		"/issues/7/comments": [
+			posted(9, "11", { issue_url: "https://f/issues/7" }),
+		],
+	};
+	const { calls, send } = recording((url) => {
+		const path = new URL(url).pathname.split("/repos/owner/repo")[1] ?? "";
+		const items = pages[path] ?? [];
+		// The forge does not page one issue's comments.
+		return [200, path === "/issues/7/comments" ? items : firstPage(url, items)];
+	});
+	const api = forge(signedIn, send);
+	const read = (sha: string, day: string) => ({
+		sha,
+		message: `${sha}\n`,
+		at: Date.parse(AT(day)),
+		url: `https://f/c/${sha}`,
+	});
+	const comment = { body: "Hi.", author: "ann", at: Date.parse(AT("11")) };
+	await withShims(async () => {
+		expect(await api.commitsSince(SINCE)).toEqual([read("new", "11")]);
+		expect(await api.mergedSince(SINCE)).toEqual([
+			{
+				number: 1,
+				url: "https://f/pulls/1",
+				body: "B",
+				at: Date.parse(AT("11")),
+				commits: [read("held", "08")],
+			},
+		]);
+		expect(await api.commentsSince(SINCE)).toEqual([
+			{ ...comment, id: 6, url: "https://f/comment/6", issue: 8, pull: true },
+		]);
+		expect(await api.commentsSince(SINCE, 7)).toEqual([
+			{ ...comment, id: 9, url: "https://f/comment/9", issue: 7, pull: false },
+		]);
+	});
+	expect(calls.some((c) => c.url.includes("/commits?sha=main"))).toBe(true);
+});
+
+test("a read from a time stops at the first page wholly older than it", async () => {
+	const pages = [
+		[commit("new", "11"), commit("old", "09")],
+		[commit("older", "08")],
+	];
+	const stale = {
+		number: 1,
+		merged: false,
+		updated_at: AT("09"),
+		base: { ref: "main" },
+	};
+	const { calls, send } = recording((url) => {
+		const { pathname, searchParams } = new URL(url);
+		const page = Number(searchParams.get("page"));
+		if (pathname.endsWith("/commits")) return [200, pages[page - 1] ?? []];
+		return [200, page < 3 ? [stale] : []];
+	});
+	await withShims(() => forge(signedIn, send).commitsSince(SINCE));
+	expect(calls).toHaveLength(2);
+	await withShims(() => forge(signedIn, send).mergedSince(SINCE));
+	expect(calls).toHaveLength(3);
 });

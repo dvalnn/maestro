@@ -6,24 +6,31 @@ import type { Health } from "../shape";
 import {
 	askOf,
 	batchBody,
+	changesOf,
 	commentOf,
 	type Data,
 	dataOf,
+	decisionsOf,
 	elapsed,
 	FIGURES,
+	isAsking,
 	type Landed,
 	lastSpecLines,
 	MARKER,
+	movesOf,
 	parseMasterclass,
 	parseTriage,
 	proposalIssue,
 	proposalLine,
 	pullBody,
+	questionCommentOf,
 	questionOf,
+	questionsNamed,
 	type Triage as Routed,
 	replyHow,
 	requestOf,
 	shorthand,
+	ticketsOf,
 	tracked,
 	unresolvedOf,
 } from "./route";
@@ -1331,6 +1338,7 @@ test("a question comment sets ahead between blank lines after the last question 
 			"",
 			"**Q1 · Who?**",
 			"",
+			"<!-- maestro-tm-ahead -->",
 			"Next round: where.",
 			"",
 			"---",
@@ -1619,4 +1627,240 @@ test("a batch body heads its sections with each one's subject, draft mark and da
 	expect(batchBody(sections, [7])).toBe(
 		"<!-- batch #7 draft -->\n# #7 fix: wave\n\n```\n**Risk:** fake\n```\n\n**Risk:** low",
 	);
+});
+
+test("the tickets of a commit or PR are those its Refs and Closes lines name, once each", () => {
+	const message = [
+		"feat: x (#9)",
+		"",
+		"Refs: #4, #5",
+		"Closes #6 and #4",
+		"Closes #7 · relates to #8",
+		"Closes: #10",
+		"```",
+		"Refs: #1",
+		"```",
+	].join("\n");
+	expect(ticketsOf(message)).toEqual([4, 5, 6, 7, 10]);
+});
+
+const pairs = (...of: [string, string][]) =>
+	of.map(([was, now]) => `**Before:** ${was}\n**After:** ${now}`).join("\n\n");
+
+test("a one-commit PR's body gives each complete Before and After pair in order, quoted and half pairs aside", () => {
+	const body = [
+		"## Verdict",
+		"",
+		pairs(["a fails\nat dawn.", "a holds."], ["b fails.", "b holds."]),
+		"",
+		"Unrelated.",
+		"",
+		pairs(["", "d holds."]),
+		"",
+		"**Before:** e has an aside.",
+		"",
+		"Aside.",
+		"**After:** e holds.",
+		"",
+		"**Before:** c has no after.",
+		"",
+		"```text",
+		pairs(["quoted.", "quoted."]),
+		"```",
+	].join("\n");
+	const found = [
+		{ was: "a fails at dawn.", now: "a holds." },
+		{ was: "b fails.", now: "b holds." },
+	];
+	expect(changesOf(body, [], 1)).toEqual(found);
+	expect(changesOf(body, [], 2)).toEqual([]);
+});
+
+test("a batch PR gives a commit the pairs of its ticket's section alone", () => {
+	const body = batchBody(
+		new Map([
+			[4, { draft: false, text: pairs(["four was.", "four is."]) }],
+			[5, { draft: false, text: pairs(["five was.", "five is."]) }],
+		]),
+		[4, 5],
+	);
+	expect(changesOf(body, [5], 2)).toEqual([
+		{ was: "five was.", now: "five is." },
+	]);
+	expect(changesOf(body, [6], 2)).toEqual([]);
+	expect(changesOf(body, [4], 1)).toEqual([
+		{ was: "four was.", now: "four is." },
+	]);
+});
+
+test("a question comment reads back as it was written", () => {
+	const written = questionOf(
+		[
+			{ ask: "And the order?", options: [], context: [] },
+			{
+				...claiming,
+				lead: "Two kinds:\n\n- **loose**: one file.\n\n**Q9 · old**",
+				recommend: { label: "B", why: "it keeps D-24.\nAnd D-25." },
+			},
+			{ ask: "When?", options: [], context: claiming.context },
+		],
+		replyHow([claiming], "maestro-tm"),
+		"Next round: where.",
+	);
+	expect(questionCommentOf(written)).toEqual({
+		needsReply: true,
+		questions: [
+			{ n: 1, ask: "And the order?", options: [] },
+			{
+				n: 2,
+				ask: claiming.ask,
+				lead: "Two kinds:\n\n- **loose**: one file.\n\n**Q9 · old**",
+				options: [
+					{ label: "A", text: "top-level keys", effect: "A file sets params." },
+					{ label: "B", text: "a `files.` namespace\nunder core" },
+				],
+				recommend: { label: "B", why: "it keeps D-24.\nAnd D-25." },
+			},
+			{ n: 3, ask: "When?", options: [] },
+		],
+	});
+	const open = [{ ask: "When?", options: [], context: [] }];
+	for (const ahead of [undefined, "Next round: where."])
+		expect(
+			questionCommentOf(questionOf(open, "Reply", ahead))?.questions,
+		).toEqual([{ n: 1, ask: "When?", options: [] }]);
+	expect(
+		questionCommentOf(
+			questionOf([], "No reply needed: the next tick builds it."),
+		)?.needsReply,
+	).toBe(false);
+	expect(questionCommentOf("Q1: yes")).toBeUndefined();
+});
+
+test("the owner's moves read back from a proposal's issue and from a spec comment", () => {
+	const { body } = proposalIssue({
+		title: "t",
+		target: "x",
+		body: "**Maintainer's turn · once**\n\n- **`old`**: gone.",
+		concerts: [],
+		lessons: [],
+		after: [],
+	});
+	expect(movesOf(body)).toEqual([
+		{ label: "needs-triage", text: "specify and build it." },
+		{ label: "wontfix", text: "drop it." },
+	]);
+	// A spec comment ends with its data line, whose JSON can quote the heading.
+	const comment = commentOf(
+		{ failure: "Reword **Maintainer's turn · spec v1**." },
+		"needs-approval",
+		"maestro-tm",
+	);
+	expect(movesOf(comment).map((m) => m.label)).toContain("wontfix");
+});
+
+test.each([
+	["a question mark ends its own text", "Which one?", true],
+	["emphasis follows the question mark", "**Which one?**", true],
+	[
+		"it holds a question in the tour manager's layout",
+		"**Q1 · Which?**\n\nok.",
+		true,
+	],
+	["a code block follows its question", "Which one?\n\n```\ncode\n```", true],
+	["only a quote asks", "> Which one?\n\nThe first.", false],
+	["only code asks", "The first.\n\n```\nwhich?\n```", false],
+	[
+		"the closing sub line follows the question",
+		"Which one?\n\n<sub>sent</sub>",
+		true,
+	],
+	["a question is answered further on", "Which? This one.", false],
+])("a comment asks when %s", (_, body, asks) => {
+	expect(isAsking(body)).toBe(asks);
+});
+
+test("a comment names the questions it writes as Q<n>:, outside quotes and code", () => {
+	const reply =
+		"Q1: yes, unlike `Q2:`\n    Q4: wrapped\n\n> Q3: no\n\n    Q5: code\n    Q6: code";
+	expect(questionsNamed(reply)).toEqual([1, 4]);
+	// Backticks after a backtick run make it an inline span, not a fence.
+	expect(questionsNamed("```maestro ls``` fails.\nQ2: Monday")).toEqual([2]);
+	// Only a run of the opener's own length closes a span.
+	expect(questionsNamed("```run ```` ` Q1: hidden```\nQ2: Monday")).toEqual([
+		2,
+	]);
+	for (const unclosed of ["``` Q1: yes ``", "`` Q1: yes ```"])
+		expect(questionsNamed(unclosed)).toEqual([1]);
+	// An escaped backtick opens nothing; the run left after it does.
+	expect(questionsNamed("Q2: Monday \\``` Q1: hidden ``")).toEqual([2]);
+	// Inside a span a backslash escapes nothing, and an escaped backslash leaves its backtick.
+	expect(questionsNamed("`a\\` Q1: yes `b`")).toEqual([1]);
+	expect(questionsNamed("\\\\`Q1: hidden` Q2: yes")).toEqual([2]);
+	// No span crosses a paragraph, a list item or a heading.
+	for (const next of ["\n\n", "\n \n", "\n- ", "\n2. ", "\n## "])
+		expect(questionsNamed(`Q2: a \`${next}Q1: b \``)).toEqual([2, 1]);
+	// An empty heading is one too, and a heading is a block of one line. A hashtag is neither.
+	for (const block of ["a `\n##\n", "a `\n## \n", "\n## a `\n"])
+		expect(questionsNamed(`Q2: ${block}Q1: b \``)).toEqual([2, 1]);
+	expect(questionsNamed("#12 Q2: a `\nQ1: b `")).toEqual([2]);
+	expect(
+		questionsNamed("> Q3: theirs\nQ1: no. Q2: yes, as the row of Q4"),
+	).toEqual([1, 2]);
+});
+
+test("a decision marker counts only in a comment's own lines, with its title and its undo line", () => {
+	const marked = (title: string, undo = "**Undo:** none") =>
+		["<!-- maestro-decision -->", title, undo].join("\n");
+	const body = [
+		marked("**Decided:** one"),
+		"",
+		"```md",
+		"```text",
+		marked("**Decided:** fenced"),
+		"```",
+		"",
+		...marked("**Decided:** indented")
+			.split("\n")
+			.map((l) => `    ${l}`),
+		"",
+		"Mark it with <!-- maestro-decision -->",
+		"**Decided:** inline",
+		"**Undo:** none",
+		"",
+		marked("no title"),
+		"",
+		marked("**Decided:** two", "no cost"),
+	].join("\n");
+	expect(decisionsOf(body)).toEqual([
+		{ title: "one", undo: "none" },
+		{ lacks: true },
+		{ lacks: true },
+	]);
+});
+
+test("a text with CRLF line endings reads as one with LF", () => {
+	const crlf = (...lines: string[]) => lines.join("\r\n");
+	for (const end of ["", "##"])
+		expect(questionsNamed(crlf("Q2: a `", end, "Q1: b `"))).toEqual([2, 1]);
+	const marker = crlf(
+		"<!-- maestro-decision -->",
+		"**Decided:** one",
+		"**Undo:** none",
+	);
+	expect(decisionsOf(marker)).toEqual([{ title: "one", undo: "none" }]);
+	const body = crlf("**Before:** it failed.", "**After:** it holds.", "");
+	expect(changesOf(body, [], 1)).toEqual([
+		{ was: "it failed.", now: "it holds." },
+	]);
+	const turn = crlf(
+		"**Maintainer's turn · a proposal**",
+		"",
+		"- **`wontfix`**: drop it.",
+		"",
+		"---",
+	);
+	expect(movesOf(`Body.\r\n${turn}`)).toEqual([
+		{ label: "wontfix", text: "drop it." },
+	]);
 });
