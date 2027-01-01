@@ -552,10 +552,19 @@ const specLines = (spec: Spec) => [
 	...folded("Touches", files(spec.touches.length), touchLines(spec.touches)),
 ];
 
+const FORECAST =
+	"The files the planner expects this change to edit. Edit any other file that a requirement, a finding or a coding standard needs.";
+
+// A Target's `Files` line limits the change to Touches, so only a spec without one calls the list a forecast.
+const requestedTouches = (spec: Spec) =>
+	spec.touches.length && !targetSpecLines(spec).length
+		? [FORECAST, "", ...touchLines(spec.touches)]
+		: touchLines(spec.touches);
+
 const requestedLines = (spec: Spec) => [
 	...contextSection(spec),
 	...designSections(spec),
-	...section("Touches", touchLines(spec.touches)),
+	...section("Touches", requestedTouches(spec)),
 ];
 
 export const lastSpecLines = (

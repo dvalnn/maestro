@@ -518,11 +518,25 @@ test("build and re-triage requests leave out the stored spec's Acceptance sectio
 	const last = lastSpecLines(parsed).join("\n");
 	for (const text of [request, last]) {
 		expect(text).toContain("#### Requirements\n\n- **R1**");
-		expect(text).toContain("#### Touches\n\n- `a.ts`");
+		expect(text).toContain("- `a.ts`\n- `b.ts`");
 		expect(text).not.toContain("#### Acceptance");
 	}
 	expect(request).not.toContain("#### By hand");
 	expect(last).toContain("#### By hand\n\n- **H1** Run greet.sh.");
+});
+
+test("a build request for a spec without a Target says that Touches is a forecast, and one with a Target does not", () => {
+	const ticket = { number: 7, title: "Greet", body: "The ask." };
+	const untargeted = { ...reviewed, exports: undefined };
+	expect(requestOf(ticket, untargeted)).toContain(
+		"#### Touches\n\nThe files the planner expects this change to edit. Edit any other file that a requirement, a finding or a coding standard needs.\n\n- `a.ts`\n- `b.ts`\n",
+	);
+	expect(requestOf(ticket, { ...untargeted, touches: [] })).not.toContain(
+		"#### Touches",
+	);
+	expect(requestOf(ticket, { ...reviewed, exports: [] })).toContain(
+		"#### Touches\n\n- `a.ts`",
+	);
 });
 
 test("a build request leaves the By hand section out of the ask, and keeps the rest as written", () => {

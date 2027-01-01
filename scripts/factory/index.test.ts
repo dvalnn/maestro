@@ -1503,7 +1503,7 @@ const rejected = (reason: string): Result => ({
 });
 const CACHED = "/cache/maestro-factory/i7";
 const requestFor = (n: number) =>
-	`# #${n} Greet by name\n\n#### Context\n\nGreet the first argument.\n\nSubject: \`feat: greet by name\`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n#### Touches\n\n- \`greet.sh\`\n\n## The ask\n\n${ASK_LEAD}\n\n${ASK}\n`;
+	`# #${n} Greet by name\n\n#### Context\n\nGreet the first argument.\n\nSubject: \`feat: greet by name\`\n\n#### Requirements\n\n- **R1** When greet.sh is given a name, greet.sh shall greet it.\n\n#### Decisions\n\n- **Name source**\n  - The first argument\n  - In greet.sh\n\n#### Left out\n\n- **Flags**\n  - No --loud flag\n\n#### Touches\n\nThe files the planner expects this change to edit. Edit any other file that a requirement, a finding or a coding standard needs.\n\n- \`greet.sh\`\n\n## The ask\n\n${ASK_LEAD}\n\n${ASK}\n`;
 
 const written = (stored: Stored, base: string, touches?: string[]) => {
 	const data = dataAt(stored);
