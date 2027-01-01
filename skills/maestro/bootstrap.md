@@ -5,7 +5,7 @@ performed.
 
 ## Steps
 
-1. **Prerequisites.** `maestro --help` answers; `bwrap` (bubblewrap) and `git` 2.40 or newer are on `PATH`. Each harness
+1. **Prerequisites.** `maestro --help` answers; `bwrap` (bubblewrap) and `git` 2.41 or newer are on `PATH`. Each harness
    a profile names needs its CLI on `PATH` and its credentials:
    - `claude`: `CLAUDE_CODE_OAUTH_TOKEN`, made by `claude setup-token`, in the environment or as a line of
      `$XDG_CONFIG_HOME/maestro/.env` (default `~/.config/maestro/.env`).

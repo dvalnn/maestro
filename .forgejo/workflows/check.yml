@@ -6,7 +6,7 @@ on:
 
 jobs:
   check:
-    # A runner whose containers allow the user namespaces bubblewrap needs, and whose image has git 2.40 or newer.
+    # A runner whose containers allow the user namespaces bubblewrap needs, and whose image has git 2.41 or newer.
     runs-on: maestro-ci
     env:
       MISE_DATA_DIR: /ci-cache/maestro/mise

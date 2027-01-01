@@ -291,7 +291,8 @@ const EXTENSION_REF = /^refs\/maestro\/[^/]+\/[^/]+\/extended(-by\/[^/]+)?$/;
 
 const REVS_FIX = "Pass A..B, C^!, or a branch, tag or commit id";
 
-// git's well-known empty tree. As the attribute source it disables the lane's `.gitattributes` (git >= 2.40).
+// git's well-known empty tree. As the attribute source it disables the lane's `.gitattributes`.
+// `--attr-source` (git 2.41) sets the minimum git version; `MIN_GIT` in install.sh must follow it.
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 async function spawnGit(

@@ -10,7 +10,7 @@ tarballs for authoring, a pack and two skills for Claude Code, Codex and pi. Not
 - Linux x64 with glibc. Hosts of RHEL 8 class are best-effort.
 - bubblewrap, with unprivileged user namespaces enabled.
 - bash at `/bin/bash`. Every sandbox runs under it, and none starts without it.
-- git 2.40 or newer.
+- git 2.41 or newer.
 - A harness at the version the release supports, which the install script names: pi logged in (`~/.pi/agent`), or Claude
   Code with `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`, exported in the shell or set in
   `~/.config/maestro/.env` (`$XDG_CONFIG_HOME/maestro/.env`) as `CLAUDE_CODE_OAUTH_TOKEN=<token>`. The shell's value

@@ -16,7 +16,7 @@ BINARY=maestro-linux-x64
 HARNESSES=harnesses
 REQUIRED_ASSETS="maestro-skill.tar.gz $BINARY.gz $HARNESSES"
 RETRY="Run this again, and report it if it persists"
-MIN_GIT=2.40
+MIN_GIT=2.41
 MISE_URL=https://mise.jdx.dev/getting-started.html
 
 fail() {

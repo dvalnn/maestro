@@ -36,7 +36,7 @@ model call, performs it in isolated lanes, and hands back a changeset you decide
 
 ## Install
 
-maestro runs on Linux x64 with glibc, and needs bubblewrap, bash, git 2.40 or newer, and a harness: Claude Code, pi or
+maestro runs on Linux x64 with glibc, and needs bubblewrap, bash, git 2.41 or newer, and a harness: Claude Code, pi or
 Antigravity (`agy`).
 
 ```sh

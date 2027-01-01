@@ -21,7 +21,7 @@ A lane is one directory with two parts:
 Sealing runs `add -A`, `write-tree` and `commit-tree`, then moves `HEAD`. The host always passes
 `--git-dir=<store> --work-tree=<work>` with the lane's index, and never opens the lane's `.git`. It rewrites that file
 every time it opens a lane. It also passes `--attr-source=<empty tree>`, so the lane's `.gitattributes` cannot change
-the bytes that are sealed or checked out. That flag needs **git 2.40 or newer**. git runs with no system or global
+the bytes that are sealed or checked out. That flag needs **git 2.41 or newer**. git runs with no system or global
 config and with a fixed `maestro` identity. An extend moves the lane directory with one `rename` while the directory of
 the version it extends exists. Without that directory, it checks the sealed version out.
 
