@@ -37,7 +37,6 @@ const question = {
 	kind: "waits",
 	title: "Where should the lantern go?",
 	text: "Which shelf gets the lantern until spring?",
-	replied: null,
 	options: [
 		{
 			label: "High shelf",
@@ -132,6 +131,7 @@ function documentText(html: string, scope: string) {
 const decoded = (text: string) =>
 	text
 		.replaceAll(/(?:&apos;|&#0*39;|&#x0*27;)/gi, "'")
+		.replaceAll(/(?:&rsquo;|&#0*8217;|&#x0*2019;)/gi, "’")
 		.replaceAll(/(?:&lt;|&#0*60;|&#x0*3c;)/gi, "<")
 		.replaceAll(/(?:&gt;|&#0*62;|&#x0*3e;)/gi, ">");
 
@@ -544,23 +544,19 @@ const unticketed = {
 	title: "Who mends the rope?",
 	sources: [paperLog, { label: "Rope file", url: "https://example.org/rope" }],
 };
-const replied = {
-	...question,
-	id: "private-key-replied",
-	title: "Which lamp oil?",
-	at: null,
-	replied: "Ines, 2027-01-02T20:00:00+05:30",
+const pending = {
+	id: "private-key-oil",
+	kind: "pending",
+	title: "Lamp oil awaits a merge",
+	body: "The keeper merges it.",
+	at: "2027-01-02T05:41:00+05:30",
+	about: ["OBS-9"],
+	sources: [{ label: "OBS-9", url: "https://example.org/observatory/9" }],
 };
 
 test("copies each answer under its ticket or its sources, and the rest as open", async () => {
 	const html = await pageOf(
-		[
-			decision,
-			replied,
-			ticketed,
-			unticketed,
-			{ ...ticketed, id: "private-key-last" },
-		],
+		[decision, ticketed, unticketed, { ...ticketed, id: "private-key-last" }],
 		{ mention },
 	);
 	expect(documentText(html, 'a[href="https://example.org/rope"]')).toContain(
@@ -593,38 +589,32 @@ test("opens the copied text with the mention when all answers are for one ticket
 	expect(await page.copy()).toStartWith(`${mention} `);
 });
 
-test("keeps a replied question whole and gives it nothing to answer", async () => {
-	const html = await pageOf([
-		decision,
-		replied,
-		{ ...replied, id: "private-key-timed", at: changedAt },
-		{ ...decision, id: "private-key-second", title: "Doors stay shut" },
-	]);
-	const rows = rowsOf(html);
-	const [row = "", timed = ""] = rows.filter((text) =>
-		text.includes("Which lamp oil?"),
+test("a quiet ticket follows the questions with a source link and no answer field", async () => {
+	const questionsOnly = await pageOf([question]);
+	const html = await pageOf([pending, question]);
+	const text = documentText(html, "body");
+	expect(text).toContain(question.text);
+	for (const fact of [pending.title, pending.body, "05:41"])
+		expect(text).toContain(fact);
+	const untimed = await pageOf([{ ...pending, at: null }]);
+	expect(documentText(untimed, "body")).not.toContain("gives no time");
+	expect(text.indexOf(pending.title)).toBeGreaterThan(
+		text.indexOf(question.text),
 	);
-	const [before = "", after = ""] = timed.split("18:43");
-	expect(row).toStartWith(before);
-	expect(row).toEndWith(after);
-	const inPlaceOfTime = row.slice(before.length, row.length - after.length);
-	expect(["", "null"]).not.toContain(inPlaceOfTime.trim());
-	for (const fact of [
-		replied.replied,
-		"Which shelf gets the lantern until spring?",
-		"Keeper's paper log",
-		"The sill stays clear",
-		"Children cannot reach it there",
-	]) {
-		expect(row).toContain(fact);
-	}
-	const tags = rows.map((text) => text.match(/^D\d/)?.[0]);
-	expect(tags.filter(Boolean)).toEqual(["D1", "D2"]);
-	expect(rows.find((text) => text.startsWith("D2"))).toContain(
-		"Doors stay shut",
+	const link = documentText(
+		html,
+		'a[href="https://example.org/observatory/9"]',
 	);
-	expect(treeOf(html).querySelectorAll("textarea")).toEqual([]);
-	expect(html).not.toContain('id="copy"');
+	expect(link.trim()).not.toBe("");
+	expect(treeOf(html).querySelectorAll("textarea")).toHaveLength(
+		treeOf(questionsOnly).querySelectorAll("textarea").length,
+	);
+});
+
+test("refuses a day file with replied and names the field", async () => {
+	const result = await performDay([{ ...question, replied: null }]);
+	expect(result).toMatchObject({ status: "rejected" });
+	expect(textField(result, "reason")).toMatch(/\breplied\b/);
 });
 
 test("publishes the open question and its recommendation even when nothing else moved", async () => {
@@ -776,15 +766,26 @@ test("settles ok with the facts alone, and says so, when the one agent fails", a
 	expect(result).toMatchObject({ status: "ok" });
 	expect(await agentsRun(result)).toHaveLength(1);
 	const failed = await pageOf([shipped], {}, "no reply");
-	expect(documentText(failed, "#index")).toContain("No agent worded");
+	const facts = documentText(failed, "body");
+	expect(facts).toContain(shipped.title);
+	expect(documentText(failed, `a[href="${source.url}"]`)).toContain(
+		source.label,
+	);
 	const worded = await pageOf([shipped], {}, { topics: [] });
-	expect(documentText(worded, "#index")).not.toContain("No agent worded");
+	expect(facts).not.toBe(documentText(worded, "body"));
 });
 
 test("with --no-words draws the facts alone, with no agent, runtime or profile", async () => {
-	const unworded = await pageOf([shipped], {}, { topics: [] });
+	const items = [
+		shipped,
+		{ ...decision, body: "Paper copies stay in the dome." },
+	];
+	const unworded = await pageOf(items, {}, { topics: [] });
 	await configure({ profiles: {}, target: undefined });
-	const page = await pageOf([shipped], {}, undefined, ["--no-words"]);
+	const page = await pageOf(items, {}, undefined, ["--no-words"]);
+	const facts = documentText(page, "body");
+	expect(facts).toContain(decision.title);
+	expect(facts).toContain("Paper copies stay in the dome.");
 	expect(page).toBe(unworded);
 });
 
@@ -851,7 +852,7 @@ test.each([
 	},
 	{
 		case: "a day of questions alone, which has a page",
-		items: [replied],
+		items: [question],
 		settled: { status: "ok", outputs: { page: [expect.anything()] } },
 	},
 	{
@@ -1023,7 +1024,6 @@ test("shows one line over several items with all their sources and tags, marked 
 	expect(rows.map((row) => row.match(/D\d/g))).toEqual([["D1", "D2"], ["D3"]]);
 	for (const fact of [
 		"Lamps burn oil",
-		"Claimed",
 		"Oil slip",
 		"Wick slip",
 		"Pour it back",
@@ -1038,6 +1038,84 @@ test("shows one line over several items with all their sources and tags, marked 
 	expect(text).toContain("1 line of the agent’s left out");
 	expect(text).not.toContain("Never shown");
 	expect(text).not.toContain("Said twice");
+});
+
+test("small decisions share a counted control and keep their tags, words and links", async () => {
+	const oil = {
+		...decision,
+		id: "oil",
+		title: "Keep the oil log on paper",
+		sources: [{ label: "Oil log", url: "https://example.org/oil" }],
+	};
+	const wax = {
+		...decision,
+		id: "wax",
+		title: "Keep the wax log on paper",
+		sources: [{ label: "Wax log", url: "https://example.org/wax" }],
+	};
+	const html = await pageOf(
+		[oil, wax, { ...decision, id: "ink" }],
+		{},
+		{
+			topics: [],
+			decided: [
+				{ of: "oil", small: true },
+				{ of: "wax", small: true, title: "Wax stays on paper" },
+			],
+		},
+	);
+	const tree = treeOf(html);
+	const controls = tree
+		.all()
+		.filter(
+			(element) =>
+				["summary", "button", "label", "a"].includes(element.tag) ||
+				element.attributes.role === "button",
+		);
+	const counted = controls.filter((element) =>
+		/\b(?:2|two)\b/i.test(
+			element.attributes["aria-label"] ?? element.textContent,
+		),
+	);
+	expect(counted).toHaveLength(1);
+	const text = documentText(html, "details");
+	for (const fact of ["D1", "D2", oil.title, "Wax stays on paper"])
+		expect(text).toContain(fact);
+	expect(text).not.toContain(decision.title);
+	const page = documentText(html, "body");
+	expect(page.split("Wax stays on paper")).toHaveLength(2);
+	expect(page).toContain("Claimed: an agent");
+	const missingLinks = [...oil.sources, ...wax.sources].filter(
+		({ url }) => !documentText(html, `a[href="${url}"]`).trim(),
+	);
+	expect(missingLinks).toEqual([]);
+});
+
+test("a small decision in its source's words claims no words of the agent", async () => {
+	const html = await pageOf(
+		[shipped, decision, { ...decision, id: "ink" }],
+		{},
+		{
+			topics: [],
+			decided: [{ of: [decision.id, "ink"], small: true }],
+		},
+	);
+	expect(documentText(html, "summary")).toContain("2");
+	expect(documentText(html, "details")).toContain(decision.title);
+	expect(documentText(html, "body")).not.toContain("Claimed: an agent");
+});
+
+test("keeps an agent table even when there are no other change details", async () => {
+	const html = await pageOf(
+		[shipped],
+		{},
+		{
+			topics: [
+				said("Door", [{ of: shipped.id, table: [["Part"], ["Brass pin"]] }]),
+			],
+		},
+	);
+	expect(documentText(html, "table")).toContain("Brass pin");
 });
 
 test("counts a line that names a ghost, and keeps in source words what it names", async () => {
@@ -1095,6 +1173,7 @@ test("leaves out, and counts, a line over an item that an earlier line took", as
 test("marks as claimed only what the agent worded, and keeps a left change in the topic of its group's name", async () => {
 	const html = await pageOf(
 		[
+			decision,
 			change("plain"),
 			change("reworded"),
 			change("left", { group: "Records" }),
@@ -1105,27 +1184,14 @@ test("marks as claimed only what the agent worded, and keeps a left change in th
 			topics: [
 				said("Records", ["plain", { of: "reworded", title: "Agent title" }]),
 			],
+			decided: [{ of: decision.id, title: "The catalogues stay" }],
 		},
 	);
-	// Each change has a row in its topic, in the list by name and in the front row of its topic.
-	const marksOf = (title: string) =>
-		rowsOf(html)
-			.filter((row) => row.includes(title))
-			.filter((row) => row.split("Source words").length <= 2)
-			.filter((row) => !row.includes("headline"))
-			.map((row) => /claimed/i.test(row));
-	expect(marksOf("Agent title")).toEqual([true, true, true]);
-	expect(marksOf("Source words for plain")).toEqual([false, false, false]);
-	const headers = [
-		...html.matchAll(/<main class="page topic".*?<\/main>/gs),
-	].map(([main]) => documentText(main, "header"));
-	expect(headers.map((header) => header.includes("Claimed"))).toEqual([
-		true,
-		false,
-	]);
-	expect(documentText(html, "#index .rows .t").match(/Claimed/g)).toHaveLength(
-		1,
-	);
+	const claims = (text: string | undefined) =>
+		text?.match(/\bClaimed: an agent['’]s words\b/g) ?? [];
+	expect(claims(sectionOf(html, "Agent title"))).toHaveLength(1);
+	expect(claims(sectionOf(html, "Source words for apart"))).toHaveLength(0);
+	expect(claims(documentText(html, "body"))).toHaveLength(3);
 	expect(sectionOf(html, "Source words for left")).toContain(
 		"Records headline",
 	);

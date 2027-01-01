@@ -357,33 +357,6 @@ function proseLines(body: string) {
 	});
 }
 
-// A backslash escape, or a backtick run with its span when a run of the same length closes it.
-const INLINE = /\\[\\`]|(`+)(?:[\s\S]*?(?<!`)\1(?!`))?/g;
-// Where a blank line, a list item or a heading, empty or not, ends the block, which no code span crosses.
-const BLOCK_END =
-	/\n(?=[ \t]*\n| {0,3}(?:[-+*]|\d+[.)]|#{1,6})[ \t])|(?<=^ {0,3}#{1,6}(?![^ \t\n]).*)\n/m;
-
-// A comment's text less its quotes and code.
-const ownText = (body: string) =>
-	proseLines(body)
-		.join("\n")
-		.split(BLOCK_END)
-		.map((block) => block.replace(INLINE, ""))
-		.join("\n");
-
-const CLOSING_SUB = /<sub>[^\n]*<\/sub>\s*$/;
-const ENDS_ASKING = /\?[*_~)\]"'”’]*$/;
-
-/** Whether a comment asks: it lays out a question as the tour manager does, or its own text ends with a question mark. */
-export function isAsking(body: string) {
-	const own = ownText(body).trimEnd().replace(CLOSING_SUB, "").trimEnd();
-	return proseLines(body).some((l) => HEADING.test(l)) || ENDS_ASKING.test(own);
-}
-
-/** The questions a comment answers by number, as `Q2:`. */
-export const questionsNamed = (body: string) =>
-	Array.from(ownText(body).matchAll(/\bQ(\d+):/g), (m) => Number(m[1]));
-
 const DECISION = /^ {0,3}<!-- maestro-decision -->\s*$/;
 const DECIDED = /^\*\*Decided:\*\*(.*)$/;
 const UNDO = /^\*\*Undo:\*\*(.*)$/;
@@ -1729,8 +1702,9 @@ const SECTION = /^<!-- batch #(\d+)( draft)? -->\n/m;
 const FENCED =
 	/^ {0,3}((`)\2{2,}(?=[^`\n]*$)|(~)\3{2,}(?!~)).*\n(?:.*\n)*? {0,3}\1\2*\3*[ \t]*$/gm;
 
-/** A marker quoted in a fenced block starts no section. */
-export function childSectionsOf(body: string) {
+/** A marker quoted in a fenced block starts no section. An edit in the forge's web page saves the body with CRLF. */
+export function childSectionsOf(saved: string) {
+	const body = saved.replaceAll("\r\n", "\n");
 	const quoted = [...body.matchAll(FENCED)].map(
 		(m) => [m.index, m.index + m[0].length] as const,
 	);

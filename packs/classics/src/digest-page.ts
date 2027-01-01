@@ -3,9 +3,8 @@ import type {
 	Day,
 	Decided,
 	Item,
-	Open,
 	Option,
-	Replied,
+	Pending,
 	Reply,
 	Source,
 	Waits,
@@ -18,6 +17,7 @@ import START from "./digest/start.js" with { type: "text" };
 import {
 	type Change,
 	isQuiet,
+	type Laid,
 	layOut,
 	type Row,
 	type Tagged,
@@ -158,11 +158,10 @@ function countsOf(changes: Change[]) {
 	].join(", ");
 }
 
-const isWorded = ({ words }: Row<unknown>) =>
+const isWorded = ({ words: { small: _, ...words } }: Row<unknown>) =>
 	Object.values(words).some((value) => value?.length);
 
-const CLAIMED = '<p class="dim">Claimed: an agent’s words</p>';
-const claim = (row: Row<unknown>) => (isWorded(row) ? CLAIMED : "");
+const CLAIMED = '\n<p class="dim">Claimed: an agent’s words</p>\n';
 
 const titleOf = ({ words }: Row<unknown>, items: readonly Item[]) =>
 	words.title
@@ -223,7 +222,7 @@ const marksOf = (changes: readonly Change[]) =>
 const changeRow =
 	(topicId: string, today: LongDate) => (row: Row<Change>, i: number) => {
 		const { items } = row;
-		const words = `<h2>${titleOf(row, items)}</h2>${bodyOf(row, items)}${claim(row)}${stampsOf(items, today)}${sourcesOf(row, items)}`;
+		const words = `<h2>${titleOf(row, items)}</h2>${bodyOf(row, items)}${stampsOf(items, today)}${sourcesOf(row, items)}`;
 		return `<li id="${topicId}-${i + 1}"><div class="mark">${marksOf(items)}</div><div class="t">${words}</div>${details(factsOf(row, items), tableOf(row))}</li>`;
 	};
 
@@ -239,17 +238,17 @@ const topicSection =
 <div class="w"><ul class="rows">${each(topic.rows, changeRow(id, today))}</ul></div></main>`;
 
 const changeLink = (topicId: string) => (row: Row<Change>, i: number) =>
-	`<li>${cord(row.items.every(isShipped))}<a href="#${topicId}-${i + 1}">${titleOf(row, row.items)}</a>${isWorded(row) ? '<small class="dim">claimed</small>' : ""}</li>`;
+	`<li>${cord(row.items.every(isShipped))}<a href="#${topicId}-${i + 1}">${titleOf(row, row.items)}</a></li>`;
 
 const restLink = (id: string, rest: number) =>
 	rest > 0 ? `<li><span></span><a href="#${id}">and ${rest} more</a></li>` : "";
 
 const topicRow = ({ id, topic }: Named) =>
-	`<li id="b${id}"><div class="mark">${countsOf(changesOf(topic))}</div><div class="t"><h3><a href="#${id}">${prose(topic.name)}</a></h3>${topic.said ? CLAIMED : ""}</div><div class="side"><ul class="names">${each(topic.rows.slice(0, LISTED), changeLink(id))}${restLink(id, topic.rows.length - LISTED)}</ul></div></li>`;
+	`<li id="b${id}"><div class="mark">${countsOf(changesOf(topic))}</div><div class="t"><h3><a href="#${id}">${prose(topic.name)}</a></h3></div><div class="side"><ul class="names">${each(topic.rows.slice(0, LISTED), changeLink(id))}${restLink(id, topic.rows.length - LISTED)}</ul></div></li>`;
 
 const changedSection = (topics: Named[]) =>
 	topics.length
-		? `<section><h2>What changed</h2><details class="index"><summary>Every change by name</summary><ul>${each(topics, ({ id, topic }) => each(topic.rows, changeLink(id)))}</ul></details><ul class="rows">${each(topics, topicRow)}</ul></section>`
+		? `<section><h2>What changed</h2>${topics.some(({ topic }) => topic.said) ? CLAIMED : ""}<details class="index"><summary>Every change by name</summary><ul>${each(topics, ({ id, topic }) => each(topic.rows, changeLink(id)))}</ul></details><ul class="rows">${each(topics, topicRow)}</ul></section>`
 		: "";
 
 const topicStrings = (topics: Named[], longest: number) =>
@@ -283,7 +282,7 @@ const sourceName = ({ label, url }: Source) =>
 
 const questionSheet =
 	(today: LongDate) =>
-	({ tag, item }: Tagged<Open>) => {
+	({ tag, item }: Tagged<Waits>) => {
 		const { title, text, body, about, sources, options } = item;
 		const [ticket] = about;
 		const [first, ...rest] = sources;
@@ -302,24 +301,24 @@ const questionSheet =
 		return `<article class="q" id="${tag}" tabindex="-1"${data}><p class="kick"><span class="tag">${tag}</span>${maybe(item.name, (n) => `<span>${n}</span>`)}${sourceLink(first)}</p><h3>${prose(title)}</h3>${paragraph(text)}${paragraph(body)}${stamp(item, today)}${sourceLine(rest)}<ul class="opts" style="--n:${options.length}">${each(options, optionButton(item))}<li class="own js">${PEN}<textarea rows="1" placeholder="Or in your own words" aria-label="Your own words on ${tag}"></textarea><button type="button" class="next" hidden>Next</button></li></ul></article>`;
 	};
 
-const answerRow = ({ tag, item }: Tagged<Open>) =>
+const answerRow = ({ tag, item }: Tagged<Waits>) =>
 	`<li><button type="button"><span class="n">${tag}</span><span class="what"><span>${prose(item.title)}</span><span class="words"></span></span><b></b></button></li>`;
 
-const answerSheet = (open: Tagged<Open>[]) =>
+const answerSheet = (open: Tagged<Waits>[]) =>
 	`<article class="sum js${open.length > SEATS_PER_ROW ? " long" : ""}" tabindex="-1" aria-label="Your answers"><h3>Your answers</h3><p id="said" role="status"></p><ul>${each(open, answerRow)}</ul><textarea id="out" readonly hidden aria-label="Your answers, to copy by hand" rows="6"></textarea><button type="button" id="copy" disabled>Copy</button></article>`;
 
-const seat = ({ tag }: Tagged<Open>, i: number) => {
+const seat = ({ tag }: Tagged<Waits>, i: number) => {
 	const rise = i % 2 ? 45.3 : -45.3;
 	return `<button type="button" class="seat"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="still" d="M-1 50H101"/><path class="ring" d="M50 50h0"/><path class="eye" d="M50 50h0"/><path class="wave" d="M0 50c36.4 ${rise} 63.6 ${rise} 100 0"/></svg><span><span class="n">${tag}</span> <b></b></span></button>`;
 };
 
-function seatLine(open: Tagged<Open>[]) {
+function seatLine(open: Tagged<Waits>[]) {
 	const across = Math.min(open.length, SEATS_PER_ROW);
 	const rows = Math.ceil(open.length / SEATS_PER_ROW);
 	return `<nav class="line js" aria-label="Questions" style="--across:${across}">${each(open, seat)}<button type="button" class="seat end" style="grid-area:1/${across + 1}/span ${rows}"><b></b><span><span class="n">Copy</span></span></button></nav>`;
 }
 
-const openSection = (open: Tagged<Open>[], day: Day, today: LongDate) =>
+const openSection = (open: Tagged<Waits>[], day: Day, today: LongDate) =>
 	open.length
 		? `<section class="waits" id="waits" tabindex="-1"><h2>Waits on you</h2><p class="hint">Open at ${timeOn(today, day.asOf)}; some may be settled since.</p>
 <div class="score">${each(open, questionSheet(today))}${answerSheet(open)}</div>
@@ -327,12 +326,12 @@ ${seatLine(open)}
 <p class="hint tell">Or tell an agent “${today.day}, A1” and your answer. <span class="kbd js">By keyboard: a letter answers, W writes, ← → turn.</span></p></section>`
 		: `<section class="waits none" id="waits"><h2>No open question waits on you</h2></section>`;
 
-const repliedRow = (today: LongDate) => (item: Replied) =>
-	`<li><div class="mark">${maybe(item.name, (n) => `<span class="name">${n}</span>`)}<span>Replied: ${prose(item.replied)}</span></div><div class="t"><h3>${prose(item.title)}</h3>${paragraph(item.text)}${paragraph(item.body)}${stamp(item, today)}${sourceLine(item.sources)}</div>${details(item.options.map((o) => [prose(o.label), optionWords(o, whyOf(o.label, item.recommend))]))}</li>`;
+const pendingRow = (today: LongDate) => (item: Pending) =>
+	`<li><span>${prose(item.title)}</span>${maybe(item.body, (b) => `<span class="dim">${b}</span>`)}${item.at === null ? "" : stamp(item, today)}${each(item.sources, sourceLink)}</li>`;
 
-const repliedSection = (replied: Replied[], today: LongDate) =>
-	replied.length
-		? `<section><h2>Questions with a reply</h2><p class="dim">A reply may not settle its question. Answer at the source if it does not.</p><ul class="rows">${each(replied, repliedRow(today))}</ul></section>`
+const pendingSection = (pending: Pending[], today: LongDate) =>
+	pending.length
+		? `<section><h2>Waits, with no question</h2><ul class="quiet">${each(pending, pendingRow(today))}</ul></section>`
 		: "";
 
 const undoOf = (items: readonly Decided[]) =>
@@ -348,13 +347,23 @@ const decisionSide = (row: Row<unknown>, items: readonly Decided[]) => {
 const decisionRow = (today: LongDate) => (row: Row<Tagged<Decided>>) => {
 	const items = row.items.map((d) => d.item);
 	const tags = each(row.items, ({ tag }) => `<span class="tag">${tag}</span> `);
-	const words = `<h3>${titleOf(row, items)}</h3>${bodyOf(row, items)}${claim(row)}${stampsOf(items, today)}${sourcesOf(row, items)}`;
+	const words = `<h3>${titleOf(row, items)}</h3>${bodyOf(row, items)}${stampsOf(items, today)}${sourcesOf(row, items)}`;
 	return `<li><div class="mark">${tags}</div><div class="t">${words}</div>${decisionSide(row, items)}</li>`;
 };
 
-const decidedSection = (decisions: Row<Tagged<Decided>>[], today: LongDate) =>
-	decisions.length
-		? `<section class="decided"><div class="w"><h2>Claimed as decided without you</h2><p class="dim">Each rests on an agent’s word, so check it at its source. To overrule one, tell an agent “${today.day}, D1” and what you want.</p><ul class="rows">${each(decisions, decisionRow(today))}</ul></div></section>`
+const decisionRows = (rows: Row<Tagged<Decided>>[], today: LongDate) =>
+	rows.length ? `<ul class="rows">${each(rows, decisionRow(today))}</ul>` : "";
+
+function smallFold(small: Row<Tagged<Decided>>[], today: LongDate) {
+	const count = small.flatMap((row) => row.items).length;
+	return count
+		? `<details class="fold"><summary>${count} small decision${count === 1 ? "" : "s"}</summary>${decisionRows(small, today)}</details>`
+		: "";
+}
+
+const decidedSection = ({ decisions, small }: Laid, today: LongDate) =>
+	decisions.length || small.length
+		? `<section class="decided"><div class="w"><h2>Claimed as decided without you</h2>${[...decisions, ...small].some(isWorded) ? CLAIMED : ""}<p class="dim">Each rests on an agent’s word, so check it at its source. To overrule one, tell an agent “${today.day}, D1” and what you want.</p>${decisionRows(decisions, today)}${smallFold(small, today)}</div></section>`
 		: "";
 
 const lossOf = (reply: Reply | undefined, refused: number) => {
@@ -393,11 +402,8 @@ export function pageOf(day: Day, reply?: Reply): string | undefined {
 	const date = longDate(day.date);
 	const readAt = timeOn(date, asOf);
 	const questions = items.filter((i) => i.kind === "waits");
-	const open = tagged(
-		"A",
-		questions.filter((q) => q.replied === null),
-	);
-	const replied = questions.filter((q) => q.replied !== null);
+	const open = tagged("A", questions);
+	const pending = items.filter((i) => i.kind === "pending");
 	const topics = laid.topics.map((topic, i) => ({
 		id: `t-${i + 1}`,
 		topic,
@@ -415,7 +421,7 @@ export function pageOf(day: Day, reply?: Reply): string | undefined {
 		: "";
 	const hero = `<div class="hero"><p class="bar"><span><b>${prose(project)}</b> daily digest</span></p><h1>${date.weekday}, <span>${date.day} ${date.year}</span></h1><p class="key">${totals(changes)}${waiting}</p>${topicStrings(topics, longest)}<p class="key">Facts read at ${readAt}</p>${lossOf(reply, laid.refused)}</div>`;
 	const front = `<main class="page${open.length > SEATS_PER_ROW ? " many" : ""}" id="index"><header class="hall"><div class="w cols">${THEME}${hero}${openSection(open, day, date)}</div></header>
-<div class="w">${repliedSection(replied, date)}${changedSection(topics)}</div>${decidedSection(laid.decisions, date)}
+<div class="w">${pendingSection(pending, date)}${changedSection(topics)}</div>${decidedSection(laid, date)}
 <div class="w"><footer>${prose(foot ?? "")}</footer></div></main>`;
 	return `<!doctype html><html lang="en"${data}>${headOf(day, date)}<body>${CORDS}${each(topics, topicSection(date, longest))}${front}<script>${COPY}</script></body></html>
 `;

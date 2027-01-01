@@ -534,7 +534,8 @@ flowchart TD
 1. Each tick that finds no halt marks its local day, even when it fails later or runs with `--route-only`. A day with no
    mark gets no digest. A marked day with no concert still gets one.
 2. The digest comes ahead of every other start that fills a slot, and waits while the second slot is busy. The tick
-   writes `starting` once the day is gathered and before it launches the concert.
+   writes `starting` once the day is gathered and before it launches the concert. From then until its concert settles,
+   the digest holds the second slot, and a free code slot still takes work.
 3. A start ends the tick. After a cut tick, a later one finds the id on the day's tour, `digest.<date>`. It waits while
    a process still launches there.
 4. Also when the day cannot be gathered. The tick logs the reason and goes on. Later ticks try again until the local day
@@ -641,24 +642,34 @@ For an operator who wants one day of this repository as a page. The tick gathers
 digest). By hand, the gatherer prints the day that `classics.digest` draws:
 
 ```sh
-bun scripts/digest-day.ts --date 2026-12-30 > day.json
+bun scripts/digest-day.ts --date 2026-12-30 --milestone v1 > day.json
 ```
 
-Without `--date` it takes the day before today. It reads the forge as `maestro-tm`, with the tick's token, and maestro's
-record. A day and its times are in the machine's time zone. A failed read prints no file and exits 1, and a value that
-is no calendar date exits 2. A ticket's record that cannot be read, such as one of an older format, is named on stderr.
-It costs only its own decisions, and a ticket that waits is then listed by its title.
+Without `--date` it takes the day before today. Without `--milestone` it takes `MAESTRO_TM_MILESTONE`, as the tick does.
+With neither, or with a milestone that the forge does not have, it prints no file, names the fault and exits 1. Only
+what waits is held to the milestone: the rest covers the whole repository.
+
+It reads the forge as `maestro-tm`, with the tick's token, and maestro's record. A day and its times are in the
+machine's time zone. A failed read prints no file and exits 1, and a value that is no calendar date exits 2. A ticket's
+record that cannot be read, such as one of an older format, is named on stderr. It costs only its own decisions, and a
+ticket that waits is then listed by its title, with no question.
 
 - **Shipped.** One item per commit that landed on `main` on the date. A commit in a merged PR landed when the PR merged,
   any other at its committer time.
-- **Moved.** One item per open ticket that a factory concert started on the date worked on.
+- **Moved.** One item per open ticket whose factory concert started or settled on the date. Its time is the start of the
+  newest such concert, so work past midnight shows on both days.
 - **Decided.** The decision markers of the date (`issue-tracker.md`: A decision marker). Also the decisions of each new
-  spec that a triage settled on the date ruled ready to build without the owner's approval. Each links to the spec
-  comment while that still shows it, and else to its ticket, beside the name of its concert.
-- **Waits.** The questions and approvals that wait when the gatherer runs, whatever the date. A later comment by another
-  account that asks nothing and mentions `@maestro-tm` shows as a reply. Without the mention the question stays open,
-  and says who commented.
-- **Foot.** The factory concerts started on the date and their hours of work, less the time held or stopped.
+  spec that a triage settled on the date ruled ready to build without the owner's approval. A later triage takes none
+  away. A decision that two specs of one ticket hold counts once. Each links to the spec comment while that still shows
+  it, and else to its ticket, beside the name of its concert.
+- **Waits.** What waits when the gatherer runs, whatever the date, on the open tickets of the milestone:
+  - each question of a `needs-info` ticket that the tour manager has not read past. No comment closes one before that;
+  - each approval of a `needs-approval` ticket, with its moves.
+- **Pending.** A ticket of the milestone that waits with nothing to answer on the page:
+  - a `needs-info` ticket with no open question, or with a record that cannot be read;
+  - an `in-review` ticket, unless every change in its PR is low risk, since that PR merges itself (Rules, Policy: Risk).
+- **Foot.** The factory concerts started on the date, landing checks among them, and their hours of work, less the time
+  held or stopped.
 
 A factory concert is one of a kind that the tour manager performs, on a tour that it uses. A run by hand on a ticket's
 tour counts too, since the record does not say who started a concert.

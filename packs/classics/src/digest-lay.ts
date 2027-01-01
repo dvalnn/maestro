@@ -1,8 +1,8 @@
 import type {
 	Day,
 	Decided,
+	DecidedLine,
 	Item,
-	Line,
 	Moved,
 	Reply,
 	Shipped,
@@ -11,7 +11,7 @@ import type {
 
 export type Change = Shipped | Moved;
 export type Tagged<T> = { tag: string; item: T };
-type Words = Omit<Line, "of">;
+type Words = Omit<DecidedLine, "of">;
 /** One row of the page: the items it covers, the sources of the notes it cites, and the agent's words. */
 export type Row<T> = { items: T[]; cited: Source[]; words: Words };
 export type Topic = {
@@ -23,6 +23,8 @@ export type Topic = {
 export type Laid = {
 	topics: Topic[];
 	decisions: Row<Tagged<Decided>>[];
+	/** The decisions the agent marked as small. */
+	small: Row<Tagged<Decided>>[];
 	/** The agent's lines left out, as each names an item it cannot word, or one an earlier line took. */
 	refused: number;
 };
@@ -66,7 +68,7 @@ const factsName = (change: Change, changes: Change[]) =>
 
 // `undefined` when the line names an unknown item, one of another kind, or notes alone.
 function rowOf<T extends Item>(
-	entry: string | Line,
+	entry: string | DecidedLine,
 	byId: Map<string, Item>,
 	wanted: (item: Item) => item is T,
 ): Row<T> | undefined {
@@ -168,15 +170,17 @@ export function layOut({ items }: Day, reply?: Reply): Laid {
 	);
 	const decidedRows = decidedLines.flatMap((row) => (row ? [row] : []));
 	const lines = changeLines.length + decidedLines.length;
-	const changes = firstNaming(changeRows);
-	const decisions = firstNaming(decidedRows);
+	const named = firstNaming(changeRows);
+	const ruled = firstNaming(decidedRows);
 	const unknown = lines - changeRows.length - decidedRows.length;
+	const changes = items.filter(isChange);
+	const topics = topicsOf(changes, said, named.rows);
+	const decided = tagged("D", items.filter(isDecided));
+	const rows = decisionsOf(decided, ruled.rows);
 	return {
-		topics: topicsOf(items.filter(isChange), said, changes.rows),
-		decisions: decisionsOf(
-			tagged("D", items.filter(isDecided)),
-			decisions.rows,
-		),
-		refused: unknown + changes.left + decisions.left,
+		topics,
+		decisions: rows.filter(({ words }) => !words.small),
+		small: rows.filter(({ words }) => words.small),
+		refused: unknown + named.left + ruled.left,
 	};
 }

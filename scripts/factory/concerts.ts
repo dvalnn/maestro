@@ -145,7 +145,9 @@ export async function concertsBetween(
 	from: number,
 	to: number,
 ): Promise<Concert[]> {
-	const lists = await Promise.all(FACTORY_KINDS.map((k) => maestro.ofKind(k)));
+	const lists = await Promise.all(
+		FACTORY_CONCERT_KINDS.map((k) => maestro.ofKind(k)),
+	);
 	const within = (at?: number) => at !== undefined && at >= from && at < to;
 	return lists
 		.flat()

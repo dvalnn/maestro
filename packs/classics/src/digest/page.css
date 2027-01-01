@@ -872,6 +872,16 @@ section > .dim {
 	margin-top: 2px;
 	max-width: 62ch;
 }
+.quiet {
+	margin-top: 14px;
+}
+.quiet li {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 10px;
+	border-top: 1px solid var(--line);
+}
 .side {
 	margin-top: 6px;
 	min-width: 0;
@@ -883,10 +893,12 @@ section > .dim {
 .index {
 	margin-top: 6px;
 }
-.index summary::-webkit-details-marker {
+.index summary::-webkit-details-marker,
+.fold summary::-webkit-details-marker {
 	display: none;
 }
-.index summary {
+.index summary,
+.fold summary {
 	display: flex;
 	cursor: pointer;
 	list-style: none;
@@ -899,7 +911,8 @@ section > .dim {
 	width: max-content;
 	gap: 8px;
 }
-.index summary::after {
+.index summary::after,
+.fold summary::after {
 	content: "";
 	width: 8px;
 	height: 8px;
@@ -909,7 +922,8 @@ section > .dim {
 	margin-left: 4px;
 }
 .index [open] > summary::after,
-.index[open] > summary::after {
+.index[open] > summary::after,
+.fold[open] > summary::after {
 	transform: translateY(4px) rotate(225deg);
 }
 .index ul {
@@ -1043,6 +1057,10 @@ table + dl {
 }
 .decided .side {
 	grid-column: 2;
+}
+.fold {
+	border-top: 1px solid var(--rule);
+	padding: 8px 0;
 }
 .undo {
 	font-size: 15px;

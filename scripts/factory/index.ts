@@ -5,7 +5,6 @@ import { parseArgs } from "node:util";
 import { isTourSlug, TOUR_MAX_LENGTH, takeLock } from "@maestro/core";
 import {
 	type Comment,
-	dotenvPath,
 	forge,
 	type Issue,
 	loadEnvFile,
@@ -36,7 +35,13 @@ import {
 	startTriage,
 	tourOf,
 } from "./concerts";
-import { digestDirOf, digestStep, markActive, settleDigests } from "./digest";
+import {
+	digestDirOf,
+	digestStep,
+	isDrawing,
+	markActive,
+	settleDigests,
+} from "./digest";
 import { HALT, halt, openHalt } from "./halt";
 import { type Keeper, keeper } from "./keep";
 import { type Conflicts, type Fix, landing } from "./land";
@@ -130,6 +135,9 @@ import {
 	type Entry,
 	firstLine,
 	headMoved,
+	MILESTONE_KEY,
+	milestoneIdOf,
+	milestoneOf,
 	move,
 	type Options,
 	partOf,
@@ -160,7 +168,6 @@ function requireSlug(milestone: string): void {
 		`${MILESTONE_KEY} or --milestone takes a slug of at most ${TOUR_MAX_LENGTH - masterclassTour("").length} characters, not '${milestone}'\nWrite it as lower-case words joined by hyphens, such as factory-self-build: a tour is <milestone>.i<issue>`,
 	);
 }
-const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
 // How a slice's agent reports it blocked (ADR 0012).
 const BLOCKED = "blocked:";
 // A settle parks on an issue the owner moved elsewhere.
@@ -2129,6 +2136,14 @@ async function sayFull(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
+type Step = (tick: Tick, entries: Entry[]) => Promise<boolean>;
+
+// The slots are counted before the digests settle, so a digest found since then still holds the second one.
+const unlessDrawing =
+	(step: Step): Step =>
+	async (tick, entries) =>
+		(await isDrawing(tick)) || step(tick, entries);
+
 // In the second slot a due digest comes first, and its start ends the tick. The publish of a landed slice comes next,
 // since it finishes work.
 const stepsFor = (busy: Slots) => [
@@ -2142,18 +2157,16 @@ const stepsFor = (busy: Slots) => [
 	...(busy.code ? [] : [stackFix, stackReview, build]),
 	...(busy.second
 		? []
-		: [publishDue, readBumpNotes, overdueMasterclass, triage, masterclass]),
+		: [publishDue, readBumpNotes, overdueMasterclass, triage, masterclass].map(
+				unlessDrawing,
+			)),
 ];
 
 async function advance(deps: Deps, options: Options, keeps: Keeper) {
 	if (await openHalt(deps.forge))
 		return deps.say(`halted: close the open ${HALT} issue to resume`);
 	const days = markActive(deps, options.digestDir);
-	const milestoneId = await deps.forge.milestone(options.milestone);
-	if (milestoneId === undefined)
-		throw new Error(
-			`no milestone ${options.milestone} upstream\nCreate it, or set ${MILESTONE_KEY} or --milestone to an existing one`,
-		);
+	const milestoneId = await milestoneIdOf(deps.forge, options.milestone);
 	const concerts = await listConcerts(deps.maestro, options.milestone);
 	const busy = busySlots(concerts, options.codeSlots);
 	const login = await deps.forge.login();
@@ -2214,19 +2227,6 @@ function codeSlotsOf(flag = "1") {
 	if (/^[1-9]\d*$/.test(flag)) return Number(flag);
 	throw new Error(
 		`--code-slots takes a whole number of at least 1, got "${flag}"`,
-	);
-}
-
-/** @throws Error naming `MAESTRO_TM_MILESTONE` and its file when neither is set. */
-export function milestoneOf(
-	flag: string | undefined,
-	env: NodeJS.ProcessEnv,
-): string {
-	if (flag) return flag;
-	const milestone = env[MILESTONE_KEY];
-	if (milestone) return milestone;
-	throw new Error(
-		`${MILESTONE_KEY} is not set\nSet it in ${dotenvPath(env)}, or pass --milestone <name>`,
 	);
 }
 

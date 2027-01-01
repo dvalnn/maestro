@@ -18,7 +18,7 @@ import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { childBody, readSpec } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
 import { digestDirOf } from "./digest";
-import { exitCodeOf, HALT, milestoneOf, type Options, tick } from "./index";
+import { exitCodeOf, HALT, type Options, tick } from "./index";
 import type { Fix } from "./land";
 import { maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
@@ -51,7 +51,7 @@ import {
 	type Stored,
 	TINY_DIFF,
 } from "./test-support";
-import type { Deps } from "./tick";
+import { type Deps, milestoneOf } from "./tick";
 
 // Seam: the executable tick's exit, output and effects with maestro at the process boundary.
 async function tickWithVersion(
@@ -4799,6 +4799,58 @@ describe("the daily digest", () => {
 		]);
 	});
 
+	test("a live digest launch without a concert holds only the second slot", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues);
+		await t.run();
+		t.refuse("no JSON document");
+		t.performing.add(tour);
+		await t.advance(7);
+		t.refuse("");
+		issues.push(specced(7, "ready-for-agent"), issue(8, "needs-triage"));
+		await t.advance(8);
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		t.concerts.push(sliceConcert("busy", 7, "running"));
+		await t.advance(9);
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+		await t.advance(7, 0, 4);
+		expect(t.starts.map(started)).toEqual(["perform slice.ts"]);
+	});
+
+	test("a settled digest whose page cannot be read leaves the second slot free beside a running slice", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues);
+		await t.run();
+		await t.advance(7);
+		t.concerts.push(digestConcert("ok"), sliceConcert("busy", 7, "running"));
+		t.maestro.page = async () => {
+			throw new Error("test page cannot be read");
+		};
+		issues.push(issue(8, "needs-triage"));
+		await t.advance(8);
+		expect(t.starts.map(started)).toEqual([
+			"perform digest.ts",
+			"perform triage.ts",
+		]);
+	});
+
+	test("a digest recorded after the tick counted its slots still holds the second one", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues);
+		await t.run();
+		t.refuse("no JSON document");
+		t.performing.add(tour);
+		await t.advance(7);
+		t.refuse("");
+		issues.push(issue(8, "needs-triage"));
+		t.maestro.isPerforming = async () => {
+			t.concerts.push(digestConcert("running"));
+			return true;
+		};
+		await t.advance(8);
+		expect(t.starts).toEqual([]);
+	});
+
 	test("a digest with no page leaves no day file and does not start again after pruning", async () => {
 		const t = morning();
 		await t.run();
@@ -5770,6 +5822,9 @@ describe("a split's children", () => {
 			expect(batch()?.body).toStartWith(
 				`<!-- batch #5${draft ? " draft" : ""} -->\n# #5 feat: greet by name\n\n`,
 			);
+			const existing = batch();
+			if (draft && existing)
+				existing.body = existing.body.replaceAll("\n", "\r\n");
 			// #7 builds on the landed commit once #5's PR is open, and lands on it.
 			expect(t.starts.map(started)).toEqual([
 				"perform landing-check.ts",
@@ -5785,6 +5840,8 @@ describe("a split's children", () => {
 				"open factory-i7 at /cache/maestro-factory/i7 on abc123",
 			);
 			const body = batch()?.body ?? "";
+			expect(body).toContain("# #5 feat: greet by name");
+			expect(body).toContain("Closes #5");
 			expect(body.indexOf("<!-- batch #5")).toBeLessThan(
 				body.indexOf("<!-- batch #7 -->"),
 			);

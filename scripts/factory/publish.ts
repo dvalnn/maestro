@@ -48,7 +48,7 @@ import {
 	branchOf,
 	type Entry,
 	headMoved,
-	isLow,
+	mergesItself,
 	move,
 	type Split,
 	splitOf,
@@ -182,15 +182,13 @@ export async function armIfLow(
 	number: number,
 	landed: readonly number[],
 ) {
-	const low = await Promise.all(
-		landed.map(async (n) =>
-			isLow(
-				await tick.forge.issue(n),
-				dataOf(specCommentOf(await tick.forge.comments(n))?.body ?? ""),
-			),
-		),
+	const held = await Promise.all(
+		landed.map(async (n) => ({
+			issue: await tick.forge.issue(n),
+			data: dataOf(specCommentOf(await tick.forge.comments(n))?.body ?? ""),
+		})),
 	);
-	if (low.every(Boolean)) await tick.forge.arm(number);
+	if (mergesItself(held)) await tick.forge.arm(number);
 }
 
 // (factory.md, Rules, Landing and PRs: PRs).

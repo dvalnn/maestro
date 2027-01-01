@@ -978,6 +978,7 @@ test("the concerts of a span are the factory kinds' on the tour manager's tours,
 	expect(found.map((c) => c.id).sort()).toEqual([
 		"bench-milestone",
 		"digest",
+		"landing",
 		"master",
 		"notes",
 		"settled",

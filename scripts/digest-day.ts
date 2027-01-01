@@ -9,27 +9,33 @@ import {
 	loadEnvFile,
 	type Merged,
 	type Posted,
+	type Pull,
 } from "../.maestro/forge";
 import { concertsBetween, isTriage, ticketOf } from "./factory/concerts";
 import { type Concert, type Maestro, maestro } from "./factory/maestro";
+import { areaOf, stateOf } from "./factory/pick";
 import {
 	type AskedQuestion,
 	changesOf,
+	childSectionsOf,
 	closesOf,
 	dataOf,
 	decisionsOf,
 	isAsked,
-	isAsking,
-	isReply,
 	movesOf,
 	type Point,
 	parseTriage,
 	questionCommentOf,
-	questionsNamed,
 	specCommentOf,
 	ticketsOf,
 } from "./factory/route";
 import { message } from "./factory/text";
+import {
+	branchOf,
+	mergesItself,
+	milestoneIdOf,
+	milestoneOf,
+} from "./factory/tick";
 
 /** The name the digest gives this repository. */
 export const PROJECT = "maestro";
@@ -39,7 +45,8 @@ const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
 const MS_PER_HOUR = 3_600_000;
 const SHORT_SHA = 12;
-const USAGE = "usage: bun scripts/digest-day.ts [--date YYYY-MM-DD]";
+const USAGE =
+	"usage: bun scripts/digest-day.ts [--date YYYY-MM-DD] [--milestone <name>]";
 
 export type Deps = {
 	forge: Forge;
@@ -107,9 +114,6 @@ const cachedIssues = (forge: Forge) => {
 	};
 };
 
-const labelled = (issue: Issue | undefined, scope: string) =>
-	issue?.labels.find((l) => l.startsWith(`${scope}/`))?.slice(scope.length + 1);
-
 const linkTo = ({ number, url }: Issue): Source => ({
 	label: `#${number}`,
 	url,
@@ -118,7 +122,7 @@ const linkTo = ({ number, url }: Issue): Source => ({
 // What every item about `tickets` shares: their names, links to those the forge has and the first area among them.
 async function about(read: Read, tickets: readonly number[]) {
 	const issues = await Promise.all(tickets.map(read.issue));
-	const areas = issues.map((i) => labelled(i, "area"));
+	const areas = issues.map((i) => i && areaOf(i));
 	return {
 		about: tickets.map((n) => `#${n}`),
 		links: issues.flatMap((i): Source[] => (i ? [linkTo(i)] : [])),
@@ -185,14 +189,11 @@ async function shippedOf(
 const shipped = async (read: Read) =>
 	Promise.all((await landingsOf(read)).map((l) => shippedOf(read, l)));
 
-// The newest concert of each ticket by `time`.
-function newestByTicket(
-	concerts: readonly Concert[],
-	time: "startedAt" | "settledAt",
-) {
+// The concert of each ticket that started last.
+function newestByTicket(concerts: readonly Concert[]) {
 	const byTicket = new Map<number, Concert>();
 	for (const c of concerts.toSorted(
-		(a, b) => (a[time] ?? 0) - (b[time] ?? 0),
+		(a, b) => (a.startedAt ?? 0) - (b.startedAt ?? 0),
 	)) {
 		const ticket = ticketOf(c.tour);
 		if (ticket !== undefined) byTicket.set(ticket, c);
@@ -205,8 +206,8 @@ async function movedOf(
 	[number, concert]: [number, Concert],
 ): Promise<Of<"moved">[]> {
 	const issue = await read.issue(number);
-	const state = labelled(issue, "state");
-	if (!issue || issue.closed !== undefined || !state) return [];
+	const state = issue && stateOf(issue);
+	if (!state || issue.closed !== undefined) return [];
 	const { links: _, ...shared } = await about(read, [number]);
 	return [
 		{
@@ -278,10 +279,9 @@ function evidenceOf(
 }
 
 // The decisions of a spec that `concert`'s triage ruled ready to build with no approval, and did not keep.
-async function ruledBy(
-	read: Read,
-	[number, concert]: [number, Concert],
-): Promise<Of<"decided">[]> {
+async function ruledBy(read: Read, concert: Concert): Promise<Of<"decided">[]> {
+	const number = ticketOf(concert.tour);
+	if (number === undefined) return [];
 	const { outputs } = await read.maestro.result(concert.id);
 	const ruling = readable(read, `the triage of concert ${concert.id}`, () =>
 		parseTriage(outputs.triage),
@@ -311,12 +311,24 @@ async function ruledBy(
 	});
 }
 
-async function triaged(read: Read, concerts: readonly Concert[]) {
-	const settled = concerts.filter(
-		(c) => isTriage(c) && c.status === "ok" && within(read.span, c.settledAt),
+// Two specs of one ticket can hold the same decision.
+function once(decided: readonly Of<"decided">[]) {
+	const byWords = new Map(
+		decided.map((item) => [
+			JSON.stringify([item.about, item.title, item.body]),
+			item,
+		]),
 	);
-	const newest = newestByTicket(settled, "settledAt");
-	return (await Promise.all(newest.map((n) => ruledBy(read, n)))).flat();
+	return [...byWords.values()];
+}
+
+async function triaged(read: Read, concerts: readonly Concert[]) {
+	const settled = concerts
+		.filter(
+			(c) => isTriage(c) && c.status === "ok" && within(read.span, c.settledAt),
+		)
+		.sort((a, b) => (a.settledAt ?? 0) - (b.settledAt ?? 0));
+	return once((await Promise.all(settled.map((c) => ruledBy(read, c)))).flat());
 }
 
 // What the items of one waiting ticket share.
@@ -324,23 +336,6 @@ type Waiting = Pick<Of<"waits">, "about" | "group"> & {
 	number: number;
 	title: string;
 };
-
-function titleItem(
-	{ number, ...shared }: Waiting,
-	source: Source,
-	at: number | undefined,
-	options: Of<"waits">["options"] = [],
-): Of<"waits"> {
-	return {
-		kind: "waits",
-		id: `waits-${number}`,
-		at: at === undefined ? null : localTime(at),
-		...shared,
-		sources: [source],
-		options,
-		replied: null,
-	};
-}
 
 // The newest question comment still waits until the tour manager has read past it; a notice never does.
 function waitingQuestion(comments: readonly Posted[], login: string) {
@@ -355,34 +350,10 @@ function waitingQuestion(comments: readonly Posted[], login: string) {
 	return newest && newest.comment.id >= read ? newest : undefined;
 }
 
-// A later comment that asks nothing answers the questions it names as `Q<n>:`, else all of them. One that does not
-// mention the tour manager is never read, so its question stays open and says why.
-function replyTo(
-	n: number,
-	later: readonly Posted[],
-	login: string,
-): Pick<Of<"waits">, "replied" | "body"> {
-	const replies = later.filter((c) => {
-		const named = questionsNamed(c.body);
-		return !named.length || named.includes(n);
-	});
-	const said = (c: Posted) => `${c.author}, ${localTime(c.at)}`;
-	const read = replies.findLast((c) => isReply(c, login));
-	if (read) return { replied: said(read) };
-	const unread = replies.at(-1);
-	return {
-		replied: null,
-		body:
-			unread &&
-			`${said(unread)}: a comment without a mention of @${login}, so the tour manager still waits.`,
-	};
-}
-
 function questionItem(
 	{ number, title: _, ...shared }: Waiting,
 	{ n, ask, lead, options, recommend }: AskedQuestion,
 	comment: Posted,
-	reply: ReturnType<typeof replyTo>,
 ): Of<"waits"> {
 	const offered = options.some((o) => o.label === recommend?.label);
 	return {
@@ -396,69 +367,122 @@ function questionItem(
 		text: lead,
 		options,
 		recommend: offered ? recommend : undefined,
-		...reply,
 	};
 }
 
-function asksOf(
+const pendingItem = (
+	{ number, ...shared }: Waiting,
+	issue: Issue,
+	body: string,
+): Of<"pending"> => ({
+	kind: "pending",
+	id: `pending-${number}`,
+	at: null,
+	...shared,
+	sources: [linkTo(issue)],
+	body,
+});
+
+async function asksOf(
+	read: Read,
 	waiting: Waiting,
 	issue: Issue,
-	comments: readonly Posted[],
-	login: string,
-): Of<"waits">[] {
-	const asked = waitingQuestion(comments, login);
+): Promise<Item[]> {
+	const { number } = waiting;
+	const comments = await read.forge.commentsSince(0, number);
+	const found = readable(read, `the spec comment of #${number}`, () => ({
+		asked: waitingQuestion(comments, read.login),
+	}));
+	if (!found)
+		return [pendingItem(waiting, issue, "Its spec comment cannot be read.")];
+	const { asked } = found;
 	if (!asked?.questions.length)
-		return [titleItem(waiting, linkTo(issue), undefined)];
-	const later = comments.filter(
-		(c) => c.id > asked.comment.id && c.author !== login && !isAsking(c.body),
-	);
-	return asked.questions.map((q) =>
-		questionItem(waiting, q, asked.comment, replyTo(q.n, later, login)),
-	);
+		return [
+			pendingItem(waiting, issue, "No question is open. It waits for a label."),
+		];
+	return asked.questions.map((q) => questionItem(waiting, q, asked.comment));
 }
 
 // A proposal issue has no spec comment and shows its moves in its body.
-function approvalOf(
+async function approvalOf(
+	{ forge }: Read,
+	{ number, ...shared }: Waiting,
+	issue: Issue,
+): Promise<Of<"waits">> {
+	const spec = specCommentOf(await forge.commentsSince(0, number));
+	return {
+		kind: "waits",
+		id: `waits-${number}`,
+		at: spec ? localTime(spec.at) : null,
+		...shared,
+		sources: [{ label: `#${number}`, url: spec?.url ?? issue.url }],
+		options: movesOf(spec?.body ?? issue.body),
+	};
+}
+
+// The PR that holds the change of ticket `number`, with the tickets of all its changes.
+function pullHolding(pulls: readonly Pull[], number: number) {
+	const lone = pulls.find((p) => p.head === branchOf(number));
+	if (lone) return { pull: lone, held: [number] };
+	for (const pull of pulls) {
+		const sections = childSectionsOf(pull.body);
+		if (sections.has(number)) return { pull, held: [...sections.keys()] };
+	}
+	return { held: [number] };
+}
+
+// Undefined when the ticket is gone or its record cannot be read, so nothing shows that its change is low risk.
+async function changeOf(read: Read, number: number) {
+	const issue = await read.issue(number);
+	if (!issue) return undefined;
+	const spec = specCommentOf(await read.forge.comments(number));
+	const data = readable(read, `the spec comment of #${number}`, () =>
+		dataOf(spec?.body ?? ""),
+	);
+	return data && { issue, data };
+}
+
+async function mergeOf(
+	read: Read,
 	waiting: Waiting,
 	issue: Issue,
-	comments: readonly Posted[],
+	pulls: readonly Pull[],
 ) {
-	const spec = specCommentOf(comments);
-	const source = {
-		label: `#${waiting.number}`,
-		url: spec?.url ?? issue.url,
-	};
-	return titleItem(
-		waiting,
-		source,
-		spec?.at,
-		movesOf(spec?.body ?? issue.body),
-	);
+	const { pull, held } = pullHolding(pulls, issue.number);
+	const found = await Promise.all(held.map((n) => changeOf(read, n)));
+	const known = found.filter((change) => change !== undefined);
+	if (known.length === held.length && mergesItself(known)) return [];
+	const name = pull ? `PR #${pull.number}` : "its PR";
+	return [pendingItem(waiting, issue, `Waits for you to merge ${name}.`)];
 }
 
-async function waitingOn(read: Read, issue: Issue): Promise<Of<"waits">[]> {
+// In the order the page numbers them.
+const WAITING_STATES = ["needs-info", "needs-approval", "in-review"] as const;
+
+async function waitingOn(
+	read: Read,
+	issue: Issue,
+	pulls: readonly Pull[],
+): Promise<Item[]> {
 	const { number, title } = issue;
-	const comments = await read.forge.commentsSince(0, number);
 	const { links: _, ...shared } = await about(read, [number]);
 	const waiting = { number, title, ...shared };
-	if (issue.labels.includes("state/needs-approval"))
-		return [approvalOf(waiting, issue, comments)];
-	const asks = readable(read, `the spec comment of #${number}`, () =>
-		asksOf(waiting, issue, comments, read.login),
-	);
-	return asks ?? [titleItem(waiting, linkTo(issue), undefined)];
+	const state = stateOf(issue);
+	if (state === "needs-info") return asksOf(read, waiting, issue);
+	if (state === "needs-approval")
+		return [await approvalOf(read, waiting, issue)];
+	return mergeOf(read, waiting, issue, pulls);
 }
 
-async function waits(read: Read) {
-	const states = ["state/needs-info", "state/needs-approval"];
-	const found = await Promise.all(
-		states.map(async (label) => {
-			// The forge ignores a label it does not know and lists every issue.
-			const open = await read.forge.open({ label });
-			return open.filter((i) => i.labels.includes(label));
-		}),
+async function waits(read: Read, milestone: string) {
+	const [open, pulls] = await Promise.all([
+		read.forge.open({ milestone }),
+		read.forge.pulls(),
+	]);
+	const waiting = WAITING_STATES.flatMap((state) =>
+		open.filter((i) => stateOf(i) === state),
 	);
-	const items = found.flat().map((issue) => waitingOn(read, issue));
+	const items = waiting.map((issue) => waitingOn(read, issue, pulls));
 	return (await Promise.all(items)).flat();
 }
 
@@ -468,21 +492,21 @@ function footOf(started: readonly Concert[]) {
 	return `${concerts}, ${(work / MS_PER_HOUR).toFixed(1)} hours of work`;
 }
 
-async function dayOf(deps: Deps, span: Span): Promise<Day> {
+async function dayOf(deps: Deps, span: Span, milestone: string): Promise<Day> {
+	// The forge ignores a milestone it does not know and lists every issue.
+	await milestoneIdOf(deps.forge, milestone);
 	const asOf = localTime(deps.now());
 	const login = await deps.forge.login();
 	const read = { ...deps, span, login, issue: cachedIssues(deps.forge) };
 	const concerts = await concertsBetween(deps.maestro, span.from, span.to);
 	const started = concerts.filter((c) => within(span, c.startedAt));
-	const moved = newestByTicket(started, "startedAt").map((n) =>
-		movedOf(read, n),
-	);
+	const moved = newestByTicket(concerts).map((n) => movedOf(read, n));
 	const items = await Promise.all([
 		shipped(read),
 		Promise.all(moved).then((m) => m.flat()),
 		marked(read),
 		triaged(read, concerts),
-		waits(read),
+		waits(read, milestone),
 	]);
 	return {
 		project: PROJECT,
@@ -494,10 +518,10 @@ async function dayOf(deps: Deps, span: Span): Promise<Day> {
 	};
 }
 
-function spanAsked(argv: readonly string[], now: number) {
+function asked(argv: readonly string[], now: number) {
 	const { values } = parseArgs({
 		args: [...argv],
-		options: { date: { type: "string" } },
+		options: { date: { type: "string" }, milestone: { type: "string" } },
 	});
 	const date = values.date ?? yesterday(now);
 	const span = spanOf(date);
@@ -505,19 +529,21 @@ function spanAsked(argv: readonly string[], now: number) {
 		throw new Error(
 			`--date ${date} is no calendar date; give it as YYYY-MM-DD`,
 		);
-	return span;
+	return { span, milestone: values.milestone };
 }
 
 export async function digestDay(argv: readonly string[], deps: Deps) {
-	let span: Span;
+	let given: ReturnType<typeof asked>;
 	try {
-		span = spanAsked(argv, deps.now());
+		given = asked(argv, deps.now());
 	} catch (error) {
 		deps.err(`digest day: ${message(error)}\n${USAGE}`);
 		return EXIT_USAGE;
 	}
 	try {
-		deps.out(JSON.stringify(await dayOf(deps, span), null, 2));
+		const milestone = milestoneOf(given.milestone, process.env);
+		const day = await dayOf(deps, given.span, milestone);
+		deps.out(JSON.stringify(day, null, 2));
 		return 0;
 	} catch (error) {
 		deps.err(`digest day: ${message(error)}`);

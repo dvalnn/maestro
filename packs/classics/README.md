@@ -152,14 +152,17 @@ So the entry needs a `target` and a runtime for `classics/agent`, as `task` does
 starts no agent.
 
 With `--no-words` the graph holds no agent, so the entry needs no runtime and no profile. The page holds the facts
-alone, and the same day file draws the same page.
+alone, each decision in full, and the same day file draws the same page.
 
 The agent groups the changes into topics and words them and the decisions, and the page lays its reply over the facts:
 
 - A topic has the agent's title and text. One line may cover several items, and then shows the sources of each, and the
   tag of each decision. A line that cites a `note` shows its sources too.
-- A row or topic the agent worded is marked as claimed. Links, tags, counts, times and states come from the day file
-  alone, and the agent's text is plain text, but for backticks. Open questions keep their sources' words.
+- A section that holds the agent's words says "Claimed: an agent's words" once: "What changed", each topic's page and
+  the decisions. A row in its source's words stands under the same line. Links, tags, counts, times and states come from
+  the day file alone, and the agent's text is plain text, but for backticks. What waits keeps its source's words.
+- A line over decisions can mark them as `small`. They then stand under one line that gives their number and opens in
+  place, with no script. Each keeps its tag, its words and its links. A decision not marked is shown in full.
 - A change stays in the first topic that names it, or one that shares a ticket or a drawn line with it. A change no
   topic names falls into the topic of its `group`, in its source's words.
 - A line is left out, and counted in the front part, when it names an unknown item or one of another kind, or notes
@@ -189,27 +192,28 @@ The agent groups the changes into topics and words them and the decisions, and t
 | `body`     | Optional: more text                                                |
 | `group`    | Optional: its topic                                                |
 
-| Kind      | Means                    | Own fields                                                            |
-| --------- | ------------------------ | --------------------------------------------------------------------- |
-| `shipped` | A change that landed     | `was` and `now`, both optional                                        |
-| `moved`   | Worked on, not landed    | `state`                                                               |
-| `decided` | A decision, as claimed   | `undo`, optional                                                      |
-| `waits`   | A question for the owner | `replied`, `options`, and the optional `name`, `text` and `recommend` |
-| `note`    | A fact for reference     | None. The page shows its sources only beside a line that cites it     |
+| Kind      | Means                    | Own fields                                                        |
+| --------- | ------------------------ | ----------------------------------------------------------------- |
+| `shipped` | A change that landed     | `was` and `now`, both optional                                    |
+| `moved`   | Worked on, not landed    | `state`                                                           |
+| `decided` | A decision, as claimed   | `undo`, optional                                                  |
+| `waits`   | A question for the owner | `options`, and the optional `name`, `text` and `recommend`        |
+| `pending` | Waits, nothing to answer | None. The `body` says what it waits for                           |
+| `note`    | A fact for reference     | None. The page shows its sources only beside a line that cites it |
 
 - **Times** are ISO 8601 with the project's own offset. The page and the copied text show their hours and minutes in
   that offset, such as `21:05`. A time on another date than the day's own has that date before it: `1 January, 07:00`.
 - **Backticks** in a pair show the text between them as code on the page. No other Markdown is drawn.
 - **`about`** sets an item's topic and the ticket of a copied answer. The page names a ticket only through `sources`.
-- **`replied`** says who replied and when, or is `null` when no reply was found. A reply may not settle its question, so
-  the page lists such a question apart, whole and with no answer field.
+- **`waits`** items are open, and each takes an answer on the page. A question with no `options` still takes one in the
+  reader's own words. A `pending` item is one linked line after the questions, with no answer field.
 - **`options`** each have a `label`, a `text` and an optional `effect`. `recommend` has the `label` of one of them and a
   `why`.
 - **`name`** is what the ticket calls the question, such as `Q2`. It opens the copied answer.
 - **Topics** hold the shipped and moved items. Changes that share a ticket, directly or through others, stay in one
   topic, that of the first `group` among them. A change with no `group` to take falls into `Other`. This is the topic of
   a change the agent leaves out.
-- **Tags** number the open questions `A1`, `A2` and the decisions `D1`, `D2`. The copied text uses them.
+- **Tags** number the questions `A1`, `A2` and the decisions `D1`, `D2`. The copied text uses them.
 
 The page loads nothing from outside its file, and shows every fact with scripts off. Its look is in `src/digest/`.
 

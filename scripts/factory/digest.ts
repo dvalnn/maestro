@@ -190,10 +190,11 @@ export async function settleDigests(tick: Tick) {
 }
 
 // @throws Error with the gatherer's reason.
-async function gather({ forge, maestro, now, say }: Tick, date: string) {
+async function gather(tick: Tick, date: string) {
+	const { forge, maestro, milestone, now, say } = tick;
 	const out: string[] = [];
 	const err: string[] = [];
-	const code = await digestDay(["--date", date], {
+	const code = await digestDay(["--date", date, "--milestone", milestone], {
 		forge,
 		maestro,
 		now,
@@ -220,9 +221,19 @@ async function start(tick: Tick, days: Days, date: string) {
 	}
 }
 
+/** Whether a digest launches or runs, which the tick's list of concerts, older than its days, may not show. */
+export async function isDrawing({ days, maestro }: Tick) {
+	const all = days?.all().map(([, day]) => day) ?? [];
+	if (all.some(({ state }) => state === "starting")) return true;
+	const started = all.flatMap((d) => (d.state === "started" ? d.concert : []));
+	if (!started.length) return false;
+	return (await maestro.running()).some(({ id }) => started.includes(id));
+}
+
 /** Settles the started digests, then starts the one of the day before once it is due. False when it did. */
 export async function digestStep(tick: Tick) {
 	await settleDigests(tick);
+	if (await isDrawing(tick)) return true;
 	const { days } = tick;
 	const date = yesterday(tick.now());
 	const isDue = () => days?.get(date)?.state === "active";

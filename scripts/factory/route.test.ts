@@ -7,13 +7,13 @@ import {
 	askOf,
 	batchBody,
 	changesOf,
+	closesOf,
 	commentOf,
 	type Data,
 	dataOf,
 	decisionsOf,
 	elapsed,
 	FIGURES,
-	isAsking,
 	type Landed,
 	lastSpecLines,
 	MARKER,
@@ -26,7 +26,6 @@ import {
 	pullBody,
 	questionCommentOf,
 	questionOf,
-	questionsNamed,
 	type Triage as Routed,
 	replyHow,
 	requestOf,
@@ -1809,68 +1808,6 @@ test("the owner's moves read back from a proposal's issue and from a spec commen
 	expect(movesOf(comment).map((m) => m.label)).toContain("wontfix");
 });
 
-test.each([
-	["a question mark ends its own text", "Which one?", true],
-	["emphasis follows the question mark", "**Which one?**", true],
-	[
-		"it holds a question in the tour manager's layout",
-		"**Q1 · Which?**\n\nok.",
-		true,
-	],
-	["a code block follows its question", "Which one?\n\n```\ncode\n```", true],
-	["only a quote asks", "> Which one?\n\nThe first.", false],
-	["only code asks", "The first.\n\n```\nwhich?\n```", false],
-	[
-		"the closing sub line follows the question",
-		"Which one?\n\n<sub>sent</sub>",
-		true,
-	],
-	["a question is answered further on", "Which? This one.", false],
-])("a comment asks when %s", (_, body, asks) => {
-	expect(isAsking(body)).toBe(asks);
-});
-
-test("a comment names the questions it writes as Q<n>:, outside quotes and code", () => {
-	const reply =
-		"Q1: yes, unlike `Q2:`\n    Q4: wrapped\n\n> Q3: no\n\n    Q5: code\n    Q6: code";
-	expect(questionsNamed(reply)).toEqual([1, 4]);
-	// A fence that opens on a list item's line closes at the item's indent, or where the item ends.
-	for (const item of [
-		"- ```sh\n  just test\n  ```\n\n",
-		"10. ```\n    a\n\n    Q2: code\n    ```\n    ",
-		"- ```\n  a\n\n  Q2: code\n  ```\n",
-		"- ```\n\tQ2: code\n  ```\n",
-		"- ```\n  never closed\n",
-		"-\t```sh\n\techo 'Q2: skipped'\n\t```\n\n",
-		" - ```sh\n   just test\n   ```\n\n",
-		"- - ```\n    a\n\n    Q2: code\n    ```\n    ",
-	])
-		expect(questionsNamed(`${item}Q1: yes`), item).toEqual([1]);
-	// Backticks after a backtick run make it an inline span, not a fence.
-	expect(questionsNamed("```maestro ls``` fails.\nQ2: Monday")).toEqual([2]);
-	// Only a run of the opener's own length closes a span.
-	expect(questionsNamed("```run ```` ` Q1: hidden```\nQ2: Monday")).toEqual([
-		2,
-	]);
-	for (const unclosed of ["``` Q1: yes ``", "`` Q1: yes ```"])
-		expect(questionsNamed(unclosed)).toEqual([1]);
-	// An escaped backtick opens nothing; the run left after it does.
-	expect(questionsNamed("Q2: Monday \\``` Q1: hidden ``")).toEqual([2]);
-	// Inside a span a backslash escapes nothing, and an escaped backslash leaves its backtick.
-	expect(questionsNamed("`a\\` Q1: yes `b`")).toEqual([1]);
-	expect(questionsNamed("\\\\`Q1: hidden` Q2: yes")).toEqual([2]);
-	// No span crosses a paragraph, a list item or a heading.
-	for (const next of ["\n\n", "\n \n", "\n- ", "\n2. ", "\n## "])
-		expect(questionsNamed(`Q2: a \`${next}Q1: b \``)).toEqual([2, 1]);
-	// An empty heading is one too, and a heading is a block of one line. A hashtag is neither.
-	for (const block of ["a `\n##\n", "a `\n## \n", "\n## a `\n"])
-		expect(questionsNamed(`Q2: ${block}Q1: b \``)).toEqual([2, 1]);
-	expect(questionsNamed("#12 Q2: a `\nQ1: b `")).toEqual([2]);
-	expect(
-		questionsNamed("> Q3: theirs\nQ1: no. Q2: yes, as the row of Q4"),
-	).toEqual([1, 2]);
-});
-
 test("a decision marker counts only in a comment's own lines, with its title and its undo line", () => {
 	const marked = (title: string, undo = "**Undo:** none") =>
 		["<!-- maestro-decision -->", title, undo].join("\n");
@@ -1901,10 +1838,25 @@ test("a decision marker counts only in a comment's own lines, with its title and
 	]);
 });
 
+// The fence closes at the item's indent, or where the item ends.
+test.each([
+	"- ```sh\n  just test\n  ```\n\n",
+	"10. ```\n    a\n\n    Closes #2\n    ```\n",
+	"- ```\n  a\n\n  Closes #2\n  ```\n",
+	"- ```\n\tCloses #2\n  ```\n",
+	"- ```\n  never closed\n",
+	"-\t```sh\n\techo 'Closes #2'\n\t```\n\n",
+	" - ```sh\n   just test\n   ```\n\n",
+	"- - ```\n    a\n\n    Closes #2\n    ```\n",
+])(
+	"a fence that opens on a list item's line hides nothing after it: %j",
+	(item) => {
+		expect(closesOf(`${item}Closes #1`)).toEqual([1]);
+	},
+);
+
 test("a text with CRLF line endings reads as one with LF", () => {
 	const crlf = (...lines: string[]) => lines.join("\r\n");
-	for (const end of ["", "##"])
-		expect(questionsNamed(crlf("Q2: a `", end, "Q1: b `"))).toEqual([2, 1]);
 	const marker = crlf(
 		"<!-- maestro-decision -->",
 		"**Decided:** one",

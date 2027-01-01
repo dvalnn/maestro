@@ -15,7 +15,6 @@ items[].options[].label: string
 items[].options[].text: string
 items[].recommend.label: string
 items[].recommend.why: string
-items[].replied: null
 items[].sources[].label: string
 items[].sources[].url: string
 items[].title: string
@@ -25,9 +24,9 @@ project: string
 ## bun scripts/digest-day.ts --date 2030-02-30
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 digest day: --date 2030-02-30 is no calendar date; give it as YYYY-MM-DD
-usage: bun scripts/digest-day.ts [--date YYYY-MM-DD]
+usage: bun scripts/digest-day.ts [--date YYYY-MM-DD] [--milestone <name>]
 
 ## bun scripts/digest-day.ts --day 2030-01-10
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 digest day: Unknown option '--day'
-usage: bun scripts/digest-day.ts [--date YYYY-MM-DD]
+usage: bun scripts/digest-day.ts [--date YYYY-MM-DD] [--milestone <name>]

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { Day } from "@maestro/classics";
 import { checkDay } from "@maestro/classics/code";
 import { shapeOf, transcript } from "@maestro/transcript";
-import type { Commit, Merged, Posted } from "../.maestro/forge";
+import type { Commit, Merged, Posted, Pull } from "../.maestro/forge";
 import { call, classics, scratch } from "../.maestro/testing/stub";
 import { digestDay } from "./digest-day";
 import {
@@ -18,16 +18,22 @@ import {
 import {
 	fakeForge,
 	fakeMaestro,
+	MILESTONE,
+	MILESTONE_ID,
 	type Recorded,
 	type Stored,
 } from "./factory/test-support";
 
 const zone = process.env.TZ;
+const milestoneKey = "MAESTRO_TM_MILESTONE";
+const savedMilestone = process.env[milestoneKey];
 beforeAll(() => {
 	process.env.TZ = "Asia/Kolkata";
+	process.env[milestoneKey] = MILESTONE;
 });
 afterAll(() => {
 	process.env.TZ = zone;
+	process.env[milestoneKey] = savedMilestone;
 });
 
 const TM = "maestro-tm";
@@ -45,6 +51,7 @@ const ticket = (
 	body: "",
 	labels,
 	open: true,
+	milestone: MILESTONE_ID,
 	comments: [],
 	url: `https://f/issues/${number}`,
 	...over,
@@ -81,11 +88,25 @@ const merged = (number: number, body: string, commits: Commit[]): Merged => ({
 	url: `https://f/pulls/${number}`,
 });
 
+const openPull = (number: number, head: string, body: string): Pull => ({
+	number,
+	head,
+	body,
+	sha: "a",
+	base: "main",
+	title: `PR ${number}`,
+	additions: 1,
+	deletions: 0,
+	files: 1,
+});
+
 type World = {
 	issues?: Stored[];
 	comments?: Posted[];
 	commits?: Commit[];
 	pulls?: Merged[];
+	openPulls?: Pull[];
+	milestone?: string;
 	concerts?: Recorded[];
 	results?: Record<string, unknown>;
 	argv?: string[];
@@ -97,12 +118,14 @@ async function gather({
 	comments = [],
 	commits = [],
 	pulls = [],
+	openPulls = [],
+	milestone = MILESTONE,
 	concerts = [],
 	results = {},
 	argv = ["--date", "2030-01-10"],
 	now = at(11, "06:00"),
 }: World) {
-	const { forge } = fakeForge(issues);
+	const { forge } = fakeForge(issues, undefined, [], milestone);
 	const outputs = Object.fromEntries(
 		Object.entries(results).map(([id, triage]) => [
 			id,
@@ -115,8 +138,19 @@ async function gather({
 		forge: {
 			...forge,
 			login: async () => TM,
+			open: async (query) => {
+				const open = await forge.open(query);
+				return query.milestone === undefined
+					? open
+					: open.filter(
+							(issue) =>
+								query.milestone === milestone &&
+								issue.milestone === MILESTONE_ID,
+						);
+			},
 			commitsSince: async () => commits,
 			mergedSince: async () => pulls,
+			pulls: async () => openPulls,
 			commentsSince: async (since, issue) =>
 				comments.filter(
 					(c) => c.at >= since && (issue === undefined || c.issue === issue),
@@ -235,7 +269,7 @@ test("a day holds what landed, moved, was decided and waits, in a file classics.
 			commit("c".repeat(40), "fix: by hand", at(10, "09:00")),
 			commit("d".repeat(40), "fix: older", at(9)),
 		],
-		pulls: [merged(30, body, held)],
+		pulls: [merged(30, body.replaceAll("\n", "\r\n"), held)],
 		comments: [
 			posted(9, 4, spec({ result: triageOf(), version: 1 }, "needs-approval"), {
 				at: at(9),
@@ -310,6 +344,12 @@ test("a day holds what landed, moved, was decided and waits, in a file classics.
 	]);
 	expect(items("moved")).toMatchObject([
 		{ title: "Ticket 5", about: ["#5"], state: "in-review" },
+		{
+			title: "Ticket 7",
+			about: ["#7"],
+			state: "needs-info",
+			at: "2030-01-09T12:00:00+05:30",
+		},
 	]);
 	expect(items("decided")).toMatchObject([
 		{
@@ -342,16 +382,14 @@ test("a day holds what landed, moved, was decided and waits, in a file classics.
 				{ label: "B", text: "the low one" },
 			],
 			recommend: { label: "A", why: "out of reach" },
-			replied: null,
 			sources: [{ url: "https://f/comment/2" }],
 		},
-		{ name: "Q2", title: "Which day?", options: [], replied: null },
+		{ name: "Q2", title: "Which day?", options: [] },
 		{
 			about: ["#6"],
 			title: "Ticket 6",
 			at: "2030-01-10T12:00:00+05:30",
 			sources: [{ url: "https://f/comment/1" }],
-			replied: null,
 			options: [
 				{ label: "ready-for-agent" },
 				{ label: "needs-triage" },
@@ -359,6 +397,10 @@ test("a day holds what landed, moved, was decided and waits, in a file classics.
 				{ label: "wontfix" },
 			],
 		},
+	]);
+	// No open PR holds #5.
+	expect(items("pending")).toMatchObject([
+		{ about: ["#5"], sources: [{ url: "https://f/issues/5" }] },
 	]);
 	const { composed, faults } = await accepted(text, day as Day);
 	expect(composed.code, composed.err).toBe(0);
@@ -444,7 +486,6 @@ test("a forge question saved with CRLF still waits with its recommendation", asy
 			expect.objectContaining({
 				title: "Which shelf?",
 				recommend: { label: "A", why: "out of reach" },
-				replied: null,
 			}),
 		]),
 	);
@@ -453,58 +494,16 @@ test("a forge question saved with CRLF still waits with its recommendation", asy
 const by = (id: number, body: string, author = "ann") =>
 	posted(id, 7, body, { author, at: at(10, `13:0${id}`) });
 
-test.each<[string, Posted[], (string | null)[]]>([
-	[
-		"names one question",
-		[by(3, `@${TM} Q2: Monday`)],
-		[null, "ann, 2030-01-10T13:03:00+05:30"],
-	],
-	[
-		"names none, without a mention",
-		[by(3, "Take the high one.")],
-		[null, null],
-	],
-	[
-		"asks something itself",
-		[by(3, `@${TM} Q1: what does A cost?`)],
-		[null, null],
-	],
-	[
-		"follows an earlier reply",
-		[by(3, `@${TM} high`), by(4, `@${TM} low`)],
-		Array(2).fill("ann, 2030-01-10T13:04:00+05:30"),
-	],
-	[
-		"has a comment without a mention after it",
-		[by(3, `@${TM} high`), by(4, "Thanks.")],
-		Array(2).fill("ann, 2030-01-10T13:03:00+05:30"),
-	],
-	["is older than the question", [by(1, `@${TM} high`)], [null, null]],
-	["is the tour manager's", [by(3, "Noted.", TM)], [null, null]],
-])(
-	"a later comment that %s marks the replied questions",
-	async (_, replies, expected) => {
-		const { items } = await gather({
-			issues: [ticket(7, ["state/needs-info"])],
-			comments: [posted(2, 7, asking), ...replies],
-		});
-		expect(items("waits").map((w) => w.replied)).toEqual(expected);
-	},
-);
-
-test("a question with a comment that lacks the mention says who commented", async () => {
+test("questions stay open after comments the tour manager has not read past", async () => {
 	const { items } = await gather({
 		issues: [ticket(7, ["state/needs-info"])],
-		comments: [
-			posted(2, 7, asking),
-			by(3, "Q1: high"),
-			by(4, "Q1: the low one"),
-		],
+		comments: [posted(2, 7, asking), by(3, `@${TM} Q2: Monday`)],
 	});
-	const [first, second] = items("waits");
-	expect(first?.body).toContain("ann, 2030-01-10T13:04:00+05:30");
-	expect(first?.body).toContain("@maestro-tm");
-	expect(second).not.toHaveProperty("body");
+	expect(items("waits")).toMatchObject([
+		{ name: "Q1", title: "Which shelf?" },
+		{ name: "Q2", title: "Which day?" },
+	]);
+	expect(items("waits").filter((item) => "replied" in item)).toEqual([]);
 });
 
 test.each<[string, Posted[]]>([
@@ -518,13 +517,14 @@ test.each<[string, Posted[]]>([
 		[posted(1, 7, spec({ read: 5 }, "needs-info")), posted(2, 7, asking)],
 	],
 ])("a needs-info ticket that %s waits under its title", async (_, comments) => {
-	const { items } = await gather({
+	const { day, items } = await gather({
 		issues: [ticket(7, ["state/needs-info"])],
 		comments,
 	});
-	expect(items("waits")).toMatchObject([
-		{ title: "Ticket 7", options: [], replied: null },
-	]);
+	expect(items("waits")).toEqual([]);
+	expect(day?.items).toContainEqual(
+		expect.objectContaining({ kind: "pending", title: "Ticket 7" }),
+	);
 });
 
 test("the newest question comment of the tour manager waits, a later notice aside", async () => {
@@ -590,7 +590,7 @@ test.each<[string, object, Partial<Recorded>]>([
 	["waits for approval", { verdict: "needs-approval" }, {}],
 	["keeps an earlier spec", { kept: true }, {}],
 ])(
-	"a newer triage whose spec %s leaves the ticket no decision",
+	"a ready spec's decision still shows when a newer triage %s",
 	async (_, newer) => {
 		const { items } = await gather({
 			issues: [ticket(4)],
@@ -600,7 +600,9 @@ test.each<[string, object, Partial<Recorded>]>([
 			],
 			results: { t1: triageOf(), t2: triageOf(newer) },
 		});
-		expect(items("decided")).toEqual([]);
+		expect(items("decided")).toMatchObject([
+			{ title: "One page", body: "no tabs\nno scroll", about: ["#4"] },
+		]);
 	},
 );
 
@@ -696,7 +698,7 @@ const outdated = {
 
 test("a ticket whose spec comment cannot be read waits under its title, and the rest of the day stands", async () => {
 	const broken = `<!-- maestro-tm-data ${JSON.stringify({ result: outdated })} -->`;
-	const { code, items, errors } = await gather({
+	const { code, day, items, errors } = await gather({
 		issues: [ticket(4, ["state/needs-info"]), ticket(7, ["state/needs-info"])],
 		comments: [
 			posted(1, 4, `<!-- maestro-tm -->\n\n${broken}`),
@@ -708,7 +710,10 @@ test("a ticket whose spec comment cannot be read waits under its title, and the 
 		items("waits")
 			.map((w) => w.about[0])
 			.sort(),
-	).toEqual(["#4", "#7", "#7"]);
+	).toEqual(["#7", "#7"]);
+	expect(day?.items).toContainEqual(
+		expect.objectContaining({ kind: "pending", about: ["#4"] }),
+	);
 	expect(errors.join()).toContain("#4");
 });
 
@@ -752,6 +757,204 @@ test("the gatherer prints a day file, or says why it cannot", async () => {
 		},
 	]);
 });
+
+test("the flag overrides the milestone setting and only its open tickets wait", async () => {
+	const { code, items } = await gather({
+		argv: ["--date", "2030-01-10", "--milestone", "chosen"],
+		milestone: "chosen",
+		issues: [
+			ticket(4, ["state/needs-approval"]),
+			ticket(5, ["state/needs-approval"], { milestone: 99 }),
+			ticket(6, ["state/needs-approval"], { open: false }),
+		],
+		concerts: [concert("s5", "slice", 5)],
+	});
+	expect(code).toBe(0);
+	expect(items("waits").map((item) => item.about)).toEqual([["#4"]]);
+	expect(items("moved").map((item) => item.about)).toEqual([["#5"]]);
+});
+
+test("an unset or unknown milestone refuses the day and names the fault", async () => {
+	const unknown = await gather({ argv: ["--milestone", "does-not-exist"] });
+	delete process.env[milestoneKey];
+	try {
+		const unset = await gather({});
+		expect({ code: unset.code, text: unset.text }).toEqual({
+			code: 1,
+			text: "",
+		});
+		expect(unset.errors.join("\n")).toContain(milestoneKey);
+	} finally {
+		process.env[milestoneKey] = MILESTONE;
+	}
+	expect({ code: unknown.code, text: unknown.text }).toEqual({
+		code: 1,
+		text: "",
+	});
+	expect(unknown.errors.join("\n")).toContain("does-not-exist");
+});
+
+test("a concert that settles after midnight moves its open ticket on both days", async () => {
+	const world = {
+		issues: [
+			ticket(5, ["state/in-progress"]),
+			ticket(6, ["state/in-progress"], { open: false, closed: at(11) }),
+		],
+		concerts: [
+			concert("s6", "slice", 6, { settledAt: at(11) }),
+			concert("s5", "slice", 5, {
+				startedAt: at(10, "23:58"),
+				settledAt: at(11, "01:00"),
+			}),
+		],
+	};
+	for (const date of ["2030-01-10", "2030-01-11"]) {
+		const { items } = await gather({
+			...world,
+			argv: ["--date", date],
+			now: at(12),
+		});
+		expect(items("moved")).toMatchObject([
+			{ about: ["#5"], at: "2030-01-10T23:58:00+05:30" },
+		]);
+	}
+});
+
+test("two new ready specs keep distinct decisions without repeating a shared decision", async () => {
+	const spec = triageOf().spec;
+	const shared = { lead: "One page", points: ["no tabs", "no scroll"] };
+	const { items } = await gather({
+		issues: [ticket(4)],
+		concerts: [
+			concert("t2", "triage", 4, { settledAt: at(10, "14:00") }),
+			concert("t1", "triage", 4),
+		],
+		results: {
+			t1: triageOf({
+				spec: {
+					...spec,
+					decisions: [shared, { lead: "Keep the map", points: ["one legend"] }],
+				},
+			}),
+			t2: triageOf({
+				spec: {
+					...spec,
+					decisions: [shared, { lead: "Keep the index", points: ["one link"] }],
+				},
+			}),
+		},
+	});
+	expect(items("decided")).toMatchObject([
+		{
+			title: "One page",
+			at: "2030-01-10T14:00:00+05:30",
+			sources: [{ label: "#4" }, { label: "triage concert `t2`" }],
+		},
+		{ title: "Keep the map", at: "2030-01-10T13:00:00+05:30" },
+		{ title: "Keep the index", at: "2030-01-10T14:00:00+05:30" },
+	]);
+});
+
+test("the same words on another ticket, or other points under one title, are decisions of their own", async () => {
+	const { items } = await gather({
+		issues: [ticket(4), ticket(5)],
+		concerts: [
+			concert("t1", "triage", 4),
+			concert("t2", "triage", 4, { settledAt: at(10, "14:00") }),
+			concert("t3", "triage", 5, { settledAt: at(10, "15:00") }),
+		],
+		results: { t1: triageOf(), t2: rewritten, t3: triageOf() },
+	});
+	expect(items("decided")).toMatchObject([
+		{ about: ["#4"], body: "no tabs\nno scroll" },
+		{ about: ["#4"], body: "tabs" },
+		{ about: ["#5"], body: "no tabs\nno scroll" },
+	]);
+});
+
+test.each<[string, object, Partial<Recorded>]>([
+	["keeps the spec of an earlier day", { kept: true }, {}],
+	["settles on the next day", {}, { settledAt: at(11) }],
+])("a triage that %s decides nothing on the date", async (_, ruling, over) => {
+	const { items } = await gather({
+		issues: [ticket(4)],
+		concerts: [concert("t1", "triage", 4, over)],
+		results: { t1: triageOf(ruling) },
+	});
+	expect(items("decided")).toEqual([]);
+});
+
+test("a PR that does not merge itself leaves its in-review ticket pending", async () => {
+	for (const risk of ["medium", "high", "low"]) {
+		const body = spec(
+			{ result: triageOf({ risk }), version: 1 },
+			"needs-approval",
+		);
+		const record = posted(1, 6, body);
+		const { day, items } = await gather({
+			issues: [
+				ticket(6, ["state/in-review", `risk/${risk}`], { comments: [record] }),
+			],
+			comments: [record],
+			openPulls: [openPull(20, "maestro-tm/i6", "Closes #6")],
+		});
+		expect(items("waits")).toEqual([]);
+		const pending = day?.items.filter((item) =>
+			Object.is(item.kind, "pending"),
+		);
+		expect(pending).toMatchObject(
+			risk === "low"
+				? []
+				: [{ about: ["#6"], body: expect.stringContaining("#20") }],
+		);
+	}
+});
+
+test.each<[string, string, string]>([
+	[
+		"another change of its PR is of medium risk",
+		spec({ result: triageOf(), version: 1 }, "needs-approval"),
+		spec(
+			{ result: triageOf({ risk: "medium" }), version: 1 },
+			"needs-approval",
+		),
+	],
+	[
+		"its record cannot be read",
+		'<!-- maestro-tm -->\n\n<!-- maestro-tm-data {"result":7} -->',
+		spec({ result: triageOf(), version: 1 }, "needs-approval"),
+	],
+])(
+	"an in-review ticket of low risk is pending when %s",
+	async (_, own, other) => {
+		const section = (n: number) => ({ draft: false, text: `Closes #${n}` });
+		const { code, items } = await gather({
+			issues: [
+				ticket(4, ["state/in-review", "risk/low"], {
+					comments: [posted(1, 4, own)],
+				}),
+				ticket(5, [], { comments: [posted(2, 5, other)] }),
+			],
+			openPulls: [
+				openPull(
+					31,
+					"maestro-tm/i3",
+					batchBody(
+						new Map([
+							[4, section(4)],
+							[5, section(5)],
+						]),
+						[4, 5],
+					),
+				),
+			],
+		});
+		expect(code).toBe(0);
+		expect(items("pending")).toMatchObject([
+			{ about: ["#4"], body: expect.stringContaining("#31") },
+		]);
+	},
+);
 
 test("a read that fails prints no day file and exits 1", async () => {
 	const { code, text, errors } = await gather({

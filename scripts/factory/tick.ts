@@ -1,5 +1,11 @@
 import { resolve } from "node:path";
-import type { Comment, Forge, Issue, Pull } from "../../.maestro/forge";
+import {
+	type Comment,
+	dotenvPath,
+	type Forge,
+	type Issue,
+	type Pull,
+} from "../../.maestro/forge";
 import type { Run } from "./bump-runs";
 import type { Days } from "./digest";
 import type { Keeper } from "./keep";
@@ -25,6 +31,32 @@ import type { State } from "./transitions";
 export const REPO = resolve(import.meta.dir, "../..");
 export const BASE = "main";
 export const SNAPSHOT_CLOSED_ISSUES = 20;
+export const MILESTONE_KEY = "MAESTRO_TM_MILESTONE";
+
+/** @throws Error naming `MAESTRO_TM_MILESTONE` and its file when neither is set. */
+export function milestoneOf(
+	flag: string | undefined,
+	env: NodeJS.ProcessEnv,
+): string {
+	if (flag) return flag;
+	const milestone = env[MILESTONE_KEY];
+	if (milestone) return milestone;
+	throw new Error(
+		`${MILESTONE_KEY} is not set\nSet it in ${dotenvPath(env)}, or pass --milestone <name>`,
+	);
+}
+
+/** @throws Error when the forge has no such milestone. */
+export async function milestoneIdOf(
+	forge: Pick<Forge, "milestone">,
+	milestone: string,
+) {
+	const id = await forge.milestone(milestone);
+	if (id !== undefined) return id;
+	throw new Error(
+		`no milestone ${milestone} upstream\nCreate it, or set ${MILESTONE_KEY} or --milestone to an existing one`,
+	);
+}
 
 export type Options = {
 	milestone: string;
@@ -227,6 +259,9 @@ export const UNCONTINUED: Data = {
 	publish: undefined,
 };
 
-/** Low risk: its PR to `main` merges on its own (factory.md, Rules, Policy: Risk). */
-export const isLow = (issue: Issue, { result }: Data) =>
+const isLow = ({ issue, data: { result } }: Pick<Entry, "issue" | "data">) =>
 	result !== undefined && riskOf(issue, result.risk) === "low";
+
+/** Whether the PR to `main` that holds these changes merges on its own (factory.md, Rules, Policy: Risk). */
+export const mergesItself = (held: readonly Pick<Entry, "issue" | "data">[]) =>
+	held.every(isLow);

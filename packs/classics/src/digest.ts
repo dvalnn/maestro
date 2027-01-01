@@ -36,7 +36,7 @@ export type Shipped = Common & { kind: "shipped"; was?: string; now?: string };
 /** Worked on, and not landed. */
 export type Moved = Common & { kind: "moved"; state: string };
 export type Decided = Common & { kind: "decided"; undo?: string };
-type Question = Common & {
+export type Waits = Common & {
 	kind: "waits";
 	/** What its ticket calls it, such as `Q2`. */
 	name?: string;
@@ -44,13 +44,10 @@ type Question = Common & {
 	options: Option[];
 	recommend?: { label: string; why: string };
 };
-/** The gatherer looked and found no reply. */
-export type Open = Question & { replied: null };
-/** `replied` says who replied and when. */
-export type Replied = Question & { replied: string };
-export type Waits = Open | Replied;
+/** Waits on the owner with nothing to answer here. */
+export type Pending = Common & { kind: "pending" };
 type Note = Common & { kind: "note" };
-export type Item = Shipped | Moved | Decided | Waits | Note;
+export type Item = Shipped | Moved | Decided | Waits | Pending | Note;
 export type Day = {
 	project: string;
 	date: string;
@@ -93,12 +90,10 @@ const KINDS: Record<Item["kind"], Fields> = {
 	moved: [{ state: name }],
 	decided: [{}, { undo: text }],
 	waits: [
-		{
-			replied: { type: ["string", "null"], minLength: 1 },
-			options: { type: "array", items: option },
-		},
+		{ options: { type: "array", items: option } },
 		{ name, text, recommend: record({ label: name, why: text }) },
 	],
+	pending: [{}],
 	note: [{}],
 };
 
@@ -159,6 +154,10 @@ export type Line = {
 	/** Its first row is the header. */
 	table?: string[][];
 };
+export type DecidedLine = Line & {
+	/** Folds its decisions. */
+	small?: boolean;
+};
 export type Reply = {
 	/** A bare id in `has` keeps the source's words. */
 	topics: {
@@ -167,21 +166,23 @@ export type Reply = {
 		text: string;
 		has: (string | Line)[];
 	}[];
-	decided?: Line[];
+	decided?: DecidedLine[];
 };
 
 const texts = { type: "array", items: text };
 const ids = { anyOf: [name, { type: "array", items: name, minItems: 1 }] };
-const line = record(
+const wording = {
+	title: text,
+	text,
+	was: text,
+	now: text,
+	pairs: { type: "array", items: { ...texts, minItems: 2, maxItems: 2 } },
+	table: { type: "array", items: texts },
+};
+const line = record({ of: ids }, wording);
+const decidedLine = record(
 	{ of: ids },
-	{
-		title: text,
-		text,
-		was: text,
-		now: text,
-		pairs: { type: "array", items: { ...texts, minItems: 2, maxItems: 2 } },
-		table: { type: "array", items: texts },
-	},
+	{ ...wording, small: { type: "boolean" } },
 );
 const topic = record({
 	name,
@@ -192,7 +193,7 @@ const topic = record({
 const Reply = Json<Reply>(
 	record(
 		{ topics: { type: "array", items: topic } },
-		{ decided: { type: "array", items: line } },
+		{ decided: { type: "array", items: decidedLine } },
 	),
 );
 
