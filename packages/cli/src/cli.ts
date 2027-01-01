@@ -1,4 +1,5 @@
 import { closest } from "@maestro/core";
+import { UnreadableConcert } from "@maestro/core/perform";
 import { type Diagnostic, IR_VERSION, messageOf } from "@maestro/ir";
 import { SDK_VERSION } from "@maestro/sdk/loader";
 import pkg from "../package.json";
@@ -288,7 +289,7 @@ function refusedPath(error: unknown): string | undefined {
 const describe = (error: unknown, debug: boolean, look: Look, at?: At) => {
 	const message = plain(error, debug, at);
 	if (debug) return message;
-	if (!(error instanceof CliError))
+	if (!(error instanceof CliError || error instanceof UnreadableConcert))
 		return hinted(refusedPath(error) ?? unexpected(message), look);
 	return hinted(
 		message,

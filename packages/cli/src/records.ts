@@ -10,9 +10,11 @@ import {
 	type Records,
 	RefusedAnswer,
 	type Ruling,
+	readable,
 	type TextLookup,
 	type TracedStep,
 	traceOf,
+	type Unreadable,
 	Unrulable,
 	unrulable,
 } from "@maestro/core/perform";
@@ -260,20 +262,34 @@ function notesLines(
 	return [...lines, hintLine(`Full notes: ${command}`, color)];
 }
 
+// Warns once of each concert a listing cannot read.
+function unreadWarner({ session: { deps }, values }: Stored): Unreadable {
+	const warned = new Set<string>();
+	return ({ concert, message }) => {
+		if (warned.has(concert)) return;
+		warned.add(concert);
+		const [what = "", fix] = message.split("\n");
+		warn(deps, values, what, { hint: fix });
+	};
+}
+
 // Counted here for a concert the record holds no counts of, such as one still running or whose process died.
 function notesCounted(
 	{ store, session }: Stored,
 	concerts: readonly ConcertRecord[],
+	unreadable?: Unreadable,
 ): Map<string, Record<string, number>> {
 	const uncounted = concerts.filter((c) => c.notes === undefined);
 	const enriched = Map.groupBy(
 		store.enrichments(uncounted.map((c) => c.id)),
 		(i) => i.concert,
 	);
+	const counted = (c: ConcertRecord) =>
+		noteCounts(session.deps.hosts, c.ir, enriched.get(c.id) ?? []);
 	return new Map(
 		concerts.map((c) => [
 			c.id,
-			c.notes ?? noteCounts(session.deps.hosts, c.ir, enriched.get(c.id) ?? []),
+			c.notes ?? readable(() => counted(c), unreadable) ?? {},
 		]),
 	);
 }
@@ -490,12 +506,13 @@ function listed(stored: Stored, query: ConcertFilter) {
 	const columns = columnsOf(session.deps);
 	if (concerts.length === 0) return none(stored, isFiltered(query));
 	const short = shortIds(store.ids());
-	const counts = notesCounted(stored, concerts);
-	const requests = store.openApprovals();
+	const unreadable = unreadWarner(stored);
+	const counts = notesCounted(stored, concerts, unreadable);
+	const requests = store.openApprovals(undefined, unreadable);
 	// Oldest first, as `openApprovals` gives them.
 	const heldBy = (c: ConcertRecord) => requests.find((r) => r.concert === c.id);
 	const listing = concerts.map((c) => {
-		const times = store.times(c.id);
+		const times = store.times(c.id, unreadable);
 		const label = short.label(c.id, false);
 		const notes = counts.get(c.id) ?? {};
 		const row = listRow(store, c, label, notes, heldBy(c), times);
@@ -581,11 +598,13 @@ type ReportItem = {
 };
 
 function reportItems(
-	{ store, session }: Stored,
+	stored: Stored,
 	concerts: readonly ConcertRecord[],
 	field: string,
 ): ReportItem[] {
-	return concerts.flatMap((concert) => {
+	const { store, session } = stored;
+	const unreadable = unreadWarner(stored);
+	const itemsOf = (concert: ConcertRecord) => {
 		const hostText = hostTextOf(session.deps.hosts, concert.ir);
 		return instancesInOrder(store, concert).flatMap((i) => {
 			const report = i.stale
@@ -601,7 +620,10 @@ function reportItems(
 				entry,
 			}));
 		});
-	});
+	};
+	return concerts.flatMap(
+		(concert) => readable(() => itemsOf(concert), unreadable) ?? [],
+	);
 }
 
 function reportListed(stored: Stored, query: ConcertFilter, field: string) {
@@ -1426,8 +1448,9 @@ function tourRow(
 	store: Records,
 	slug: string,
 	concerts: readonly ConcertRecord[],
+	unreadable: Unreadable,
 ) {
-	const times = concerts.map((c) => store.times(c.id));
+	const times = concerts.map((c) => store.times(c.id, unreadable));
 	const splits = times.flatMap(({ split }) => split ?? []);
 	const sizes = concerts.flatMap(({ diskUse }) => diskUse ?? []);
 	const spent = concerts.map((c) => tokensOf(store.metrics(c.id)));
@@ -1448,7 +1471,9 @@ function tourRow(
 }
 
 // The record gives the newest concert first, so a tour's place is that of its newest concert.
-function toursListed(store: Records, { limit, ...filter }: ConcertFilter) {
+function toursListed(stored: Stored, { limit, ...filter }: ConcertFilter) {
+	const { store } = stored;
+	const unreadable = unreadWarner(stored);
 	// The limit counts tours, so the record must give every concert.
 	const grouped = Map.groupBy(store.concerts(filter), (c) => c.tour);
 	const tours = [...grouped].flatMap(([slug, concerts]) =>
@@ -1456,7 +1481,7 @@ function toursListed(store: Records, { limit, ...filter }: ConcertFilter) {
 	);
 	const rows = tours
 		.slice(0, limit)
-		.map(({ slug, concerts }) => tourRow(store, slug, concerts));
+		.map(({ slug, concerts }) => tourRow(store, slug, concerts, unreadable));
 	return { rows, older: tours.length > rows.length };
 }
 
@@ -1510,12 +1535,14 @@ function noTour(deps: Deps, values: Values, filtered: boolean) {
 	return EXIT.ok;
 }
 
-function tourList(
-	{ session: { deps }, store, values, json }: Stored,
-	query: ConcertFilter,
-) {
+function tourList(stored: Stored, query: ConcertFilter) {
+	const {
+		session: { deps },
+		values,
+		json,
+	} = stored;
 	const { limit } = query;
-	const { rows, older } = toursListed(store, query);
+	const { rows, older } = toursListed(stored, query);
 	if (json) {
 		deps.stdout(jsonOf(rows, deps));
 		return EXIT.ok;
@@ -1728,9 +1755,10 @@ const approvalDoc = (row: ConcertRecord, request: ApprovalRequest) => ({
 	inputs: inputsOf(row, request),
 });
 
-function openListed({ session, store, values, json }: Stored) {
+function openListed(stored: Stored) {
+	const { session, store, values, json } = stored;
 	const { deps } = session;
-	const requests = store.openApprovals();
+	const requests = store.openApprovals(undefined, unreadWarner(stored));
 	const rowOf = (r: ApprovalRequest) => concertOf(store, r.concert);
 	if (json) {
 		const docs = requests.map((r) => {

@@ -151,3 +151,16 @@ qxvxvnnv  approval  asked 0s ago
     bundle  {"appendix":"~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/b1786d60b800cc201f45e61c09c9f6dff32dd1ebeb73e41a5cd1685eec9303dc/appendix.txt"}
     draft   ~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/d8146845bf94fe6ff229da9e926d6ad4473ea8da43421500f5310a9d2742b429/draft.md
     pages   ["~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/aab97556cecaa26d836e8f909d66208e47f10f98842760b68016079475cac8d7/first.txt","~/data/maestro/concerts/01a154df-b99f-7379-8924-24cc4e7dba78/artifacts/2a12e0273d1838442e88cfcf23fa81372295a568ca3df92d0bb6bcbe1cbb285c/second.txt"]
+
+## maestro approval, the graph of a concert cannot be read
+───────────────────────────────────────────────────────────────────────────────┐
+warning: the graph of concert '01a154df-b99f-70ac-8f44-4432f1879125' cannot be
+  read: Decompression failed: InvalidZstdData
+  Delete the concert with 'maestro prune 01a154df-b99f-70ac-8f44-4432f1879125'
+no open approvals
+
+## maestro approval <id> ok, its graph cannot be read
+───────────────────────────────────────────────────────────────────────────────┐
+error: the graph of concert '01a154df-b99f-70ac-8f44-4432f1879125' cannot be
+  read: Decompression failed: InvalidZstdData
+  Delete the concert with 'maestro prune 01a154df-b99f-70ac-8f44-4432f1879125'

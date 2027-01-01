@@ -8562,6 +8562,67 @@ describe("retention", () => {
 		expect(json(kept)).toMatchObject({ wouldPrune: [{ id: unreadable }] });
 	});
 
+	test("one concert with an unreadable graph leaves the listings whole, and only its own commands fail", async () => {
+		const w = await world();
+		const lost = await holding(w, ["--tour", "epic"]);
+		process.emit("SIGTERM");
+		await lost.performing;
+		const healthy = idOf(
+			await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
+		);
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		// A concert whose process died has no stored note counts, so a listing counts them from the graph.
+		db.run("UPDATE concerts SET ir_zstd = x'00', notes = NULL WHERE id = ?", [
+			lost.id,
+		]);
+		const hosts = [hostOf()];
+		const reporting = {
+			...hostOf(),
+			text: { report: () => ({}), reportFields: { sightings: "Seen" } },
+		};
+		const listings = [
+			["ls"],
+			["ls", "--all"],
+			["ls", "--json"],
+			["ls", "--report", "sightings"],
+			["approval"],
+			["approval", "--json"],
+			["tour"],
+		];
+		const drawn = await Promise.all(
+			listings.map(async (args) => {
+				const shown = await w.call(args, { hosts: [reporting] });
+				const warned = shown.err.split(`maestro prune ${lost.id}`).length - 1;
+				return [args.join(" "), shown.code, warned];
+			}),
+		);
+		expect(drawn).toEqual(
+			listings.map((args) => {
+				const silent = args.includes("--json");
+				return [args.join(" "), 0, silent ? 0 : 1];
+			}),
+		);
+		const rows = json(await w.call(["ls", "--json"], { hosts }));
+		expect(rows).toMatchObject([
+			{ id: healthy, status: "ok" },
+			{ id: lost.id, held: null, notes: {} },
+		]);
+		expect(json(await w.call(["approval", "--json"], { hosts }))).toEqual([]);
+		const refusals = [
+			["ls", lost.id],
+			["approval", lost.id, "ok"],
+		];
+		const refused = await Promise.all(
+			refusals.map(async (args) => {
+				const { code, err } = await w.call(args, { hosts });
+				const named = err.includes(`maestro prune ${lost.id}`);
+				return [code, named, err.includes("bug in maestro")];
+			}),
+		);
+		expect(refused).toEqual(refusals.map(() => [1, true, false]));
+		expect((await w.call(["prune", lost.id, "--yes"], { hosts })).code).toBe(0);
+	});
+
 	test("a chain of encores is as new as its last, and stays whole while that one must", async () => {
 		const w = await world();
 		const base = idOf(await retentionPerform(w));
@@ -11106,6 +11167,31 @@ describe("approval", () => {
 			);
 			await filed.call(["approval", review.request.concert, "ok"]);
 			expect((await review.performing).code).toBe(0);
+			const damaged = await world();
+			const unread = await holding(damaged);
+			process.emit("SIGTERM");
+			await unread.performing;
+			using db = new Database(
+				join(damaged.env.XDG_DATA_HOME, "maestro/record.db"),
+			);
+			db.run("UPDATE concerts SET ir_zstd = x'00'");
+			const graphless = async (name: string, args: string[], code: number) => {
+				const drawn = await damaged.section(name, 80, args, {
+					env: { HOME: damaged.root, PAGER: "" },
+				});
+				expect(drawn.code).toBe(code);
+				sections.push(drawn);
+			};
+			await graphless(
+				"maestro approval, the graph of a concert cannot be read",
+				["approval"],
+				0,
+			);
+			await graphless(
+				"maestro approval <id> ok, its graph cannot be read",
+				["approval", unread.id, "ok"],
+				1,
+			);
 		});
 		await transcript(
 			new URL("./transcripts/approval.txt", import.meta.url),

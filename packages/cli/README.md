@@ -273,9 +273,12 @@ the fields of `ranOn`, which are `null` then:
   `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `heldMs`, `stoppedMs`, `tokens`,
   `diskUse`, `facts`, `keep`, `notes` (a count by heading), `held`, `reason` and `resultNode`. A row composes no
   snapshot, so a concert whose snapshot is unreadable is still listed.
+- A concert whose stored graph cannot be read is still listed, with `held` as `null` and no open approval. `ls`,
+  `approval` and `tour` warn of it once and name `maestro prune <id>`. A command on that concert alone exits 1.
 - `heldMs` and `stoppedMs` are the exact parts of `elapsedMs` in which the concert was held and stopped, `0` included.
   Working time is `elapsedMs - heldMs - stoppedMs`. Both are left out where the record cannot tell the split, for a
-  concert resumed before the record kept it.
+  concert resumed before the record kept it. Both are also left out where a concert asked an approval and its graph
+  cannot be read.
 - `reason` and `resultNode` are the concert's own verdict, as the last line of `watch --json` gives them: the reason it
   settled `failed` or `rejected` and the node whose result settled it. Both are `null` while it runs and when it settled
   `ok`; `resultNode` is also `null` when the concert had no result node. A step row keeps its own `reason`.

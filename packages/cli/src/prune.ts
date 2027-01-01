@@ -10,6 +10,7 @@ import {
 	diskUseOf,
 	type Unmeasured,
 	Unprunable,
+	UnreadableConcert,
 } from "@maestro/core/perform";
 import { DURATION_EXAMPLE, messageOf } from "@maestro/ir";
 import { duration, shortIds, stateWord } from "@maestro/render-text/live";
@@ -667,11 +668,15 @@ const sizedAs = (size: DiskUse | undefined) => ({
 	partly: !size || wholeBytes(size) === undefined,
 });
 
-const unreadableWarning = (id: string, error: unknown): Warning => ({
-	say: (idOf) =>
-		`concert ${idOf(id)} kept, as its open approvals cannot be read: ${messageOf(error)}`,
-	hint: "Prune it by its id to delete it",
-});
+const unreadableWarning = (id: string, error: unknown): Warning => {
+	const reason =
+		error instanceof UnreadableConcert ? error.reason : messageOf(error);
+	return {
+		say: (idOf) =>
+			`concert ${idOf(id)} kept, as its open approvals cannot be read: ${reason}`,
+		hint: "Prune it by its id to delete it",
+	};
+};
 
 // A signal ends the measuring, which leaves the size unknown.
 async function weigh(

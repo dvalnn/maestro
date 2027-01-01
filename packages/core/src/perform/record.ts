@@ -414,8 +414,8 @@ export interface Records {
 	events(concert: string, after?: number): ConcertEvent[];
 	/** The concert's metrics, each name summed over its instances and over the attempts a resume replaced (CORE-19). */
 	metrics(concert: string): Metrics;
-	/** The concert's times, all read at one instant. */
-	times(concert: string): Times;
+	/** The concert's times, all read at one instant. With `unreadable`, an unreadable graph leaves out the split. */
+	times(concert: string, unreadable?: Unreadable): Times;
 	/** What a resume of the concert goes on from, read as one snapshot. */
 	attempt(concert: string): Attempt;
 	/** The concert with its attempt and result, read as one snapshot, so a settle or a resume cannot fall between them. */
@@ -426,9 +426,9 @@ export interface Records {
 	};
 	/**
 	 * The open approval requests of every concert, or of `concert` alone, oldest first. Those of a settled concert have
-	 * no process (ADR 0028).
+	 * no process (ADR 0028). `unreadable` hears of each concert whose graph cannot be read, which then shows none.
 	 */
-	openApprovals(concert?: string): ApprovalRequest[];
+	openApprovals(concert?: string, unreadable?: Unreadable): ApprovalRequest[];
 	/** The ruling stored for the approval request of `instance`, if it has one. */
 	ruling(concert: string, instance: NodeInstance): Ruling | undefined;
 	/**
@@ -655,8 +655,30 @@ const unknownConcert = (id: string) =>
 
 const packed = (json: string) => Bun.zstdCompressSync(json);
 
-const irOf = ({ ir_zstd }: ConcertRow): Ir =>
-	JSON.parse(Bun.zstdDecompressSync(ir_zstd).toString());
+function irOf({ id, ir_zstd }: ConcertRow): Ir {
+	try {
+		return JSON.parse(Bun.zstdDecompressSync(ir_zstd).toString());
+	} catch (error) {
+		throw new UnreadableConcert(id, error);
+	}
+}
+
+/**
+ * What `read` returns. For a concert whose graph cannot be read it is `undefined`, as `unreadable` hears why.
+ * @throws UnreadableConcert without `unreadable`.
+ */
+export function readable<T>(
+	read: () => T,
+	unreadable?: Unreadable,
+): T | undefined {
+	try {
+		return read();
+	} catch (error) {
+		if (!(unreadable && error instanceof UnreadableConcert)) throw error;
+		unreadable(error);
+		return undefined;
+	}
+}
 
 type Options = { alive?: Alive };
 
@@ -1019,7 +1041,11 @@ function readerOf(db: Database, look: Lookup): Records {
 	};
 
 	const openRequests = db.transaction(
-		(id: string | undefined, which: "live" | "all"): ApprovalRequest[] => {
+		(
+			id: string | undefined,
+			which: "live" | "all",
+			unreadable?: Unreadable,
+		): ApprovalRequest[] => {
 			const holds = holdingIn(db);
 			return db
 				.query<ApprovalRow, [string | null, number]>(
@@ -1029,7 +1055,10 @@ function readerOf(db: Database, look: Lookup): Records {
 					ORDER BY a.asked_at, a.concert, a.node, a.expansion`,
 				)
 				.all(id ?? null, which === "all" ? 1 : 0)
-				.filter((row) => holds({ id: row.concert, status: row.status }, row))
+				.filter((row) => {
+					const concert = { id: row.concert, status: row.status };
+					return readable(() => holds(concert, row), unreadable);
+				})
 				.map(({ asked_at, inputs, answer_type, status: _, ...row }) => ({
 					...row,
 					inputs: JSON.parse(inputs),
@@ -1038,9 +1067,9 @@ function readerOf(db: Database, look: Lookup): Records {
 				}));
 		},
 	);
-	const openApprovals = (id?: string) => {
+	const openApprovals = (id?: string, unreadable?: Unreadable) => {
 		reapAll();
-		return openRequests(id, "all");
+		return openRequests(id, "all", unreadable);
 	};
 
 	return {
@@ -1147,10 +1176,11 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			return metricsOf(db, id);
 		},
-		times(id) {
+		times(id, unreadable) {
 			const row = rowOf(id);
 			const end = row.settled_at ?? Date.now();
-			const split = db.transaction(() => splitOf(db, row, end))();
+			const read = db.transaction(() => splitOf(db, row, end));
+			const split = readable(read, unreadable);
 			return { elapsedMs: end - row.started_at, ...(split && { split }) };
 		},
 		attempt(id) {
@@ -1496,6 +1526,24 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		close: () => db.close(),
 	};
 }
+
+/** The stored graph of a concert cannot be decompressed or parsed. */
+export class UnreadableConcert extends Error {
+	override readonly name = "UnreadableConcert";
+	readonly concert: string;
+	readonly reason: string;
+
+	constructor(concert: string, cause: unknown) {
+		const reason = cause instanceof Error ? cause.message : String(cause);
+		super(
+			`the graph of concert '${concert}' cannot be read: ${reason}\nDelete the concert with 'maestro prune ${concert}'`,
+		);
+		this.concert = concert;
+		this.reason = reason;
+	}
+}
+
+export type Unreadable = (error: UnreadableConcert) => void;
 
 /** The refusal of a record store whose schema version this maestro neither reads nor upgrades. */
 export class RefusedRecord extends Error {
