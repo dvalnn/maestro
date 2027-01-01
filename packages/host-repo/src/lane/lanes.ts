@@ -623,6 +623,9 @@ export function openLanes(options: LanesOptions): Lanes {
 	// The host's git names the store, the work tree and the lane's `host` index, never the lane's git directory, which a
 	// sandbox writes. The one exception is `checkedOutLane`, which sets sparse there before any sandbox runs (ADR 0027).
 	const G = (...a: string[]) => [
+		// A fetch starts git's own maintenance, which may delete an object no ref names (ADR 0005).
+		"-c",
+		"maintenance.auto=false",
 		`--git-dir=${store}`,
 		`--attr-source=${EMPTY_TREE}`,
 		...a,

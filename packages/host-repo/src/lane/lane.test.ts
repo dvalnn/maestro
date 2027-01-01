@@ -119,6 +119,34 @@ describe("fresh", () => {
 		expect(await second.standing(sealedFirst)).toBe("apart");
 	});
 
+	// The store is set so that any maintenance of git's own would prune at once.
+	test("a fetch into the store leaves an object that no ref names", async () => {
+		const target = toyTarget();
+		const root = tmp("root");
+		const lanes = openLanes({ target, root });
+		await lanes.fresh("main", "c1.a");
+		const store = gitDirOf(root);
+		for (const [key, value] of [
+			["maintenance.strategy", "gc"],
+			["gc.autoPackLimit", "1"],
+			["gc.autoDetach", "false"],
+			["gc.pruneExpire", "now"],
+			["fetch.unpackLimit", "1"],
+		] as const)
+			git(store, "config", key, value);
+		const file = join(tmp("loose"), "only-here");
+		writeFileSync(file, "only here\n");
+		const unnamed = git(store, "hash-object", "-w", file);
+
+		// Each fetch adds a pack, and the second is one too many.
+		for (const name of ["c.txt", "d.txt"]) {
+			commitTo(target, { [name]: name });
+			await lanes.fresh("main", `c1.${name.slice(0, 1)}2`);
+		}
+
+		expect(git(store, "cat-file", "-t", unnamed)).toBe("blob");
+	});
+
 	test("a lane that changed nothing seals to a version with an empty changeset", async () => {
 		const lanes = openLanes({ target: toyTarget(), root: tmp("root") });
 		await (await lanes.fresh("main", "c1.noop")).seal();

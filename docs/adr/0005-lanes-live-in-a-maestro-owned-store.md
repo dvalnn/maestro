@@ -88,6 +88,8 @@ For git inside a lane:
 - A nested repository (a gitlink) is refused when the lane is sealed.
 - `prune` and `diskUse` count lane bytes only. `prune` does not gc a store in use, because concurrent concerts may be
   writing objects that nothing references yet.
+- Only maestro may delete an object of a store, so git's own maintenance is off in its calls there. git then never packs
+  the store, which grows by the loose objects and packs that each write adds.
 - A whole store does go, with its folder, once
   [nothing uses it](../../packages/host-repo/README.md#the-store-of-a-repository). The base of a changeset and the start
   of an encore have no ref of their own, so only the recorded target path keeps them.
