@@ -69,8 +69,7 @@ The trace shows how a run got to its result, and on whose word. It does not find
   outcome, and the answer or reason. A resume that asks again deletes the request, and the event stays until the concert
   is pruned.
 
-The event raises the record's version, and an older maestro then refuses the record. So it ships only in the same
-version step as the change of #1515. If #1515 is dropped, the event waits for the next change that needs a step.
+The event raises the record's version, and an older maestro then refuses the record.
 
 The IR does not change.
 
