@@ -213,6 +213,64 @@ The agent groups the changes into topics and words them and the decisions, and t
 
 The page loads nothing from outside its file, and shows every fact with scripts off. Its look is in `src/digest/`.
 
+#### A day file from `git log`
+
+This example prints the day file of one date, with each commit of that day as a `shipped` item. It needs no forge and no
+AI. Copy and change it: it is no part of the pack, and nothing promises its form. Each item needs a linked source, so
+set `commits` to where your commits can be read. Save it as `git-day.ts` and run it in a repository:
+
+```ts
+import { basename } from "node:path";
+import type { Day } from "@maestro/classics";
+
+const date = process.argv[2];
+if (!date) throw new Error("usage: bun git-day.ts YYYY-MM-DD");
+// The address of your pages of a commit. This one leads nowhere.
+const commits = "https://example.org/commit/";
+
+// Commit times are read in the machine's time zone, which `TZ` sets.
+const log = Bun.spawnSync([
+  ...["git", "log", "--reverse", "-z", "--no-show-signature"],
+  ...["--date=iso-strict-local", "--format=%h%x01%cd%x01%s%x01%b"],
+]);
+if (!log.success) throw new Error(log.stderr.toString());
+
+const items = log.stdout
+  .toString()
+  .split("\0")
+  .filter(Boolean)
+  .map((commit) => commit.split("\x01"))
+  .filter(([, at]) => at?.startsWith(date))
+  .map(([hash = "", at = "", title = "", body = ""]) => ({
+    kind: "shipped" as const,
+    id: hash,
+    at,
+    about: [],
+    sources: [{ label: hash, url: commits + hash }] satisfies Day["items"][number]["sources"],
+    title,
+    body: body.trim(),
+  }));
+
+const now = new Date();
+const ahead = -now.getTimezoneOffset();
+const two = (n: number) => String(Math.trunc(n)).padStart(2, "0");
+const offset = `${ahead < 0 ? "-" : "+"}${two(Math.abs(ahead) / 60)}:${two(Math.abs(ahead) % 60)}`;
+const local = new Date(now.getTime() + ahead * 60_000).toISOString();
+
+const day: Day = {
+  project: basename(process.cwd()),
+  date,
+  asOf: `${local.slice(0, 19)}${offset}`,
+  items,
+};
+console.log(JSON.stringify(day));
+```
+
+```sh
+bun git-day.ts 2026-12-25 > day.json
+maestro perform classics.digest --day day.json --no-words
+```
+
 ## Patterns
 
 | Pattern              | What it does                                                                                                                 | Ports                                                                                                                                   | Profiles                                                                  |

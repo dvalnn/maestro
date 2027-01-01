@@ -1,4 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import {
 	array,
@@ -11,6 +12,7 @@ import {
 	textField,
 	useWorkspace,
 } from "../acceptance/cli";
+import { git } from "../acceptance/setup";
 
 useWorkspace();
 beforeAll(stubPreset);
@@ -784,6 +786,52 @@ test("with --no-words draws the facts alone, with no agent, runtime or profile",
 	await configure({ profiles: {}, target: undefined });
 	const page = await pageOf([shipped], {}, undefined, ["--no-words"]);
 	expect(page).toBe(unworded);
+});
+
+test("the README's git log example prints a day file that --no-words draws", async () => {
+	const readme = await Bun.file(join(import.meta.dir, "../README.md")).text();
+	const [, example = ""] =
+		/#### A day file from `git log`.*?```ts\n(.*?)```/s.exec(readme) ?? [];
+	const repo = mkdtempSync(join(root, "git-day-"));
+	const script = join(repo, "git-day.ts");
+	await Bun.write(script, example);
+	git(repo, "init", "-q");
+	const commit = (at: string, ...message: string[]) => {
+		const words = message.flatMap((m) => ["-m", m]);
+		const made = Bun.spawnSync(
+			["git", "commit", "-q", "--allow-empty", ...words],
+			{
+				cwd: repo,
+				env: {
+					PATH: process.env.PATH,
+					GIT_CONFIG_NOSYSTEM: "1",
+					GIT_CONFIG_GLOBAL: "/dev/null",
+					GIT_AUTHOR_NAME: "keeper",
+					GIT_AUTHOR_EMAIL: "keeper@localhost",
+					GIT_COMMITTER_NAME: "keeper",
+					GIT_COMMITTER_EMAIL: "keeper@localhost",
+					GIT_COMMITTER_DATE: at,
+				},
+			},
+		);
+		expect(made.exitCode, made.stderr.toString()).toBe(0);
+	};
+	// The first is on 2 January in the zone below, and the second on 3 January.
+	commit("2027-01-01T20:00:00Z", "Hung the door", "It is oak.");
+	commit("2027-01-02T20:00:00Z", "Swept the stove");
+	const ran = Bun.spawnSync([process.execPath, script, "2027-01-02"], {
+		cwd: repo,
+		env: { PATH: process.env.PATH, TZ: "Asia/Kolkata" },
+	});
+	expect(ran.exitCode, ran.stderr.toString()).toBe(0);
+	const day: unknown = JSON.parse(ran.stdout.toString());
+	const items = array(field(day, "items"));
+	const html = await pageOf(items, day ?? {}, undefined, ["--no-words"]);
+	const text = documentText(html, "body");
+	const hash = git(repo, "log", "-1", "--skip=1", "--format=%h").trim();
+	for (const fact of ["Hung the door", "It is oak.", "01:30", hash])
+		expect(text).toContain(fact);
+	expect(text).not.toContain("Swept the stove");
 });
 
 test("one agent reads a day of decisions alone", async () => {
