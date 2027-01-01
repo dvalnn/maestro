@@ -9,7 +9,13 @@ import { areaOf, riskOf } from "./pick";
 import { message } from "./text";
 import type { Tick } from "./tick";
 
-type Kind = { file: string; pack: string; composition: string };
+type Kind = {
+	file: string;
+	pack: string;
+	composition: string;
+	/** What its tours start with, in place of the milestone. */
+	tour?: string;
+};
 // A bare composition file's pack is its stem.
 const TRIAGE: Kind = {
 	file: "triage.ts",
@@ -46,6 +52,12 @@ const BUMP_NOTES: Kind = {
 	pack: "bump-notes",
 	composition: "bump-notes",
 };
+const DIGEST: Kind = {
+	file: "digest.ts",
+	pack: "digest",
+	composition: "digest",
+	tour: "digest",
+};
 // No factory kind: it fills no slot, and no slice, spend or masterclass counts it.
 const LANDING_CHECK: Kind = {
 	file: "landing-check.ts",
@@ -56,9 +68,10 @@ const TRIAGE_PRESET = "triage";
 const STACK_REVIEW_PRESET = "high";
 const FIXES_REVIEW_PRESET = "medium";
 const RESTACK_PRESET = "medium";
+const DIGEST_PRESET = "digest";
 const TITLE_CHARS = 60;
 
-const FACTORY_KINDS = [
+const FACTORY_KINDS: Kind[] = [
 	SLICE,
 	PUBLISH,
 	TRIAGE,
@@ -66,6 +79,7 @@ const FACTORY_KINDS = [
 	RESTACK,
 	MASTERCLASS,
 	BUMP_NOTES,
+	DIGEST,
 ];
 /** Every kind of concert the factory starts, the landing check too. */
 export const FACTORY_CONCERT_KINDS = [...FACTORY_KINDS, LANDING_CHECK];
@@ -97,15 +111,17 @@ export function busySlots(
 }
 
 /**
- * The newest concerts of `milestone`, newest first, listed kind by kind so that a kind's running concert and newest
- * settle are never crowded out by another kind's.
+ * The newest concerts of `milestone` and the newest digests, newest first, listed kind by kind so that a kind's running
+ * concert and newest settle are never crowded out by another kind's.
  */
 export async function listConcerts(
 	maestro: Maestro,
 	milestone: string,
 ): Promise<Concert[]> {
 	const lists = await Promise.all(
-		FACTORY_KINDS.map((k) => maestro.concerts(milestone, undefined, k)),
+		FACTORY_KINDS.map((k) =>
+			maestro.concerts(k.tour ?? milestone, undefined, k),
+		),
 	);
 	// Equal start times order by descending id, as maestro's own list does.
 	return lists
@@ -116,8 +132,9 @@ export async function listConcerts(
 		);
 }
 
-// A ticket's tour, a milestone's masterclass and a notes read's: every tour the tick performs on.
-const FACTORY_TOUR = /\.(i\d+|masterclass|n[0-9a-f]+)$/;
+// A ticket's tour, a milestone's masterclass, a notes read's and a digest's: every tour the tick performs on.
+const FACTORY_TOUR =
+	/\.(i\d+|masterclass|n[0-9a-f]+)$|^digest\.\d{4}-\d\d-\d\d$/;
 
 const onFactoryTour = ({ tour = "" }: Concert) =>
 	!tour.startsWith(`${BENCH_TOUR}.`) && FACTORY_TOUR.test(tour);
@@ -466,6 +483,30 @@ export async function startBumpNotes(
 		title: `factory: notes of ${input.harness} ${input.version}`,
 	};
 	return tryLaunch(tick, run, await mainTree(tick));
+}
+
+export const digestTour = (date: string) => `${DIGEST.tour}.${date}`;
+
+/** @throws Error when the concert does not start. */
+export async function startDigest(tick: Tick, date: string, dayFile: string) {
+	const run: Run = {
+		kind: DIGEST,
+		what: `digest of ${date}`,
+		cut: tick.main,
+		params: ["--day", dayFile],
+		presets: [DIGEST_PRESET],
+		tour: digestTour(date),
+		title: `factory: digest of ${date}`,
+	};
+	return launch(tick, run, await mainTree(tick));
+}
+
+/** What a start that gave no id left on `tour`: its concert, a launch that may still record one, or neither. */
+export async function leftOn({ maestro }: Tick, tour: string) {
+	// Asked before the list: a launch that ends between the two has recorded its concert by then, or never will.
+	const launching = await maestro.isPerforming(tour);
+	const [concert] = await maestro.concerts(tour);
+	return concert ?? (launching ? "launching" : "none");
 }
 
 const RANGES = {

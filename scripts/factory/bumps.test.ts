@@ -121,6 +121,7 @@ function setup({
 				codeSlots: 1,
 				snapshotDir,
 				workspaceCache: cache,
+				digestDir: join(cache, "digests"),
 				routeOnly,
 			},
 		);

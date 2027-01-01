@@ -257,6 +257,8 @@ export function fakeMaestro(
 	const logs: (string | undefined)[] = [];
 	const cwds: (string | undefined)[] = [];
 	const moduleDirById: Record<string, string> = {};
+	// The page of each digest that drew one, by concert.
+	const pages: Record<string, string> = {};
 	const applied: string[] = [];
 	const pruned = new Set<string>();
 	// The tours a live process performs on.
@@ -314,6 +316,7 @@ export function fakeMaestro(
 			if (!result) throw new Error(`no result for ${id}`);
 			return result;
 		},
+		page: async (id) => pages[id],
 		start: async (args, log, cwd) => {
 			logs.push(log);
 			cwds.push(cwd);
@@ -342,6 +345,7 @@ export function fakeMaestro(
 		logs,
 		cwds,
 		moduleDirById,
+		pages,
 		pruned,
 		performing,
 		applied,

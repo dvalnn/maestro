@@ -4,18 +4,20 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readdirSync,
 	readFileSync,
 	rmSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { transcript } from "@maestro/transcript";
 import type { Comment, Pull, Review } from "../../.maestro/forge";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { childBody, readSpec } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
+import { digestDirOf } from "./digest";
 import { exitCodeOf, HALT, milestoneOf, type Options, tick } from "./index";
 import type { Fix } from "./land";
 import { maestro, type Report, type Result } from "./maestro";
@@ -260,7 +262,9 @@ function setup(
 		reports = {},
 		landing = fakeLanding(),
 		milestone = MILESTONE,
+		now = () => 0,
 	}: {
+		now?: () => number;
 		reports?: Record<string, Report>;
 		milestone?: string;
 		landing?: Pick<
@@ -291,6 +295,7 @@ function setup(
 		codeSlots: 1,
 		snapshotDir: mkdtempSync(join(tmpdir(), "factory-")),
 		workspaceCache: "/cache/maestro-factory",
+		digestDir: mkdtempSync(join(tmpdir(), "factory-digests-")),
 	};
 	const warn = (l: string) => void said.push(l);
 	const run = (locked = true) =>
@@ -302,7 +307,7 @@ function setup(
 				tools: tools.tools,
 				lock: () => locked,
 				say: (l) => said.push(l),
-				now: () => 0,
+				now,
 				bumps: bumps.bumps,
 				warn,
 				has: (path) => files.includes(path),
@@ -4638,6 +4643,406 @@ describe("two slots in a tick", () => {
 	});
 });
 
+describe("the daily digest", () => {
+	const day = "2027-01-02";
+	const tour = "digest.2027-01-02";
+	const dirs: string[] = [];
+	const dataHome = process.env.XDG_DATA_HOME;
+	const zone = process.env.TZ;
+	const cwd = process.cwd();
+
+	afterEach(() => {
+		process.chdir(cwd);
+		for (const dir of dirs.splice(0))
+			rmSync(dir, { recursive: true, force: true });
+		if (dataHome === undefined) delete process.env.XDG_DATA_HOME;
+		else process.env.XDG_DATA_HOME = dataHome;
+		if (zone === undefined) delete process.env.TZ;
+		else process.env.TZ = zone;
+	});
+
+	function morning(issues: Stored[] = [], milestone = MILESTONE) {
+		const data = mkdtempSync(join(tmpdir(), "factory-digest-"));
+		dirs.push(data);
+		process.env.XDG_DATA_HOME = data;
+		process.env.TZ = "America/New_York";
+		const landing = fakeLanding();
+		const main = join(data, "tree-of-main");
+		const tree = landing.landing.tree;
+		landing.landing.tree = async (revision, root, keep) =>
+			revision === "sha-main" ? main : tree(revision, root, keep);
+		const concerts: Recorded[] = [];
+		const results: Record<string, Result> = {};
+		let time = new Date(2027, 0, 2, 12).getTime();
+		const t = setup(issues, concerts, results, undefined, {
+			milestone,
+			landing,
+			now: () => time,
+		});
+		dirs.push(t.options.snapshotDir);
+		t.options.workspaceCache = join(data, "cache");
+		t.options.digestDir = digestDirOf(process.env);
+		t.forge.commitsSince = async () => [];
+		t.forge.mergedSince = async () => [];
+		t.forge.commentsSince = async () => [];
+		const advance = (hour: number, minute = 0, date = 3) => {
+			time = new Date(2027, 0, date, hour, minute).getTime();
+			return t.run();
+		};
+		return {
+			...t,
+			concerts,
+			results,
+			advance,
+			main,
+			digests: join(data, "maestro-factory", "digests"),
+		};
+	}
+
+	const digestConcert = (status: string): Recorded => ({
+		id: "started",
+		tour,
+		status,
+		pack: "digest",
+		composition: "digest",
+	});
+	const expectDigest = (t: ReturnType<typeof morning>) => {
+		expect(t.starts.map(started)).toEqual(["perform digest.ts"]);
+		expect(argAfter(t.starts[0] ?? [], "--tour")).toBe(tour);
+	};
+
+	test("at local 07:00 starts the digest of a quiet active day ahead of a ready build", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues, "a".repeat(52));
+		t.options.routeOnly = true;
+		await t.run();
+		t.options.routeOnly = false;
+		await t.advance(6, 59);
+		expect(t.starts).toEqual([]);
+		issues.push(specced(7, "ready-for-agent"));
+		await t.advance(7);
+		expectDigest(t);
+		const file = t.starts[0]?.[1] ?? "";
+		expect(resolve(t.cwds[0] ?? ".", file)).toBe(
+			join(t.main, ".maestro", "digest.ts"),
+		);
+	});
+
+	test("does not start a digest for a day spent under a halt", async () => {
+		const halt = { ...issue(5, "none"), labels: [HALT] };
+		const t = morning([halt]);
+		await t.run();
+		halt.open = false;
+		await t.advance(7);
+		expect(t.starts).toEqual([]);
+		await t.advance(7, 0, 4);
+		expect(t.starts.map(started)).toEqual(["perform digest.ts"]);
+		expect(argAfter(t.starts[0] ?? [], "--tour")).toBe("digest.2027-01-03");
+	});
+
+	test("a due digest waits through route-only and a busy second slot", async () => {
+		const t = morning();
+		await t.run();
+		t.options.routeOnly = true;
+		await t.advance(7);
+		expect(t.starts).toEqual([]);
+		t.options.routeOnly = false;
+		t.concerts.push(triageConcert("busy", 9, "running"));
+		await t.advance(8);
+		expect(t.starts).toEqual([]);
+		t.concerts.length = 0;
+		await t.advance(9);
+		expectDigest(t);
+	});
+
+	test("a running digest leaves the code slot free but holds the second slot", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues);
+		await t.run();
+		await t.advance(7);
+		expectDigest(t);
+		t.concerts.push(digestConcert("running"));
+		issues.push(specced(7, "ready-for-agent"), issue(8, "needs-triage"));
+		// The real call blocks until the concert settles.
+		const waited: string[] = [];
+		t.maestro.result = async (id) => {
+			waited.push(id);
+			return { status: "ok", outputs: {} };
+		};
+		await t.advance(8);
+		expect(waited).toEqual([]);
+		expect(t.starts.map(started)).toEqual([
+			"perform digest.ts",
+			"perform slice.ts",
+		]);
+		t.concerts.push(sliceConcert("busy", 7, "running"));
+		await t.advance(9);
+		expect(t.starts.map(started)).toEqual([
+			"perform digest.ts",
+			"perform slice.ts",
+		]);
+	});
+
+	test("a digest with no page leaves no day file and does not start again after pruning", async () => {
+		const t = morning();
+		await t.run();
+		await t.advance(7);
+		expectDigest(t);
+		t.concerts.push(digestConcert("ok"));
+		t.results.started = { status: "ok", outputs: { page: [] } };
+		await t.advance(8);
+		expectDigest(t);
+		expect(existsSync(join(t.digests, `${day}.html`))).toBe(false);
+		t.pruned.add("started");
+		t.concerts.length = 0;
+		await t.advance(9);
+		expectDigest(t);
+	});
+
+	test("a cut start with no concert or live process is not launched again", async () => {
+		const t = morning();
+		await t.run();
+		const start = t.maestro.start;
+		const launch = Promise.withResolvers<string>();
+		t.maestro.start = (args) => {
+			launch.resolve(started(args));
+			return new Promise<string>(() => {});
+		};
+		const first = await Promise.race([
+			launch.promise,
+			t.advance(7).then(() => undefined),
+		]);
+		expect(first).toBe("perform digest.ts");
+		t.maestro.start = start;
+		await t.advance(8);
+		await t.advance(9);
+		expect(t.starts).toEqual([]);
+	});
+
+	test("a gather or launch refusal leaves the tick free to triage", async () => {
+		for (const fault of ["gather", "launch"]) {
+			const issues: Stored[] = [];
+			const t = morning(issues);
+			await t.run();
+			issues.push(issue(7, "needs-triage"));
+			const reason = `${fault}: test boundary refused`;
+			if (fault === "gather") {
+				t.forge.commitsSince = async () => {
+					throw new Error(reason);
+				};
+			} else {
+				const start = t.maestro.start;
+				t.maestro.start = async (args, ...rest) => {
+					if (started(args) === "perform digest.ts") throw new Error(reason);
+					return start(args, ...rest);
+				};
+			}
+			await t.advance(7);
+			expect(t.starts.map(started)).toEqual(["perform triage.ts"]);
+		}
+	});
+
+	test("a rejected or failed digest logs its reason once without filing a halt", async () => {
+		for (const status of ["rejected", "failed"]) {
+			const t = morning();
+			await t.run();
+			await t.advance(7);
+			expectDigest(t);
+			const reason = `test digest settled ${status}`;
+			t.concerts.push(digestConcert(status));
+			t.results.started = { status, reason, outputs: {} };
+			await t.advance(8);
+			await t.advance(9);
+			expect(t.said.join("\n").split(reason)).toHaveLength(2);
+			const open = await t.forge.open({ label: HALT });
+			expect(open.some((issue) => issue.labels.includes(HALT))).toBe(false);
+		}
+	});
+
+	test("an unreadable file of days does not stop triage", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues);
+		await t.run();
+		const names = existsSync(t.digests) ? readdirSync(t.digests) : [];
+		expect(names).toHaveLength(1);
+		const path = join(t.digests, names[0] ?? "");
+		rmSync(path);
+		mkdirSync(path);
+		issues.push(issue(7, "needs-triage"));
+		await t.advance(7);
+		expect(t.starts.map(started)).toEqual(["perform triage.ts"]);
+	});
+
+	test("copies the page of a settled digest to its day's file, in any tick, and keeps it after a prune", async () => {
+		const t = morning();
+		await t.run();
+		await t.advance(7);
+		t.concerts.push(digestConcert("ok"), triageConcert("busy", 9, "running"));
+		t.results.started = { status: "ok", outputs: {} };
+		const page = join(t.options.snapshotDir, "page.html");
+		t.pages.started = page;
+		t.options.routeOnly = true;
+		await t.advance(8);
+		expect(t.said.join("\n")).toContain(page);
+		writeFileSync(page, "<p>the day</p>");
+		t.options.routeOnly = false;
+		await t.advance(9);
+		t.pruned.add("started");
+		t.concerts.length = 0;
+		const before = t.said.length;
+		await t.advance(10);
+		expect(t.said.slice(before).join("\n")).not.toContain("digest");
+		const file = join(t.digests, `${day}.html`);
+		expect(readFileSync(file, "utf8")).toBe("<p>the day</p>");
+		expectDigest(t);
+	});
+
+	test("a digest pruned before its page was copied is said once and not drawn again", async () => {
+		const t = morning();
+		await t.run();
+		await t.advance(7);
+		t.pruned.add("started");
+		const before = t.said.length;
+		await t.advance(8);
+		await t.advance(9);
+		const told = t.said.slice(before).filter((line) => line.includes(day));
+		expect(told).toHaveLength(1);
+		expectDigest(t);
+	});
+
+	test("a start that gave no id is found on the day's tour once its launch recorded it", async () => {
+		const t = morning();
+		await t.run();
+		t.refuse("no JSON document");
+		t.performing.add(tour);
+		await t.advance(7);
+		t.refuse("");
+		await t.advance(8);
+		expect(t.starts).toEqual([]);
+		t.performing.delete(tour);
+		t.concerts.push(digestConcert("ok"));
+		t.results.started = { status: "ok", outputs: {} };
+		t.pages.started = join(t.options.snapshotDir, "page.html");
+		writeFileSync(t.pages.started, "found");
+		await t.advance(9);
+		await t.advance(10);
+		const file = join(t.digests, `${day}.html`);
+		expect(readFileSync(file, "utf8")).toBe("found");
+		expect(t.starts).toEqual([]);
+	});
+
+	test("a refused digest starts on a later tick of the same day, and what its day lacks is said", async () => {
+		const t = morning();
+		const url = "https://forge.test/issues/4#issuecomment-1";
+		t.forge.commentsSince = async () => [
+			{
+				id: 1,
+				author: "forge-bot",
+				body: "<!-- maestro-decision -->\n**Decided:** it stays",
+				at: new Date(2027, 0, 2, 13).getTime(),
+				url,
+				issue: 4,
+				pull: true,
+			},
+		];
+		await t.run();
+		t.refuse("no such preset");
+		await t.advance(7);
+		t.refuse("");
+		await t.advance(8);
+		expect(t.said.join("\n")).toContain(url);
+		expectDigest(t);
+	});
+
+	test.each([
+		"{",
+		"[]",
+		'{"2027-01-02":{"state":"started"}}',
+		'{"2027-01-02":{"state":"lost"}}',
+	])("a file of days that holds %s is left as it is", async (text) => {
+		const t = morning();
+		mkdirSync(t.digests, { recursive: true });
+		const path = join(t.digests, "days.json");
+		writeFileSync(path, text);
+		await t.advance(7);
+		expect(readFileSync(path, "utf8")).toBe(text);
+		expect(t.starts).toEqual([]);
+	});
+
+	test("the tick says what it did with a digest", async () => {
+		type Morning = ReturnType<typeof morning>;
+		const section = async (
+			name: string,
+			hour: number,
+			arrange: (t: Morning) => unknown = () => {},
+		) => {
+			const t = morning();
+			// A relative folder, so that the paths shown hold no temporary name.
+			process.chdir(t.options.snapshotDir);
+			t.options.digestDir = "digests";
+			await t.run();
+			if (hour > 7) await t.advance(7);
+			await arrange(t);
+			const before = t.said.length;
+			await t.advance(hour);
+			const shown = t.said.slice(before).join("\n");
+			return { name, columns: 120, shown };
+		};
+		const settles = (result: Result, page?: string) => (t: Morning) => {
+			t.concerts.push(digestConcert(result.status));
+			t.results.started = result;
+			if (page === undefined) return;
+			writeFileSync(page, "<p>the day</p>");
+			t.pages.started = page;
+		};
+		await transcript(
+			new URL("./transcripts/factory-digest.txt", import.meta.url),
+			[
+				await section("the digest of the day before is due", 7),
+				await section(
+					"a digest settles with a page",
+					8,
+					settles({ status: "ok", outputs: {} }, "page.html"),
+				),
+				await section(
+					"a digest settles on a quiet day",
+					8,
+					settles({ status: "ok", outputs: {} }),
+				),
+				await section(
+					"a digest settles rejected",
+					8,
+					settles({
+						status: "rejected",
+						reason: "the day file holds no date",
+						outputs: {},
+					}),
+				),
+				await section("a digest is pruned before its page is copied", 8, (t) =>
+					t.pruned.add("started"),
+				),
+				await section("the day cannot be gathered", 7, (t) => {
+					t.forge.commitsSince = async () => {
+						throw new Error("GET /commits: 502");
+					};
+				}),
+				await section("a digest is refused", 7, (t) =>
+					t.refuse("no such preset"),
+				),
+				await section("the start of a digest was cut", 7, () =>
+					writeFileSync(
+						"digests/days.json",
+						JSON.stringify({ [day]: { state: "starting" } }),
+					),
+				),
+				await section("the file of days cannot be read", 7, () =>
+					writeFileSync("digests/days.json", "[]"),
+				),
+			],
+		);
+	});
+});
+
 describe("a publish", () => {
 	const LANDED = "d".repeat(40);
 	const landed = (revisionBase?: string, concert?: string) =>
@@ -8636,8 +9041,10 @@ describe("a tick's milestone and maestro list", () => {
 			`#!${process.execPath}
 import { writeFileSync } from "node:fs";
 // The first tour listing is the one the tick routes by; later calls, such as a concert's config read, leave it.
+// The listing of the digests, which no milestone names, runs beside it.
 try {
-	if (process.argv.includes("--tour")) writeFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)), { flag: "wx" });
+	if (process.argv.includes("--tour") && !process.argv.includes("digest"))
+		writeFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)), { flag: "wx" });
 } catch {
 	// a later call: the file already holds the first
 }
@@ -8674,6 +9081,7 @@ process.exit(2);
 					codeSlots: 1,
 					snapshotDir: dir,
 					workspaceCache: dir,
+					digestDir: join(dir, "digests"),
 					routeOnly: true,
 				},
 			);

@@ -104,7 +104,9 @@ flowchart TD
     H -->|no| B["pin main ³"]
     B --> S[["route"]]
     S --> SY["sync ⁴"]
-    SY --> HB["harness PRs ⁷"]
+    SY --> DG["digest ⁸"]
+    DG -->|starts| X
+    DG -->|none| HB["harness PRs ⁷"]
     HB --> P[["pick ⁵"]]
     P --> W["write back ⁶"] --> X
 ```
@@ -116,9 +118,11 @@ flowchart TD
 4. A merged PR closes its issue; closed dependencies free tickets; an approved split files its children; a batch PR's
    draft prefix follows what holds it.
 5. At most one PR rebased or restacked, then at most one concert started, in a free slot (Rules, Policy), even with
-   several code slots free. `--route-only` routes and syncs but does neither.
+   several code slots free. `--route-only` does neither.
 6. Labels, the spec comment, any question comment and the closing line (Forge surfaces).
 7. Rules, Landing and PRs: Harness bumps. A bump takes no slot, and `--route-only` skips this step.
+8. Copy the page of a settled digest, then start a due one in a free second slot (Rules, Daily digest). `--route-only`
+   copies and starts none.
 
 The first step that starts a concert ends the pick; one that starts none passes on.
 
@@ -252,9 +256,9 @@ what code cannot say.
   - an encore of a PR in review takes its facts from two reads of the PRs.
 - **Slots.** A code slot holds a slice, its encore, a stack fix, a stack review or a restack. `--code-slots` sets how
   many there are: one by default, two in the factory's unit. The one second slot holds a publish, a notes read, a
-  triage, its encore or a masterclass. A concert holds its slot while it runs. With every code slot busy the tick skips
-  the whole build step, and an issue whose own concert runs is neither triaged nor built. Unrelated tickets may build at
-  once on the same files, so link a known clash "blocked by" (Build: Dependencies).
+  digest, a triage, its encore or a masterclass. A concert holds its slot while it runs. With every code slot busy the
+  tick skips the whole build step, and an issue whose own concert runs is neither triaged nor built. Unrelated tickets
+  may build at once on the same files, so link a known clash "blocked by" (Build: Dependencies).
 - **Build choice.** A `ready-for-agent` ticket whose spec has no children is one change, whatever its `kind/` label.
   Starting its build turns `kind/epic` into `kind/enhancement`. The build step logs why it passes over a ready ticket:
   - its own concert runs;
@@ -282,7 +286,8 @@ what code cannot say.
 - **Halt.** These stop the tick with an open `maestro-tm:halt` issue naming the cause; closing it resumes:
   - a triage, build, stack review, restack or masterclass that fails to start; a triage that gives malformed output (the
     ticket keeps its state and is triaged again). A publish that maestro or a pinned tool refuses files no halt: the PR
-    opens from the build's report. A notes read or a bump files none either: the harness PR says that it failed;
+    opens from the build's report. A notes read or a bump files none either: the harness PR says that it failed. No
+    fault of a digest files one: the log says it;
   - a stack review that settles neither `ok` nor `rejected`, or rejects because no lens delivered a review;
   - a slice that settles `failed` without a `blocked:` reason, an infra fault: the ticket is requeued to
     `ready-for-agent` with its attempts kept;
@@ -428,7 +433,9 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
   triage, fresh build, masterclass, landing and split base uses that commit, never the local `main`.
 - **Compositions.** Only what is approved on `main` runs. A fresh concert performs from a jj workspace at the tick's
   `main` commit, with its own installed dependencies, so the graph, config, presets, profiles and packs all come from
-  `main`; its lane is still cut at its own base. An encore runs in the tree of its first concert's commit.
+  `main`; its lane is still cut at its own base. The digest performs from `.maestro/digest.ts`, since the name
+  `classics.digest` finds only the pack installed on the machine. An encore runs in the tree of its first concert's
+  commit.
 - **Tools.** Each concert's sandboxes get the `bun` and `just` its cut pins in `mise.toml`, installed if missing. An
   encore gets those of its own cut. The tick passes their directories as `sandbox.path`, in place of the user config's.
   So no later bump reaches a running concert, and any other tool comes from the system. A pin with no exact version, or
@@ -499,6 +506,49 @@ The entry's prompt repeats this one's clustering and diagnosis rules
   proposal, matched by fingerprint against open issues and the 20 newest closed ones.
 - **After.** The tick marks each proposal's issue blocked by the open issues its `after` lists, so the Dependencies rule
   holds it.
+
+### Daily digest
+
+Each morning the tick draws the digest of the day before, as the page `<date>.html` in
+`$XDG_DATA_HOME/maestro-factory/digests/`. `scripts/factory/digest.ts` owns it. The file `days.json` beside the pages
+holds the state of each day and its concert.
+
+Green: the page waits for the owner. Dotted: a fault, or no page.
+
+```mermaid
+flowchart TD
+    s(["new day"]) -->|"tick, no halt ¹"| a["active"]
+    a -->|"07:00 next day ²"| g["starting"]
+    g -->|"concert id ³"| r["started"]
+    g -.->|"start refused ⁴"| a
+    g -.->|"cut, none found ⁵"| n(["closed"])
+    r -->|"page ⁶"| c(["copied"])
+    r -.->|"no page ⁷"| n
+
+    classDef done stroke:#57ab5a,stroke-width:3px
+    class c done
+```
+
+1. Each tick that finds no halt marks its local day, even when it fails later or runs with `--route-only`. A day with no
+   mark gets no digest. A marked day with no concert still gets one.
+2. The digest comes ahead of every other start that fills a slot, and waits while the second slot is busy. The tick
+   writes `starting` once the day is gathered and before it launches the concert.
+3. A start ends the tick. After a cut tick, a later one finds the id on the day's tour, `digest.<date>`. It waits while
+   a process still launches there.
+4. Also when the day cannot be gathered. The tick logs the reason and goes on. Later ticks try again until the local day
+   ends.
+5. The launch never recorded a concert, or a prune deleted it. The record cannot tell which, so the day closes and the
+   log says so.
+6. The copy needs no free slot. A failed copy is logged, and the next tick tries again. The page outlives a prune of the
+   concert.
+7. A quiet day, a pruned concert, or a `rejected` or `failed` settle. The log gives the reason once.
+
+- **One per day.** A day never gets a second digest from the tick, whatever the milestone. A cut start can lose a day.
+  The tick makes up no day older than the day before. The owner can make one by hand (The day file).
+- **File of days.** A file that the tick cannot use stays as it is. The tick logs its path and starts no digest until
+  the owner mends or removes it. With no file, the tick starts with no days.
+- **Runtime.** The preset `.maestro/presets/digest.yaml` gives the digest's agent its model. The tick's own `--preset`
+  flags apply after it.
 
 ## Forge surfaces
 
@@ -574,8 +624,8 @@ The `<data>` line is one JSON object, the tick's only state; the type is `Data` 
 
 ## The day file
 
-For an operator who wants one day of this repository as a page. The gatherer prints the day that `classics.digest`
-draws:
+For an operator who wants one day of this repository as a page. The tick gathers the day before by itself (Rules, Daily
+digest). By hand, the gatherer prints the day that `classics.digest` draws:
 
 ```sh
 bun scripts/digest-day.ts --date 2026-12-30 > day.json

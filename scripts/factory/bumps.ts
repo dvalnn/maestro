@@ -13,7 +13,7 @@ import {
 	type RunState,
 	stateOf,
 } from "./bump-runs";
-import { bumpNotesTour, startBumpNotes } from "./concerts";
+import { bumpNotesTour, leftOn, startBumpNotes } from "./concerts";
 import type { Result } from "./maestro";
 import { closeWorkspace, isTexts, pushOnto } from "./publish";
 import { continued, inert, section } from "./route";
@@ -274,14 +274,12 @@ async function settleStarted(tick: Tick, read: Read, id: string) {
 
 // The start of `read` was cut short or refused, so its concert may be recorded, still to come, or never to come.
 async function recoverRead(tick: Tick, read: Read) {
-	// Asked before the list: a launch that ends between the two has recorded its concert by then, or never will.
-	const launching = await tick.maestro.isPerforming(read.tour);
-	const [concert] = await tick.maestro.concerts(read.tour);
+	const left = await leftOn(tick, read.tour);
+	if (left === "launching") return;
 	const reads = readsOf(tick.workspaceCache);
-	if (concert) {
-		reads.keep({ ...read, concert: concert.id });
-		await settleStarted(tick, read, concert.id);
-	} else if (!launching) reads.drop(read);
+	if (left === "none") return reads.drop(read);
+	reads.keep({ ...read, concert: left.id });
+	await settleStarted(tick, read, left.id);
 }
 
 const settleRead = (tick: Tick, read: Read) =>

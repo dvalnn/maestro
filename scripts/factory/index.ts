@@ -35,6 +35,7 @@ import {
 	startTriage,
 	tourOf,
 } from "./concerts";
+import { digestDirOf, digestStep, markActive, settleDigests } from "./digest";
 import { HALT, halt, openHalt } from "./halt";
 import { type Keeper, keeper } from "./keep";
 import { type Conflicts, type Fix, landing } from "./land";
@@ -2134,6 +2135,7 @@ async function sayFull(tick: Tick, entries: Entry[]) {
 const stepsFor = (busy: Slots) => [
 	route,
 	sync,
+	busy.second ? settleDigests : digestStep,
 	followBumps,
 	// Ahead of the rebase, which can end the tick.
 	...(busy.code ? [sayFull] : []),
@@ -2147,6 +2149,7 @@ const stepsFor = (busy: Slots) => [
 async function advance(deps: Deps, options: Options, keeps: Keeper) {
 	if (await openHalt(deps.forge))
 		return deps.say(`halted: close the open ${HALT} issue to resume`);
+	const days = markActive(deps, options.digestDir);
 	const milestoneId = await deps.forge.milestone(options.milestone);
 	if (milestoneId === undefined)
 		throw new Error(
@@ -2167,8 +2170,11 @@ async function advance(deps: Deps, options: Options, keeps: Keeper) {
 		keeper: keeps,
 		main,
 		closed: () => (closed ??= deps.forge.closed(SNAPSHOT_CLOSED_ISSUES)),
+		days,
 	};
-	const steps = options.routeOnly ? [route, sync] : stepsFor(busy);
+	const steps = options.routeOnly
+		? [route, sync, settleDigests]
+		: stepsFor(busy);
 	for (const step of steps) {
 		const entries = await load(tick);
 		if (!entries || !(await step(tick, entries))) return;
@@ -2263,6 +2269,7 @@ if (import.meta.main) {
 			milestone: milestoneOf(values.milestone, process.env),
 			snapshotDir: join(runtime, "maestro-factory"),
 			workspaceCache: cacheOf(process.env),
+			digestDir: digestDirOf(process.env),
 		};
 		mkdirSync(options.snapshotDir, { recursive: true });
 		await checkMaestroVersion();

@@ -104,6 +104,8 @@ case "$1 $2" in
 	"ls gone") echo '{"ok":false,"error":"no concert gone in the record"}' ;;
 	"ls d"*) echo '{}' ;;
 	"wait d"*) echo '{"status":"ok","outputs":{"delivered":'"\${2#d}"'}}' ;;
+	"wait p1") echo '{"status":"ok","artifacts":"${dir}","outputs":{"page":[{"path":"x/digest.html"}]}}' ;;
+	"wait p0") echo '{"status":"ok","artifacts":"${dir}","outputs":{"page":[]}}' ;;
 	"wait k1") echo '{"status":"rejected","reason":"check exited 1","artifacts":"${dir}","outputs":{"logs":{"path":"k-long.log"},"changeset":{"path":"k-bare"}}}'; exit 3 ;;
 	"wait k2") echo '{"status":"rejected","reason":"check exited 1","artifacts":"${dir}","outputs":{"logs":{"path":"k-empty.log"},"changeset":{"path":"k-bare"}}}'; exit 3 ;;
 	"wait k3") echo '{"status":"ok","artifacts":"${dir}","outputs":{"changeset":{"path":"k-patched"}}}' ;;
@@ -334,6 +336,11 @@ test("keep marks a concert and takes the mark off, and fails with maestro's mess
 	expect(await marking.hasKeep()).toBe(false);
 	writeFileSync(stub, "#!/bin/sh\nexit 1\n");
 	await expect(marking.hasKeep()).rejects.toThrow("exit 1");
+});
+
+test("reads where a digest's page is, and none for a quiet day", async () => {
+	expect(await fake.page("p1")).toBe(join(dir, "x/digest.html"));
+	expect(await fake.page("p0")).toBeUndefined();
 });
 
 test("a perform started in the background returns its concert", async () => {

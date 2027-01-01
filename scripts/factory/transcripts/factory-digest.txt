@@ -1,0 +1,44 @@
+## the digest of the day before is due
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+drawing the digest of 2027-01-02: concert started
+
+## a digest settles with a page
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02 is digests/2027-01-02.html
+nothing to triage
+
+## a digest settles on a quiet day
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02, concert started, drew no page, since the day was quiet
+nothing to triage
+
+## a digest settles rejected
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02, concert started, settled rejected: the day file holds no date
+nothing to triage
+
+## a digest is pruned before its page is copied
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02, concert started, was pruned before its page was copied
+nothing to triage
+
+## the day cannot be gathered
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02 did not start: digest day: GET /commits: 502
+nothing to triage
+
+## a digest is refused
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02 did not start: no such preset
+nothing to triage
+
+## the start of a digest was cut
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the start of the digest of 2027-01-02 was cut and left no concert, so the day gets no digest
+nothing to triage
+
+## the file of days cannot be read
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+no digest starts, since the file of days digests/days.json cannot be used: it holds no days
+Mend it, or remove it to start with no days
+nothing to triage

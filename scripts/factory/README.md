@@ -46,17 +46,17 @@ systemd unit needs no new `Environment=`, since the keys live in the `.env`.
 bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-only] [--code-slots 2]
 ```
 
-| Flag           | Does                                                                                                    |
-| -------------- | ------------------------------------------------------------------------------------------------------- |
-| `--milestone`  | The milestone whose issues it triages and builds; overrides `MAESTRO_TM_MILESTONE` for that tick        |
-| `--preset`     | A preset each triage, build and masterclass is performed with, such as `stub`; repeatable, in order[^p] |
-| `--route-only` | Routes settled concerts and syncs, then starts no build, triage or masterclass                          |
-| `--code-slots` | How many code-slot concerts, such as builds, may run at once; a whole number of at least 1, default 1   |
+| Flag           | Does                                                                                                      |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| `--milestone`  | The milestone whose issues it triages and builds; overrides `MAESTRO_TM_MILESTONE` for that tick          |
+| `--preset`     | A preset for each triage, build, masterclass and digest, such as `stub`; repeatable, in order[^p]         |
+| `--route-only` | Routes settled concerts, syncs and copies a digest's page; starts no build, triage, masterclass or digest |
+| `--code-slots` | How many code-slot concerts, such as builds, may run at once; a whole number of at least 1, default 1     |
 
 [^p]:
     A build layers them last, after its risk's preset and its area's; a triage and a masterclass layer them after the
-    `triage` preset, which they name themselves. An area preset is an optional file,
-    `.maestro/presets/area-<area>.yaml`, whose content grows from the masterclass.
+    `triage` preset, which they name themselves. A digest layers them after the `digest` preset. An area preset is an
+    optional file, `.maestro/presets/area-<area>.yaml`, whose content grows from the masterclass.
 
 For a claude or pi update the tick starts `scripts/bump-harness.ts` in a process of its own (`docs/agents/factory.md`,
 Rules, Landing and PRs: Harness bumps). That needs `bwrap` on `PATH` and, for claude, `CLAUDE_CODE_OAUTH_TOKEN` in the
@@ -70,6 +70,10 @@ slice in a jj workspace under `$XDG_CACHE_HOME/maestro-factory/`, and performs e
 `main`, and an encore in the workspace of its first concert's commit, each with its own installed dependencies, in
 `$XDG_CACHE_HOME/maestro-factory/trees/<commit>/maestro-tm/`, so `maestro ls` names their workspace `maestro-tm`
 (`docs/agents/factory.md`, Rules, Landing and PRs: Compositions).
+
+It keeps each day's digest as `<date>.html` in `$XDG_DATA_HOME/maestro-factory/digests/` (`~/.local/share` by default),
+and the state of the days beside them in `days.json` (`docs/agents/factory.md`, Rules, Daily digest). A day runs from
+midnight to midnight in the machine's time zone.
 
 ## Seat report
 

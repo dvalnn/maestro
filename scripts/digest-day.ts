@@ -54,7 +54,8 @@ type Replied = Of<"waits">["replied"];
 
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
-const dateOf = (d: Date) =>
+/** The calendar date where the machine is. */
+export const dateOf = (d: Date) =>
 	`${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 // ISO 8601 in the machine's time zone.
@@ -82,7 +83,7 @@ function spanOf(date: string): Span | undefined {
 const within = ({ from, to }: Span, at: number | undefined) =>
 	at !== undefined && at >= from && at < to;
 
-const yesterday = (now: number) => {
+export const yesterday = (now: number) => {
 	const d = new Date(now);
 	return dateOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1));
 };

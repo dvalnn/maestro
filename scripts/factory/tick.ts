@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import type { Comment, Forge, Issue, Pull } from "../../.maestro/forge";
 import type { Run } from "./bump-runs";
+import type { Days } from "./digest";
 import type { Keeper } from "./keep";
 import type { Landing } from "./land";
 import type { Concert, Maestro } from "./maestro";
@@ -27,14 +28,16 @@ export const SNAPSHOT_CLOSED_ISSUES = 20;
 
 export type Options = {
 	milestone: string;
-	/** Layered last, in order, on each triage, build and masterclass. */
+	/** Layered last, in order, on each triage, build, masterclass and digest. */
 	presets: string[];
-	/** Only route settled concerts and sync; start no build, triage or masterclass. */
+	/** Only route settled concerts, sync and copy a digest's page; start no build, triage, masterclass or digest. */
 	routeOnly?: boolean;
 	/** How many code-slot concerts may run at once. */
 	codeSlots: number;
 	snapshotDir: string;
 	workspaceCache: string;
+	/** Holds the page of each day, and the file of days beside them. */
+	digestDir: string;
 };
 export type Deps = {
 	forge: Forge;
@@ -70,6 +73,8 @@ export type Tick = Deps &
 		main: string;
 		/** Read once per tick. */
 		closed: () => Promise<Issue[]>;
+		/** Absent when the file of days cannot be read or written, which the tick has said. */
+		days?: Days;
 	};
 
 export const branchOf = (issue: number) => `maestro-tm/i${issue}`;

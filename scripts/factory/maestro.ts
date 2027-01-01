@@ -153,6 +153,8 @@ export type Maestro = {
 	/** The commit concert `id`'s lane is cut from: its `target.base`, when set and its config can be read. */
 	base(id: string): Promise<string | undefined>;
 	result(id: string): Promise<Result>;
+	/** The path of the page that digest `id` drew; undefined when it drew none. */
+	page(id: string): Promise<string | undefined>;
 	/**
 	 * Returns the concert's id once started, with what maestro printed written to `log`.
 	 * @throws Error with maestro's refusal when it does not start.
@@ -324,6 +326,12 @@ function outputPath(doc: unknown, name: string): string | undefined {
 	if (!isJson(output) || typeof output.path !== "string") return undefined;
 	const path = join(doc.artifacts, output.path);
 	return existsSync(path) ? path : undefined;
+}
+
+function pageOf(doc: unknown): string | undefined {
+	const [page] = objectsIn(outputOf(doc, "page"));
+	if (!page || !isJson(doc)) return undefined;
+	return join(str(doc, "artifacts"), str(page, "path"));
 }
 
 const isPatch = (file: string) => file.endsWith(".patch");
@@ -711,6 +719,7 @@ export function maestro(bin = "maestro"): Maestro {
 		},
 		base: (id) => baseOf(bin, id),
 		result: async (id) => resultOf(await json(bin, ["wait", id])),
+		page: async (id) => pageOf(await json(bin, ["wait", id])),
 		report: async (id) => {
 			const [doc, result] = await Promise.all([
 				json(bin, ["ls", id]),
