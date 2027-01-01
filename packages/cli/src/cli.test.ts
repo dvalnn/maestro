@@ -12,7 +12,13 @@ import { IR_VERSION } from "@maestro/ir";
 import { shortId, shortIds, stateWord } from "@maestro/render-text/live";
 import { SDK_VERSION, STDLIB_HASH } from "@maestro/sdk/loader";
 import { fakeHost } from "@maestro/testkit";
-import { fixedRun, type Section, transcript, until } from "@maestro/transcript";
+import {
+	fixedRun,
+	type Section,
+	shapeOf,
+	transcript,
+	until,
+} from "@maestro/transcript";
 import pkg from "../package.json";
 import type { Answer, Look } from "./command";
 import {
@@ -1703,17 +1709,6 @@ async function held(
 	await Promise.race([started.promise, running]);
 	if (block) await until(() => nowShowsFirstAlone(writes));
 	return { host, writes, running, finish: () => step.resolve(ECHO) };
-}
-
-function shapeOf(value: unknown, path = ""): string[] {
-	const under = (key: string) => (path ? `${path}.${key}` : key);
-	const lines = Array.isArray(value)
-		? value.flatMap((item) => shapeOf(item, `${path}[]`))
-		: value && typeof value === "object"
-			? Object.entries(value).flatMap(([k, v]) => shapeOf(v, under(k)))
-			: [`${path}: ${value === null ? "null" : typeof value}`];
-	const empty = Array.isArray(value) ? "[]" : "{}";
-	return lines.length ? [...new Set(lines)].sort() : [`${path}: ${empty}`];
 }
 
 // Leaves each failed concert running under process `pid`, as one performed in a container on this machine reads.

@@ -33,8 +33,13 @@ const isChange = (item: Item): item is Change =>
 	item.kind === "shipped" || item.kind === "moved";
 const isDecided = (item: Item): item is Decided => item.kind === "decided";
 
+/** Whether the day holds an item an agent may word. */
+export const isWordable = ({ items }: Day) =>
+	items.some((item) => isChange(item) || isDecided(item));
+
+/** Whether the day has nothing to draw. */
 export const isQuiet = ({ items }: Day) =>
-	!items.some((item) => isChange(item) || isDecided(item));
+	items.every((item) => item.kind === "note");
 
 export const tagged = <T>(letter: string, items: T[]): Tagged<T>[] =>
 	items.map((item, i) => ({ tag: `${letter}${i + 1}`, item }));

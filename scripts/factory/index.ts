@@ -92,6 +92,7 @@ import {
 	isBrief,
 	isFed,
 	isReply,
+	noticeOf,
 	type Option,
 	type Publish,
 	parseTriage,
@@ -317,15 +318,9 @@ async function settle(tick: Tick, { issue, data }: Entry, concert: Concert) {
 		await ask(
 			tick,
 			issue.number,
-			questionOf(
-				[
-					{
-						ask: `Triage found the approved spec v${data.version} still holds against current main, so v${routed.version} keeps it as approved.`,
-						options: [],
-						context: [],
-					},
-				],
-				"No reply needed: the next tick builds it.",
+			noticeOf(
+				`Triage found the approved spec v${data.version} still holds against current main, so v${routed.version} keeps it as approved.`,
+				"the next tick builds it.",
 			),
 			data.read,
 		);
@@ -359,10 +354,12 @@ async function holdOf(tick: Tick, epic: number) {
 	};
 }
 
+type Filed = Pick<Issue, "number" | "body" | "labels">;
+
 // The forge refuses two issues that block each other, and an epic or child that waits on the epic never closes.
 async function holdFinding(
 	tick: Tick,
-	issue: Issue,
+	issue: Filed,
 	{ epic, family, blockers, pull }: Awaited<ReturnType<typeof holdOf>>,
 ) {
 	const state = stateOf(issue);
@@ -375,7 +372,7 @@ async function holdFinding(
 // Files no text an open issue already carries, and links the carrier again, so a rerun adds the links a cut tick
 // missed (factory.md, Stack fix limits).
 async function fileReports(tick: Tick, epic: Issue, texts: readonly string[]) {
-	const open: Issue[] = await tick.forge.open({});
+	const open: Filed[] = await tick.forge.open({});
 	const hold = await holdOf(tick, epic.number);
 	for (const text of texts) {
 		const line = fingerprintLine(text);
@@ -1676,9 +1673,9 @@ async function retriage(tick: Tick, { issue, data }: Entry, spec: Spec) {
 	await ask(
 		tick,
 		issue.number,
-		questionOf(
-			[{ ask: staleLead(data.specBase, files), options: [], context: [] }],
-			"No reply needed: the next tick triages it again.",
+		noticeOf(
+			staleLead(data.specBase, files),
+			"the next tick triages it again.",
 		),
 		data.read,
 	);
@@ -2131,7 +2128,8 @@ async function sayFull(tick: Tick, entries: Entry[]) {
 	return true;
 }
 
-// The publish of a landed slice comes first in the second slot, since it finishes work.
+// In the second slot a due digest comes first, and its start ends the tick. The publish of a landed slice comes next,
+// since it finishes work.
 const stepsFor = (busy: Slots) => [
 	route,
 	sync,

@@ -143,12 +143,13 @@ maestro perform classics.digest --day day.json
 maestro artifact show <concert> page --path
 ```
 
-The `page` output is a list of one HTML file. It is empty on a quiet day, one with no shipped, moved or decided item. A
-file that breaks the form below settles `rejected`, and its reason names the item and the fault. A file that is not JSON
-is refused before the concert starts.
+The `page` output is a list of one HTML file. It is empty on a quiet day, one with no item but notes. A file that breaks
+the form below settles `rejected`, and its reason names the item and the fault. A file that is not JSON is refused
+before the concert starts.
 
-On any other day one `agent` seat reads the day file in a read lane on the target's base. So the entry needs a `target`
-and a runtime for `classics/agent`, as `task` does. A quiet day or a refused file starts no agent.
+On a day with a shipped, moved or decided item, one `agent` seat reads the day file in a read lane on the target's base.
+So the entry needs a `target` and a runtime for `classics/agent`, as `task` does. Any other day, or a refused file,
+starts no agent.
 
 The agent groups the changes into topics and words them and the decisions, and the page lays its reply over the facts:
 
@@ -174,16 +175,16 @@ The agent groups the changes into topics and words them and the decisions, and t
 | `mention` | Optional: opens a copied text whose answers are all for one ticket |
 | `foot`    | Optional: one line for the foot of the front part                  |
 
-| Item field | Holds                                                               |
-| ---------- | ------------------------------------------------------------------- |
-| `id`       | A name unique in the file, which the page never shows               |
-| `kind`     | One of the kinds below                                              |
-| `at`       | When it happened, or `null` when the source gives no time           |
-| `about`    | The tickets it belongs to, or `[]` when no source states one        |
-| `sources`  | One or more, each a `label` and an optional `http` or `https` `url` |
-| `title`    | Its headline                                                        |
-| `body`     | Optional: more text                                                 |
-| `group`    | Optional: its topic                                                 |
+| Item field | Holds                                                              |
+| ---------- | ------------------------------------------------------------------ |
+| `id`       | A name unique in the file, which the page never shows              |
+| `kind`     | One of the kinds below                                             |
+| `at`       | When it happened, or `null` when the source gives no time          |
+| `about`    | The tickets it belongs to, or `[]` when no source states one       |
+| `sources`  | Each a `label` and an `http` or `https` `url`. One needs the `url` |
+| `title`    | Its headline                                                       |
+| `body`     | Optional: more text                                                |
+| `group`    | Optional: its topic                                                |
 
 | Kind      | Means                    | Own fields                                                            |
 | --------- | ------------------------ | --------------------------------------------------------------------- |

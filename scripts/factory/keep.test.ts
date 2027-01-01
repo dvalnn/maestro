@@ -17,6 +17,7 @@ const concert = (
 });
 const ticket = (number: number): Issue => ({
 	number,
+	url: `https://forge.example/issues/${number}`,
 	title: "Greet",
 	body: "",
 	labels: [],

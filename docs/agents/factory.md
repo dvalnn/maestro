@@ -571,8 +571,9 @@ What the tick writes on an issue. `<login>` is the account it acts as (`maestro-
   end of its output, unless that holds a credential.
 - **Question comments.** A new comment per routed triage with questions, and per question the tick itself asks, built by
   `questionOf`. An option's effect, when it has one, shows under it as `Effect: …`. A note on the next round follows the
-  last question, under a hidden `<!-- maestro-tm-ahead -->` line. Only a comment by `<login>` counts as one. Its last
-  line says how to answer, by comment:
+  last question, under a hidden `<!-- maestro-tm-ahead -->` line. A hidden `<!-- maestro-tm-no-options -->` line ends
+  the lead of a question that offers no options. Only a comment by `<login>` counts as one. Its last line says how to
+  answer, by comment:
   - triage's questions: ``Reply `@<login> Q1: …`, then label `needs-triage`.``;
   - a blocked slice's: the same, then label your choice;
   - a re-triage with nothing to feed: ``Reply `@<login> …`, then label `needs-triage`.``;
@@ -639,9 +640,11 @@ is no calendar date exits 2.
   any other at its committer time.
 - **Moved.** One item per open ticket that a factory concert started on the date worked on.
 - **Decided.** The decision markers of the date (`issue-tracker.md`: A decision marker). Also the decisions of each new
-  spec that a triage settled on the date ruled ready to build without the owner's approval.
+  spec that a triage settled on the date ruled ready to build without the owner's approval. Each links to the spec
+  comment while that still shows it, and else to its ticket, beside the name of its concert.
 - **Waits.** The questions and approvals that wait when the gatherer runs, whatever the date. A later comment by another
-  account that asks nothing shows as a reply, with or without a mention.
+  account that asks nothing and mentions `@maestro-tm` shows as a reply. Without the mention the question stays open,
+  and says who commented.
 - **Foot.** The factory concerts started on the date and their hours of work, less the time held or stopped.
 
 A factory concert is one of a kind that the tour manager performs, on a tour that it uses. A run by hand on a ticket's

@@ -22,6 +22,7 @@ import {
 	isAsking,
 	isReply,
 	movesOf,
+	type Point,
 	parseTriage,
 	questionCommentOf,
 	questionsNamed,
@@ -50,7 +51,6 @@ export type Deps = {
 type Item = Day["items"][number];
 type Of<K extends Item["kind"]> = Extract<Item, { kind: K }>;
 type Source = Item["sources"][number];
-type Replied = Of<"waits">["replied"];
 
 const pad = (n: number, width = 2) => String(n).padStart(width, "0");
 
@@ -106,15 +106,18 @@ const cachedIssues = (forge: Forge) => {
 const labelled = (issue: Issue | undefined, scope: string) =>
 	issue?.labels.find((l) => l.startsWith(`${scope}/`))?.slice(scope.length + 1);
 
-// What every item about `tickets` shares: their names, their sources and the first area among them.
+const linkTo = ({ number, url }: Issue): Source => ({
+	label: `#${number}`,
+	url,
+});
+
+// What every item about `tickets` shares: their names, links to those the forge has and the first area among them.
 async function about(read: Read, tickets: readonly number[]) {
 	const issues = await Promise.all(tickets.map(read.issue));
 	const areas = issues.map((i) => labelled(i, "area"));
 	return {
 		about: tickets.map((n) => `#${n}`),
-		links: tickets.map(
-			(n, i): Source => ({ label: `#${n}`, url: issues[i]?.url }),
-		),
+		links: issues.flatMap((i): Source[] => (i ? [linkTo(i)] : [])),
 		group: areas.find(Boolean),
 	};
 }
@@ -144,11 +147,6 @@ async function landingsOf({ forge, span }: Read) {
 const pullSources = (pull: Merged | undefined): Source[] =>
 	pull ? [{ label: `PR #${pull.number}`, url: pull.url }] : [];
 
-const sourced = (
-	[first, ...rest]: Source[],
-	otherwise: Source,
-): Item["sources"] => [first ?? otherwise, ...rest];
-
 function wording(pull: Merged | undefined, own: readonly number[]) {
 	const pairs = pull ? changesOf(pull.body, own, pull.commits.length) : [];
 	if (!pairs.length) return {};
@@ -165,10 +163,10 @@ async function shippedOf(
 	const tickets = own.length ? own : closesOf(pull?.body ?? "");
 	const { links, ...shared } = await about(read, tickets);
 	const short = commit.sha.slice(0, SHORT_SHA);
-	const sources = sourced([...pullSources(pull), ...links], {
-		label: short,
-		url: commit.url,
-	});
+	const [first = { label: short, url: commit.url }, ...rest] = [
+		...pullSources(pull),
+		...links,
+	];
 	return {
 		kind: "shipped",
 		id: `commit-${commit.sha}`,
@@ -176,7 +174,7 @@ async function shippedOf(
 		title: commit.message.split("\n")[0] || short,
 		...shared,
 		...wording(pull, own),
-		sources,
+		sources: [first, ...rest],
 	};
 }
 
@@ -205,7 +203,7 @@ async function movedOf(
 	const issue = await read.issue(number);
 	const state = labelled(issue, "state");
 	if (!issue || issue.closed !== undefined || !state) return [];
-	const { links, ...shared } = await about(read, [number]);
+	const { links: _, ...shared } = await about(read, [number]);
 	return [
 		{
 			kind: "moved",
@@ -214,7 +212,7 @@ async function movedOf(
 			title: issue.title,
 			state,
 			...shared,
-			sources: sourced(links, { label: `#${number}` }),
+			sources: [linkTo(issue)],
 		},
 	];
 }
@@ -251,6 +249,20 @@ async function marked(read: Read) {
 	return (await Promise.all(theirs.map((c) => markedIn(read, c)))).flat();
 }
 
+// The spec comment is edited in place, so it is evidence only while it still shows the decision. Otherwise the
+// concert's record is, which has no URL, so the ticket carries the link.
+function evidenceOf(
+	decision: Point,
+	comment: Posted | undefined,
+	[ticket]: Source[],
+	concert: string,
+): Item["sources"] | undefined {
+	const shown = dataOf(comment?.body ?? "").result?.spec?.decisions ?? [];
+	if (comment && shown.some((d) => Bun.deepEquals(d, decision)))
+		return [{ label: `#${comment.issue} spec`, url: comment.url }];
+	return ticket && [ticket, { label: `triage concert \`${concert}\`` }];
+}
+
 // The decisions of a spec that `concert`'s triage ruled ready to build with no approval, and did not keep.
 async function ruledBy(
 	read: Read,
@@ -261,18 +273,21 @@ async function ruledBy(
 	if (verdict !== "ready-for-agent" || kept || !spec) return [];
 	const comment = specCommentOf(await read.forge.commentsSince(0, number));
 	const { links, ...shared } = await about(read, [number]);
-	const linked = comment
-		? [{ label: `#${number} spec`, url: comment.url }]
-		: links;
-	return spec.decisions.map(({ lead, points }, i) => ({
-		kind: "decided",
-		id: `triage-${concert.id}-${i}`,
-		at: localTime(concert.settledAt ?? read.span.from),
-		title: lead,
-		body: points.join("\n"),
-		...shared,
-		sources: sourced(linked, { label: `#${number}` }),
-	}));
+	return spec.decisions.flatMap((decision, i) => {
+		const sources = evidenceOf(decision, comment, links, concert.id);
+		if (!sources) return [];
+		return [
+			{
+				kind: "decided" as const,
+				id: `triage-${concert.id}-${i}`,
+				at: localTime(concert.settledAt ?? read.span.from),
+				title: decision.lead,
+				body: decision.points.join("\n"),
+				...shared,
+				sources,
+			},
+		];
+	});
 }
 
 async function triaged(read: Read, concerts: readonly Concert[]) {
@@ -319,28 +334,34 @@ function waitingQuestion(comments: readonly Posted[], login: string) {
 	return newest && newest.comment.id >= read ? newest : undefined;
 }
 
-// A later comment that asks nothing answers the questions it names as `Q<n>:`, else all of them.
-function repliedTo(
+// A later comment that asks nothing answers the questions it names as `Q<n>:`, else all of them. One that does not
+// mention the tour manager is never read, so its question stays open and says why.
+function replyTo(
 	n: number,
 	later: readonly Posted[],
 	login: string,
-): Replied {
-	const reply = later.findLast((c) => {
+): Pick<Of<"waits">, "replied" | "body"> {
+	const replies = later.filter((c) => {
 		const named = questionsNamed(c.body);
 		return !named.length || named.includes(n);
 	});
-	if (!reply) return null;
-	const said = `${reply.author}, ${localTime(reply.at)}`;
-	return isReply(reply, login)
-		? said
-		: `${said}, without a mention of @${login}, so the tour manager still waits`;
+	const said = (c: Posted) => `${c.author}, ${localTime(c.at)}`;
+	const read = replies.findLast((c) => isReply(c, login));
+	if (read) return { replied: said(read) };
+	const unread = replies.at(-1);
+	return {
+		replied: null,
+		body:
+			unread &&
+			`${said(unread)}: a comment without a mention of @${login}, so the tour manager still waits.`,
+	};
 }
 
 function questionItem(
 	{ number, title: _, ...shared }: Waiting,
 	{ n, ask, lead, options, recommend }: AskedQuestion,
 	comment: Posted,
-	replied: Replied,
+	reply: ReturnType<typeof replyTo>,
 ): Of<"waits"> {
 	const offered = options.some((o) => o.label === recommend?.label);
 	return {
@@ -354,7 +375,7 @@ function questionItem(
 		text: lead,
 		options,
 		recommend: offered ? recommend : undefined,
-		replied,
+		...reply,
 	};
 }
 
@@ -377,7 +398,7 @@ function asksOf(
 		(c) => c.id > asked.comment.id && c.author !== login && !isAsking(c.body),
 	);
 	return asked.questions.map((q) =>
-		questionItem(waiting, q, asked.comment, repliedTo(q.n, later, login)),
+		questionItem(waiting, q, asked.comment, replyTo(q.n, later, login)),
 	);
 }
 

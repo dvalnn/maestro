@@ -8,6 +8,7 @@ import type { Data } from "./route";
 
 const issue = (number: number, state: string): Issue => ({
 	number,
+	url: `https://forge.example/issues/${number}`,
 	title: `T${number}`,
 	body: "",
 	labels: [`state/${state}`],

@@ -45,6 +45,7 @@ const BODY = `| pi | \`1.11.0\` -> \`1.12.0\` |\n\n${NOTES}\n\n### Configuration
 
 const ticket: Stored = {
 	number: 7,
+	url: "https://forge.example/issues/7",
 	title: "Greet by name",
 	body: "Make greet.sh greet by name.",
 	labels: ["kind/enhancement", "state/needs-triage"],
@@ -63,6 +64,7 @@ function setup({
 } = {}) {
 	const pr: Stored = {
 		number: PR,
+		url: `https://forge.example/pulls/${PR}`,
 		title: "Update dependency pi to v1.12.0",
 		body,
 		labels: [],

@@ -14,7 +14,7 @@ const STARTED_STATES: readonly State[] = ["in-progress", "in-review"];
 
 export const hasStarted = (state: State) => STARTED_STATES.includes(state);
 
-export const stateOf = (issue: Issue): State | undefined =>
+export const stateOf = (issue: Pick<Issue, "labels">): State | undefined =>
 	STATES.find((s) => issue.labels.includes(`state/${s}`));
 
 export const isIntake = (issue: Issue) => {

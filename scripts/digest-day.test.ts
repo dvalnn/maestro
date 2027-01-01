@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { Day } from "@maestro/classics";
 import { checkDay } from "@maestro/classics/code";
+import { shapeOf, transcript } from "@maestro/transcript";
 import type { Commit, Merged, Posted } from "../.maestro/forge";
 import { call, classics, scratch } from "../.maestro/testing/stub";
 import { digestDay } from "./digest-day";
@@ -9,6 +10,7 @@ import {
 	batchBody,
 	commentOf,
 	type Data,
+	noticeOf,
 	parseTriage,
 	proposalIssue,
 	questionOf,
@@ -363,6 +365,23 @@ test("a day holds what landed, moved, was decided and waits, in a file classics.
 	expect(faults).toMatchObject({ busy: true });
 });
 
+test("a direct push still cites its changeset when its referenced ticket is missing", async () => {
+	const { code, items } = await gather({
+		commits: [commit("a1b2c3", "fix: repair the dome\n\nRefs: #999")],
+	});
+	expect(code).toBe(0);
+	expect(items("shipped")).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				title: "fix: repair the dome",
+				sources: expect.arrayContaining([
+					expect.objectContaining({ url: "https://f/commit/a1b2c3" }),
+				]),
+			}),
+		]),
+	);
+});
+
 test("a commit that names no ticket is about those its PR closes", async () => {
 	const pulls = [
 		merged(30, "Closes #4 · relates to #9\nRefs: #8", [commit("a", "feat: x")]),
@@ -415,6 +434,22 @@ test("several pairs give one line each", async () => {
 	]);
 });
 
+test("a forge question saved with CRLF still waits with its recommendation", async () => {
+	const { items } = await gather({
+		issues: [ticket(7, ["state/needs-info"])],
+		comments: [posted(2, 7, asking.replaceAll("\n", "\r\n"))],
+	});
+	expect(items("waits")).toEqual(
+		expect.arrayContaining([
+			expect.objectContaining({
+				title: "Which shelf?",
+				recommend: { label: "A", why: "out of reach" },
+				replied: null,
+			}),
+		]),
+	);
+});
+
 const by = (id: number, body: string, author = "ann") =>
 	posted(id, 7, body, { author, at: at(10, `13:0${id}`) });
 
@@ -427,9 +462,7 @@ test.each<[string, Posted[], (string | null)[]]>([
 	[
 		"names none, without a mention",
 		[by(3, "Take the high one.")],
-		Array(2).fill(
-			"ann, 2030-01-10T13:03:00+05:30, without a mention of @maestro-tm, so the tour manager still waits",
-		),
+		[null, null],
 	],
 	[
 		"asks something itself",
@@ -440,6 +473,11 @@ test.each<[string, Posted[], (string | null)[]]>([
 		"follows an earlier reply",
 		[by(3, `@${TM} high`), by(4, `@${TM} low`)],
 		Array(2).fill("ann, 2030-01-10T13:04:00+05:30"),
+	],
+	[
+		"has a comment without a mention after it",
+		[by(3, `@${TM} high`), by(4, "Thanks.")],
+		Array(2).fill("ann, 2030-01-10T13:03:00+05:30"),
 	],
 	["is older than the question", [by(1, `@${TM} high`)], [null, null]],
 	["is the tour manager's", [by(3, "Noted.", TM)], [null, null]],
@@ -454,11 +492,26 @@ test.each<[string, Posted[], (string | null)[]]>([
 	},
 );
 
+test("a question with a comment that lacks the mention says who commented", async () => {
+	const { items } = await gather({
+		issues: [ticket(7, ["state/needs-info"])],
+		comments: [
+			posted(2, 7, asking),
+			by(3, "Q1: high"),
+			by(4, "Q1: the low one"),
+		],
+	});
+	const [first, second] = items("waits");
+	expect(first?.body).toContain("ann, 2030-01-10T13:04:00+05:30");
+	expect(first?.body).toContain("@maestro-tm");
+	expect(second).not.toHaveProperty("body");
+});
+
 test.each<[string, Posted[]]>([
 	["has no question comment", []],
 	[
 		"has only a notice",
-		[posted(2, 7, questionOf([], "No reply needed: the next tick builds it."))],
+		[posted(2, 7, noticeOf("The spec is stale.", "the next tick builds it."))],
 	],
 	[
 		"has a question the tour manager read past",
@@ -491,7 +544,7 @@ test("the newest question comment of the tour manager waits, a later notice asid
 		comments: [
 			posted(2, 7, asking),
 			posted(3, 7, order),
-			posted(4, 7, questionOf([], "No reply needed: the next tick builds it.")),
+			posted(4, 7, noticeOf("The spec is stale.", "the next tick builds it.")),
 			posted(5, 7, asking, { author: "ann" }),
 		],
 	});
@@ -551,6 +604,44 @@ test.each<[string, object, Partial<Recorded>]>([
 	},
 );
 
+const rewritten = triageOf({
+	spec: {
+		...triageOf().spec,
+		decisions: [{ lead: "One page", points: ["tabs"] }],
+	},
+});
+test.each<[string, Posted[]]>([
+	["is not written yet", []],
+	[
+		"has since been rewritten",
+		[posted(9, 4, spec({ result: rewritten, version: 2 }, "needs-approval"))],
+	],
+])(
+	"a decision whose spec comment %s links its ticket and names its concert",
+	async (_, comments) => {
+		const { items } = await gather({
+			issues: [ticket(4)],
+			comments,
+			concerts: [concert("t1", "triage", 4)],
+			results: { t1: triageOf() },
+		});
+		expect(items("decided").map((d) => d.sources)).toEqual([
+			[
+				{ label: "#4", url: "https://f/issues/4" },
+				{ label: "triage concert `t1`" },
+			],
+		]);
+	},
+);
+
+test("a decision with neither a spec comment nor a ticket is left out", async () => {
+	const { code, items } = await gather({
+		concerts: [concert("t1", "triage", 4)],
+		results: { t1: triageOf() },
+	});
+	expect({ code, decided: items("decided") }).toEqual({ code: 0, decided: [] });
+});
+
 test("a marker that lacks a line gives no item and names its comment, and another account's marks nothing", async () => {
 	const marker = "<!-- maestro-decision -->\n**Decided:** keep it";
 	const { items, errors } = await gather({
@@ -596,6 +687,34 @@ test.each(["2030-02-30", "tomorrow"])(
 		expect(errors.join()).toContain(bad);
 	},
 );
+
+test("the gatherer prints a day file, or says why it cannot", async () => {
+	const command = "bun scripts/digest-day.ts";
+	const { day } = await gather({
+		issues: [ticket(7, ["state/needs-info", "area/factory"])],
+		comments: [posted(2, 7, asking)],
+		commits: [commit("a1b2c3", "fix: repair the dome\n\nRefs: #7")],
+	});
+	const refused = async (date: string) => ({
+		name: `${command} --date ${date}`,
+		columns: 120,
+		shown: (await gather({ argv: ["--date", date] })).errors.join("\n"),
+	});
+	const unknown = await gather({ argv: ["--day", "2030-01-10"] });
+	await transcript(new URL("./transcripts/digest-day.txt", import.meta.url), [
+		{
+			name: `the shape of ${command} --date 2030-01-10`,
+			columns: 120,
+			shown: shapeOf(day).join("\n"),
+		},
+		await refused("2030-02-30"),
+		{
+			name: `${command} --day 2030-01-10`,
+			columns: 120,
+			shown: unknown.errors.join("\n"),
+		},
+	]);
+});
 
 test("a read that fails prints no day file and exits 1", async () => {
 	const { code, text, errors } = await gather({

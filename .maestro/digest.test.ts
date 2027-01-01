@@ -37,7 +37,9 @@ test("performs the repo digest with a stub when installed classics has no digest
 						kind: "decided",
 						at: "2027-01-02T18:43:00+05:30",
 						about: [],
-						sources: [{ label: "Keeper's log" }],
+						sources: [
+							{ label: "Keeper's log", url: "https://example.org/log" },
+						],
 						title: "Catalogues stay on site",
 					},
 				],

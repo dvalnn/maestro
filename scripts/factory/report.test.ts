@@ -9,6 +9,7 @@ const LENS = "tiered_review/lens[lens]/lens";
 const issue = (number: number, labels: string[] = []): Stored => ({
 	number,
 	title: `ticket ${number}`,
+	url: `https://forge.example/issues/${number}`,
 	body: "",
 	labels,
 	open: false,

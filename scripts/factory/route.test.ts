@@ -18,6 +18,7 @@ import {
 	lastSpecLines,
 	MARKER,
 	movesOf,
+	noticeOf,
 	parseMasterclass,
 	parseTriage,
 	proposalIssue,
@@ -1731,10 +1732,45 @@ test("a question comment reads back as it was written", () => {
 		).toEqual([{ n: 1, ask: "When?", options: [] }]);
 	expect(
 		questionCommentOf(
-			questionOf([], "No reply needed: the next tick builds it."),
+			noticeOf("The spec is stale.", "the next tick builds it."),
 		)?.needsReply,
 	).toBe(false);
 	expect(questionCommentOf("Q1: yes")).toBeUndefined();
+});
+
+test("no text of a question opens an HTML comment", () => {
+	const opener = "<!-- maestro-tm-no-options -->";
+	const written = questionOf(
+		[
+			{
+				ask: `Ask ${opener}`,
+				lead: opener,
+				options: [{ label: "A", text: opener }],
+				context: [],
+			},
+		],
+		"Reply",
+	);
+	expect(written.match(/<!--.*/g)).toEqual(["<!-- maestro-tm-question -->"]);
+});
+
+test("a list in the lead of a question with no options is no option", () => {
+	const lead =
+		"Kinds:\n\n- **loose**: one file.\n- **packed**: many.\n\nBoth are read today.";
+	const open = { ask: "How should old files move?", lead, options: [] };
+	const written = questionOf(
+		[
+			{ ...open, context: [] },
+			{ ...open, context: claiming.context },
+			claiming,
+		],
+		"Reply",
+	);
+	expect(questionCommentOf(written)?.questions).toMatchObject([
+		{ lead, options: [] },
+		{ lead, options: [] },
+		{ lead: claiming.lead, options: [{ label: "A" }, { label: "B" }] },
+	]);
 });
 
 test("the owner's moves read back from a proposal's issue and from a spec comment", () => {
@@ -1784,6 +1820,18 @@ test("a comment names the questions it writes as Q<n>:, outside quotes and code"
 	const reply =
 		"Q1: yes, unlike `Q2:`\n    Q4: wrapped\n\n> Q3: no\n\n    Q5: code\n    Q6: code";
 	expect(questionsNamed(reply)).toEqual([1, 4]);
+	// A fence that opens on a list item's line closes at the item's indent, or where the item ends.
+	for (const item of [
+		"- ```sh\n  just test\n  ```\n\n",
+		"10. ```\n    a\n\n    Q2: code\n    ```\n    ",
+		"- ```\n  a\n\n  Q2: code\n  ```\n",
+		"- ```\n\tQ2: code\n  ```\n",
+		"- ```\n  never closed\n",
+		"-\t```sh\n\techo 'Q2: skipped'\n\t```\n\n",
+		" - ```sh\n   just test\n   ```\n\n",
+		"- - ```\n    a\n\n    Q2: code\n    ```\n    ",
+	])
+		expect(questionsNamed(`${item}Q1: yes`), item).toEqual([1]);
 	// Backticks after a backtick run make it an inline span, not a fence.
 	expect(questionsNamed("```maestro ls``` fails.\nQ2: Monday")).toEqual([2]);
 	// Only a run of the opener's own length closes a span.

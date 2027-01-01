@@ -82,6 +82,17 @@ describe("a spec body", () => {
 	});
 
 	test.each([
+		["its marker with text after it", "```sh\n``` still code\n## Touches\n```"],
+		["its marker four spaces in", "```md\n    ```\n## Touches\n```"],
+		["a bullet that opens it", "- ```sh\n  just test\n  ```"],
+	])("reads its sections past a code block with %s", (_, block) => {
+		const context = `Greet.\n\n${block}`;
+		expect(specOfBody(body({ context }))).toMatchObject({
+			result: { spec: { requirements: [REQUIREMENT], touches: ["greet.sh"] } },
+		});
+	});
+
+	test.each([
 		["no Subject line", body({ subject: "" }), "There is no Subject line"],
 		["no Requirements", body({ reqs: "" }), "There is no Requirements list."],
 		["no Touches", body({ touches: "" }), "There is no Touches list."],

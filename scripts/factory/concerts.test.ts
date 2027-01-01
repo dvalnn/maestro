@@ -53,6 +53,7 @@ const MAIN = "main-sha";
 const TREES = "/cache/maestro-factory/trees";
 const issue: Issue = {
 	number: 7,
+	url: "https://forge.example/issues/7",
 	title: "Greet by name",
 	body: "",
 	labels: [],
@@ -965,7 +966,8 @@ test("the concerts of a span are the factory kinds' on the tour manager's tours,
 			on("settled", { startedAt: 1, settledAt: 10 }),
 			on("before", { startedAt: 1, settledAt: 9 }),
 			on("after", { startedAt: 20, settledAt: 25 }),
-			on("bench", { tour: "bench.i7" }),
+			on("bench-milestone", { tour: "bench.i7" }),
+			on("replay", { tour: "bench.main.i7" }),
 			on("hand", { tour: "mine" }),
 			on("landing", { pack: "landing-check", composition: "landing-check" }),
 		],
@@ -974,6 +976,7 @@ test("the concerts of a span are the factory kinds' on the tour manager's tours,
 	);
 	const found = await concertsBetween(maestro, 10, 20);
 	expect(found.map((c) => c.id).sort()).toEqual([
+		"bench-milestone",
 		"digest",
 		"master",
 		"notes",

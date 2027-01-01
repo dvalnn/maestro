@@ -33,3 +33,4 @@ export async function transcript(file: URL, sections: readonly Section[]) {
 }
 
 export { fixedRun, until } from "./fixed";
+export { shapeOf } from "./shape";

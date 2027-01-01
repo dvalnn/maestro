@@ -40,29 +40,54 @@ const pointsOf = (lines: readonly string[]) =>
 		points,
 	}));
 
-// A closing fence marker is as long as the open one and of the same kind.
-function fenceAfter(line: string, open: string | undefined) {
-	const marker = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
-	if (!marker) return open;
-	if (open === undefined) return marker;
-	return marker[0] === open[0] && marker.length >= open.length
-		? undefined
-		: open;
+const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
+
+// The list markers before text on an item's own line.
+const BULLETS = /^(?: {0,3}(?:[-+*]|\d{1,9}[.)]) {1,4}(?=\S))+/;
+const TAB_STOP = 4;
+
+// Each match starts at a tab stop, so the length of its text gives the column of its tab.
+const untabbed = (line: string) =>
+	line.replace(/([^\t]*)\t/g, (_, text: string) =>
+		text.padEnd(text.length + TAB_STOP - (text.length % TAB_STOP)),
+	);
+
+// `indent` is the column where the text of the list item holding the fence starts, 0 outside a list.
+type Fence = { marker: string; indent: number };
+
+function openedBy(line: string): Fence | undefined {
+	const indent = BULLETS.exec(line)?.[0].length ?? 0;
+	const marker = FENCE.exec(line.slice(indent))?.[1];
+	return marker ? { marker, indent } : undefined;
 }
 
-function linesOf(body: string) {
-	let open: string | undefined;
+const leaves = ({ indent }: Fence, line: string) =>
+	line.trim() !== "" && line.search(/\S/) < indent;
+
+function closes({ marker, indent }: Fence, line: string) {
+	const [, fence = "", info = ""] = FENCE.exec(line.slice(indent)) ?? [];
+	return fence.startsWith(marker) && !info.trim();
+}
+
+/** The lines of Markdown `body`, each with whether it is in a fenced code block or is one of its markers. */
+export function fencedLines(body: string) {
+	let open: Fence | undefined;
 	return body.split(/\r?\n/).map((text) => {
-		const fenced = open !== undefined;
-		open = fenceAfter(text, open);
-		const plain = !fenced && !open;
-		return {
-			text,
-			heading: plain ? HEADING.exec(text)?.[1] : undefined,
-			subject: plain ? SUBJECT.exec(text)?.[1] : undefined,
-		};
+		const line = untabbed(text);
+		if (open && leaves(open, line)) open = undefined;
+		const before = open;
+		if (before) open = closes(before, line) ? undefined : before;
+		else open = openedBy(line);
+		return { text, fenced: Boolean(before ?? open) };
 	});
 }
+
+const linesOf = (body: string) =>
+	fencedLines(body).map(({ text, fenced }) => ({
+		text,
+		heading: fenced ? undefined : HEADING.exec(text)?.[1],
+		subject: fenced ? undefined : SUBJECT.exec(text)?.[1],
+	}));
 
 // The level of the By hand heading whose section a heading line leaves open; 0 when none.
 function cutAt(text: string, heading: string, open: number) {

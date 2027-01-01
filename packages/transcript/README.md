@@ -4,10 +4,10 @@ For anyone changing what maestro prints, and for whoever reviews that change. A 
 what a terminal shows, held to the code by a test. A pull request's diff of the file is the output before and after. The
 package is used by tests alone and imports no other package.
 
-| Entry point                   | Gives                                                                                                                              |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `@maestro/transcript`         | `transcript`, which holds what a test drew to the committed file; `fixedRun`, which fixes a run; `until`, which awaits a condition |
-| `@maestro/transcript/picture` | `picture`, `sectionsOf` and `differing`, which draw colored sections as an SVG                                                     |
+| Entry point                   | Gives                                                                                                                                                                                        |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@maestro/transcript`         | `transcript`, which holds what a test drew to the committed file; `fixedRun`, which fixes a run; `shapeOf`, which lists the fields of a `--json` document; `until`, which awaits a condition |
+| `@maestro/transcript/picture` | `picture`, `sectionsOf` and `differing`, which draw colored sections as an SVG                                                                                                               |
 
 ## The file
 
@@ -24,8 +24,8 @@ now   ● topics[b] › draft   1
 
 The file holds no color, so its diff reads. The test draws with color on, and the color is kept for the picture.
 
-A section may hold what a script reads, not what a terminal shows: the shape of a `--json` document. That is a line per
-field with its type. Its values vary between runs, so the document itself cannot be held.
+A section may hold what a script reads, not what a terminal shows: the shape of a `--json` document. `shapeOf` gives
+that, a line per field with its type. Its values vary between runs, so the document itself cannot be held.
 
 ## Writing one
 

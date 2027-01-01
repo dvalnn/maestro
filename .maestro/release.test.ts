@@ -29,6 +29,7 @@ import {
 const issue = (number: number, milestone?: number): Issue => ({
 	number,
 	title: `issue ${number}`,
+	url: `https://forge.example/issues/${number}`,
 	body: "",
 	labels: [],
 	milestone,

@@ -58,7 +58,13 @@ export function fakeForge(
 	// `#<n>: <body>` of each comment on a PR, which is no stored issue.
 	const pullComments: string[] = [];
 	const closed: Issue[] = [
-		{ number: 1, title: "An old one", body: "", labels: [] },
+		{
+			number: 1,
+			title: "An old one",
+			url: "https://forge.example/issues/1",
+			body: "",
+			labels: [],
+		},
 	];
 	const pulls: Pull[] = [
 		{
@@ -140,7 +146,13 @@ export function fakeForge(
 		},
 		file: async (issue: NewIssue) => {
 			write(`file #${next} ${issue.title}: ${issue.labels.join(" ")}`);
-			issues.push({ ...issue, number: next, open: true, comments: [] });
+			issues.push({
+				...issue,
+				number: next,
+				url: `https://forge.example/issues/${next}`,
+				open: true,
+				comments: [],
+			});
 			return next++;
 		},
 		depend: async (n, blocker) => {

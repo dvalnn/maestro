@@ -137,7 +137,7 @@ const FACTORY_TOUR =
 	/\.(i\d+|masterclass|n[0-9a-f]+)$|^digest\.\d{4}-\d\d-\d\d$/;
 
 const onFactoryTour = ({ tour = "" }: Concert) =>
-	!tour.startsWith(`${BENCH_TOUR}.`) && FACTORY_TOUR.test(tour);
+	!BENCH_REPLAY.test(tour) && FACTORY_TOUR.test(tour);
 
 /** The factory concerts of any milestone that started or settled from `from` to before `to`. */
 export async function concertsBetween(

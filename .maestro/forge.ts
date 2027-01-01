@@ -40,8 +40,8 @@ export type Issue = {
 	milestone?: number;
 	/** When it closed, in ms since the epoch; absent while open. */
 	closed?: number;
-	/** Its web page, which the forge always gives. */
-	url?: string;
+	/** Its web page. */
+	url: string;
 };
 export type Comment = { id: number; body: string; author: string };
 /** A comment with when it was made, and the issue or PR it is on. */
@@ -390,7 +390,7 @@ function issueOf(o: Json): Issue {
 		labels,
 		milestone: milestone ? num(milestone, "id") : undefined,
 		closed: time(o, "closed_at"),
-		url: text(o, "html_url") || undefined,
+		url: text(o, "html_url"),
 	};
 }
 

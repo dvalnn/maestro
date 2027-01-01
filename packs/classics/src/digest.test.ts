@@ -16,7 +16,8 @@ beforeAll(stubPreset);
 
 const readAt = "2027-01-03T08:17:00+05:30";
 const changedAt = "2027-01-02T18:43:00+05:30";
-const source = { label: "Keeper's paper log" };
+const paperLog = { label: "Keeper's paper log" };
+const source = { ...paperLog, url: "https://example.org/observatory/log" };
 const decision = {
 	id: "private-key-archives",
 	at: changedAt,
@@ -302,13 +303,14 @@ function regionsOf(html: string) {
 test("draws the observatory's facts and sources without a forge or tickets", async () => {
 	const url = "https://example.org/observatory/catalogue";
 	const html = await pageOf([
-		{ ...decision, sources: [source, { label: "Scanned catalogue", url }] },
-		question,
+		{ ...decision, sources: [paperLog, { label: "Scanned catalogue", url }] },
+		{ ...question, sources: [{ label: "Lantern log", url }] },
 		{
 			...decision,
 			id: "private-key-literal",
 			title: "Keep the <em>proof</em> label",
 			at: "2027-01-02T20:05Z",
+			sources: [{ label: "Label proof", url }],
 		},
 		{
 			...decision,
@@ -370,7 +372,9 @@ test("answers with the first letter an option shows, where its label opens with 
 test("keeps changes joined by a chain of tickets in the first named topic", async () => {
 	const change = {
 		at: changedAt,
-		sources: [{ label: "Night shift notebook" }],
+		sources: [
+			{ label: "Night shift notebook", url: "https://example.org/night" },
+		],
 	};
 	const html = await pageOf([
 		{
@@ -397,7 +401,7 @@ test("keeps changes joined by a chain of tickets in the first named topic", asyn
 			about: ["OBS-1", "OBS-2"],
 			group: "Carpentry",
 			at: "2027-01-01T00:12:49+05:30",
-			sources: [{ label: "Ticket OBS-1" }],
+			sources: [{ label: "Ticket OBS-1", url: "https://example.org/OBS-1" }],
 			was: "Loose fabric",
 			now: "Oak shutter",
 		},
@@ -529,7 +533,7 @@ const unticketed = {
 	...question,
 	id: "private-key-rope",
 	title: "Who mends the rope?",
-	sources: [source, { label: "Rope file", url: "https://example.org/rope" }],
+	sources: [paperLog, { label: "Rope file", url: "https://example.org/rope" }],
 };
 const replied = {
 	...question,
@@ -614,12 +618,35 @@ test("keeps a replied question whole and gives it nothing to answer", async () =
 	expect(html).not.toContain('id="copy"');
 });
 
-test("settles a day with only open questions without a page", async () => {
-	expect(await performDay([question])).toMatchObject({
-		status: "ok",
-		outputs: { page: [] },
-	});
+test("publishes the open question and its recommendation even when nothing else moved", async () => {
+	const html = await pageOf([question]);
+	const text = documentText(html, "body");
+	expect(text).toContain("Which shelf gets the lantern until spring?");
+	expect(text).toContain("High shelf");
+	expect(text).toContain("Children cannot reach it there");
 });
+
+test.each([
+	{ count: 6, across: 6, rows: 1, tall: false },
+	{ count: 7, across: 6, rows: 2, tall: true },
+])(
+	"seats $count open questions $across to a row over $rows",
+	async ({ count, across, rows, tall }) => {
+		const asked = Array.from({ length: count }, (_, i) => ({
+			...question,
+			id: `ask-${i}`,
+		}));
+		const tree = treeOf(await pageOf(asked));
+		const [line] = tree.querySelectorAll(".line");
+		const [end] = tree.querySelectorAll(".end");
+		expect(line?.attributes.style).toBe(`--across:${across}`);
+		expect(end?.attributes.style).toBe(
+			`grid-area:1/${across + 1}/span ${rows}`,
+		);
+		expect(tree.querySelectorAll(".long")).toHaveLength(tall ? 1 : 0);
+		expect(tree.querySelectorAll(".many")).toHaveLength(tall ? 1 : 0);
+	},
+);
 
 test.each([
 	{
@@ -699,6 +726,12 @@ test.each([
 		faults: ["sources"],
 	},
 	{
+		case: "no source of an item has a link",
+		items: [{ ...decision, sources: [paperLog] }],
+		identifiers: ["items.0"],
+		faults: ["url"],
+	},
+	{
 		case: "a source's URL would run a script",
 		items: [
 			{ ...decision, sources: [{ ...source, url: "javascript:alert(1)" }] },
@@ -739,16 +772,34 @@ test("settles ok with the facts alone, and says so, when the one agent fails", a
 	expect(documentText(worded, "#index")).not.toContain("No agent worded");
 });
 
+test("one agent reads a day of decisions alone", async () => {
+	expect(await agentsRun(await performDay([decision]))).toHaveLength(1);
+});
+
 test.each([
-	{ case: "a quiet day", items: [question], status: "ok" },
+	{
+		case: "an idle day",
+		items: [],
+		settled: { status: "ok", outputs: { page: [] } },
+	},
+	{
+		case: "a day of notes alone",
+		items: [{ ...decision, kind: "note" }],
+		settled: { status: "ok", outputs: { page: [] } },
+	},
+	{
+		case: "a day of questions alone, which has a page",
+		items: [replied],
+		settled: { status: "ok", outputs: { page: [expect.anything()] } },
+	},
 	{
 		case: "a refused file",
 		items: [shipped, { ...decision, id: shipped.id }],
-		status: "rejected",
+		settled: { status: "rejected" },
 	},
-])("starts no agent for $case", async ({ items, status }) => {
+])("starts no agent for $case", async ({ items, settled }) => {
 	const result = await performDay(items);
-	expect(result).toMatchObject({ status });
+	expect(result).toMatchObject(settled);
 	expect(await agentsRun(result)).toEqual([]);
 });
 
@@ -820,7 +871,10 @@ test("draws the agent's topics, each change in the first that names it or its ti
 
 test("shows one line over several items with all their sources and tags, marked as claimed", async () => {
 	const cites = (label: string) => ({
-		sources: [{ label }, { label: "Shift book" }],
+		sources: [
+			{ label, url: `https://example.org/log/${encodeURIComponent(label)}` },
+			{ label: "Shift book", url: "https://example.org/shift" },
+		],
 	});
 	const items = [
 		change("hinge", { ...cites("Hinge log"), was: "Stuck", now: "Free" }),
@@ -949,7 +1003,9 @@ test("leaves out, and counts, a line over an item that an earlier line took", as
 	const html = await pageOf(
 		[
 			change("hinge"),
-			change("latch", { sources: [{ label: "Latch log" }] }),
+			change("latch", {
+				sources: [{ label: "Latch log", url: "https://example.org/latch" }],
+			}),
 			{ ...decision, id: "oil", title: "Source oil" },
 			{ ...decision, id: "wick", title: "Source wick" },
 		],

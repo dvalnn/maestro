@@ -12,7 +12,11 @@ import {
 	Triage,
 	type Verdict,
 } from "../../.maestro/triage/schemas";
-import { childBody, withoutByHand } from "../../.maestro/triage/spec-body";
+import {
+	childBody,
+	fencedLines,
+	withoutByHand,
+} from "../../.maestro/triage/spec-body";
 import type { Guards, Test } from "../guards";
 import type { ExportDelta, Health } from "../shape";
 import type { Reviewer, Spend } from "./maestro";
@@ -339,29 +343,17 @@ export const isFed = (comment: Comment, login: string) =>
 export const isReply = (comment: Comment, login: string) =>
 	!isAsked(comment, login) && mentions(comment.body, login);
 
-const FENCE = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/;
 const INDENTED = /^( {4}|\t)/;
 const QUOTED = /^ {0,3}>/;
 
-// The code fence open after `line`, "" for none.
-function fenceAfter(open: string, line: string) {
-	const [, fence = "", info = ""] = FENCE.exec(line) ?? [];
-	if (!open) return fence;
-	return fence.startsWith(open) && !info.trim() ? "" : open;
-}
-
 // `body`'s lines, each that Markdown shows as a quote or a code block left empty.
 function proseLines(body: string) {
-	let open = "";
 	let code = false;
 	let blank = true;
-	return body.split(/\r?\n/).map((line) => {
-		const inFence = open !== "";
-		open = fenceAfter(open, line);
-		if (inFence) return "";
-		code = INDENTED.test(line) && (blank || code);
-		blank = !line.trim();
-		return open || code || QUOTED.test(line) ? "" : line;
+	return fencedLines(body).map(({ text, fenced }) => {
+		code = !fenced && INDENTED.test(text) && (blank || code);
+		blank = !fenced && !text.trim();
+		return fenced || code || QUOTED.test(text) ? "" : text;
 	});
 }
 
@@ -855,13 +847,23 @@ const optionLine = (o: Option) =>
 
 const closingLines = (how: string) => [RULE, "", `<sub>${how}</sub>`];
 
+// Hidden on the forge. Without it the reader takes a list in the lead of a question with no options for them.
+const NO_OPTIONS = "<!-- maestro-tm-no-options -->";
+
+const leadLines = ({ lead, options }: Question) => {
+	if (!lead) return [];
+	return [inert(lead), "", ...(options.length ? [] : [NO_OPTIONS, ""])];
+};
+
 const questionLines = (q: Question, n: number) => [
-	`**Q${n} · ${oneLine(q.ask)}**`,
+	inert(`**Q${n} · ${oneLine(q.ask)}**`),
 	"",
-	...(q.lead ? [q.lead, ""] : []),
-	...(q.options.length ? [...q.options.map(optionLine), ""] : []),
-	...(q.recommend ? tipLines(q.recommend) : []),
-	...(q.context.length ? contextLines(q.context) : []),
+	...leadLines(q),
+	...[
+		...(q.options.length ? [...q.options.map(optionLine), ""] : []),
+		...(q.recommend ? tipLines(q.recommend) : []),
+		...(q.context.length ? contextLines(q.context) : []),
+	].map(inert),
 ];
 
 // Hidden on the forge. Without it the reader takes `ahead` for the last question's lead.
@@ -876,15 +878,19 @@ export const questionOf = (
 	[
 		QUESTION,
 		"",
-		...[
-			asks(questions.length),
-			"",
-			...questions.flatMap((q, i) => [RULE, "", ...questionLines(q, i + 1)]),
-		].map(inert),
+		asks(questions.length),
+		"",
+		...questions.flatMap((q, i) => [RULE, "", ...questionLines(q, i + 1)]),
 		...(ahead ? [AHEAD, inert(ahead), ""] : []),
 		...closingLines(how).map(inert),
 		"",
 	].join("\n");
+
+const NO_REPLY = "No reply needed";
+
+/** A question comment that only tells: `then` says what happens without the owner. */
+export const noticeOf = (text: string, then: string) =>
+	questionOf([{ ask: text, options: [], context: [] }], `${NO_REPLY}: ${then}`);
 
 const HEADING = /^\*\*Q(\d+) · (.*)\*\*$/;
 const OPTION = /^- \*\*(.+?)\*\*: (.*)$/;
@@ -924,13 +930,16 @@ function recommendOf(lines: readonly string[]) {
 	return { label, why: [why, ...wrapped].join("\n") };
 }
 
-// Lead and options stand before the recommendation and the context; the options are the last list there.
+// Lead and options stand before the recommendation and the context; the options are the last list there, unless the
+// comment says it has none.
 function askedOf(
 	n: number,
 	ask: string,
 	lines: readonly string[],
 ): AskedQuestion {
+	const leadEnd = lines.indexOf(NO_OPTIONS);
 	const cuts = [
+		leadEnd,
 		lines.indexOf("> [!TIP]"),
 		lines.indexOf("<summary>Context</summary>") - 1,
 	].filter((i) => i >= 0);
@@ -939,7 +948,10 @@ function askedOf(
 		.join("\n")
 		.trim()
 		.split(/\n\n+/);
-	const at = groups.findLastIndex((g) => OPTION.test(g.split("\n")[0] ?? ""));
+	const at =
+		leadEnd < 0
+			? groups.findLastIndex((g) => OPTION.test(g.split("\n")[0] ?? ""))
+			: -1;
 	const lead = groups.slice(0, at < 0 ? groups.length : at).join("\n\n");
 	return {
 		n,
@@ -953,7 +965,7 @@ function askedOf(
 /** A question comment as `questionOf` wrote it; none for any other comment. */
 export function questionCommentOf(body: string) {
 	if (!opensWith(QUESTION)({ body })) return undefined;
-	const lines = body.split("\n");
+	const lines = body.split(/\r?\n/);
 	const starts = lines.flatMap((line, i) =>
 		HEADING.test(line) && lines[i - 2] === RULE ? [i] : [],
 	);
@@ -965,7 +977,7 @@ export function questionCommentOf(body: string) {
 		const [, n, ask = ""] = HEADING.exec(lines[start] ?? "") ?? [];
 		return askedOf(Number(n), ask, lines.slice(start + 1, end));
 	});
-	const needsReply = !lines.some((l) => l.startsWith("<sub>No reply needed"));
+	const needsReply = !lines.some((l) => l.startsWith(`<sub>${NO_REPLY}`));
 	return { needsReply, questions };
 }
 

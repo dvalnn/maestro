@@ -194,6 +194,7 @@ const issue = (
 	const id = seeded++;
 	return {
 		number,
+		url: `https://forge.example/issues/${number}`,
 		title,
 		body: data ? tracked(ASK, id, data) : ASK,
 		labels: ["kind/enhancement", `state/${state}`],
@@ -8780,7 +8781,13 @@ describe("masterclass", () => {
 				},
 			},
 		);
-		t.closed.push({ number: 9, title: "nine", body: "x", labels: [] });
+		t.closed.push({
+			number: 9,
+			title: "nine",
+			url: "https://forge.example/issues/9",
+			body: "x",
+			labels: [],
+		});
 		await t.run();
 		expect(t.writes.filter((w) => w.startsWith("depend"))).toEqual([
 			"depend #8 on #7",
@@ -8829,6 +8836,7 @@ describe("masterclass", () => {
 		t.closed.push({
 			number: 2,
 			title: "two",
+			url: "https://forge.example/issues/2",
 			body: `x\n\n${proposalLine(proposal("two"))}`,
 			labels: [],
 		});

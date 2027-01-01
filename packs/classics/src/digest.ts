@@ -200,7 +200,7 @@ export const digest = composition(
 	"digest",
 	{
 		pack: PACK,
-		doc: "Draw one HTML page of a day's changes, decisions and open questions from a JSON file of its facts. One read-only agent groups and words the changes and decisions, and the page takes no fact from it. Gives the page as a list of one file, or an empty list, with no agent, when the day holds no change and no decision. Rejects a file that breaks its form.",
+		doc: "Draw one HTML page of a day's changes, decisions and open questions from a JSON file of its facts. One read-only agent groups and words the changes and decisions, and the page takes no fact from it. With no change and no decision to word, no agent runs. Gives the page as a list of one file, or an empty list when the day holds nothing but notes. Rejects a file that breaks its form.",
 		params: {
 			day: JsonFile(Day, {
 				description: "The day's facts, in the form the pack's README gives",

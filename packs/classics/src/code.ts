@@ -13,7 +13,7 @@ import {
 	type ValueOf,
 } from "@maestro/sdk";
 import type { Day, Reply } from "./digest";
-import { isQuiet } from "./digest-lay";
+import { isWordable } from "./digest-lay";
 import { pageOf } from "./digest-page";
 import type { Masterclass, Promotion } from "./masterclass";
 import { linesOf } from "./patch";
@@ -178,6 +178,8 @@ function faultsOf({ date, asOf, items }: Day): string[] {
 			faults.push(`${name} repeats the id of an earlier item`);
 		seen.add(item.id);
 		faults.push(...timeFaults(`${name} 'at'`, item.at));
+		if (!item.sources.some((s) => s.url))
+			faults.push(`${name} 'sources' has no 'url'; link one of them`);
 		if (item.kind !== "waits" || !item.recommend) return;
 		const { label } = item.recommend;
 		if (!item.options.some((o) => o.label === label))
@@ -190,11 +192,11 @@ function faultsOf({ date, asOf, items }: Day): string[] {
 
 type Checked = { day: Day; busy: boolean };
 
-/** The day as read, with whether it has anything to draw. Rejects a day its schema cannot fault. */
+/** The day as read, with whether it has anything for an agent to word. Rejects a day its schema cannot fault. */
 export function checkDay({ day }: { day: Day }): Checked | Rejection<Checked> {
 	const faults = faultsOf(day);
 	if (faults.length) return reject(`the day file: ${faults.join("; ")}`);
-	return { day, busy: !isQuiet(day) };
+	return { day, busy: isWordable(day) };
 }
 
 /** The day's page as one file, or no file for a quiet day. `words` holds the agent's reply, however it settled. */
