@@ -518,11 +518,13 @@ test("reads each field the factory's maestro readers need from a concert the rea
 test("isPerforming finds a live process that performs on exactly the tour, and none once it ended", async () => {
 	const tour = `v1.n${crypto.randomUUID()}`;
 	const child = Bun.spawn(
-		["sh", "-c", "read -r _", "maestro", "--tour", tour],
+		["sh", "-c", "echo; read -r _", "maestro", "--tour", tour],
 		{
 			stdin: "pipe",
 		},
 	);
+	// Until it prints, a new process can still show an empty command line.
+	await child.stdout.getReader().read();
 	expect(await maestro().isPerforming(tour)).toBe(true);
 	expect(await maestro().isPerforming(tour.slice(0, -1))).toBe(false);
 	child.kill();
