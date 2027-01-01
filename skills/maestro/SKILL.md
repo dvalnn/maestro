@@ -45,7 +45,7 @@ Checked against maestro 0.8.1. Where `maestro --version` names another release, 
 | Rehearse a composition with no spend                           | [stub.md](stub.md)                                       |
 | Read a concert's instances, artifacts, lanes or data root      | [records.md](records.md)                                 |
 | Show or apply a changeset                                      | [changesets.md](changesets.md)                           |
-| Resume, encore, kill, prune or tour concerts                   | [recover.md](recover.md)                                 |
+| Resume, encore, kill, keep, prune or tour concerts             | [recover.md](recover.md)                                 |
 | Write a composition for a shape no pack has                    | [composition.md](composition.md)                         |
 | Look up an SDK call, a seat's options or a code node's `ctx`   | [sdk.md](sdk.md)                                         |
 | Write an agent's task prompt or profile instructions           | [prompts.md](prompts.md)                                 |

@@ -95,6 +95,7 @@ const LIST_ROW = [
 	"reason",
 	"resultNode",
 	"held",
+	"keep",
 ];
 
 function unmeasured(w: Awaited<ReturnType<typeof world>>, ...ids: string[]) {
@@ -2184,6 +2185,32 @@ const beforeAnnouncement = (err: string) =>
 	err.split(/^concert /m)[0]?.trimEnd() ?? "";
 
 describe("perform", () => {
+	test("a resume preserves the concert's mark and an encore starts unmarked", async () => {
+		const w = await world();
+		const id = idOf(
+			await w.call(["perform", ...GREET], {
+				hosts: [hostOf({ outcome: "failed", reason: "flaky" })],
+			}),
+		);
+		expect((await w.call(["keep", id])).code).toBe(0);
+		const deps = { hosts: [hostOf()] };
+		expect((await w.call(["resume", id], deps)).code).toBe(0);
+		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+			{ id, keep: true },
+		]);
+		const encore = await w.call(
+			["encore", id, "Improve it", "--name", "y"],
+			deps,
+		);
+		expect(encore.code).toBe(0);
+		expect(json(await w.call(["ls", "--json"]))).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id, keep: true }),
+				expect.objectContaining({ id: idOf(encore), keep: false }),
+			]),
+		);
+	});
+
 	test("perform resume and encore suppress pre-flight warnings under --json", async () => {
 		const w = await world();
 		const host = fakeHost({
@@ -3366,6 +3393,8 @@ describe("usage errors", () => {
 		],
 		["watch without a concert", ["watch"], ["maestro watch"]],
 		["watch of an unknown concert", ["w", "nope"], ["nope"]],
+		["keep with no concert", ["keep"], ["maestro keep", "--tour"]],
+		["keep with ids and --tour", ["keep", "a", "--tour", "t"], ["--tour"]],
 		[
 			"prune with ids and --before",
 			["prune", "a", "--before", "1d"],
@@ -3601,6 +3630,7 @@ describe("usage errors", () => {
 			"kill",
 			"approval",
 			"tour",
+			"keep",
 			"prune",
 			"artifact",
 		];
@@ -3734,6 +3764,8 @@ describe("usage errors", () => {
 				columns: 100,
 				shown: Object.keys(configValues(config)).join("\n"),
 			},
+			await shape("prune --all -n", "prune", "--all", "-n"),
+			await shape("keep <concert>", "keep", id),
 			await shape(
 				"prune --work <concert> --yes",
 				"prune",
@@ -6975,7 +7007,242 @@ test("wait, watch, kill, tour, artifact and prune run on a recorded concert when
 		);
 });
 
+describe("keep", () => {
+	test("prints a mark, its concert and what a broad prune left out as transcripts/keep.txt shows", async () => {
+		await fixed(async () => {
+			const w = await world();
+			const deps = { hosts: [hostOf()], ...terminals(80) };
+			const perform = async () =>
+				idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
+			const [a, b] = [await perform(), await perform()];
+			const narrow = await w.call(["keep", a, b, "--color"], terminals(30));
+			expect(narrow.err).toContain(shortIds([a, b]).label(b, true));
+			await w.call(["keep", "--clear", a, b]);
+			const shown = async (name: string, ...args: string[]) => {
+				const { out, err } = await w.call(args, deps);
+				return { name, columns: 80, shown: err || out };
+			};
+			await transcript(new URL("./transcripts/keep.txt", import.meta.url), [
+				{
+					name: "maestro keep <concert> <concert>, 30 columns",
+					columns: 30,
+					shown: narrow.err,
+				},
+				await shown("maestro keep <concert>", "keep", a),
+				await shown("maestro ls <concert> of a marked concert", "ls", a),
+				await shown(
+					"maestro ls <concert> <instance> of a marked concert",
+					"ls",
+					a,
+					"first",
+				),
+				await shown(
+					"maestro prune --all -n, on stderr",
+					"prune",
+					"--all",
+					"-n",
+				),
+				await shown("maestro keep --clear <concert>", "keep", "--clear", a, b),
+				await shown(
+					"maestro keep --tour, no concert on the tour",
+					"keep",
+					"--tour",
+					"epic",
+				),
+			]);
+		});
+	});
+
+	test("keep names running and settled concerts on stderr and ls reports both marks", async () => {
+		const w = await world();
+		const settled = idOf(
+			await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
+		);
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<typeof FIRST>();
+		const performing = w.call(["perform", ...GREET], {
+			hosts: [
+				hostOf(ECHO, {
+					steps: {
+						first: () => {
+							started.resolve();
+							return finish.promise;
+						},
+					},
+				}),
+			],
+		});
+		try {
+			await started.promise;
+			const before = json(await w.call(["ls", "--json"]));
+			const running = before.find(
+				(row: { status: string }) => row.status === "running",
+			);
+			const ids = [settled, running.id];
+			const marked = await w.call(["keep", ...ids]);
+			expect(marked.code).toBe(0);
+			expect(before).toMatchObject([{ keep: false }, { keep: false }]);
+			const unnamed = before.filter(
+				(row: { id: string; short: string }) =>
+					!marked.err.includes(row.id) && !marked.err.includes(row.short),
+			);
+			expect(unnamed).toEqual([]);
+			expect(json(await w.call(["ls", "--json"]))).toEqual(
+				expect.arrayContaining(
+					ids.map((id) => expect.objectContaining({ id, keep: true })),
+				),
+			);
+		} finally {
+			finish.resolve(FIRST);
+			await performing;
+		}
+	});
+
+	test("clearing concerts' marks shows in JSON, and piped stderr names each full id", async () => {
+		const w = await world();
+		const deps = { hosts: [hostOf()] };
+		const perform = async () => idOf(await w.call(["perform", ...GREET], deps));
+		const id = await perform();
+		const other = await perform();
+		expect((await w.call(["keep", id, other])).code).toBe(0);
+		const listing = async () => json(await w.call(["ls", "--json"]));
+		const both = (keep: boolean) =>
+			expect.arrayContaining([
+				expect.objectContaining({ id, keep }),
+				expect.objectContaining({ id: other, keep }),
+			]);
+		expect(await listing()).toEqual(both(true));
+		const cleared = await w.call(["keep", "--clear", id, other]);
+		expect(cleared.code).toBe(0);
+		expect(cleared.err).toContain(`${id} ${other}`);
+		expect(await listing()).toEqual(both(false));
+	});
+
+	test("keep by tour marks current descendants but neither neighbouring tours nor future concerts", async () => {
+		const w = await world();
+		const perform = async (tour: string) =>
+			idOf(
+				await w.call(["perform", ...GREET, "--tour", tour], {
+					hosts: [hostOf()],
+				}),
+			);
+		const parent = await perform("epic.story");
+		const child = await perform("epic.story.chapter.scene");
+		const neighbour = await perform("epic.storyboard");
+		expect((await w.call(["keep", "--tour", "epic.story"])).code).toBe(0);
+		const later = await perform("epic.story");
+		expect(json(await w.call(["ls", "--json"]))).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ id: parent, keep: true }),
+				expect.objectContaining({ id: child, keep: true }),
+				expect.objectContaining({ id: neighbour, keep: false }),
+				expect.objectContaining({ id: later, keep: false }),
+			]),
+		);
+	});
+
+	test("keep refuses an absent concert without marking the other named concert", async () => {
+		const w = await world();
+		const deps = { hosts: [hostOf()] };
+		const perform = async () => idOf(await w.call(["perform", ...GREET], deps));
+		const present = await perform();
+		const absent = await perform();
+		expect((await w.call(["prune", absent, "--yes"], deps)).code).toBe(0);
+		expect((await w.call(["keep", present, absent])).code).toBe(2);
+		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+			{ id: present, keep: false },
+		]);
+	});
+});
+
 describe("prune", () => {
+	test("keep refuses to mark a concert during its prune, marking no other, and clears a mark", async () => {
+		const w = await world();
+		const perform = async () =>
+			idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
+		const other = await perform();
+		const id = await perform();
+		let refusal: { code: number; err: string } | undefined;
+		let cleared: number | undefined;
+		const host = hostOf(ECHO, {
+			release: async () => {
+				refusal = await w.call(["keep", other, id]);
+				cleared = (await w.call(["keep", "--clear", id])).code;
+				throw new Error("release unavailable");
+			},
+		});
+		await w.call(["prune", id, "--yes"], { hosts: [host] });
+		expect([refusal?.code, cleared]).toEqual([1, 0]);
+		expect(refusal?.err).not.toContain("bug in maestro");
+		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+			{ id, keep: false },
+			{ id: other, keep: false },
+		]);
+	});
+
+	test("a concert marked while prune asks is kept", async () => {
+		const w = await world();
+		const id = idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
+		const pruned = await w.call(["prune", "--all", "--json"], {
+			hosts: [hostOf()],
+			confirm: async () =>
+				(await w.call(["keep", id])).code === 0 ? "yes" : "no",
+		});
+		expect(pruned.code).toBe(1);
+		expect(json(pruned)).toMatchObject({ pruned: [], failures: [{ id }] });
+		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+			{ id, keep: true },
+		]);
+	});
+
+	test.each(["--all", "--status=ok"])(
+		"prune %s spares a marked concert but pruning it by id deletes it",
+		async (selection) => {
+			const w = await world();
+			const deps = { hosts: [hostOf()] };
+			const perform = async () =>
+				idOf(await w.call(["perform", ...GREET], deps));
+			const kept = await perform();
+			const ordinary = await perform();
+			expect((await w.call(["keep", kept])).code).toBe(0);
+			const declined = await w.call(["prune", selection, "--json"], {
+				...deps,
+				confirm: async () => "no",
+			});
+			expect(json(declined)).toMatchObject({ pruned: [], marked: 1 });
+			const broad = await w.call(["prune", selection, "--yes", "--json"], deps);
+			expect(broad.code).toBe(0);
+			expect(json(broad).marked).toBe(1);
+			expect(broad.err).toBe("");
+			expect(json(broad).pruned).toEqual([ordinary]);
+			expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+				{ id: kept, keep: true },
+			]);
+			const named = await w.call(["prune", kept, "--yes", "--json"], deps);
+			expect(named.code).toBe(0);
+			expect(json(named).pruned).toEqual([kept]);
+			expect(json(await w.call(["ls", "--json"]))).toEqual([]);
+		},
+	);
+
+	test.each(["--all", "--status=ok"])(
+		"prune --work %s includes a marked concert without deleting its record",
+		async (selection) => {
+			const w = await world();
+			const deps = { hosts: [hostOf()] };
+			const id = idOf(await w.call(["perform", ...GREET], deps));
+			expect((await w.call(["keep", id])).code).toBe(0);
+			const work = await w.call(
+				["prune", "--work", selection, "--yes", "--json"],
+				deps,
+			);
+			expect(work.code).toBe(0);
+			expect(json(work).pruned).toEqual([id]);
+			expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+				{ id, keep: true },
+			]);
+		},
+	);
 	test("prune --all deletes every settled concert and skips running concerts", async () => {
 		const w = await world();
 		const settled: string[] = [];

@@ -70,9 +70,9 @@ segments of a node or scope id, such as `skeptic`.
 ### Tours and durations
 
 A tour is a slug of one or more dot-separated segments, each lower-case words joined by hyphens, such as
-`epic.story.task`, at most 64 characters. `--tour <slug>` on `ls`, `prune` and `tour` matches that tour and every tour
-under it: `epic` matches `epic` and `epic.story`, not `epic-x`. A duration is a positive whole number and one unit of
-`ms`, `s`, `m`, `h` or `d`, such as `500ms` or `7d`.
+`epic.story.task`, at most 64 characters. `--tour <slug>` on `ls`, `prune`, `keep` and `tour` matches that tour and
+every tour under it: `epic` matches `epic` and `epic.story`, not `epic-x`. A duration is a positive whole number and one
+unit of `ms`, `s`, `m`, `h` or `d`, such as `500ms` or `7d`.
 
 ### Color and paging
 
@@ -91,12 +91,12 @@ so you can click or copy them. The later lines of an error of three or more line
 prints as `\t`.
 
 When `TERM` is set and not `dumb`, a command that prints a finished document and nothing after it pages it on a
-terminal, as `git` does, but not under `--json`. `perform`, `resume`, `encore`, `wait`, `kill`, `prune`, `tour set` and
-`clear`, `agent ls`, and `changeset apply` and `drop` are never paged: they stream progress, ask, or print a line after
-their output. `watch` is paged only for the event lines of a concert that had settled, its closing row going to stderr
-after the pager closes. The pager is `$PAGER` run as a shell command, `less -FRX` when `PAGER` is unset; an empty
-`PAGER` or `cat` turns paging off. When the shell cannot find it (exit 127), maestro names `PAGER` on stderr and prints
-the output as it is, the exit code staying the command's. A pipe is never paged, so
+terminal, as `git` does, but not under `--json`. `perform`, `resume`, `encore`, `wait`, `kill`, `keep`, `prune`,
+`tour set` and `clear`, `agent ls`, and `changeset apply` and `drop` are never paged: they stream progress, ask, or
+print a line after their output. `watch` is paged only for the event lines of a concert that had settled, its closing
+row going to stderr after the pager closes. The pager is `$PAGER` run as a shell command, `less -FRX` when `PAGER` is
+unset; an empty `PAGER` or `cat` turns paging off. When the shell cannot find it (exit 127), maestro names `PAGER` on
+stderr and prints the output as it is, the exit code staying the command's. A pipe is never paged, so
 `maestro art show <concert> <instance> review.md | glow -p` works.
 
 ## Performing
@@ -264,8 +264,8 @@ the fields of `ranOn`, which are `null` then:
 
 - `ls --json` rows hold what places a concert and tells how it fared: `id`, `short`, `status`, `pack`, `composition`,
   `workspace`, `tour`, `title`, `encoreOf`, `startedAt`, `settledAt`, `elapsedMs`, `heldMs`, `stoppedMs`, `tokens`,
-  `diskUse`, `facts`, `notes` (a count by heading), `held`, `reason` and `resultNode`. A row composes no snapshot, so a
-  concert whose snapshot is unreadable is still listed.
+  `diskUse`, `facts`, `keep`, `notes` (a count by heading), `held`, `reason` and `resultNode`. A row composes no
+  snapshot, so a concert whose snapshot is unreadable is still listed.
 - `heldMs` and `stoppedMs` are the exact parts of `elapsedMs` in which the concert was held and stopped, `0` included.
   Working time is `elapsedMs - heldMs - stoppedMs`. Both are left out where the record cannot tell the split, for a
   concert resumed before the record kept it.
@@ -333,8 +333,8 @@ the fields of `ranOn`, which are `null` then:
   `tokens`, the concert's total as the `tokens` column counts it. `ls <concert>` also carries `elapsedMs`,
   `settledAt - startedAt`, or the time since `startedAt` while the concert runs. It has `heldMs` and `stoppedMs` beside
   it, as a row of `ls` has.
-- `ls`, `wait`, `watch`, `kill`, `approval`, `tour`, `prune`, `artifact` and `config <concert>` read no config file, and
-  take no `--preset` or `-c`. `prune` does not use the concert's snapshot either.
+- `ls`, `wait`, `watch`, `kill`, `approval`, `tour`, `keep`, `prune`, `artifact` and `config <concert>` read no config
+  file, and take no `--preset` or `-c`. `prune` does not use the concert's snapshot either.
 
 ### Watching
 
@@ -487,12 +487,29 @@ the config entries its host nodes read by name when built from its example set (
 and a `maestro perform` line with the required flags. A pack that fails to load is named on stderr, the rest are listed,
 and the exit is 1.
 
+### Marks to keep
+
+`maestro keep <concert>...` marks concerts to keep, running or settled, such as the evidence behind a commit. `--clear`
+takes the mark off, and `--tour <slug>` acts on every concert now on that tour and the tours under it.
+
+- The mark belongs to the concert, not to its tour: a concert that joins the tour later needs its own mark. A resume
+  leaves the mark in place, and an encore starts with none.
+- One command changes every mark it names or none. An id not in the record exits 2. A concert that a prune has cannot be
+  marked, and exits 1.
+- `ls <concert>` shows the mark under its table, and every row of `ls --json` has it as `keep`, `true` or `false`.
+- `keep` names the concerts on stderr, by short id on a terminal and by full id elsewhere.
+- `--json` prints `{keep, concerts}`: whether it marked them, and their full ids.
+
 ### Pruning
 
 `prune` deletes a settled concert's files and what its hosts hold, whatever the state of its config snapshot. Each host
 measures and frees a concert from its own store under the data root. A concert that a host cannot free stays listed.
 Prune then prints the host's reason and exits 1. Without `--before` there is no age cutoff, and `--status running` is
 refused. `prune --all` takes no concert ids or filters.
+
+`prune` with `--all` or a filter leaves out each concert [marked to keep](#marks-to-keep). It says on stderr how many it
+left out, and `--json` has the count as `marked`. A marked concert named by its id is pruned. A concert marked after the
+prune chose it stays, and the prune exits 1. `prune --work` deletes no concert, so it ignores the mark.
 
 While `prune` deletes a concert, with `--work` too, the concert keeps its status in `ls`. A `resume` of it is refused
 until the prune ends, and another prune keeps it and exits 1. A concert whose prune was stopped midway stays listed with

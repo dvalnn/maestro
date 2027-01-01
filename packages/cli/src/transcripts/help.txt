@@ -15,6 +15,7 @@ Commands:
   config      (cfg)  Show a composition's or a concert's config and where each value came from
   agent       (ag)   List agent profiles, or show one's environment
   repertoire  (rep)  List installed packs and their compositions
+  keep               Mark concerts to keep, so that no broad prune deletes them
   prune              Delete settled concerts and what they hold
   changeset   (cs)   Show a concert's changeset, or apply it to a checkout or drop it
   artifact    (art)  List a concert's artifacts, or show an instance's files
@@ -359,6 +360,31 @@ Flags:
 
 Common flags: --preset, -c/--config, --color, --debug, -h/--help (see 'maestro --help')
 
+## maestro keep --help
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Mark concerts to keep, so that no broad prune deletes them
+
+Usage: maestro keep <concert>... | --tour <slug> [flags]
+
+Arguments:
+  <concert>  A concert, as 'maestro ls' lists it
+
+Flags:
+      --json         Print one JSON document on stdout
+      --tour <slug>  Every concert now on this tour and the tours under it; one that joins later
+                     needs its own mark
+      --clear        Take the mark off
+
+Examples:
+  # Keep two concerts
+  maestro keep 7f3c2a 9b1d04
+  # Keep every concert now on a tour and the tours under it
+  maestro keep --tour epic.story
+  # Take the mark off a concert
+  maestro keep --clear 7f3c2a
+
+Common flags: --color, --debug, -h/--help (see 'maestro --help')
+
 ## maestro prune --help
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 Delete settled concerts and what they hold
@@ -372,7 +398,8 @@ Flags:
       --json                     Print one JSON document on stdout
       --before <duration>        Prune concerts that settled longer ago than this, such as 500ms,
                                  90s, 15m, 12h or 7d
-      --all                      Prune every settled concert, leaving running ones out
+      --all                      Prune every settled concert, leaving out running ones and, without
+                                 --work, those marked to keep
       --status <status>          Only concerts that are ok, failed, rejected
       --composition <pack.name>  Only this composition, as <pack>.<composition>
       --tour <slug>              Only this tour and the tours under it (epic matches epic.story)
@@ -549,6 +576,10 @@ Commands:
   repertoire  (rep)  List installed
                      packs and their
                      compositions
+  keep               Mark concerts to
+                     keep, so that no
+                     broad prune deletes
+                     them
   prune              Delete settled
                      concerts and what
                      they hold
@@ -684,9 +715,15 @@ Flags:
                                  concert
                                  ,
                                  leaving
+                                 out
                                  running
                                  ones
-                                 out
+                                 and,
+                                 without
+                                 --work,
+                                 those
+                                 marked
+                                 to keep
       --status <status>          Only
                                  concert
                                  s that

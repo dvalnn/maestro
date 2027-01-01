@@ -14,7 +14,8 @@ Prune 1 concert, freeing 0 B? [y/N]
 {
   "pruned": [],
   "freed": 0,
-  "failures": []
+  "failures": [],
+  "marked": 0
 }
 
 ## maestro prune --all --json, Ctrl+D at its question
@@ -23,7 +24,8 @@ Prune 1 concert, freeing 0 B? [y/N]
 {
   "pruned": [],
   "freed": 0,
-  "failures": []
+  "failures": [],
+  "marked": 0
 }
 
 ## maestro changeset drop -C /tmp/maestro-question-ended, Ctrl+C at its question

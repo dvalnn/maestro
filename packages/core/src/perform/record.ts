@@ -55,6 +55,8 @@ ALTER TABLE concerts ADD COLUMN resumed_at INTEGER;
 ALTER TABLE concerts ADD COLUMN resumed_after INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX events_by_change ON events (concert, seq) WHERE ${IS_CHANGE}`;
 const PROCESS_COLUMN = "ALTER TABLE concerts ADD COLUMN process TEXT";
+const KEEP_COLUMN =
+	"ALTER TABLE concerts ADD COLUMN keep INTEGER NOT NULL DEFAULT 0";
 // A resume before this step saved no split. It shows in a step left stale, reused or performed again.
 const FORGET_RESUMED_SPLITS = `UPDATE concerts SET held_ms = NULL, stopped_ms = NULL WHERE id IN (
 	SELECT concert FROM instances WHERE stale = 1
@@ -78,6 +80,7 @@ const UPGRADE_STEPS: readonly ((db: Database) => void)[] = [
 	adding(ANSWER_COLUMNS),
 	adding(`${SPLIT_COLUMNS}; ${FORGET_RESUMED_SPLITS}`),
 	adding(PROCESS_COLUMN),
+	adding(KEEP_COLUMN),
 ];
 // A listing reads these columns alone, and without an index reads every row to reach them. An index changes no row, so
 // it takes no version step: an older maestro still opens the store.
@@ -136,6 +139,7 @@ export const CONCERT_FINISHED = "the concert finished before it settled";
 // the attempt that has the concert, which each of its writes matches.
 // `process` identifies the process beyond its `pid`, as `boot=<id> pidns=<number> pid=<number> start=<clock ticks>`. It
 // is NULL in a row from before it was kept, or where the process could not read its own identity.
+// `keep` is 1 on a concert the operator marked to keep, else 0.
 const SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -213,6 +217,7 @@ ${APPROVALS_TABLE};
 ${ANSWER_COLUMNS};
 ${SPLIT_COLUMNS};
 ${PROCESS_COLUMN};
+${KEEP_COLUMN};
 `;
 
 export const TOUR_SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
@@ -251,6 +256,8 @@ export type ConcertRecord = ConcertOrigin & {
 	ir: Ir;
 	pid: number;
 	status: ConcertStatus;
+	/** Whether it is marked to keep, so that only a prune that names it deletes it. */
+	keep: boolean;
 	startedAt: number;
 	settledAt?: number;
 	/** In bytes, as last measured. */
@@ -366,6 +373,11 @@ export interface Records {
 	/** Concerts matching every field of `filter`, newest first. */
 	concerts(filter?: ConcertFilter): ConcertRecord[];
 	setTour(concert: string, tour: string | undefined): void;
+	/**
+	 * Marks every one of `concerts` to keep, or clears their marks, in one write.
+	 * @throws Unkeepable when a prune has one to mark. No mark changes then.
+	 */
+	setKeep(concerts: readonly string[], keep: boolean): void;
 	/** Clears the recorded size when `use` is not whole. */
 	setDiskUse(concert: string, use: DiskUse): void;
 	/**
@@ -567,6 +579,7 @@ type ConcertRow = {
 	stopped_ms: number | null;
 	resumed_at: number | null;
 	resumed_after: number;
+	keep: number;
 };
 
 type InstanceStatus = InstanceRecord["status"];
@@ -1008,6 +1021,16 @@ function readerOf(db: Database, look: Lookup): Records {
 			rowOf(id);
 			db.exec("UPDATE concerts SET tour = ? WHERE id = ?", [tour ?? null, id]);
 		},
+		setKeep: writing(db, (ids: readonly string[], keep: boolean) => {
+			for (const id of ids) {
+				const pruner = prunerOf(rowOf(id));
+				if (keep && pruner !== undefined) throw new Unkeepable(id, pruner);
+				db.exec("UPDATE concerts SET keep = ? WHERE id = ?", [
+					keep ? 1 : 0,
+					id,
+				]);
+			}
+		}),
 		setDiskUse: (id, use) => setDiskUse(db, id, use),
 		async pruning(id, body) {
 			const row = claim(id);
@@ -1433,6 +1456,17 @@ export class Unprunable extends Error {
 	}
 }
 
+/** The refusal to mark a concert to keep while the live process `pruner` is pruning it. */
+export class Unkeepable extends Error {
+	override readonly name = "Unkeepable";
+
+	constructor(id: string, pruner: number) {
+		super(
+			`concert '${id}' is being pruned by process ${pruner}, so it cannot be marked to keep\nWait for the prune to end, then mark it if it is still listed`,
+		);
+	}
+}
+
 /** The refusal of a ruling, naming the concert's status (ADR 0021). */
 export class Unrulable extends Error {
 	override readonly name = "Unrulable";
@@ -1719,6 +1753,7 @@ function concertOf(row: ConcertRow): ConcertRecord {
 		},
 		pid: row.pid,
 		status: row.status,
+		keep: row.keep === 1,
 		startedAt: row.started_at,
 		workspace: row.workspace,
 		moduleDir: row.module_dir,

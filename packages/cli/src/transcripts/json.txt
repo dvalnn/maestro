@@ -102,6 +102,7 @@ tokens: number
 [].held: null
 [].heldMs: number
 [].id: string
+[].keep: boolean
 [].notes: {}
 [].pack: string
 [].reason: null
@@ -135,6 +136,7 @@ instances[].stale: boolean
 instances[].startedAt: number
 instances[].status: string
 instances[].tokens: number
+keep: boolean
 metrics: {}
 notes: {}
 pack: string
@@ -185,6 +187,7 @@ instances[].stale: boolean
 instances[].startedAt: number
 instances[].status: string
 instances[].tokens: number
+keep: boolean
 metrics: {}
 notes: {}
 pack: string
@@ -259,6 +262,21 @@ packs
 demo.greet
 demo.greet.name
 
+## the shape of maestro prune --all -n --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+failures: []
+freed: number
+marked: number
+pruned: []
+wouldFree: number
+wouldPrune[].bytes: number
+wouldPrune[].id: string
+
+## the shape of maestro keep <concert> --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+concerts[]: string
+keep: boolean
+
 ## the shape of maestro prune --work <concert> --yes --json
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 failures: []
@@ -296,6 +314,7 @@ instances[].stale: boolean
 instances[].startedAt: number
 instances[].status: string
 instances[].tokens: number
+keep: boolean
 metrics: {}
 notes: {}
 pack: string
@@ -382,6 +401,7 @@ Every open approval: maestro approval
 [].held.prompt: string
 [].heldMs: number
 [].id: string
+[].keep: boolean
 [].notes: {}
 [].pack: string
 [].reason: string

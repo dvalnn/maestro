@@ -87,6 +87,7 @@ home; no repo doc links into them for its facts.
 | Perform, detach, closing block              | `packages/cli/README.md` |                              |
 | Watch, ls, artifact, changeset, agent show  | `packages/cli/README.md` | render-text README           |
 | Kill, prune, tours, resume and encore flags | `packages/cli/README.md` | architecture                 |
+| Marks to keep a concert                     | `packages/cli/README.md` | architecture, glossary       |
 | Listing and ruling on approvals             | `packages/cli/README.md` | ADR 0021                     |
 | Short ids and naming instances              | `packages/cli/README.md` | glossary, render-text README |
 | Output conventions (`--json`, color, pager) | `packages/cli/README.md` |                              |

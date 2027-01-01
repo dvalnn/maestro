@@ -11,8 +11,9 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 
 ## Contents
 
-- [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Short id, Concert record, Node instance,
-  Resume key, Stale instance, Trace, Event, Outcome, Node result, Result rule, Metric
+- [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Short id, Keep mark
+- [Record and result](#record-and-result): Concert record, Node instance, Resume key, Stale instance, Trace, Event,
+  Outcome, Node result, Result rule, Metric
 - [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Publish, Stack review, Restack, Masterclass,
   Watermark, Dependency
 - [Authoring](#authoring): Composition, Subcomposition, Params, Ports, Plain value, Ref, Example input set, Code node,
@@ -58,6 +59,11 @@ rerun, continue
 
 **Short id**: A concert's display id, shown in place of its UUIDv7 and taken by commands as a prefix.
 [Home](packages/cli/README.md#concert-ids)
+
+**Keep mark**: An operator's mark on a concert, so that no broad prune deletes it.
+[Home](packages/cli/README.md#marks-to-keep) _Avoid_: pin, kept (partial work)
+
+### Record and result
 
 **Concert record**: The durable account of a concert: node instances, outcomes, artifacts, events and metrics.
 [Home](docs/architecture.md#10-record-and-events)

@@ -42,7 +42,7 @@ const IR_FIXTURE = join(
 );
 const A = { node: "a", expansion: "" };
 const V4 = 4;
-const CURRENT_VERSION = 15;
+const CURRENT_VERSION = 16;
 const V4_SCHEMA = `
 CREATE TABLE concerts (
 	id TEXT PRIMARY KEY,
@@ -218,7 +218,7 @@ test("a version-4 record store opens upgraded, with its rows kept, and reopens u
 	await v4Store(path);
 	const record = openRecord(path);
 	const found = record.find("c");
-	expect(found).toMatchObject({ id: "c", status: "ok" });
+	expect(found).toMatchObject({ id: "c", status: "ok", keep: false });
 	expect(found).not.toHaveProperty("limits");
 	expect(found).not.toHaveProperty("presets");
 	expect(found).not.toHaveProperty("diskUse");
@@ -337,7 +337,7 @@ test("a schema-14 record upgrades with its concert and stored ruling intact", as
 		} finally {
 			writer.close();
 		}
-		expect(userVersion(path)).toBe(15);
+		expect(userVersion(path)).toBe(CURRENT_VERSION);
 	} finally {
 		reader.close();
 	}
@@ -2302,6 +2302,7 @@ test("an upgrade leaves the split unknown for good where an earlier step is stal
 	ALTER TABLE concerts DROP COLUMN resumed_at;
 	ALTER TABLE concerts DROP COLUMN resumed_after;
 	ALTER TABLE concerts DROP COLUMN process;
+	ALTER TABLE concerts DROP COLUMN keep;
 	PRAGMA user_version = 13`);
 	old.close();
 	const upgraded = openRecord(path);

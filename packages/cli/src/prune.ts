@@ -48,7 +48,7 @@ const PRUNE_OPTIONS = {
 	},
 	all: {
 		type: "boolean",
-		desc: "Prune every settled concert, leaving running ones out",
+		desc: "Prune every settled concert, leaving out running ones and, without --work, those marked to keep",
 	},
 	...FILTER_OPTIONS,
 	status: {
@@ -67,7 +67,7 @@ const PRUNE_OPTIONS = {
 	},
 } as const satisfies Options;
 
-type Failure = { id: string; reason: string };
+type Failure = { id: string; reason: string; fix?: false };
 
 const FILTER_FLAGS = [
 	"before",
@@ -129,17 +129,23 @@ function everyChecked(
 	return { filter: {}, cutoff: Number.POSITIVE_INFINITY };
 }
 
-function selected({ store }: Stored, selection: Selection): ConcertRecord[] {
+// `marked` counts the matching concerts left out for their mark, and is absent where none can be.
+type Chosen = { concerts: readonly ConcertRecord[]; marked?: number };
+
+function selected({ store, values }: Stored, selection: Selection): Chosen {
 	if ("named" in selection) {
 		const named = concertsOf(store, selection.named);
 		const running = named.find((c) => c.status === "running");
 		if (running) throw stillRunning(running.id, running.pid);
-		return named;
+		return { concerts: named };
 	}
 	const { filter, cutoff } = selection;
-	return store
+	const matching = store
 		.concerts(filter)
 		.filter((c) => c.settledAt !== undefined && c.settledAt < cutoff);
+	if (isSet(values, "work")) return { concerts: matching };
+	const concerts = matching.filter((c) => !c.keep);
+	return { concerts, marked: matching.length - concerts.length };
 }
 
 const unmeasuredText = (id: string, failure: Unmeasured) =>
@@ -258,8 +264,17 @@ async function claimed<T>(
 	}
 }
 
-const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
-	claimed(stored, id, async () => {
+const pruneOne = (
+	stored: Stored,
+	{ id, keep }: ConcertRecord,
+): Promise<Failure | undefined> =>
+	claimed(stored, id, async (row) => {
+		if (row.keep && !keep)
+			return {
+				id,
+				reason: "it was marked to keep after this prune chose it",
+				fix: false,
+			};
 		const kept = await released(stored, id, RELEASE);
 		if (kept) return kept;
 		const dir = join(stored.session.dataPaths.concerts, id);
@@ -279,7 +294,11 @@ const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
 // `freed` is undefined when not even a least size is known.
 type Freed = { freed: DiskUse | undefined };
 
-type Outcome = Freed & { pruned: string[]; failures: Failure[] };
+type Outcome = Freed & {
+	pruned: string[];
+	failures: Failure[];
+	marked?: number;
+};
 
 type Sized = { concert: ConcertRecord; size: DiskUse };
 
@@ -325,6 +344,7 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 				{
 					...outcome,
 					freed: outcome.freed && wholeBytes(outcome.freed),
+					failures: outcome.failures.map(({ id, reason }) => ({ id, reason })),
 				},
 				deps,
 			),
@@ -337,7 +357,9 @@ function report({ session: { deps }, json }: Stored, outcome: Outcome) {
 	deps.stderr(`pruned ${outcome.pruned.length}, ${freed}`);
 	for (const f of outcome.failures)
 		deps.stderr(
-			`concert ${f.id} kept: ${f.reason}\nFix that, then prune it again`,
+			f.fix === false
+				? `concert ${f.id} kept: ${f.reason}`
+				: `concert ${f.id} kept: ${f.reason}\nFix that, then prune it again`,
 		);
 }
 
@@ -348,6 +370,7 @@ function rehearsed(
 	{ session: { deps }, values, json }: Stored,
 	targets: readonly Sized[],
 	total: DiskUse | undefined,
+	marked?: number,
 ) {
 	if (json)
 		deps.stdout(
@@ -361,6 +384,7 @@ function rehearsed(
 					freed: 0,
 					wouldFree: total && wholeBytes(total),
 					failures: [],
+					marked,
 				},
 				deps,
 			),
@@ -390,6 +414,7 @@ async function declinedPrune(
 	{ session: { deps }, values, json }: Stored,
 	count: number,
 	text: string,
+	marked?: number,
 ): Promise<number | undefined> {
 	if (count === 0) return undefined;
 	return declinedExit(deps, values, {
@@ -397,7 +422,9 @@ async function declinedPrune(
 		reason: "prune asks before it deletes",
 		declined: () => {
 			if (json)
-				deps.stdout(jsonOf({ pruned: [], freed: 0, failures: [] }, deps));
+				deps.stdout(
+					jsonOf({ pruned: [], freed: 0, failures: [], marked }, deps),
+				);
 			else deps.stderr("nothing pruned");
 		},
 	});
@@ -416,16 +443,26 @@ const sizedBy = (
 		concerts.map(async (concert) => ({ concert, size: await sizeOf(concert) })),
 	);
 
-async function prunedWhole(stored: Stored, concerts: readonly ConcertRecord[]) {
+async function prunedWhole(stored: Stored, { concerts, marked }: Chosen) {
+	if (marked && !stored.json)
+		stored.session.deps.stderr(
+			`left out ${concertsWord(marked)} marked to keep`,
+		);
 	const targets = await sizedBy(concerts, (c) => diskOf(stored, c));
 	const total = totalOf(targets.map(({ size }) => size));
-	if (isSet(stored.values, "dry-run")) return rehearsed(stored, targets, total);
+	if (isSet(stored.values, "dry-run"))
+		return rehearsed(stored, targets, total, marked);
 	const question = `Prune ${concertsWord(targets.length)}, freeing ${sizeText(total)}?`;
-	const declined = await declinedPrune(stored, targets.length, question);
+	const declined = await declinedPrune(
+		stored,
+		targets.length,
+		question,
+		marked,
+	);
 	if (declined !== undefined) return declined;
 	const whole: Step = async ({ concert, size }) =>
-		(await pruneOne(stored, concert.id)) ?? { freed: size };
-	return finished(stored, await pruneAll(targets, whole));
+		(await pruneOne(stored, concert)) ?? { freed: size };
+	return finished(stored, { ...(await pruneAll(targets, whole)), marked });
 }
 
 async function leanOne(
@@ -452,10 +489,10 @@ async function prunedWork(stored: Stored, concerts: readonly ConcertRecord[]) {
 }
 
 function pruned(stored: Stored, selection: Selection) {
-	const concerts = selected(stored, selection);
+	const chosen = selected(stored, selection);
 	return isSet(stored.values, "work")
-		? prunedWork(stored, concerts)
-		: prunedWhole(stored, concerts);
+		? prunedWork(stored, chosen.concerts)
+		: prunedWhole(stored, chosen);
 }
 
 export const prune: Command = {

@@ -23,6 +23,7 @@ export {
 	RefusedRecord,
 	type Ruling,
 	Unencorable,
+	Unkeepable,
 	Unprunable,
 	Unresumable,
 	Unrulable,

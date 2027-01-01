@@ -23,6 +23,7 @@ How to read what a concert left: its instances, their outputs and artifacts, and
   running. The rest is work. Both are left out where the record cannot tell them.
 - `ls --json` gives `held` on each row: the oldest open approval as `{instance, prompt, askedAt, live}`, or `null`.
   `live` is `false` when no process runs the concert: a ruling on it then waits for a `resume`.
+- `ls --json` gives `keep` on each row: whether the concert is marked to keep, so that no broad prune deletes it.
 - `ls <id> --trace` lists the steps the result rests on, each with its class. Read it before you take a result as
   evidence.
   - `checked`: a tool made it. `claimed`: an agent said it, or it rests on a claim. `ruled`: an operator decided it.

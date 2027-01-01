@@ -84,6 +84,11 @@ filter. When it cannot measure all of a concert, its sizes read `at least` and `
 It deletes a concert whatever the state of its config snapshot, with all that the hosts hold for it. A concert that a
 host cannot free stays listed, and prune prints the reason and exits 1. Fix that, then prune it again.
 
+`maestro keep <id>...` marks concerts to keep, such as the evidence behind a commit, and `--clear` takes the mark off.
+`maestro keep --tour <slug>` marks each concert now on that tour and the tours under it; a later one needs its own mark.
+A prune with `--all` or a filter leaves marked concerts out and says how many. A prune by id still deletes one, and
+`prune --work` ignores the mark. A resume leaves the mark in place, and an encore starts with none.
+
 A `resume` of a concert that a prune is deleting is refused until the prune ends. If a prune was stopped midway, prune
 the concert again rather than resume it: some of its files are gone.
 

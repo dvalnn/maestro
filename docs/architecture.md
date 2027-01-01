@@ -549,6 +549,8 @@ latest approval request of each approval instance, with its ruling. The tables a
   While that process lives, a resume and another prune of the concert are refused. The files go with no lock on the
   record held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its
   pid.
+- **Mark to keep.** `keep` in a concert's row holds the operator's mark:
+  [CLI README: Marks to keep](../packages/cli/README.md#marks-to-keep).
 - **Metrics** are named additive numbers per node instance. The engine sums each name per concert and attaches no
   meaning to a name, except the token total `limits.tokens` bounds.
 - **Token total.** `tokensOf` in `@maestro/ir` weighs each token metric by its price relative to fresh input (the

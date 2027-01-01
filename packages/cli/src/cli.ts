@@ -119,6 +119,11 @@ const VERBS: readonly Verb[] = [
 		load: async () => (await import("./repertoire")).repertoire,
 	},
 	{
+		name: "keep",
+		summary: "Mark concerts to keep, so that no broad prune deletes them",
+		load: async () => (await import("./keep")).keep,
+	},
+	{
 		name: "prune",
 		summary: "Delete settled concerts and what they hold",
 		load: async () => (await import("./prune")).prune,

@@ -167,6 +167,7 @@ const rowColumns = (concert: ConcertRecord) => {
 		settledAt,
 		diskUse,
 		facts,
+		keep,
 	} = concert;
 	return {
 		id,
@@ -181,6 +182,7 @@ const rowColumns = (concert: ConcertRecord) => {
 		settledAt,
 		diskUse,
 		facts,
+		keep,
 	};
 };
 
@@ -892,10 +894,6 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 		columns,
 		`Full values: ${jsonAgain("ls", chosen === undefined ? [short] : [short, chosen])}`,
 	);
-	const asked =
-		row.encoreOf === undefined || chosen !== undefined
-			? undefined
-			: guidanceOf(openRecorded(session, store, row).composed).at(-1);
 	const noted = instances.map((i) => ({
 		name: i.name,
 		notes: stepRow(i, row.ir, hostText).notes ?? {},
@@ -908,7 +906,9 @@ async function instancesOf(stored: Stored, prefix: string, which?: string) {
 	session.deps.stdout(
 		[
 			text,
-			...(asked === undefined ? [] : [askedLine(asked, color, columns)]),
+			...(chosen === undefined
+				? concertLines(stored, row, short, color, columns)
+				: []),
 			...runningLines(row, instances, short, color, columns),
 			...notes,
 		].join("\n"),
@@ -1090,6 +1090,24 @@ const askedLine = (words: string, color: boolean, columns: number) => {
 	const line = `Encore asked: ${flat(words)}`;
 	return hintLine(columns === 0 ? line : cutTo(line, columns), color);
 };
+
+function concertLines(
+	{ session, store }: Stored,
+	row: ConcertRecord,
+	short: string,
+	color: boolean,
+	columns: number,
+): string[] {
+	const asked =
+		row.encoreOf === undefined
+			? undefined
+			: guidanceOf(openRecorded(session, store, row).composed).at(-1);
+	const mark = `Marked to keep. Clear the mark: maestro keep --clear ${short}`;
+	return [
+		...(asked === undefined ? [] : [askedLine(asked, color, columns)]),
+		...(row.keep ? [hintLine(mark, color)] : []),
+	];
+}
 
 const WAIT_OPTIONS = {
 	...RECORDED,
