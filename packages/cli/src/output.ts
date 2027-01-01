@@ -135,6 +135,31 @@ export function hung(text: string, columns: number, used = 0): string {
 	return [head, ...more.map((line) => `${INDENT}${line}`)].join("\n");
 }
 
+/**
+ * `text` followed by `concerts`: short ids wrapped to a terminal, full ids on one line elsewhere. `ids` are the ids a
+ * short id is unique among. With no concert, each line of `text` wraps on its own.
+ */
+export function concertsLine(
+	text: string,
+	concerts: readonly string[],
+	ids: readonly string[],
+	{ color, columns }: Look,
+): string {
+	if (concerts.length === 0)
+		return text
+			.split("\n")
+			.map((line) => hung(line, columns))
+			.join("\n");
+	if (columns === 0) return `${text}: ${concerts.join(" ")}`;
+	const short = shortIds(ids);
+	const labels = new Map(
+		concerts.map((id) => [short.label(id, false), short.label(id, color)]),
+	);
+	const line = hung(`${text}: ${[...labels.keys()].join(" ")}`, columns);
+	// The color goes on after the wrap, which would count its codes as cells.
+	return line.replace(/\S+/g, (word) => labels.get(word) ?? word);
+}
+
 const SEVERITY_STYLE = { error: "red", warning: "yellow" } as const;
 
 // A terminal narrower than the severity word splits it, so each run of its letters is painted.

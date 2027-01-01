@@ -59,3 +59,17 @@ Concerts of a tour: maestro ls --tour <slug>
 [].stoppedMs: number
 [].tokens: number
 [].tour: string
+
+## maestro tour set epic.story <concert>..., 80 columns
+───────────────────────────────────────────────────────────────────────────────┐
+epic.story: tlzlzvzp qxvxvnnv kvvvvwxk qsysyqkz opxpxlyt lvmvmout upzpzqwo
+  pululyys rrsrssxk
+
+## maestro tour clear <concert>..., 80 columns
+───────────────────────────────────────────────────────────────────────────────┐
+no tour: tlzlzvzp qxvxvnnv kvvvvwxk qsysyqkz opxpxlyt lvmvmout upzpzqwo pululyys
+  rrsrssxk
+
+## maestro tour set <a concert's id> <that concert>, 80 columns
+───────────────────────────────────────────────────────────────────────────────┐
+01a154df-b99f-73ce-86e0-e040a512e47a: tlzlzvzp

@@ -4693,6 +4693,30 @@ describe("the record", () => {
 			await perform("epic-9.i1535", {});
 			drawn.push(await shown(40, "--tour", "epic-9", "--limit", "1"));
 			const document = json(await w.call(["tour", "--json"]));
+			await perform("epic-9.i1535", {});
+			await perform("epic-9.i1535", {});
+			const ids: string[] = json(await w.call(["ls", "--json"])).map(
+				(r: { id: string }) => r.id,
+			);
+			const changed = async (...args: string[]) => ({
+				name: `maestro tour ${args.join(" ")} <concert>..., 80 columns`,
+				columns: 80,
+				shown: (await w.call(["tour", ...args, ...ids], terminals(80))).err,
+			});
+			const changes = [
+				await changed("set", "epic.story"),
+				await changed("clear"),
+				{
+					name: "maestro tour set <a concert's id> <that concert>, 80 columns",
+					columns: 80,
+					shown: (
+						await w.call(
+							["tour", "set", ids[0] ?? "", ids[0] ?? ""],
+							terminals(80),
+						)
+					).err,
+				},
+			];
 			return [
 				...drawn,
 				{
@@ -4700,6 +4724,7 @@ describe("the record", () => {
 					columns: 100,
 					shown: shapeOf(document).join("\n"),
 				},
+				...changes,
 			];
 		};
 		const sections = await inZone("UTC", () => fixed(draw));
@@ -7155,6 +7180,12 @@ describe("keep", () => {
 					"keep",
 					"--tour",
 					"epic",
+				),
+				await shown(
+					"maestro keep --tour <long slug>, no concert on the tour",
+					"keep",
+					"--tour",
+					"epic.fit-the-concerts-of-tour-set-and-tour-clear-to-the-terminal",
 				),
 			]);
 		});

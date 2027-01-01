@@ -1,10 +1,8 @@
 import { type Records, Unkeepable } from "@maestro/core/perform";
-import { shortIds } from "@maestro/render-text/live";
 import {
 	type Command,
 	FILTER_OPTIONS,
 	isSet,
-	type Look,
 	type Options,
 	RECORDED,
 	stderrLook,
@@ -14,8 +12,8 @@ import {
 import {
 	ArgumentError,
 	CliError,
+	concertsLine,
 	EXIT,
-	hung,
 	jsonOf,
 	NAME_CONCERT,
 	parseTour,
@@ -65,25 +63,10 @@ function setKeep(store: Records, ids: readonly string[], keep: boolean) {
 	}
 }
 
-function saidOf(
-	store: Records,
-	ids: readonly string[],
-	ask: Ask,
-	{ color, columns }: Look,
-): string {
+function saidOf(ask: Ask, ids: readonly string[]): string {
 	if ("tour" in ask && ids.length === 0)
 		return `no concert is on tour ${ask.tour}\nList the tours with 'maestro tour'`;
-	const said = ask.keep ? "marked to keep" : "no longer marked to keep";
-	if (columns === 0) return `${said}: ${ids.join(" ")}`;
-	const short = shortIds(store.ids());
-	const labels = new Map(
-		ids.map((id) => [short.label(id, false), short.label(id, color)]),
-	);
-	// The color goes on after the wrap, which would count its codes as cells.
-	return hung(`${said}: ${[...labels.keys()].join(" ")}`, columns).replace(
-		/\S+/g,
-		(word) => labels.get(word) ?? word,
-	);
+	return ask.keep ? "marked to keep" : "no longer marked to keep";
 }
 
 async function kept(
@@ -97,7 +80,15 @@ async function kept(
 	const ids = concerts.map((c) => c.id);
 	setKeep(store, ids, ask.keep);
 	if (json) deps.stdout(jsonOf({ keep: ask.keep, concerts: ids }, deps));
-	else deps.stderr(saidOf(store, ids, ask, stderrLook(deps, values)));
+	else
+		deps.stderr(
+			concertsLine(
+				saidOf(ask, ids),
+				ids,
+				store.ids(),
+				stderrLook(deps, values),
+			),
+		);
 	return EXIT.ok;
 }
 

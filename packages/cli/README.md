@@ -249,6 +249,8 @@ never has it.
   recorded one, or clears it when a part cannot be measured.
 - **Tour list.** `maestro tour` lists the tours, the one with the newest concert first: 20 of them, or as `--limit` or
   `--all` says. `maestro ls --tour <slug>` then lists the concerts of one.
+  - `tour set` and `tour clear` name the concerts they change on stderr: by short id, wrapped, on a terminal, and by
+    full id on one line elsewhere. `--json` prints `{tour, concerts}` with their full ids, `tour` `null` on a clear.
   - `--tour <slug>` lists only that tour and those under it. The `Full values` line and the `Older tours` hint repeat
     it.
   - A row counts the concerts set to that exact slug. `ls --tour epic` also lists the tours under `epic`, so it can show
@@ -502,7 +504,8 @@ takes the mark off, and `--tour <slug>` acts on every concert now on that tour a
 - One command changes every mark it names or none. An id not in the record exits 2. A concert that a prune has cannot be
   marked, and exits 1.
 - `ls <concert>` shows the mark under its table, and every row of `ls --json` has it as `keep`, `true` or `false`.
-- `keep` names the concerts on stderr, by short id on a terminal and by full id elsewhere.
+- `keep` names the concerts on stderr, as `tour set` and `tour clear` do: by short id, wrapped, on a terminal, and by
+  full id on one line elsewhere.
 - `--json` prints `{keep, concerts}`: whether it marked them, and their full ids.
 
 ### Pruning

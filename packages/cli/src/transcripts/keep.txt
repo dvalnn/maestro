@@ -34,3 +34,9 @@ no longer marked to keep: rrsrssxk upzpzqwo
 ───────────────────────────────────────────────────────────────────────────────┐
 no concert is on tour epic
 List the tours with 'maestro tour'
+
+## maestro keep --tour <long slug>, no concert on the tour
+───────────────────────────────────────────────────────────────────────────────┐
+no concert is on tour
+  epic.fit-the-concerts-of-tour-set-and-tour-clear-to-the-terminal
+List the tours with 'maestro tour'

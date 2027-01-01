@@ -59,6 +59,7 @@ import {
 	peek,
 	RECORDED,
 	splitFirst,
+	stderrLook,
 	textOf,
 	type Values,
 	warn,
@@ -79,6 +80,7 @@ import {
 	absent,
 	CliError,
 	concertDoc,
+	concertsLine,
 	EXIT,
 	elapsedOf,
 	exitOf,
@@ -1390,14 +1392,22 @@ function tourChange(action: "set" | "clear", rest: readonly string[]): TourAsk {
 }
 
 async function toured(
-	{ session: { deps }, store, json }: Stored,
+	{ session: { deps }, store, values, json }: Stored,
 	slug: string | undefined,
 	prefixes: readonly string[],
 ) {
 	const ids = concertsOf(store, prefixes).map((c) => c.id);
 	for (const id of ids) store.setTour(id, slug);
 	if (json) deps.stdout(jsonOf({ tour: slug ?? null, concerts: ids }, deps));
-	else deps.stderr(`${slug ?? "no tour"}: ${ids.join(" ")}`);
+	else
+		deps.stderr(
+			concertsLine(
+				slug ?? "no tour",
+				ids,
+				store.ids(),
+				stderrLook(deps, values),
+			),
+		);
 	return EXIT.ok;
 }
 
