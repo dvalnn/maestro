@@ -453,15 +453,13 @@ Both say when an option is not reversible, and when the recommendation names no 
 | `planner`           | `classics/planner`          | the call's       | `instructions.md`                              |
 | `agent`             | `classics/agent`            | the call's       | `instructions.md`                              |
 
-[^lens]:
-    Each lens's task holds a checklist drawn from `skills/`, which it rules on item by item; `LENSES` holds the tasks.
+[^lens]: Each lens's task holds a checklist, which it rules on item by item; `LENSES` holds the tasks.
 
 `scout` serves no composition of the pack, and `planner` only `masterclass`; both are seats for compositions built on
 it. No profile attaches guidance: each seat's instructions carry what its one job needs, and `builder` and `tester`
 share `profiles/testing.md` ([ADR 0018](../../docs/adr/0018-the-graph-gives-guidance-and-the-agent-never-picks-it.md)).
-The text under `skills/` is the source those instructions and checklists are written from, adapted from Matt Pocock's
-skills under the MIT license in `skills/LICENSE`, each copy recorded in `skills/UPSTREAM.md`; no profile reads it. A
-profile may name files anywhere inside its namespace directory, here `profiles/`; copy the whole `profiles/` to shadow
+The instructions and checklists are adapted from Matt Pocock's skills, under the MIT license in `profiles/UPSTREAM.md`.
+A profile may name files anywhere inside its namespace directory, here `profiles/`; copy the whole `profiles/` to shadow
 the pack.
 
 Config can add to a profile's `instructions` from anywhere (see the host-repo README, Profiles).

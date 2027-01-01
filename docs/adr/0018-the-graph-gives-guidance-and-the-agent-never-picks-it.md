@@ -39,7 +39,7 @@ The rule is:
 
 ## Consequences
 
-- The `skills` profile field is gone: resolution refuses it, with `instructions` as the fix. A pack's guidance files
-  stay as the source its instructions are written from.
+- The `skills` profile field is gone: resolution refuses it, with `instructions` as the fix. The classics pack's
+  guidance files stayed as source text until 1 January 2027, when the owner had them deleted as unused.
 - A shadow of a pack profile copies the namespace files its instructions list.
 - Mid-task injection of guidance between tool calls is deferred, not rejected: both harnesses can host it.

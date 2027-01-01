@@ -1,3 +1,11 @@
+# Upstream
+
+The instructions here and the review checklists of the pack are adapted from Matt Pocock's
+[skills](https://github.com/mattpocock/skills), version 1.3.1, under the license below. So are
+`.maestro/publish/prompts/writer.md` and `.maestro/prompts/_figures.md` of the maestro repository, from its `pr` skill,
+whose summary visuals come from Dex Horthy's `show-me` (Humanlayer).
+
+```text
 MIT License
 
 Copyright (c) 2026 Matt Pocock
@@ -19,3 +27,4 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
