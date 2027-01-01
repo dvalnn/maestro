@@ -1,0 +1,151 @@
+## maestro perform, the rule deletes two concerts, keeps one and cannot meet a limit
+───────────────────────────────────────────────────────────────────────────────┐
+text       done
+Details: maestro ls pululyys --json
+concert 01a154df-b99f-715c-8a5e-5e117f4b7332
+Follow it: maestro watch pululyys
+● demo.greet  pululyys   running  0.0s
+now   between nodes
+last  no failure yet
+
+concert    pululyys  ok  0.0s
+the retention rule deleted 2 concerts, freed 2.0 KiB
+  rrsrssxk
+  upzpzqwo
+warning: concert opxpxlyt kept: host 'fake' could not release it: the lane is
+  busy
+  Fix that, and the next rule deletes it
+warning: cannot meet retention.maxCount without a marked or protected concert,
+  so none goes for it
+  Raise the limit, or take marks off with 'maestro keep --clear <concert>...'
+warning: cannot meet retention.maxAge without opxpxlyt, which the rule could not
+  delete
+
+## maestro prune --max-age 5d -n
+───────────────────────────────────────────────────────────────────────────────┐
+01a154df-b99f-77ae-8ba2-a2e1655d6527  ok  1.0s  1.0 KiB
+would prune 1 concert, freeing 1.0 KiB
+
+## maestro prune --max-age 5d --yes, while another process applies a rule
+───────────────────────────────────────────────────────────────────────────────┐
+error: another process applies a retention rule, so nothing was pruned
+  Wait for it to end, then prune again
+
+## maestro prune --max-age 5d, 30 columns, answered no
+─────────────────────────────┐
+id        status  time  disk
+opxpxlyt  ok      1.0s  1.0 K…
+Full values: maestro prune --max-age 5d -n
+Prune 1 concert,
+  freeing 1.0 KiB?
+nothing pruned
+
+## maestro prune --max-count 3, a listed concert is marked before the yes
+───────────────────────────────────────────────────────────────────────────────┐
+id        status  time  disk
+opxpxlyt  ok      1.0s  1.0 KiB
+Prune 1 concert, freeing 1.0 KiB?
+warning: cannot meet --max-count without a concert that was not shown, so that
+  one stays
+  Prune again to see what goes now
+
+## maestro prune <concert> -n, 30 columns
+─────────────────────────────┐
+01a154df-b99f-77ae-8ba2-a2e1655d6527  ok  1.0s  1.0 KiB
+would prune 1 concert, freeing
+  1.0 KiB
+
+## maestro prune <concert>, 30 columns, answered no
+─────────────────────────────┐
+Prune 1 concert,
+  freeing 1.0 KiB?
+nothing pruned
+
+## maestro prune --work <concert>, 30 columns, answered no
+─────────────────────────────┐
+Delete the working
+  copies of 1 concert?
+nothing pruned
+
+## maestro prune --max-size 1GiB -n, a host cannot measure a concert
+───────────────────────────────────────────────────────────────────────────────┐
+warning: host 'fake' cannot measure concert qsysyqkz: usage unavailable
+warning: cannot meet --max-size for certain, as the size of a concert is not
+  known, so none goes for it
+  The next rule measures it again
+would prune 0 concerts, freeing 0 B
+
+## maestro prune --max-count 2 --yes, a concert cannot be deleted
+───────────────────────────────────────────────────────────────────────────────┐
+warning: concert opxpxlyt kept: host 'fake' could not release it: the lane is
+  busy
+  Fix that, and the next rule deletes it
+warning: cannot meet --max-count without opxpxlyt, which the rule could not
+  delete
+
+## maestro prune <concert> --yes, a host can neither measure nor release it
+───────────────────────────────────────────────────────────────────────────────┐
+warning: host 'fake' cannot measure concert
+  01a154df-b99f-77ae-8ba2-a2e1655d6527: usage unavailable
+warning: host 'fake' cannot measure concert
+  01a154df-b99f-77ae-8ba2-a2e1655d6527: usage unavailable
+pruned 0, freed 0 B
+concert 01a154df-b99f-77ae-8ba2-a2e1655d6527 kept: host 'fake' could not release it: the lane is busy
+Fix that, then prune it again
+
+## maestro prune --max-age 5d -n, the graph of a concert cannot be read
+───────────────────────────────────────────────────────────────────────────────┐
+warning: concert opxpxlyt kept, as its open approvals cannot be read:
+  Decompression failed: InvalidZstdData
+  Prune it by its id to delete it
+would prune 0 concerts, freeing 0 B
+
+## maestro prune --max-age 3d --yes, 40 columns, another prune takes a concert first
+───────────────────────────────────────┐
+01a154df-b99f-77ae-8ba2-a2e1655d6527
+the retention rule deleted 1 concert,
+  freed 1.0 KiB
+  opxpxlyt
+warning: another prune took concert
+  qsysyqkz, so the retention rule
+  stopped
+
+## maestro encore <concert>, while a prune has the concert
+───────────────────────────────────────────────────────────────────────────────┐
+error: concert '01a154df-b99f-7573-8e4d-4db56fd16517' is being pruned by process
+  1
+  Wait for the prune to end, then perform the encore if its concert is still listed
+
+## maestro encore <concert>, which has params of a pack named retention
+───────────────────────────────────────────────────────────────────────────────┐
+error: concert 01a154df-b99f-7573-8e4d-4db56fd16517 ran with params of a pack
+  named 'retention', a name now kept for the retention rule
+  Rename that pack, then perform its composition anew
+
+## maestro prune --max-age 0d
+───────────────────────────────────────────────────────────────────────────────┐
+error: --max-age takes a whole number of days above zero, not '0d'
+  Write it as 90d
+
+## maestro prune --max-size 0KiB
+───────────────────────────────────────────────────────────────────────────────┐
+error: --max-size takes a whole number above zero and KiB, MiB, GiB or TiB, not
+  '0KiB'
+  Write it as 50GiB
+
+## maestro prune --max-count 0
+───────────────────────────────────────────────────────────────────────────────┐
+error: --max-count takes a whole number above zero, not '0'
+  Write it as 1000
+
+## maestro perform, the user config sets maxAge to 0d
+───────────────────────────────────────────────────────────────────────────────┐
+/tmp/maestro-bad-rule/maestro/config.yaml:2: error: config 'retention.maxAge'
+  takes a whole number of days above zero, not '0d'
+  Write it as 90d
+
+## maestro compose retention.ts, a pack named retention is installed
+───────────────────────────────────────────────────────────────────────────────┐
+error: the pack at /tmp/maestro-reserved-pack has the id 'retention', which is
+  kept for the retention rule
+  Rename that pack

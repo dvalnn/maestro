@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { isTourSlug, TOUR_MAX_LENGTH } from "@maestro/core";
+import { isTourSlug, TOUR_MAX_LENGTH, takeLock } from "@maestro/core";
 import {
 	type Comment,
 	dotenvPath,
@@ -38,7 +38,6 @@ import {
 import { HALT, halt, openHalt } from "./halt";
 import { type Keeper, keeper } from "./keep";
 import { type Conflicts, type Fix, landing } from "./land";
-import { lock } from "./lock";
 import {
 	type Concert,
 	checkMaestroVersion,
@@ -148,7 +147,7 @@ import {
 import { tools } from "./tools";
 import type { State } from "./transitions";
 
-export { type Deps, HALT, lock, type Options };
+export { type Deps, HALT, type Options };
 
 const EXIT_FAILED = 1;
 const EXIT_USAGE = 2;
@@ -2275,7 +2274,7 @@ if (import.meta.main) {
 				maestro: maestro(),
 				landing: landing(REPO, account, signingKeyOf(process.env)),
 				tools: tools(),
-				lock: () => lock(join(options.snapshotDir, "lock")),
+				lock: () => takeLock(join(options.snapshotDir, "lock")) !== undefined,
 				say: console.log,
 				now: Date.now,
 				bumps: {

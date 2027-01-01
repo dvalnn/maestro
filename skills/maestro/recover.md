@@ -6,8 +6,9 @@ How to pick a stopped or finished concert back up, and how to clear concerts awa
 
 `maestro resume <id>`, after fixing what stopped it, goes on from where the concert stopped and keeps every finished
 step. `--from <step>` runs a finished step again too, with all that reads from it. It runs from any folder under the
-concert's recorded config with its own `-c` on top, which the concert keeps, and reads no config file. That `-c` also
-sets a param first given as a flag, as in `-c <pack>.<composition>.<param>=<value>`, except for a composition file.
+concert's recorded config with its own `-c` on top, which the concert keeps. No config file changes what it runs under.
+That `-c` also sets a param first given as a flag, as in `-c <pack>.<composition>.<param>=<value>`, except for a
+composition file.
 
 - It takes no `--preset`. A concert performed before config snapshots cannot be resumed: perform it anew.
 - An error naming the concert gives its fix. A recorded value off its schema takes a `-c` on the resume
@@ -89,13 +90,33 @@ host cannot free stays listed, and prune prints the reason and exits 1. Fix that
 A prune with `--all` or a filter leaves marked concerts out and says how many. A prune by id still deletes one, and
 `prune --work` ignores the mark. A resume leaves the mark in place, and an encore starts with none.
 
-A `resume` of a concert that a prune is deleting is refused until the prune ends. If a prune was stopped midway, prune
-the concert again rather than resume it: some of its files are gone.
+A `resume` or an `encore` of a concert that a prune is deleting is refused until the prune ends. If a prune was stopped
+midway, prune the concert again rather than resume it: some of its files are gone.
 
-`maestro prune --work` takes the same selection and flags, and deletes only the lane working copies that an older
-concert still holds. The concert, its artifacts, sessions and lane versions stay, and `cs show` still prints its
-changeset. It measures each concert afresh and reports what it freed. When it cannot measure all of a pruned concert,
-the freed size is unknown and `--json` has no `freed`.
+`maestro prune --work` takes the same selection and flags, except the limits of a rule, and deletes only the lane
+working copies that an older concert still holds. The concert, its artifacts, sessions and lane versions stay, and
+`cs show` still prints its changeset. It measures each concert afresh and reports what it freed. When it cannot measure
+all of a pruned concert, the freed size is unknown and `--json` has no `freed`.
+
+### Delete old concerts by a rule
+
+A `retention` rule in the user's config file ([config.md](config.md#retention)) deletes old concerts each time a concert
+settles. So a concert, its trace or its lane refs can be gone when you look for them. The last report is in
+`retention-report.txt` in the data root, `$XDG_DATA_HOME/maestro`.
+
+- The rule leaves whole each concert that is marked with `maestro keep`, runs, or settled less than 24 hours ago. It
+  also leaves one with an approval that a resume would still use. Mark a concert whose trace you need later.
+- When those concerts alone exceed `maxSize` or `maxCount`, maestro warns and deletes nothing for that limit. Raise the
+  limit, or clear marks.
+- `maestro prune --max-size 50GiB --max-age 90d -n` shows what a rule of those flags would delete. Without `-n` it asks,
+  then deletes. The flags do not combine with ids, filters, `--all` or `--work`.
+- While a concert cannot be measured, nothing goes for `maxSize`. One that could not be deleted still counts toward each
+  limit. The warning names it with the reason.
+- A concert whose graph cannot be read stays, and each rule warns of it. Delete it with `maestro prune <concert>`.
+- `prune` with a limit exits 1 when the limit cannot be met, when a concert could not be deleted, or while another
+  process applies a rule.
+
+### Tours
 
 Give one task's concerts a tour at perform time, so `ls --tour <slug>` finds them (and tours under it, `epic` matching
 `epic.story`) and `prune --tour <slug> --yes` clears them. `maestro tour set <slug> <id>...` and

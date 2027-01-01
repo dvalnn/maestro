@@ -272,6 +272,22 @@ wouldFree: number
 wouldPrune[].bytes: number
 wouldPrune[].id: string
 
+## the shape of maestro prune --max-count 1 -n --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+failures: []
+freed: number
+pruned: []
+unmet[]: string
+wouldFree: number
+wouldPrune: []
+
+## the shape of maestro prune --max-count 9 --yes --json
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+failures: []
+freed: number
+pruned: []
+unmet: []
+
 ## the shape of maestro keep <concert> --json
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 concerts[]: string

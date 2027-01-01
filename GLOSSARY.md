@@ -11,7 +11,7 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
 
 ## Contents
 
-- [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Short id, Keep mark
+- [Lifecycle](#lifecycle): Compose, Pre-flight, Plan, Perform, Concert, Encore, Short id, Keep mark, Retention rule
 - [Record and result](#record-and-result): Concert record, Node instance, Resume key, Stale instance, Trace, Event,
   Outcome, Node result, Result rule, Metric
 - [Tour manager](#tour-manager): Tour, Tour manager, Tick, Settle, Slice, Publish, Stack review, Restack, Masterclass,
@@ -20,8 +20,8 @@ Each entry is a one-line definition; the rest of a term lives in its home, linke
   Pack
 - [Graph](#graph): Graph, IR, Node, Group node, Iteration, Instance name, On error, Host node, Edge, Barrier, Status
   port, Missing output, Settled, Skip cause, Reducer, Artifact, Worker
-- [Configuration](#configuration): Core config, Config namespace, Registrant, Workspace, Data root, Config snapshot,
-  Composed config, Gap
+- [Configuration](#configuration): Core config, Config namespace, Registrant, Workspace, Data root, Machine setting,
+  Config snapshot, Composed config, Gap
 - [Engine and hosts](#engine-and-hosts): Engine, Host, Host setup, Operator, Conductor, Approval node, Ruling
 - [Agents](#agents): Agent node, Harness, Runtime, Agent environment, Probe, Instructions, Seat, Seat call, Work agent,
   Verdict agent, Blocked, Obstacle, Lesson, Envelope, Call, Relay, Task, Checklist, Attachment, Sighting, Outbox,
@@ -62,6 +62,9 @@ rerun, continue
 
 **Keep mark**: An operator's mark on a concert, so that no broad prune deletes it.
 [Home](packages/cli/README.md#marks-to-keep) _Avoid_: pin, kept (partial work)
+
+**Retention rule**: The user's limits on the size, age and count of concerts, by which maestro deletes old ones.
+[Home](packages/cli/README.md#retention-rule)
 
 ### Record and result
 
@@ -209,6 +212,9 @@ the user's. [Home](docs/architecture.md#8-configuration)
 
 **Data root**: The directory holding the record store, concert areas, scratch and host stores.
 [Home](docs/architecture.md#data-root)
+
+**Machine setting**: A setting that governs the data root and not a concert, so no concert records it.
+[Home](docs/architecture.md#who-owns-what)
 
 **Config snapshot**: The config layers a concert was performed under, and its workspace directory, which later commands
 on it compose. [Home](docs/architecture.md#config-snapshot)

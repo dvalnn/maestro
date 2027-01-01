@@ -113,7 +113,9 @@ A decision sets direction. A ruling settles a question the requirements left ope
 
 - **R-01 Resume runs under the recorded config, then its own `-c`.** `resume` composes the code defaults, the concert's
   config snapshot and its own `-c`, which the concert then records. It builds the composition as it is now, and re-runs
-  pre-flight under the running maestro. It reads no config file ([ADR 0019](adr/0019-a-concert-records-its-config.md)).
+  pre-flight under the running maestro. No config file changes what a resumed concert runs under
+  ([ADR 0019](adr/0019-a-concert-records-its-config.md)). A machine setting is not part of a concert's config: it is
+  never recorded, and each command reads it as it is now ([ADR 0030](adr/0030-a-retention-rule-belongs-to-the-user.md)).
   A changed profile or an edited step reruns no kept instance whose result still fits; `--from` does. Why: an operator
   edits the composition to fix what stopped the concert, and the snapshot keeps the config it was performed with.
 
@@ -203,3 +205,4 @@ Decisions that weighed alternatives, each with its D-nn where it has one.
   (D-47).
 - [ADR 0029](adr/0029-what-a-result-rests-on-is-computed-from-the-graph.md): what a result rests on is computed from the
   graph.
+- [ADR 0030](adr/0030-a-retention-rule-belongs-to-the-user.md): a retention rule belongs to the user (R-01).

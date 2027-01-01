@@ -593,6 +593,18 @@ describe("an encore with guidance", () => {
 		});
 	});
 
+	test("is refused as being pruned while a prune has the concert it starts from", async () => {
+		const w = await improving();
+		const id = await w.performed({ build: [swap("one", "ONE")] });
+		const db = new Database(join(w.dataHome, "maestro/record.db"));
+		db.run("UPDATE concerts SET pruner = ?", [process.pid]);
+		db.close();
+		expect(await w.encored(id, [WORDS])).toMatchObject({
+			code: 1,
+			err: expect.stringContaining(id),
+		});
+	});
+
 	test("records words said twice in a row once", async () => {
 		const w = await improving();
 		const id = await w.performed({ build: [] });

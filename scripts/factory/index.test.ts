@@ -16,14 +16,7 @@ import type { Comment, Pull, Review } from "../../.maestro/forge";
 import { child as CHILD } from "../../.maestro/triage/fixtures";
 import { childBody, readSpec } from "../../.maestro/triage/spec-body";
 import { titleOf } from "./concerts";
-import {
-	exitCodeOf,
-	HALT,
-	lock,
-	milestoneOf,
-	type Options,
-	tick,
-} from "./index";
+import { exitCodeOf, HALT, milestoneOf, type Options, tick } from "./index";
 import type { Fix } from "./land";
 import { maestro, type Report, type Result } from "./maestro";
 import { stateOf } from "./pick";
@@ -7511,12 +7504,6 @@ describe("a stack review", () => {
 			`file #100 Tour manager halted: stack review of #9 did not start: ${HALT}`,
 		);
 	});
-});
-
-test("a lock is held until its process exits", () => {
-	const path = join(mkdtempSync(join(tmpdir(), "factory-")), "lock");
-	expect(lock(path)).toBe(true);
-	expect(lock(path)).toBe(false);
 });
 
 test("a concert's title is its issue's, cut with an ellipsis past 60 characters", () => {

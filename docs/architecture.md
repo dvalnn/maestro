@@ -165,8 +165,8 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `resume?(concert, s)` | Core, as a concert resumes, after `environment`, before any instance.   | Nothing; a throw fails the concert.   |
 | `running?(i, s, sig)` | CLI, for `ls <concert>`, per running instance.[^running]                | Usage, limits, repeats, own fields.   |
 | `param?(type, text)`  | CLI: reads a param of one of the host's `types`.                        | A value, or diagnostics.              |
-| `resources?.release`  | CLI, for `prune`, on a settled concert.                                 | Nothing.                              |
-| `resources?.usage`    | Core, as a concert settles, and its encore's; CLI, for `prune` if none. | Bytes on disk.                        |
+| `resources?.release`  | CLI, for `prune` or a retention rule, on a settled concert.             | Nothing.                              |
+| `resources?.usage`    | Core, at a settle and its encore's; CLI, for a prune or a rule.[^usage] | Bytes on disk.                        |
 | `resources?.dropWork` | Core, as a concert settles, before `usage`; CLI, for `prune --work`.    | Nothing; a throw keeps the outcome.   |
 | `text?.*`             | CLI, for `watch`, `ls`, `ls --json`, `ls --help`.                       | Words, actor, notes, report, details. |
 | `text?.notes`         | Core too, as a concert settles, to keep the counts `ls` lists.          | Notes; a throw keeps the outcome.     |
@@ -174,6 +174,8 @@ below and records what they return, never inspecting a host's types or rules (AD
 [^validate]:
     It sees the whole graph, where host rules live: the lane extension rule, the profile and checks a node names, bind
     validity.
+
+[^usage]: When the record holds no size for the concert, at each `prune --work`, and after each deletion that failed.
 
 [^running]:
     It gets the events of the current attempt and only reads. The CLI passes the host's own fields on unread, except a
@@ -316,7 +318,8 @@ resumed encore stays one.
   The config snapshot keeps them, under the key of the host that reads them.
 - Params and config: the earlier concert's recorded params and snapshot, the encore's own `-c` and flags on top, as
   [Configuration](#8-configuration) ranks them. An encore takes no `--preset`; a new preset or seat is a new `perform`.
-- Refusal: an encore is refused before it is recorded while its concert or another in its encore chain is running.
+- Refusal: an encore is refused before it is recorded while its concert or another in its encore chain is running. It is
+  also refused while a prune has its concert or one that this builds on.
 - Hosts: a host tells its agents the words, and may start their work from the earlier result. The repo host does both:
   [host-repo: Sessions across an encore](../packages/host-repo/README.md#sessions-across-an-encore).
 - Hosts: core passes `HostContext.encore` to each host instance and reads nothing of it.
@@ -488,6 +491,8 @@ The core parses and layers config, validates the core keys and hands each other 
 the one of the code that runs.
 
 - **Core.** The core keys, and **CLI.** `packs`.
+- **Machine.** `retention`, in the user file only. It governs the data root and not a concert, so no concert records it
+  and each command reads it as it is now ([ADR 0030](adr/0030-a-retention-rule-belongs-to-the-user.md)).
 - **Host.** `target`, `profiles` and its other namespaces.
 - **Composition.** One param declaration in code covers CLI inputs and tunables, with defaults. A repair-loop
   subcomposition owns its maximum iteration count.
@@ -546,9 +551,13 @@ latest approval request of each approval instance, with its ruling. The tables a
 - **Attempts.** A write lands only while its attempt has the running concert. An attempt that lost it stops at its next
   write, and leaves its lanes and saved work alone. It may still record the disk use of the concert it encores.
 - **Pruning.** A process that prunes a settled concert first claims it, by writing its own pid in the row's `pruner`.
-  While that process lives, a resume and another prune of the concert are refused. The files go with no lock on the
-  record held, and the record goes last. A dead process's claim counts for nothing, unless another program reused its
-  pid.
+  While that process lives, a resume, another prune and an encore that builds on the concert are refused. The files go
+  with no lock on the record held, and the record goes last. A dead process's claim counts for nothing, unless another
+  program reused its pid.
+- **Retention.** A [retention rule](../packages/cli/README.md#retention-rule) deletes concerts by the same steps, one at
+  a time. Its claim also checks, in the same write, that nothing protects the concert, no encore builds on it and its
+  tour became no newer. The process that applies a rule holds a file lock in the data root, which the kernel frees when
+  the process dies.
 - **Mark to keep.** `keep` in a concert's row holds the operator's mark:
   [CLI README: Marks to keep](../packages/cli/README.md#marks-to-keep).
 - **Metrics** are named additive numbers per node instance. The engine sums each name per concert and attaches no
@@ -598,9 +607,11 @@ reader writes, or goes on to the resume.
 ([ADR 0019](adr/0019-a-concert-records-its-config.md)).
 
 - **What it holds.** The text of each config layer `perform` parsed, lowest first: a config file's or preset's YAML, or
-  a `-c`'s. Beside each text is how it was read: its layer, file or flag, path keys, and the directory its relative
-  paths resolve against. A later command parses each text again, so it resolves the files `perform` resolved. The
-  snapshot also holds the workspace directory, whose `.maestro/` profiles are read.
+  a `-c`'s, without the user file's `retention`. Beside each text is how it was read: its layer, file or flag, path
+  keys, and the directory its relative paths resolve against. A later command parses each text again, so it resolves the
+  files `perform` resolved. The snapshot also holds the workspace directory, whose `.maestro/` profiles are read. A
+  `retention` in a snapshot is ignored, unless it set the params of a pack of that name. A resume or encore of that
+  concert is refused.
 - **How it composes.** The code defaults of the running maestro, with the data root of `$XDG_DATA_HOME` and the recorded
   workspace name, then the snapshot. A resume or encore adds its own `-c`, relative to the recorded workspace root. A
   resume records it in the snapshot, with each recorded param that `-c` moved [beneath it](#8-configuration).
@@ -611,11 +622,13 @@ reader writes, or goes on to the resume.
 
 `$XDG_DATA_HOME/maestro` (default `~/.local/share/maestro`). Set `$XDG_DATA_HOME` to move it; no config key does.
 
-| Path                 | Holds                                                                    |
-| -------------------- | ------------------------------------------------------------------------ |
-| `record.db`          | The record of concerts, node instances and events.                       |
-| `concerts/<id>/`     | One concert's artifacts, at `artifacts/<path>`, and scratch directories. |
-| `hosts/<host name>/` | A host's store, which the host creates on first write.                   |
+| Path                   | Holds                                                                    |
+| ---------------------- | ------------------------------------------------------------------------ |
+| `record.db`            | The record of concerts, node instances and events.                       |
+| `concerts/<id>/`       | One concert's artifacts, at `artifacts/<path>`, and scratch directories. |
+| `hosts/<host name>/`   | A host's store, which the host creates on first write.                   |
+| `retention.lock`       | The lock of the process that applies a retention rule.                   |
+| `retention-report.txt` | What a retention rule last deleted or warned of.                         |
 
 Refs: CORE-19, D-23, D-26, NFR-07.
 

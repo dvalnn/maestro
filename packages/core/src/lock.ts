@@ -11,7 +11,7 @@ const EWOULDBLOCK = 11;
  * exits: no child inherits the descriptor.
  * @throws Error when `flock` fails for any other reason.
  */
-export function take(path: string): (() => void) | undefined {
+export function takeLock(path: string): (() => void) | undefined {
 	const libc = dlopen("libc.so.6", {
 		flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 },
 		__errno_location: { args: [], returns: FFIType.ptr },
@@ -24,6 +24,3 @@ export function take(path: string): (() => void) | undefined {
 	if (errno === EWOULDBLOCK) return undefined;
 	throw new Error(`cannot lock ${path}: errno ${errno}`);
 }
-
-/** Held until the process exits. False when another process holds it. */
-export const lock = (path: string) => take(path) !== undefined;

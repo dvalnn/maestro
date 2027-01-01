@@ -12,6 +12,7 @@ import {
 	layeredOver,
 	parseLayer,
 	sourceOf,
+	splitLayer,
 	valuesLayer,
 } from "./index";
 
@@ -572,5 +573,56 @@ describe("a layer with a fix", () => {
 			file: WORKSPACE,
 			layer: "workspace",
 		});
+	});
+});
+
+describe("a key split from its layer", () => {
+	const split = (text: string) =>
+		splitLayer(text, { file: USER, layer: "user" }, "rule");
+
+	test("leaves the other keys on their lines, and its own text out", () => {
+		const { layer, own } = split(
+			"note: |+\n  hi\n\nrule:\n  max: 2 # why\n  # more\n  min: 1\nlast: 3\n",
+		);
+		expect(layered([layer]).values).toEqual({ note: "hi\n\n", last: 3 });
+		expect(sourceOf(layered([layer]), ["last"])).toMatchObject({ line: 8 });
+		expect(layer.parsed?.text).not.toMatch(/rule|max|why|more|min/);
+		expect(own && layered([own]).values).toEqual({ rule: { max: 2, min: 1 } });
+	});
+
+	test("comes out wherever it stands, however its key is spelled", () => {
+		for (const text of [
+			"a: 1\n'rule': 2",
+			"a: 1\nrule: 2 # why\n",
+			"{rule: 2, a: 1}",
+			"{a: 1,\n rule: [2]}",
+			"{a: 1, !!str rule: 2}",
+			"a: &k 1\n? rule\n: 2\n",
+			"rule: 2\n# c\n?\n  a\n: 1\n",
+		]) {
+			const { layer, own } = split(text);
+			expect(layered([layer]).values, text).toEqual({ a: 1 });
+			expect(layer.parsed?.text, text).not.toContain("rule");
+			expect(own, text).toBeDefined();
+		}
+		const twice = split("name: &r rule\n*r : 2\nrule: 3\nlast: 1\n").layer;
+		expect(layered([twice]).values).toEqual({ name: "rule", last: 1 });
+	});
+
+	test("leaves the next key the anchor it sets", () => {
+		const { layer } = split("{rule: {max: 2}, &k b: 2, a: *k}");
+		expect(layered([layer]).values).toEqual({ b: 2, a: "b" });
+	});
+
+	test("a layer without it keeps its text", () => {
+		const { layer, own } = split("a: 1\n");
+		expect(layer.parsed?.text).toBe("a: 1\n");
+		expect(own).toBeUndefined();
+	});
+
+	test("an anchor inside it that another key reads is refused", () => {
+		expect(refusal(() => split("rule: &x 2\na: *x\n"))).toEqual([
+			["CFG.yaml", expect.stringContaining("'rule'"), { file: USER, line: 1 }],
+		]);
 	});
 });

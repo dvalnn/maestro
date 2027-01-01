@@ -613,6 +613,29 @@ describe("the .env beside the user config", () => {
 });
 
 describe("a recorded concert's config", () => {
+	test("a snapshot's retention is ignored even if it is not a valid rule", async () => {
+		const { request } = await tree({});
+		for (const retention of ["{ maxCount: 2 }", "{ maxCount: wrong }"]) {
+			const { config } = await recordedConfig({
+				...request(),
+				concert: { pack: "demo", composition: "doc" },
+				recorded: {
+					workspaceName: "ws",
+					label: "abc",
+					snapshot: {
+						layers: [
+							{
+								from: { layer: "user", file: "/old/config.yaml" },
+								text: `retention: ${retention}\nconcurrency: 2\n`,
+							},
+						],
+					},
+				},
+			});
+			expect(config.core.concurrency).toBe(2);
+			expect(config.composed.values).not.toHaveProperty("retention");
+		}
+	});
 	test("resolves a resume's -c path against the recorded workspace root, and a recorded layer's text again against its recorded base", async () => {
 		const { root, request } = await tree({});
 		const snapshot = {

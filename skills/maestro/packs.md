@@ -14,7 +14,7 @@ A directory, or a tarball of one, holding:
   ```
 
   - `id`: lower case, starting with a letter, then letters, digits, `_` or `-`. Compositions are `<id>.<name>`, and the
-    config namespace is `<id>`.
+    config namespace is `<id>`. A config key of maestro itself, such as `packs` or `retention`, is refused as an id.
   - `entry`: the bundle file, inside the pack directory.
   - `sdk`: a semver range; a maestro whose SDK is outside it refuses the pack with a message to rebuild. A prerelease
     SDK is admitted when the range admits its release, so `^0.4.0` admits `0.4.0-rc.2`. A range that names a prerelease

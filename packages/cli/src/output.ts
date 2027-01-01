@@ -352,8 +352,8 @@ export function jsonAgain(verb: string, args: readonly string[]): string {
 	return `maestro ${verb} ${[...kept, "--json", ...rest].map(shellArg).join(" ")}`;
 }
 
-const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
-const BYTES_PER_UNIT = 1024;
+export const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB"];
+export const BYTES_PER_UNIT = 1024;
 
 export function formatBytes(bytes: number): string {
 	let value = bytes;
@@ -619,8 +619,10 @@ export const resumeRefused = ({ concert }: Unresumable) =>
 				`concert ${concert.id} finished ok, so it has nothing to resume\nImprove its result with 'maestro encore ${concert.id} "<guidance>"', or perform its composition anew with 'maestro perform <composition>'`,
 			);
 
-export const encoreRefused = ({ concert }: Unencorable) =>
-	stillRunning(concert.id, concert.pid);
+export const encoreRefused = ({ concert, message }: Unencorable): CliError =>
+	concert.act === "running"
+		? stillRunning(concert.id, concert.pid)
+		: new CliError(message);
 
 export function parseTour(source: string, text: string): string {
 	if (!isTourSlug(text))

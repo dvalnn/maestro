@@ -36,7 +36,7 @@ import {
 	type Values,
 	warn,
 } from "./command";
-import { baseOf, CLI_CONFIG, presetsSetting } from "./config";
+import { baseOf, CLI_CONFIG, presetsSetting, RETENTION } from "./config";
 import { flagValues, paramFlags, paramsBlock } from "./flags";
 import {
 	type Bundle,
@@ -46,6 +46,7 @@ import {
 	moduleLoader,
 	openFile,
 	openPack,
+	packIdOf,
 	rewriteModules,
 	withCurrentHashes,
 } from "./loader";
@@ -140,8 +141,19 @@ const PACK_ID = new RegExp(irSchema.$defs.name.pattern);
 const IR_FILE = /\.json$/;
 const BUNDLE_SUFFIX = ".bundle.js";
 
-const installed = (session: Session): Promise<Bundle[]> =>
-	Promise.all(session.config.packs.map((pack) => openPack(pack)));
+async function installed({ config }: Session): Promise<Bundle[]> {
+	const { packs } = config;
+	const ids = await Promise.all(packs.map(({ dir }) => packIdOf(dir)));
+	// Before a pack is opened, which would hide this under a fault that a rebuild fixes.
+	const reserved = packs[ids.indexOf(RETENTION)];
+	// The path stays whole, as the message is also the `error` of a `--json` document.
+	if (reserved)
+		throw failure(
+			`the pack at ${reserved.dir} has the id '${RETENTION}', which is kept for the retention rule`,
+			"Rename that pack",
+		);
+	return Promise.all(packs.map((pack) => openPack(pack)));
+}
 
 const namesOf = (compositions: readonly Described[]) =>
 	compositions.map((c) => c.name).join(", ");

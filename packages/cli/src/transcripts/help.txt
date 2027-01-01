@@ -389,7 +389,7 @@ Common flags: --color, --debug, -h/--help (see 'maestro --help')
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
 Delete settled concerts and what they hold
 
-Usage: maestro prune <concert>... | <filter>... | --all [flags]
+Usage: maestro prune <concert>... | <filter>... | --all | <limit>... [flags]
 
 Arguments:
   <concert>  A settled concert, as 'maestro ls' lists it
@@ -404,6 +404,12 @@ Flags:
       --composition <pack.name>  Only this composition, as <pack>.<composition>
       --tour <slug>              Only this tour and the tours under it (epic matches epic.story)
       --workspace <name>         Only this workspace
+      --max-size <size>          Prune by a retention rule: the oldest concerts, until the settled
+                                 ones take at most this, such as 50GiB
+      --max-age <days>           Prune by a retention rule: the concerts older than this, such as
+                                 90d
+      --max-count <n>            Prune by a retention rule: the oldest concerts, until at most this
+                                 many settled ones are left
       --work                     Delete only the working copies hosts hold, and keep the concerts
       --yes                      Do not ask before deleting
   -n, --dry-run                  List the concerts it would prune, and prune nothing; one per line,
@@ -414,6 +420,8 @@ Examples:
   maestro prune --before 7d -n
   # Prune them
   maestro prune --before 7d
+  # See what a retention rule would delete
+  maestro prune --max-size 50GiB --max-age 90d -n
   # Free the working copies of every concert, keeping the concerts
   maestro prune --work --all
 
@@ -682,7 +690,7 @@ command's flags.
 ───────────────────────────────────────┐
 Delete settled concerts and what they hold
 
-Usage: maestro prune <concert>... | <filter>... | --all [flags]
+Usage: maestro prune <concert>... | <filter>... | --all | <limit>... [flags]
 
 Arguments:
   <concert>  A settled concert, as
@@ -754,6 +762,53 @@ Flags:
                                  this
                                  workspa
                                  ce
+      --max-size <size>          Prune
+                                 by a
+                                 retenti
+                                 on
+                                 rule:
+                                 the
+                                 oldest
+                                 concert
+                                 s,
+                                 until
+                                 the
+                                 settled
+                                 ones
+                                 take at
+                                 most
+                                 this,
+                                 such as
+                                 50GiB
+      --max-age <days>           Prune
+                                 by a
+                                 retenti
+                                 on
+                                 rule:
+                                 the
+                                 concert
+                                 s older
+                                 than
+                                 this,
+                                 such as
+                                 90d
+      --max-count <n>            Prune
+                                 by a
+                                 retenti
+                                 on
+                                 rule:
+                                 the
+                                 oldest
+                                 concert
+                                 s,
+                                 until
+                                 at most
+                                 this
+                                 many
+                                 settled
+                                 ones
+                                 are
+                                 left
       --work                     Delete
                                  only
                                  the
@@ -793,6 +848,8 @@ Examples:
   maestro prune --before 7d -n
   # Prune them
   maestro prune --before 7d
+  # See what a retention rule would delete
+  maestro prune --max-size 50GiB --max-age 90d -n
   # Free the working copies of every concert, keeping the concerts
   maestro prune --work --all
 

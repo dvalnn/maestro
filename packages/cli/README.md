@@ -86,9 +86,10 @@ is never cut, so it runs as printed. Ids, statuses and instance names stay whole
 the list of concerts. Piped output and `--json` are never cut.
 
 On a stderr terminal, some text wraps to its width: the messages of diagnostics and warnings, and the first line of an
-error. Continuation lines are indented two spaces. A diagnostic's file location, hints and usage lines stay on one line,
-so you can click or copy them. The later lines of an error of three or more lines print as given. A tab in wrapped text
-prints as `\t`.
+error. So do the question of `prune`, the closing line of its dry run and what a retention rule says it freed.
+Continuation lines are indented two spaces. A diagnostic's file location, hints and usage lines stay on one line, so you
+can click or copy them. The later lines of an error of three or more lines print as given. A tab in wrapped text prints
+as `\t`.
 
 When `TERM` is set and not `dumb`, a command that prints a finished document and nothing after it pages it on a
 terminal, as `git` does, but not under `--json`. `perform`, `resume`, `encore`, `wait`, `kill`, `keep`, `prune`,
@@ -241,7 +242,9 @@ never has it.
   - The list of concerts splits it in two. `waited` holds the sum of the waits shown, and `time` the rest. `waited` is
     there only when a listed concert has a wait to show, and is blank for a concert with none.
 - **Concert list.** `disk` is the size the record holds, measured as the concert settled, and `-` for a running concert
-  or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it.
+  or one the record holds no size for. `prune` measures one the record holds no size for, and keeps it. When `prune` or
+  a [retention rule](#retention-rule) fails to delete a concert, it measures that one again. The new size replaces the
+  recorded one, or clears it when a part cannot be measured.
 - **Tour list.** `maestro tour` lists the tours, the one with the newest concert first: 20 of them, or as `--limit` or
   `--all` says. `maestro ls --tour <slug>` then lists the concerts of one.
   - `--tour <slug>` lists only that tour and those under it. The `Full values` line and the `Older tours` hint repeat
@@ -515,16 +518,119 @@ While `prune` deletes a concert, with `--work` too, the concert keeps its status
 until the prune ends, and another prune keeps it and exits 1. A concert whose prune was stopped midway stays listed with
 its status. Prune it again to delete the rest.
 
-`prune --work` takes the same selection and flags. It deletes only what each host can make again, such as the lane
-working copies an older concert still holds. The concert, its artifacts, sessions and lane versions stay. It measures
-each concert afresh, never reading the size the record keeps, and records the size after, or none when a part cannot be
-measured. `freed` is the size before minus the size after, summed over the concerts it pruned. Its dry run lists each
-concert's fresh size and gives no `wouldFree`.
+`prune --work` takes the same selection and flags, except the limits of a [retention rule](#retention-rule). It deletes
+only what each host can make again, such as the lane working copies an older concert still holds. The concert, its
+artifacts, sessions and lane versions stay. It measures each concert afresh, never reading the size the record keeps,
+and records the size after, or none when a part cannot be measured. `freed` is the size before minus the size after,
+summed over the concerts it pruned. Its dry run lists each concert's fresh size and gives no `wouldFree`.
 
 When a part of a concert cannot be measured, `--json` leaves out each size that counts it: `bytes`, `wouldFree` or
 `freed`. The text gives the size it could measure as `at least`, except that `prune --work` says the size it freed is
-unknown. The concert still counts as pruned, and the exit code stays the same. The text output of `prune` warns of each
-part it could not measure, on stderr.
+unknown. The concert still counts as pruned, and the exit code stays the same, except under a
+[limit by size](#a-rule-by-hand). The text output of `prune` warns of each part it could not measure, on stderr.
+
+An `encore` is refused while a prune has its concert, or an earlier one that this concert builds on.
+
+### Retention rule
+
+A **retention rule** deletes old concerts by age, count and size. It sets one or more of three limits, in the user's
+config file:
+
+```yaml
+retention:
+  maxSize: 50GiB # a whole number above zero and KiB, MiB, GiB or TiB
+  maxAge: 90d # a whole number of days above zero
+  maxCount: 1000 # a whole number above zero
+```
+
+#### Where the rule lives
+
+Only `$XDG_CONFIG_HOME/maestro/config.yaml` may hold `retention`. The rule governs the whole data root, which many
+projects share ([ADR 0030](../../docs/adr/0030-a-retention-rule-belongs-to-the-user.md)). A workspace file, a preset or
+a `-c` that sets it is refused. No concert records the rule, and `maestro config` does not show it. Read the user's
+config file to see the rule in force.
+
+#### When the rule runs
+
+Each `perform`, `resume` and `encore` applies the rule after it prints its result, without a question. Without a rule,
+maestro deletes nothing by itself. A concert that a signal stopped leaves the rule to the next one that settles. So does
+a concert that settles while another process applies a rule.
+
+#### What the rule chooses
+
+`maxAge` goes first. Then the oldest concerts go until both `maxCount` and `maxSize` hold. These two limits cover
+settled concerts only.
+
+- A concert on a tour is as new as the newest concert on that same tour, running or settled.
+- A concert is as new as the newest encore that builds on it. The encore goes first, and a concert stays as long as an
+  encore of it does.
+- A concert with no recorded size is measured before `maxSize` applies.
+
+#### What the rule leaves whole
+
+The rule deletes none of these:
+
+- a concert with a [mark to keep](#marks-to-keep)
+- a running concert
+- a concert that settled less than 24 hours ago
+- a settled concert with an approval that a resume would still use, ruled or not
+- a settled concert whose graph or approvals cannot be read, which the rule warns of until you prune it by its id
+
+All but the running ones still count toward `maxCount` and `maxSize`. When they alone exceed a limit, maestro warns and
+deletes nothing for that limit.
+
+While the whole size of a settled concert cannot be measured, nothing goes for `maxSize`. The rule warns with its id and
+the reason, and still applies `maxAge` and `maxCount`. The next rule with `maxSize` measures that concert again.
+
+#### What the rule reports
+
+The rule names the concerts it deleted, and the space freed, on stderr. The last report that deleted something or warned
+is also in `retention-report.txt` in the data root, as a detached run loses its output.
+
+- A concert that cannot be deleted stays listed, with its size measured again. The rule warns, and the concert still
+  counts toward each limit, as do those it builds on.
+- After such a failure the rule goes on with the next oldest while the other concerts can still meet the limit.
+  Otherwise nothing more goes for that limit, and the warning names the concert that failed.
+- The tour of a chosen concert can gain a newer or running concert before its deletion starts. The rule then chooses
+  again by the tour's new age. `maxCount` or `maxSize` can still take the concert.
+- The rule stops when another prune took a concert that it chose.
+- A failed rule only warns. The concert keeps its outcome and exit code.
+- The first Ctrl-C or SIGTERM ends the rule after the concert it is deleting. A second one ends maestro at once.
+- A `perform` refuses a bad rule before it starts. A `resume` or an `encore` warns of it once it settles.
+
+#### A rule by hand
+
+`prune` with `--max-size`, `--max-age` or `--max-count` applies a rule of those flags alone, with the same protections.
+It takes no concert ids, filters, `--all` or `--work` beside them.
+
+- It shows the concerts and asks. Then it deletes only those it showed that the rule still chooses.
+- It exits 1 when a limit cannot be met, or when an unmeasured concert stops `maxSize`. It also does when a concert
+  could not be deleted, or another prune stopped it. While another process applies a rule, it exits 1 and deletes
+  nothing.
+- It also exits 1 when the rule now needs a concert that it did not show, such as after a `keep` while it asked. That
+  concert stays.
+- No other concert goes in place of one that it did not show.
+- `--json` has the limits that do not hold, or may not, as `unmet`, a list of `maxSize`, `maxAge` and `maxCount`. It
+  judges them by the concerts still in the record at the end, so one that another prune only holds counts. After a
+  signal, a concert that was not measured yet leaves `maxSize` in doubt. A rule that fails midway may leave a limit out,
+  and stderr says why it failed. The report stays on stderr.
+
+#### Before you set a rule
+
+- A trace or a lane ref into a deleted concert stops working, and that can happen whenever a concert settles.
+- A settle takes longer while the rule deletes.
+- `maxCount` can cut a tour midway. A small check counts as much as a slice.
+- `maxSize` counts neither `record.db` nor the host's `store.git`, so real disk use can be about twice as much.
+- The recorded size of a concert further up an encore chain can be a little old.
+- A clock that jumps forward defeats both `maxAge` and the 24 hours.
+- The rule does not check whether a param of a running concert names another concert. The 24 hours cover the usual case.
+  A `prune` by hand has the same gap.
+
+#### The reserved pack id
+
+maestro refuses a pack with the id `retention`: rename it. A concert that recorded params of such a pack is neither
+resumed nor encored. Perform its composition anew under the new name. A composition file named `retention.ts` is no pack
+and still works.
 
 ## Config
 

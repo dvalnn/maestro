@@ -51,7 +51,7 @@ import {
 	warn,
 	without,
 } from "./command";
-import type { Overrides } from "./config";
+import { type Overrides, requireNoRetentionPack } from "./config";
 import {
 	type Improvement,
 	improvedConfig,
@@ -88,6 +88,7 @@ import {
 	resumable,
 	targetOf,
 } from "./prepare";
+import { applyUserRule } from "./prune";
 import {
 	artifactsOf,
 	concertOf,
@@ -303,6 +304,7 @@ async function encored(
 	args: readonly string[],
 ): Promise<Start> {
 	const row = concertOf(store, prefix);
+	requireNoRetentionPack(row);
 	const session = await recordedSession(located, store, row, own);
 	const start = await begin(session, [targetOf(row), ...args], {
 		recorded: session.params ?? {},
@@ -329,6 +331,7 @@ async function restart(
 	const row = concertOf(store, prefix);
 	const refused = unresumable(row);
 	if (refused) throw resumeRefused(refused);
+	requireNoRetentionPack(row);
 	const own = textsOf(values, "config");
 	const session = await recordedSession(located, store, row, own);
 	const text = textOf(values, "from");
@@ -556,7 +559,7 @@ async function conducted(
 		);
 	const stopBlock = liveBlock(deps, store, concert.id, color, json);
 	const settledConcert = await settled(concert, stopBlock);
-	return report(
+	const exit = await report(
 		session,
 		store,
 		json,
@@ -565,6 +568,9 @@ async function conducted(
 		settledConcert,
 		before,
 	);
+	if (settledConcert.stopped === undefined)
+		await applyUserRule({ session, store, values: prepared.values, json });
+	return exit;
 }
 
 function liveBlock(

@@ -26,6 +26,7 @@ import {
 	PROCESS_EXITED,
 	type Records,
 	RefusedRecord,
+	Unkeepable,
 	Unprunable,
 	Unrulable,
 	unrulable,
@@ -1515,6 +1516,138 @@ test("an encore is refused while any concert in its encore chain is live, and al
 	).toThrow(refusal("e4", "e1"));
 	reader.close();
 	record.close();
+});
+
+test("a prune's claim on any concert in the source chain refuses an encore without recording it", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	try {
+		const ir = await fixtureIr();
+		const done = { ...A, outcome: "ok" as const, outputs: {} };
+		writer.begin({ id: "base", ir, startedAt: 1 });
+		writer.finish("base", done, 2);
+		writer.begin({ id: "source", ir, startedAt: 3, encoreOf: "base" });
+		writer.finish("source", done, 4);
+		const encore = { id: "encore", ir, startedAt: 5, encoreOf: "source" };
+		for (const claimed of ["source", "base"]) {
+			await reader.pruning(claimed, async () => {
+				expect(() => writer.begin(encore)).toThrow();
+				expect(reader.find(encore.id)).toBeUndefined();
+			});
+		}
+		writer.begin(encore);
+		expect(reader.find(encore.id)).toBeDefined();
+	} finally {
+		reader.close();
+		writer.close();
+	}
+});
+
+test("a retention rule's claim spares what the rule must leave whole", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	try {
+		const ir = await approvalIr();
+		const hold = { node: "hold", expansion: "" };
+		const failed = { ...hold, outcome: "failed" as const, reason: "x" };
+		const hour = 3_600_000;
+		const old = Date.now() - 25 * hour;
+		const settles = (id: string, at = old, encoreOf?: string) => {
+			writer.begin({ id, ir, startedAt: 1, encoreOf });
+			writer.finish(id, failed, at);
+		};
+		const asks = (id: string) => {
+			writer.begin({ id, ir, startedAt: 1 });
+			writer.start(id, hold, 2);
+			writer.ask(id, hold, { key: "k", prompt: "Go?", inputs: {} }, 3);
+		};
+		writer.begin({ id: "running", ir, startedAt: 1 });
+		settles("fresh", Date.now() - 23 * hour);
+		settles("marked");
+		reader.setKeep(["marked"], true);
+		asks("held");
+		writer.finish("held", failed, old);
+		asks("ruled");
+		writer.finish("ruled", failed, old);
+		reader.rule({ concert: "ruled", ...hold, key: "k" }, { outcome: "ok" });
+		asks("used");
+		reader.rule({ concert: "used", ...hold, key: "k" }, { outcome: "ok" });
+		writer.settle("used", hold, { outcome: "ok", outputs: {} }, 4);
+		writer.finish("used", { outcome: "failed", reason: "x" }, old);
+		settles("base");
+		settles("encore", old, "base");
+		settles("plain");
+
+		const claim = (id: string) =>
+			reader.expiring(
+				id,
+				async (row) => `had ${row.id}`,
+				Number.POSITIVE_INFINITY,
+			);
+		const free = { result: expect.stringContaining("had") };
+		for (const [id, own, claimed] of [
+			["running", true, "spared"],
+			["fresh", true, "spared"],
+			["marked", true, "spared"],
+			["held", true, "spared"],
+			["ruled", true, "spared"],
+			["base", false, "spared"],
+			["used", false, free],
+			["encore", false, free],
+			["plain", false, free],
+		] as const) {
+			expect(reader.spares(id), id).toBe(own);
+			expect(await claim(id), id).toEqual(claimed);
+		}
+		await reader.pruning("plain", async () => {
+			expect(await claim("plain")).toBe("taken");
+		});
+		reader.remove("plain");
+		expect(await claim("plain")).toBe("taken");
+		await reader.expiring(
+			"encore",
+			async () => {
+				expect(() => reader.setKeep(["encore"], true)).toThrow(Unkeepable);
+			},
+			Number.POSITIVE_INFINITY,
+		);
+	} finally {
+		reader.close();
+		writer.close();
+	}
+});
+
+test("a retention rule's claim is refused once the tour is newer than the rule knew", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	const reader = openRecord(path);
+	try {
+		const ir = await fixtureIr();
+		const done = { ...A, outcome: "ok" as const, outputs: {} };
+		const settles = (id: string, at: number) => {
+			writer.begin({ id, ir, startedAt: 1, tour: "t" });
+			writer.finish(id, done, at);
+		};
+		const claim = (tourTime: number) =>
+			reader.expiring("old", async () => "claimed", tourTime);
+		settles("old", 10);
+		settles("newer", 20);
+		expect(await claim(20)).toEqual({ result: "claimed" });
+		expect(await claim(19)).toBe("renewed");
+		writer.begin({ id: "running", ir, startedAt: 30, tour: "t" });
+		expect(await claim(20)).toBe("renewed");
+		expect(await claim(Number.POSITIVE_INFINITY)).toEqual({
+			result: "claimed",
+		});
+	} finally {
+		reader.close();
+		writer.close();
+	}
 });
 
 test("enrichments reads the enriched current instances of the concerts named, none stale", async () => {

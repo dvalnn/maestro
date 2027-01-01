@@ -44,12 +44,27 @@ sandbox:
 classics: # composition params, under <pack>: <composition>: <param>
   build_then_repair:
     maxRepairs: 3
+
+retention: # user config file only: the rule by which maestro deletes old concerts; one or more limits
+  maxSize: 50GiB # a whole number above zero and KiB, MiB, GiB or TiB
+  maxAge: 90d # a whole number of days above zero
+  maxCount: 1000
 ```
 
 `concurrency` is optional too. A path key is `target.repo`, `target.seed.patch`, `packs`, a sandbox entry, or a check's
 or prepare's bind. It takes an absolute path, or `~` or `~/` for your home. A relative path is relative to the workspace
 root in a workspace file, and to the user config directory in a user file. `~user` and `$HOME` are not expanded. Quote a
 YAML value that would read as another type or break the line: `"true"`, `"3"`, a line holding `: ` or ` #`.
+
+## Retention
+
+`retention` deletes old concerts by itself, each time a `perform`, `resume` or `encore` settles. Without it, maestro
+deletes nothing by itself.
+
+- It belongs in `$XDG_CONFIG_HOME/maestro/config.yaml` alone, as it governs the concerts of every project. A workspace
+  file, a preset or a `-c` that sets it is refused.
+- `maestro config` does not show it. Read the user's config file.
+- What it spares, and how to try a rule first, is in [recover.md](recover.md#delete-old-concerts-by-a-rule).
 
 ## Checks
 

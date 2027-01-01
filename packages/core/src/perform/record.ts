@@ -8,6 +8,7 @@ import {
 	type Facts,
 	type Ir,
 	indexGraph,
+	MS_PER_UNIT,
 	type NodeInstance,
 	type Outcome,
 } from "@maestro/ir";
@@ -389,6 +390,20 @@ export interface Records {
 		concert: string,
 		body: (concert: ConcertRecord) => Promise<T>,
 	): Promise<T | undefined>;
+	/**
+	 * Whether a retention rule must leave the concert whole: it is running, marked to keep, settled less than a day ago,
+	 * or has an open hold. True also when its holds cannot be read, which `unreadable` hears.
+	 */
+	spares(concert: string, unreadable?: (error: unknown) => void): boolean;
+	/**
+	 * As `pruning`, with the claim and the check in one write. `spared` is a concert `spares` holds for or that has an
+	 * encore. `taken` is one another prune has or removed. `renewed` is one whose tour is newer than `tourTime`.
+	 */
+	expiring<T>(
+		concert: string,
+		body: (concert: ConcertRecord) => Promise<T>,
+		tourTime: number,
+	): Promise<"spared" | "taken" | "renewed" | { result: T }>;
 	/** @throws Error when the concert is running. */
 	remove(concert: string): void;
 	/** A concert's node instances, in the order they started or settled without starting, read as one snapshot. */
@@ -452,7 +467,7 @@ export interface Records {
 export interface RecordWriter {
 	/**
 	 * Records a new concert as `running`, performed by this process.
-	 * @throws Unencorable when the chain is running.
+	 * @throws Unencorable when the chain is running, or a prune has `encoreOf` or an earlier concert in its chain.
 	 * @throws Error for an unknown `encoreOf`.
 	 */
 	begin(
@@ -826,7 +841,15 @@ type Lookup = {
 	/** Settles the attempt `row` was read of, unless it has settled or a resume has taken the concert over since. */
 	reap(row: ConcertRow): void;
 	chainRunning: Records["chainRunning"];
+	/** The refusal for the first of `id` and the earlier concerts in its chain that a live prune has. */
+	chainPruning(id: string): Unencorable | undefined;
 };
+
+// `up` is the concert `?1` and every earlier one in its encore chain, nearest first.
+const UP_CHAIN = `WITH RECURSIVE up(id, parent) AS (
+	SELECT id, encore_of FROM concerts WHERE id = ?1
+	UNION ALL SELECT c.id, c.encore_of FROM concerts c JOIN up ON c.id = up.parent
+)`;
 
 function lookupOf(db: Database, alive?: Alive): Lookup {
 	const lives = (row: ConcertRow) => (alive ? alive(row.pid) : mayLive(row));
@@ -877,20 +900,43 @@ function lookupOf(db: Database, alive?: Alive): Lookup {
 	const chainRunning = (id: string): Unencorable | undefined => {
 		const running = db
 			.query<ConcertRow, [string]>(
-				`WITH RECURSIVE up(id, parent) AS (
-					SELECT id, encore_of FROM concerts WHERE id = ?
-					UNION ALL SELECT c.id, c.encore_of FROM concerts c JOIN up ON c.id = up.parent
-				), chain(id) AS (
+				`${UP_CHAIN}, chain(id) AS (
 					SELECT id FROM up WHERE parent IS NULL OR parent NOT IN (SELECT id FROM concerts)
 					UNION SELECT c.id FROM concerts c JOIN chain ON c.encore_of = chain.id
 				) SELECT * FROM concerts WHERE id IN (SELECT id FROM chain) AND status = 'running' ORDER BY started_at`,
 			)
 			.all(id)
 			.find((row) => !reaped(row));
-		return running && new Unencorable({ id: running.id, pid: running.pid }, id);
+		return (
+			running &&
+			new Unencorable({ id: running.id, pid: running.pid, act: "running" }, id)
+		);
 	};
 
-	return { storedRow, rowIf, rowOf, reaped, reap, prunerOf, chainRunning };
+	const chainPruning = (id: string): Unencorable | undefined => {
+		const rows = db
+			.query<ConcertRow, [string]>(
+				`${UP_CHAIN} SELECT concerts.* FROM concerts JOIN up USING (id)`,
+			)
+			.all(id);
+		for (const row of rows) {
+			const pid = prunerOf(row);
+			if (pid !== undefined)
+				return new Unencorable({ id: row.id, pid, act: "pruning" }, id);
+		}
+		return undefined;
+	};
+
+	return {
+		storedRow,
+		rowIf,
+		rowOf,
+		reaped,
+		reap,
+		prunerOf,
+		chainRunning,
+		chainPruning,
+	};
 }
 
 function rulingIn(
@@ -938,15 +984,39 @@ function readerOf(db: Database, look: Lookup): Records {
 		};
 	});
 
+	const setPruner = (id: string, pruner: number | null) =>
+		db.exec("UPDATE concerts SET pruner = ? WHERE id = ?", [pruner, id]);
+
 	const claim = writing(db, (id: string) => {
 		const row = rowIf(id);
 		if (!row) return undefined;
 		const { status } = row;
 		const pid = status === "running" ? row.pid : prunerOf(row);
 		if (pid !== undefined) throw new Unprunable({ id, status, pid });
-		db.exec("UPDATE concerts SET pruner = ? WHERE id = ?", [process.pid, id]);
+		setPruner(id, process.pid);
 		return row;
 	});
+
+	const claimExpired = writing(db, (id: string, tourTime: number) => {
+		const row = rowIf(id);
+		if (!row || prunerOf(row) !== undefined) return "taken";
+		if (isSpared(db, row) || hasEncore(db, id)) return "spared";
+		if (tourTimeIn(db, row) > tourTime) return "renewed";
+		setPruner(id, process.pid);
+		return row;
+	});
+
+	// Calls `body` on a claimed row, then gives up the claim.
+	const claimed = async <T>(
+		row: ConcertRow,
+		body: (concert: ConcertRecord) => Promise<T>,
+	) => {
+		try {
+			return await body(concertOf(row));
+		} finally {
+			setPruner(row.id, null);
+		}
+	};
 
 	const openRequests = db.transaction(
 		(id: string | undefined, which: "live" | "all"): ApprovalRequest[] => {
@@ -1034,12 +1104,17 @@ function readerOf(db: Database, look: Lookup): Records {
 		setDiskUse: (id, use) => setDiskUse(db, id, use),
 		async pruning(id, body) {
 			const row = claim(id);
-			if (!row) return undefined;
-			try {
-				return await body(concertOf(row));
-			} finally {
-				db.exec("UPDATE concerts SET pruner = NULL WHERE id = ?", [id]);
-			}
+			return row && claimed(row, body);
+		},
+		spares(id, unreadable) {
+			const row = rowIf(id);
+			return row !== undefined && isSpared(db, row, unreadable);
+		},
+		async expiring(id, body, tourTime) {
+			const row = claimExpired(id, tourTime);
+			return typeof row === "string"
+				? row
+				: { result: await claimed(row, body) };
 		},
 		remove: writing(db, (id: string) => {
 			const row = rowOf(id);
@@ -1303,7 +1378,8 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 		const { encoreOf } = concert;
 		if (encoreOf !== undefined) {
 			look.rowOf(encoreOf);
-			const refused = look.chainRunning(encoreOf);
+			const refused =
+				look.chainRunning(encoreOf) ?? look.chainPruning(encoreOf);
 			if (refused) throw refused;
 		}
 		db.exec(
@@ -1665,19 +1741,31 @@ const requestedIn = (db: Database, concert: string) =>
 		)
 		.all(concert);
 
-/** The refusal of an encore of `of`: a concert in its encore chain, or `of` itself, is running. */
+const ENCORE_WAIT = {
+	running: "Wait for it to settle, or kill it, then perform its encore",
+	pruning:
+		"Wait for the prune to end, then perform the encore if its concert is still listed",
+} as const;
+
+const ENCORE_ACT = {
+	running: "still running in",
+	pruning: "being pruned by",
+} as const;
+
+/**
+ * The refusal of an encore of `of`: a concert in its encore chain, or `of` itself, is `running` in process `pid`, or
+ * that process is `pruning` `of` or an earlier one.
+ */
 export class Unencorable extends Error {
 	override readonly name = "Unencorable";
-	readonly concert: { id: string; pid: number };
+	readonly concert: { id: string; pid: number; act: "running" | "pruning" };
 
 	constructor(concert: Unencorable["concert"], of: string) {
-		const { id, pid } = concert;
-		const fix = "Wait for it to settle, or kill it, then perform its encore";
-		const running =
-			of === id
-				? `concert '${id}' is still running in process ${pid}`
-				: `concert '${id}' in the encore chain of '${of}' is still running in process ${pid}`;
-		super(`${running}\n${fix}`);
+		const { id, pid, act } = concert;
+		const chain = of === id ? "" : ` in the encore chain of '${of}'`;
+		super(
+			`concert '${id}'${chain} is ${ENCORE_ACT[act]} process ${pid}\n${ENCORE_WAIT[act]}`,
+		);
 		this.concert = concert;
 	}
 }
@@ -1926,6 +2014,58 @@ const attemptOf = (db: Database, row: ConcertRow, ir = irOf(row)): Attempt => ({
 	events: orderedEventsOf(db, row.id),
 	resumedAfter: row.resumed_after,
 });
+
+// How long after its settle a retention rule leaves a concert whole.
+const SPARED_MS = MS_PER_UNIT.d;
+
+// Reads the graph first, as a concert whose graph cannot be read is spared whatever its status.
+function hasOpenHold(db: Database, row: ConcertRow) {
+	const ir = irOf(row);
+	return (
+		row.status !== "ok" &&
+		requestedIn(db, row.id).length > 0 &&
+		openHoldsOf(attemptOf(db, row, ir)).length > 0
+	);
+}
+
+function mayHold(
+	db: Database,
+	row: ConcertRow,
+	unreadable?: (error: unknown) => void,
+) {
+	try {
+		return hasOpenHold(db, row);
+	} catch (error) {
+		unreadable?.(error);
+		return true;
+	}
+}
+
+const isSpared = (
+	db: Database,
+	row: ConcertRow,
+	unreadable?: (error: unknown) => void,
+) =>
+	row.settled_at === null ||
+	row.keep === 1 ||
+	row.settled_at > Date.now() - SPARED_MS ||
+	mayHold(db, row, unreadable);
+
+// The newest settle on the tour of `row`, later than any time while one is running.
+const tourTimeIn = (db: Database, row: ConcertRow) =>
+	db
+		.query<Pick<ConcertRow, "settled_at">, [string | null]>(
+			"SELECT settled_at FROM concerts WHERE tour = ?",
+		)
+		.all(row.tour)
+		.reduce(
+			(newest, c) => Math.max(newest, c.settled_at ?? Number.POSITIVE_INFINITY),
+			row.settled_at ?? Number.POSITIVE_INFINITY,
+		);
+
+const hasEncore = (db: Database, id: string) =>
+	db.query("SELECT 1 FROM concerts WHERE encore_of = ? LIMIT 1").get(id) !==
+	null;
 
 const orderedEventsOf = (db: Database, concert: string, after = 0) =>
 	db

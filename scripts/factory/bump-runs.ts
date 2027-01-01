@@ -9,9 +9,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { takeLock } from "@maestro/core";
 import { isJson } from "../../.maestro/json";
 import type { HarnessName } from "../record-fixtures";
-import { take } from "./lock";
 
 /** `cache` is the factory's own cache folder. */
 export type Run = { cache: string; harness: HarnessName; commit: string };
@@ -38,7 +38,7 @@ export const cacheOf = (env: NodeJS.ProcessEnv) =>
 export function lockBump({ cache, harness }: Omit<Run, "commit">) {
 	const dir = join(cache, "bumps");
 	mkdirSync(dir, { recursive: true });
-	return take(join(dir, `${harness}.lock`));
+	return takeLock(join(dir, `${harness}.lock`));
 }
 
 export function isBumping(run: Omit<Run, "commit">) {

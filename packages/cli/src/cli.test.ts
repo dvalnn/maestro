@@ -4,6 +4,7 @@ import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { join, relative } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { takeLock } from "@maestro/core";
 import type { Host } from "@maestro/core/host";
 import { openRecord } from "@maestro/core/perform";
 import { repoHost } from "@maestro/host-repo";
@@ -3205,6 +3206,24 @@ describe("usage errors", () => {
 		expect(pruned.err.match(/--[a-z][a-z-]*/g)).toContain("--all");
 	});
 
+	test("prune refuses to mix retention limits with another selection", async () => {
+		const w = await world();
+		const id = idOf(await retentionPerform(w));
+		expect(
+			(await w.call(["prune", "--max-count", "1", "--dry-run"])).code,
+		).toBe(0);
+		for (const selection of [[id], ["--status", "ok"], ["--all"], ["--work"]]) {
+			const result = await w.call([
+				"prune",
+				"--max-count",
+				"1",
+				...selection,
+				"--yes",
+			]);
+			expect(result.code).toBe(2);
+		}
+	});
+
 	test("prune without a selection names --all among its choices", async () => {
 		const w = await world();
 		const refused = await w.call(["prune"]);
@@ -3765,6 +3784,14 @@ describe("usage errors", () => {
 				shown: Object.keys(configValues(config)).join("\n"),
 			},
 			await shape("prune --all -n", "prune", "--all", "-n"),
+			await shape("prune --max-count 1 -n", "prune", "--max-count", "1", "-n"),
+			await shape(
+				"prune --max-count 9 --yes",
+				"prune",
+				"--max-count",
+				"9",
+				"--yes",
+			),
 			await shape("keep <concert>", "keep", id),
 			await shape(
 				"prune --work <concert> --yes",
@@ -7152,6 +7179,1561 @@ describe("keep", () => {
 		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
 			{ id: present, keep: false },
 		]);
+	});
+});
+
+function ageForRetention(
+	w: Awaited<ReturnType<typeof world>>,
+	...concerts: [id: string, days: number][]
+) {
+	using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+	const now = Date.now();
+	for (const [id, days] of concerts) {
+		const settled = now - days * 86_400_000;
+		db.run("UPDATE concerts SET started_at = ?, settled_at = ? WHERE id = ?", [
+			settled - 1000,
+			settled,
+			id,
+		]);
+	}
+}
+
+function sizeForRetention(
+	w: Awaited<ReturnType<typeof world>>,
+	...concerts: [id: string, bytes: number][]
+) {
+	using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+	for (const [id, bytes] of concerts)
+		db.run("UPDATE concerts SET disk_use = ? WHERE id = ?", [bytes, id]);
+}
+
+const encoreOf = async (w: Awaited<ReturnType<typeof world>>, id: string) =>
+	idOf(
+		await w.call(["encore", id, "Improve it", "--name", "y"], {
+			hosts: [hostOf()],
+		}),
+	);
+
+const retentionRows = async (w: Awaited<ReturnType<typeof world>>) =>
+	json(await w.call(["ls", "--all", "--json"])).map(
+		(row: { id: string }) => row.id,
+	);
+
+const userRuleFile = (w: Awaited<ReturnType<typeof world>>) =>
+	join(w.env.XDG_CONFIG_HOME, "maestro/config.yaml");
+
+const retentionPerform = (
+	w: Awaited<ReturnType<typeof world>>,
+	...flags: string[]
+) => w.call(["perform", ...GREET, ...flags], { hosts: [hostOf()] });
+
+async function reservedPack(
+	w: Awaited<ReturnType<typeof world>>,
+	over: { sdk?: string } = {},
+) {
+	const source = await demoSource((text) =>
+		text.replaceAll('pack: "demo"', 'pack: "retention"'),
+	);
+	const dir = join(w.env.XDG_DATA_HOME, "maestro/packs/retention");
+	return packOf(join(source, "index.ts"), dir, { id: "retention", ...over });
+}
+
+describe("retention", () => {
+	test("prints what a rule did, asks and refuses as transcripts/retention.txt shows", async () => {
+		await fixed(async () => {
+			const w = await world();
+			const drawn = async (
+				name: string,
+				args: string[],
+				deps: Parameters<typeof w.call>[1] = {},
+				columns = 80,
+			) => {
+				const size = () => ({ columns, rows: 24 });
+				const { out, err } = await w.call([...args, "--color"], {
+					hosts: [hostOf()],
+					terminal: size,
+					stderrTerminal: size,
+					...deps,
+				});
+				const shown = [out, err].filter(Boolean).join("\n");
+				return { name, columns, shown };
+			};
+			const aged = async (days: number) => {
+				const id = idOf(await retentionPerform(w));
+				ageForRetention(w, [id, days]);
+				sizeForRetention(w, [id, 1024]);
+				return id;
+			};
+			await aged(9);
+			await aged(8);
+			const stuck = await aged(7);
+			const marked = await aged(6);
+			await w.call(["keep", marked]);
+			await Bun.write(
+				userRuleFile(w),
+				"retention:\n  maxAge: 5d\n  maxCount: 1\n",
+			);
+			const busy = hostOf(ECHO, {
+				release: async (id: string) => {
+					if (id === stuck) throw new Error("the lane is busy");
+				},
+				usage: () => 1024,
+			});
+			const settled = await drawn(
+				"maestro perform, the rule deletes two concerts, keeps one and cannot meet a limit",
+				["perform", ...GREET],
+				{ hosts: [busy] },
+			);
+			await Bun.write(userRuleFile(w), "");
+
+			const age = ["prune", "--max-age", "5d"];
+			const count = ["prune", "--max-count", "3"];
+			const dry = await drawn("maestro prune --max-age 5d -n", [...age, "-n"]);
+			const free = takeLock(
+				join(w.env.XDG_DATA_HOME, "maestro/retention.lock"),
+			);
+			const locked = await drawn(
+				"maestro prune --max-age 5d --yes, while another process applies a rule",
+				[...age, "--yes"],
+			);
+			free?.();
+			const unshown = await aged(4);
+			const asks = async (
+				name: string,
+				args: string[],
+				columns: number,
+				answer: () => Promise<Answer>,
+			) => {
+				const err: string[] = [];
+				const deps = {
+					stderr: (line: string) => void err.push(line),
+					confirm: async (question: string) => {
+						err.push(question);
+						return answer();
+					},
+				};
+				await drawn(name, args, deps, columns);
+				return { name, columns, shown: err.join("\n") };
+			};
+			const narrow = await asks(
+				"maestro prune --max-age 5d, 30 columns, answered no",
+				age,
+				30,
+				async () => "no",
+			);
+			const asked = await asks(
+				"maestro prune --max-count 3, a listed concert is marked before the yes",
+				count,
+				80,
+				async () => {
+					await w.call(["keep", stuck]);
+					return "yes";
+				},
+			);
+			unmeasured(w, unshown);
+			const rehearsed = await drawn(
+				"maestro prune <concert> -n, 30 columns",
+				["prune", stuck, "-n"],
+				{},
+				30,
+			);
+			const byHand = await asks(
+				"maestro prune <concert>, 30 columns, answered no",
+				["prune", stuck],
+				30,
+				async () => "no",
+			);
+			const work = await asks(
+				"maestro prune --work <concert>, 30 columns, answered no",
+				["prune", "--work", stuck],
+				30,
+				async () => "no",
+			);
+			const unknown = await drawn(
+				"maestro prune --max-size 1GiB -n, a host cannot measure a concert",
+				["prune", "--max-size", "1GiB", "-n"],
+				{
+					hosts: [
+						hostOf(ECHO, {
+							usage: () => Promise.reject(new Error("usage unavailable")),
+						}),
+					],
+				},
+			);
+			await w.call(["keep", "--clear", stuck]);
+			const failed = await drawn(
+				"maestro prune --max-count 2 --yes, a concert cannot be deleted",
+				["prune", "--max-count", "2", "--yes"],
+				{ hosts: [busy] },
+			);
+			unmeasured(w, stuck);
+			const immeasurable = await drawn(
+				"maestro prune <concert> --yes, a host can neither measure nor release it",
+				["prune", stuck, "--yes"],
+				{
+					hosts: [
+						hostOf(ECHO, {
+							release: () => Promise.reject(new Error("the lane is busy")),
+							usage: () => Promise.reject(new Error("usage unavailable")),
+						}),
+					],
+				},
+			);
+			sizeForRetention(w, [stuck, 1024]);
+			using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			const [graph] = db
+				.query<{ ir_zstd: Uint8Array }, [string]>(
+					"SELECT ir_zstd FROM concerts WHERE id = ?",
+				)
+				.all(stuck);
+			const setGraph = (graph: Uint8Array) =>
+				db.run("UPDATE concerts SET ir_zstd = ? WHERE id = ?", [graph, stuck]);
+			setGraph(new Uint8Array(1));
+			const unreadable = await drawn(
+				"maestro prune --max-age 5d -n, the graph of a concert cannot be read",
+				[...age, "-n"],
+			);
+			if (graph) setGraph(graph.ir_zstd);
+			const taken = await drawn(
+				"maestro prune --max-age 3d --yes, 40 columns, another prune takes a concert first",
+				["prune", "--max-age", "3d", "--yes"],
+				{
+					hosts: [
+						hostOf(ECHO, {
+							release: async (id: string) => {
+								if (id === stuck)
+									await w.call(["prune", unshown, "--yes"], {
+										hosts: [hostOf()],
+									});
+							},
+						}),
+					],
+				},
+				40,
+			);
+			// Process 1 always runs, and its id is the same on each machine.
+			db.run("UPDATE concerts SET pruner = 1 WHERE id = ?", [marked]);
+			const pruning = await drawn(
+				"maestro encore <concert>, while a prune has the concert",
+				["encore", marked, "Improve it"],
+			);
+			db.run(
+				"UPDATE concerts SET pruner = NULL, pack = 'retention', snapshot = ? WHERE id = ?",
+				[
+					JSON.stringify({
+						layers: [
+							{
+								text: "retention: { greet: { name: x } }",
+								from: { layer: "user", file: "/u/config.yaml" },
+							},
+						],
+					}),
+					marked,
+				],
+			);
+			const params = await drawn(
+				"maestro encore <concert>, which has params of a pack named retention",
+				["encore", marked, "Improve it"],
+			);
+			const refuses = (flag: string, value: string) =>
+				drawn(`maestro prune ${flag} ${value}`, ["prune", flag, value]);
+			const badAge = await refuses("--max-age", "0d");
+			const badSize = await refuses("--max-size", "0KiB");
+			const badCount = await refuses("--max-count", "0");
+			// An error below names this path, so it is a fixed one. Runs that overlap share it: it is never removed, and a
+			// rename puts the file there whole.
+			const writeFixed = async (file: string, text: string) => {
+				const next = `${file}.${crypto.randomUUID()}`;
+				await Bun.write(next, text);
+				await rename(next, file);
+			};
+			const configHome = "/tmp/maestro-bad-rule";
+			await writeFixed(
+				join(configHome, "maestro/config.yaml"),
+				"retention:\n  maxAge: 0d\n",
+			);
+			const badKey = await drawn(
+				"maestro perform, the user config sets maxAge to 0d",
+				["perform", ...GREET],
+				{ env: { XDG_CONFIG_HOME: configHome } },
+			);
+			await Bun.write(join(w.cwd, "retention.ts"), ONE_COMPOSITION);
+			const pack = "/tmp/maestro-reserved-pack";
+			await writeFixed(
+				join(pack, "maestro-pack.json"),
+				JSON.stringify({
+					id: "retention",
+					version: "1.0.0",
+					entry: "index.js",
+					sdk: `^${SDK_VERSION}`,
+				}),
+			);
+			await Bun.write(
+				join(w.cwd, ".maestro/config.yaml"),
+				`packs:\n  - ${pack}\n`,
+			);
+			const reserved = await drawn(
+				"maestro compose retention.ts, a pack named retention is installed",
+				["compose", "retention.ts"],
+			);
+			await transcript(
+				new URL("./transcripts/retention.txt", import.meta.url),
+				[
+					settled,
+					dry,
+					locked,
+					narrow,
+					asked,
+					rehearsed,
+					byHand,
+					work,
+					unknown,
+					failed,
+					immeasurable,
+					unreadable,
+					taken,
+					pruning,
+					params,
+					badAge,
+					badSize,
+					badCount,
+					badKey,
+					reserved,
+				],
+			);
+		});
+	});
+
+	test("retention outside the user file is refused with the path to the user file", async () => {
+		const w = await world();
+		const rule = "retention:\n  maxCount: 2\n";
+		const workspace = join(w.cwd, ".maestro");
+		await Bun.write(join(workspace, "presets/local.yaml"), rule);
+		await Bun.write(
+			join(w.env.XDG_CONFIG_HOME, "maestro/presets/global.yaml"),
+			rule,
+		);
+		const refuses = async (...flags: string[]) => {
+			const result = await retentionPerform(w, ...flags);
+			expect(result.code).not.toBe(0);
+			expect(result.err).toContain(userRuleFile(w));
+		};
+		await refuses("--preset", "local");
+		await refuses("--preset", "global");
+		await refuses("-c", "retention.maxCount=2");
+		await Bun.write(
+			join(workspace, "config.yaml"),
+			`packs: [${w.pack}]\n${rule}`,
+		);
+		await refuses();
+	});
+
+	test("malformed retention limits name the user key or prune flag", async () => {
+		const w = await world();
+		for (const [key, flag, valid, invalid] of [
+			["maxAge", "--max-age", "90d", "1.5d"],
+			["maxSize", "--max-size", "50GiB", "50GB"],
+			["maxCount", "--max-count", "2", "0"],
+			["maxAge", "--max-age", "1d", "0d"],
+			["maxSize", "--max-size", "1KiB", "0KiB"],
+			["maxCount", "--max-count", "100", "9".repeat(310)],
+		] as const) {
+			const args = ["prune", "--dry-run", flag];
+			expect((await w.call([...args, valid])).code, flag).toBe(0);
+			const badFlag = await w.call([...args, invalid]);
+			expect(badFlag.code, flag).not.toBe(0);
+			expect(badFlag.err).toContain(flag);
+			await Bun.write(userRuleFile(w), `retention:\n  ${key}: ${invalid}\n`);
+			const badKey = await retentionPerform(w);
+			expect(badKey.code, key).not.toBe(0);
+			expect(badKey.err).toContain(key);
+			await Bun.write(userRuleFile(w), `retention:\n  ${key}: ${valid}\n`);
+			expect((await retentionPerform(w)).code, key).toBe(0);
+		}
+	});
+
+	test("compose and perform refuse an installed pack named retention", async () => {
+		const w = await world();
+		const dir = await reservedPack(w);
+		const file = join(w.cwd, "retention.ts");
+		await Bun.write(file, ONE_COMPOSITION);
+		for (const args of [
+			["compose", ...GREET],
+			["perform", ...GREET],
+			["compose", file],
+		]) {
+			const result = await w.call([...args, "--json"], {
+				hosts: [hostOf()],
+				env: { HOME: w.root },
+				stderrTerminal: () => ({ columns: 80, rows: 24 }),
+			});
+			expect(result.code, args.join(" ")).not.toBe(0);
+			expect(json(result).error).toContain(dir);
+		}
+		const refused = await w.call(["compose", ...GREET]);
+		await reservedPack(w, { sdk: "<0.0.1" });
+		expect(await w.call(["compose", ...GREET])).toEqual(refused);
+	});
+
+	test("resume and encore settle under the current user rule", async () => {
+		const w = await world();
+		const deps = { hosts: [hostOf()] };
+		const failed = await w.call(["perform", ...GREET], {
+			hosts: [hostOf({ outcome: "failed", reason: "flaky" })],
+		});
+		expect(failed.code).toBe(1);
+		const id = idOf(failed);
+		const old = idOf(await retentionPerform(w));
+		const other = idOf(await retentionPerform(w));
+		ageForRetention(w, [old, 10], [other, 2]);
+		await Bun.write(userRuleFile(w), "retention:\n  maxAge: 5d\n");
+		const resumed = await w.call(["resume", id], deps);
+		expect(resumed.code).toBe(0);
+		expect((await retentionRows(w)).sort()).toEqual([id, other].sort());
+		await Bun.write(userRuleFile(w), "retention:\n  maxAge: 1d\n");
+		const encore = await w.call(
+			["encore", id, "Improve it", "--name", "y"],
+			deps,
+		);
+		expect(encore.code).toBe(0);
+		expect((await retentionRows(w)).sort()).toEqual([id, idOf(encore)].sort());
+	});
+	test("a bad rule warns without changing a resumed concert's outcome", async () => {
+		const w = await world();
+		const failed = await w.call(["perform", ...GREET], {
+			hosts: [hostOf({ outcome: "failed", reason: "flaky" })],
+		});
+		expect(failed.code).toBe(1);
+		const id = idOf(failed);
+		await Bun.write(userRuleFile(w), "retention:\n  maxCount: 0\n");
+		const resumed = await w.call(["resume", id], { hosts: [hostOf()] });
+		expect(resumed.code).toBe(0);
+		expect(resumed.err).toContain("maxCount");
+		expect(json(await w.call(["ls", "--json"]))).toMatchObject([
+			{ id, status: "ok" },
+		]);
+	});
+
+	test("a perform uses the user rule at settle without recording it", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const newer = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 10], [newer, 5]);
+		const withoutRule = await retentionPerform(w);
+		expect(withoutRule.code).toBe(0);
+		expect((await retentionRows(w)).sort()).toEqual(
+			[oldest, newer, idOf(withoutRule)].sort(),
+		);
+		ageForRetention(w, [idOf(withoutRule), 3]);
+		await Bun.write(userRuleFile(w), "retention:\n  maxCount: 3\n");
+		const host = fakeHost({
+			steps: {
+				first: () => {
+					writeFileSync(userRuleFile(w), "retention:\n  maxCount: 2\n");
+					return FIRST;
+				},
+				"echo/echo": [ECHO],
+			},
+		});
+		const settled = await w.call(["perform", ...GREET], { hosts: [host] });
+		expect(settled.code).toBe(0);
+		const id = idOf(settled);
+		expect((await retentionRows(w)).sort()).toEqual(
+			[id, idOf(withoutRule)].sort(),
+		);
+		const record = openRecord(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		try {
+			const concert = record.find(id);
+			expect(JSON.stringify(concert?.config ?? [])).not.toContain("retention");
+			const snapshot = concert?.snapshot;
+			expect(snapshot).toHaveProperty("layers");
+			const texts =
+				snapshot && snapshot !== "unreadable"
+					? snapshot.layers.map((layer) => layer.text)
+					: [];
+			expect(texts.join("\n")).not.toContain("retention");
+		} finally {
+			record.close();
+		}
+	});
+
+	test("a count rule previews only the oldest eligible concert and ignores the user age rule", async () => {
+		const w = await world();
+		const kept = idOf(await retentionPerform(w));
+		const oldest = idOf(await retentionPerform(w));
+		const newer = idOf(await retentionPerform(w));
+		const fresh = idOf(await retentionPerform(w));
+		ageForRetention(w, [kept, 10], [oldest, 9], [newer, 5]);
+		expect((await w.call(["keep", kept])).code).toBe(0);
+		await Bun.write(userRuleFile(w), "retention:\n  maxAge: 1d\n");
+		const args = ["prune", "--max-count", "3"];
+		const dry = await w.call([...args, "--dry-run", "--json"], {
+			hosts: [hostOf()],
+		});
+		expect(dry.code).toBe(0);
+		expect(json(dry)).toMatchObject({
+			wouldPrune: [{ id: oldest, bytes: expect.any(Number) }],
+		});
+		expect((await retentionRows(w)).sort()).toEqual(
+			[kept, oldest, newer, fresh].sort(),
+		);
+		const applied = await w.call([...args, "--yes"], { hosts: [hostOf()] });
+		expect(applied).toMatchObject({ code: 0, out: oldest });
+		expect((await retentionRows(w)).sort()).toEqual(
+			[kept, newer, fresh].sort(),
+		);
+		const document = await w.call(
+			["prune", "--max-count", "2", "--yes", "--json"],
+			{ hosts: [hostOf()] },
+		);
+		expect(json(document)).toMatchObject({ pruned: [newer], unmet: [] });
+	});
+
+	test("an age rule keeps a recent tour and a base with a surviving encore", async () => {
+		const w = await world();
+		const olderOnTour = idOf(await retentionPerform(w, "--tour", "recent"));
+		const base = idOf(await retentionPerform(w));
+		const encored = await w.call(
+			["encore", base, "Improve it", "--name", "y"],
+			{ hosts: [hostOf()] },
+		);
+		expect(encored.code).toBe(0);
+		const encore = idOf(encored);
+		const offTour = idOf(await retentionPerform(w));
+		ageForRetention(
+			w,
+			[olderOnTour, 10],
+			[base, 10],
+			[encore, 2],
+			[offTour, 10],
+		);
+		const started = Promise.withResolvers<void>();
+		const finish = Promise.withResolvers<typeof FIRST>();
+		const host = fakeHost({
+			steps: {
+				first: () => {
+					started.resolve();
+					return finish.promise;
+				},
+				"echo/echo": [ECHO],
+			},
+		});
+		const running = w.call(["perform", ...GREET, "--tour", "recent"], {
+			hosts: [host],
+		});
+		await Promise.race([started.promise, running]);
+		const applied = await w
+			.call(["prune", "--max-age", "5d", "--yes"], { hosts: [hostOf()] })
+			.finally(() => finish.resolve(FIRST));
+		const latestOnTour = await running;
+		expect(applied.code).toBe(0);
+		expect(latestOnTour.code).toBe(0);
+		expect((await retentionRows(w)).sort()).toEqual(
+			[olderOnTour, idOf(latestOnTour), base, encore].sort(),
+		);
+	});
+
+	test("a rule ages a base with its encore and deletes the encore first", async () => {
+		const w = await world();
+		const base = idOf(await retentionPerform(w));
+		const solo = idOf(await retentionPerform(w));
+		const encored = await w.call(
+			["encore", base, "Improve it", "--name", "y"],
+			{ hosts: [hostOf()] },
+		);
+		expect(encored.code).toBe(0);
+		const encore = idOf(encored);
+		ageForRetention(w, [base, 10], [solo, 7], [encore, 5]);
+		const count = await w.call(["prune", "--max-count", "2", "--yes"], {
+			hosts: [hostOf()],
+		});
+		expect(count.code).toBe(0);
+		expect((await retentionRows(w)).sort()).toEqual([base, encore].sort());
+		let encoreGone: boolean | undefined;
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id === base)
+					encoreGone = !(await retentionRows(w)).includes(encore);
+			},
+		});
+		const age = await w.call(["prune", "--max-age", "2d", "--yes"], {
+			hosts: [host],
+		});
+		expect(age.code).toBe(0);
+		expect(encoreGone).toBe(true);
+		expect(await retentionRows(w)).toEqual([]);
+	});
+
+	test("a base that its encore kept new goes in the same prune as that encore", async () => {
+		const w = await world();
+		const base = idOf(await retentionPerform(w));
+		const encore = await encoreOf(w, base);
+		const other = idOf(await retentionPerform(w));
+		ageForRetention(w, [base, 100], [encore, 50], [other, 2]);
+		const args = ["prune", "--max-age", "90d", "--max-count", "2"];
+		const dry = await w.call([...args, "-n", "--json"]);
+		expect(json(dry).wouldPrune).toMatchObject([{ id: encore }, { id: base }]);
+		const pruned = await w.call([...args, "--yes"], { hosts: [hostOf()] });
+		expect(pruned.code).toBe(0);
+		expect(pruned.err).not.toContain("--max-age");
+		expect(await retentionRows(w)).toEqual([other]);
+	});
+
+	test("a size rule measures old concerts with no recorded size", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const newer = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 10], [newer, 5]);
+		unmeasured(w, oldest, newer);
+		expect((await w.call(["keep", newer])).code).toBe(0);
+		const host = hostOf(ECHO, { usage: () => 768 });
+		const result = await w.call(["prune", "--max-size", "1KiB", "--yes"], {
+			hosts: [host],
+		});
+		expect(result.code).toBe(0);
+		expect(await retentionRows(w)).toEqual([newer]);
+	});
+
+	test("an impossible count limit warns and keeps even eligible concerts", async () => {
+		const w = await world();
+		const fresh = idOf(await retentionPerform(w));
+		const marked = idOf(await retentionPerform(w));
+		const eligible = idOf(await retentionPerform(w));
+		ageForRetention(w, [marked, 10], [eligible, 5]);
+		expect((await w.call(["keep", marked])).code).toBe(0);
+		const result = await w.call(["prune", "--max-count", "1", "--yes"], {
+			hosts: [hostOf()],
+		});
+		expect(result.code).toBe(1);
+		expect(result.err.trim()).not.toBe("");
+		expect((await retentionRows(w)).sort()).toEqual(
+			[fresh, marked, eligible].sort(),
+		);
+	});
+
+	test("a rule continues past an unreleasable concert and honors a mark made during deletion", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const marked = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 10], [marked, 7], [next, 5]);
+		let markCode: number | undefined;
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id !== oldest) return;
+				markCode = (await w.call(["keep", marked])).code;
+				throw new Error("release unavailable");
+			},
+		});
+		const result = await w.call(["prune", "--max-age", "2d", "--yes"], {
+			hosts: [host],
+		});
+		expect(markCode).toBe(0);
+		expect(result.err.trim()).not.toBe("");
+		expect((await retentionRows(w)).sort()).toEqual([oldest, marked].sort());
+	});
+
+	test("a rule stops when a concurrent manual prune removes its next choice", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [first, 10], [next, 7], [last, 5]);
+		let competingCode: number | undefined;
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id !== first) return;
+				competingCode = (
+					await w.call(["prune", next, "--yes"], { hosts: [hostOf()] })
+				).code;
+			},
+		});
+		const limits = ["--max-age", "2d", "--max-count", "1"];
+		const stopped = await w.call(["prune", ...limits, "--json"], {
+			hosts: [host],
+			confirm: async () => "yes",
+		});
+		expect(competingCode).toBe(0);
+		expect(stopped.code).toBe(1);
+		expect(json(stopped).unmet).toEqual(["maxAge"]);
+		expect(stopped.err).not.toContain("--max-age");
+		expect(await retentionRows(w)).toEqual([last]);
+	});
+
+	test("a rule that cannot delete one choice still stops at the next one that another prune removed", async () => {
+		const w = await world();
+		const stuck = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [stuck, 10], [next, 7], [last, 5]);
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id !== stuck) return;
+				await w.call(["prune", next, "--yes"], { hosts: [hostOf()] });
+				throw new Error("release unavailable");
+			},
+		});
+		await w.call(["prune", "--max-age", "2d", "--yes"], { hosts: [host] });
+		expect((await retentionRows(w)).sort()).toEqual([stuck, last].sort());
+	});
+
+	test("a concert that another prune deletes during the rule counts toward no limit", async () => {
+		type During = "measuring" | "release" | "mark" | "failure";
+		const leftAfter = async (during: During, ...limit: string[]) => {
+			const w = await world();
+			const first = idOf(await retentionPerform(w));
+			const second = idOf(await retentionPerform(w));
+			const third = idOf(await retentionPerform(w));
+			const pruned = idOf(await retentionPerform(w));
+			const all = [first, second, third, pruned];
+			ageForRetention(w, [first, 10], [second, 7], [third, 5], [pruned, 3]);
+			sizeForRetention(
+				w,
+				...all.map((id): [string, number] => [id, 1_048_576]),
+			);
+			if (during === "measuring") unmeasured(w, first);
+			const meanwhile = async () => {
+				await w.call(["prune", pruned, "--yes"], { hosts: [hostOf()] });
+				if (during === "mark") await w.call(["keep", second]);
+				if (during === "failure") throw new Error("release unavailable");
+			};
+			const host = hostOf(ECHO, {
+				usage: async () => {
+					await meanwhile();
+					return 1_048_576;
+				},
+				release: (id: string) => (id === first ? meanwhile() : undefined),
+			});
+			await w.call(["prune", ...limit, "--yes"], { hosts: [host] });
+			const rows = await retentionRows(w);
+			return all.map((id) => rows.includes(id));
+		};
+		const firstGone = [false, true, true, false];
+		const noneGone = [true, true, true, false];
+		expect(await leftAfter("release", "--max-count", "2")).toEqual(firstGone);
+		expect(await leftAfter("mark", "--max-count", "2")).toEqual(firstGone);
+		expect(await leftAfter("failure", "--max-count", "3")).toEqual(noneGone);
+		expect(await leftAfter("measuring", "--max-size", "3500KiB")).toEqual(
+			noneGone,
+		);
+	});
+
+	test("retention confirmation does not authorize an unshown replacement", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		const fresh = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 10], [next, 5]);
+		let confirmed = false;
+		const result = await w.call(["prune", "--max-count", "2"], {
+			hosts: [hostOf()],
+			confirm: async () => {
+				expect((await w.call(["keep", oldest])).code).toBe(0);
+				confirmed = true;
+				return "yes";
+			},
+		});
+		expect(confirmed).toBe(true);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain("--max-count");
+		expect((await retentionRows(w)).sort()).toEqual(
+			[oldest, next, fresh].sort(),
+		);
+	});
+
+	test("a concert that is chosen only once an unshown one goes stays with it", async () => {
+		const w = await world();
+		const base = idOf(await retentionPerform(w));
+		const encore = await encoreOf(w, base);
+		const touring = idOf(await retentionPerform(w, "--tour", "t"));
+		const recent = idOf(await retentionPerform(w));
+		ageForRetention(w, [base, 110], [encore, 50], [touring, 100], [recent, 2]);
+		const limits = ["--max-age", "90d", "--max-count", "3"];
+		const result = await w.call(["prune", ...limits, "--json"], {
+			hosts: [hostOf()],
+			confirm: async () =>
+				(await w.call(["tour", "set", "t", encore])).code === 0 ? "yes" : "no",
+		});
+		expect(result.code).toBe(1);
+		expect(json(result)).toMatchObject({ pruned: [], unmet: ["maxCount"] });
+		expect((await retentionRows(w)).sort()).toEqual(
+			[base, encore, touring, recent].sort(),
+		);
+	});
+
+	test("no concert goes in place of a shown base that an unshown encore keeps", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const base = idOf(await retentionPerform(w));
+		const older = idOf(await retentionPerform(w));
+		const newer = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(
+			w,
+			[oldest, 30],
+			[base, 20],
+			[older, 8],
+			[newer, 7],
+			[last, 5],
+		);
+		let encore = "";
+		const result = await w.call(["prune", "--max-count", "2"], {
+			hosts: [hostOf()],
+			confirm: async () => {
+				encore = await encoreOf(w, base);
+				ageForRetention(w, [encore, 9]);
+				await w.call(["prune", last, "--yes"], { hosts: [hostOf()] });
+				return "yes";
+			},
+		});
+		expect(result.code).toBe(1);
+		expect((await retentionRows(w)).sort()).toEqual(
+			[base, encore, older, newer].sort(),
+		);
+	});
+
+	test("a shown concert still goes when an encore that was not shown is next in line", async () => {
+		const w = await world();
+		const base = idOf(await retentionPerform(w));
+		const encore = await encoreOf(w, base);
+		const shown = idOf(await retentionPerform(w));
+		const recent = idOf(await retentionPerform(w));
+		ageForRetention(w, [base, 100], [encore, 50], [shown, 60], [recent, 2]);
+		let settled = "";
+		const limits = ["--max-age", "90d", "--max-count", "3"];
+		await w.call(["prune", ...limits], {
+			hosts: [hostOf()],
+			confirm: async () => {
+				settled = idOf(await retentionPerform(w));
+				return "yes";
+			},
+		});
+		expect((await retentionRows(w)).sort()).toEqual(
+			[base, encore, recent, settled].sort(),
+		);
+	});
+
+	test("a concert that another prune makes old enough during the rule goes too", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const base = idOf(await retentionPerform(w));
+		const encore = await encoreOf(w, base);
+		ageForRetention(w, [first, 120], [base, 110], [encore, 50]);
+		await w.call(["keep", encore]);
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id === first)
+					await w.call(["prune", encore, "--yes"], { hosts: [hostOf()] });
+			},
+		});
+		const args = ["prune", "--max-age", "90d", "--yes", "--json"];
+		const result = await w.call(args, { hosts: [host] });
+		expect(result.code).toBe(0);
+		expect(json(result)).toMatchObject({ pruned: [first, base], unmet: [] });
+	});
+
+	test("a limit that a concert held by another prune exceeds is unmet", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 10], [next, 7], [last, 5]);
+		let ruled: Awaited<ReturnType<typeof w.call>> | undefined;
+		const holding = hostOf(ECHO, {
+			dropWork: async () => {
+				ruled = await w.call(["prune", "--max-count", "2", "--yes", "--json"], {
+					hosts: [hostOf()],
+				});
+			},
+		});
+		await w.call(["prune", "--work", oldest, "--yes"], { hosts: [holding] });
+		expect(ruled?.code).toBe(1);
+		expect(ruled && json(ruled)).toMatchObject({
+			pruned: [],
+			unmet: ["maxCount"],
+		});
+	});
+
+	test("a size limit is uncertain when a chosen concert that was not measured stays", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const unknown = idOf(await retentionPerform(w));
+		await retentionPerform(w);
+		ageForRetention(w, [oldest, 10], [unknown, 7]);
+		unmeasured(w, unknown);
+		const limits = ["--max-size", "1GiB", "--max-count", "2"];
+		const result = await w.call(["prune", ...limits, "--json"], {
+			hosts: [
+				hostOf(ECHO, {
+					usage: () => Promise.reject(new Error("usage unavailable")),
+				}),
+			],
+			confirm: async () =>
+				(await w.call(["keep", oldest])).code === 0 ? "yes" : "no",
+		});
+		const { pruned, unmet } = json(result);
+		expect(pruned).toEqual([]);
+		expect(unmet.sort()).toEqual(["maxCount", "maxSize"]);
+		expect(result.err).toContain("--max-size");
+	});
+
+	test("a wrapped warning keeps the color of the concert's short id", async () => {
+		const w = await world();
+		const stuck = idOf(await retentionPerform(w));
+		const fresh = idOf(await retentionPerform(w));
+		ageForRetention(w, [stuck, 9]);
+		const args = ["prune", "--max-count", "1", "--yes", "--color"];
+		const result = await w.call(args, {
+			hosts: [
+				hostOf(ECHO, { release: () => Promise.reject(new Error("busy")) }),
+			],
+			stderrTerminal: () => ({ columns: 24, rows: 24 }),
+		});
+		expect(result.err).toContain(shortIds([stuck, fresh]).label(stuck, true));
+	});
+
+	const reportFile = (w: Awaited<ReturnType<typeof world>>) =>
+		join(w.env.XDG_DATA_HOME, "maestro/retention-report.txt");
+	const reportOf = (w: Awaited<ReturnType<typeof world>>) =>
+		Bun.file(reportFile(w)).text();
+
+	test("a settle names what its rule deleted and freed, and keeps only the last report in a file", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const second = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [first, 9], [second, 8]);
+		sizeForRetention(w, [first, 1024], [second, 2048]);
+		await Bun.write(userRuleFile(w), "retention:\n  maxAge: 5d\n");
+		const settled = await retentionPerform(w, "--json");
+		for (const text of [settled.err, await reportOf(w)]) {
+			expect(text).toContain(first);
+			expect(text).toContain(second);
+		}
+		await Bun.write(userRuleFile(w), "retention:\n  maxCount: 1\n");
+		expect((await retentionPerform(w)).code).toBe(0);
+		const report = await reportOf(w);
+		expect(report).toContain("maxCount");
+		expect(report).not.toContain(first);
+		expect(await retentionRows(w)).toContain(last);
+		await Bun.write(userRuleFile(w), "retention:\n  maxCount: 9\n");
+		await retentionPerform(w);
+		expect(await reportOf(w)).toBe(report);
+	});
+
+	test("while another process applies a rule, a settle leaves it be and a prune by limits exits 1", async () => {
+		const w = await world();
+		const old = idOf(await retentionPerform(w));
+		ageForRetention(w, [old, 9]);
+		await Bun.write(userRuleFile(w), "retention:\n  maxAge: 5d\n");
+		const free = takeLock(join(w.env.XDG_DATA_HOME, "maestro/retention.lock"));
+		const settled = await retentionPerform(w);
+		expect(settled.code).toBe(0);
+		expect(await Bun.file(reportFile(w)).exists()).toBe(false);
+		const refused = await w.call(["prune", "--max-age", "5d", "--yes"]);
+		expect(refused.code).toBe(1);
+		expect(await retentionRows(w)).toContain(old);
+		free?.();
+		await retentionPerform(w);
+		expect(await retentionRows(w)).not.toContain(old);
+	});
+
+	test("a signal that stops the concert skips the rule, and one during the rule ends it after the current concert", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const second = idOf(await retentionPerform(w));
+		ageForRetention(w, [first, 9], [second, 8]);
+		await Bun.write(userRuleFile(w), "retention:\n  maxAge: 5d\n");
+		const stopping = fakeHost({
+			steps: {
+				first: () => {
+					process.emit("SIGTERM");
+					return FIRST;
+				},
+				"echo/echo": [ECHO],
+			},
+		});
+		const stopped = await w.call(["perform", ...GREET], { hosts: [stopping] });
+		expect(stopped.code).toBe(143);
+		expect(await retentionRows(w)).toContain(first);
+
+		const host = hostOf(ECHO, {
+			release: async () => {
+				process.emit("SIGINT");
+			},
+		});
+		const settled = await w.call(["perform", ...GREET], { hosts: [host] });
+		expect(settled.code).toBe(0);
+		expect(await retentionRows(w)).not.toContain(first);
+		expect(settled.err).not.toContain("maxAge");
+		expect(await retentionRows(w)).toContain(second);
+	});
+
+	test("limits hold together, and one that cannot be met stops no other", async () => {
+		const w = await world();
+		const marked = idOf(await retentionPerform(w));
+		const oldest = idOf(await retentionPerform(w));
+		const middle = idOf(await retentionPerform(w, "--tour", "t"));
+		const newest = idOf(await retentionPerform(w, "--tour", "t"));
+		ageForRetention(w, [marked, 9], [oldest, 8], [middle, 7], [newest, 6]);
+		sizeForRetention(
+			w,
+			[marked, 2048],
+			[oldest, 1024],
+			[middle, 1024],
+			[newest, 1024],
+		);
+		expect((await w.call(["keep", marked])).code).toBe(0);
+		const chosen = async (...limits: string[]) => {
+			const dry = await w.call(["prune", ...limits, "--dry-run", "--json"]);
+			const { wouldPrune, unmet } = json(dry);
+			const ids = wouldPrune.map(({ id }: { id: string }) => id);
+			return { code: dry.code, ids, unmet };
+		};
+		expect(await chosen("--max-size", "4KiB", "--max-count", "2")).toEqual({
+			code: 0,
+			ids: [oldest, middle],
+			unmet: [],
+		});
+		expect(await chosen("--max-size", "3KiB", "--max-count", "3")).toEqual({
+			code: 0,
+			ids: [oldest, middle],
+			unmet: [],
+		});
+		// The newest is on the tour of the middle one, which is itself past the age.
+		expect(await chosen("--max-age", "7d", "--max-count", "4")).toEqual({
+			code: 0,
+			ids: [oldest],
+			unmet: [],
+		});
+		expect(await chosen("--max-size", "1KiB", "--max-count", "3")).toEqual({
+			code: 1,
+			ids: [oldest],
+			unmet: ["maxSize"],
+		});
+	});
+
+	test("a concert that cannot be deleted makes way for the next oldest and exits 1", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const base = idOf(await retentionPerform(w));
+		const stuck = await encoreOf(w, base);
+		const next = idOf(await retentionPerform(w));
+		const fresh = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 11], [base, 10], [stuck, 9], [next, 8]);
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id === stuck) throw new Error("busy");
+			},
+		});
+		const limits = ["--max-age", "90d", "--max-count", "3"];
+		const args = ["prune", ...limits, "--yes", "--json"];
+		const pruned = await w.call(args, { hosts: [host] });
+		expect(pruned.code).toBe(1);
+		expect(json(pruned).unmet).toEqual([]);
+		expect(pruned.err).toContain(stuck);
+		expect(pruned.err).not.toContain("--max-count");
+		expect((await retentionRows(w)).sort()).toEqual(
+			[base, stuck, fresh].sort(),
+		);
+	});
+
+	test("a failed deletion records its new size and stops a size rule that can no longer be met", async () => {
+		const w = await world();
+		const stuck = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		ageForRetention(w, [stuck, 10], [next, 5]);
+		sizeForRetention(w, [stuck, 2048], [next, 2048]);
+		const host = hostOf(ECHO, {
+			usage: () => 3072,
+			release: async (id: string) => {
+				if (id === stuck) throw new Error("release unavailable");
+			},
+		});
+		const result = await w.call(
+			["prune", "--max-size", "2KiB", "--yes", "--json"],
+			{
+				hosts: [host],
+			},
+		);
+		expect((await retentionRows(w)).sort()).toEqual([stuck, next].sort());
+		const rows: { id: string; diskUse?: number }[] = json(
+			await w.call(["ls", "--json"]),
+		);
+		expect(
+			rows.find(({ id }) => id === stuck)?.diskUse ?? 0,
+		).toBeGreaterThanOrEqual(3072);
+		expect(result.code).toBe(1);
+		expect(result.err).toContain(stuck);
+		expect(result.err).toContain("release unavailable");
+	});
+
+	test("an age rule keeps a concert whose tour became newer after the choice", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const touring = idOf(await retentionPerform(w, "--tour", "renewed"));
+		const moved = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [first, 10], [touring, 8], [moved, 7], [last, 6]);
+		let newest = "";
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id !== first) return;
+				newest = idOf(await retentionPerform(w, "--tour", "renewed"));
+				await w.call(["tour", "set", "renewed", moved]);
+			},
+		});
+		await w.call(["prune", "--max-age", "5d", "--yes"], { hosts: [host] });
+		expect((await retentionRows(w)).sort()).toEqual(
+			[touring, moved, newest].sort(),
+		);
+	});
+
+	test("an age rule keeps a tour on which a settled concert runs again after the choice", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const touring = idOf(await retentionPerform(w, "--tour", "renewed"));
+		const resumed = idOf(await retentionPerform(w, "--tour", "renewed"));
+		ageForRetention(w, [first, 10], [touring, 8], [resumed, 7]);
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		const host = hostOf(ECHO, {
+			release: () =>
+				void db.run(
+					"UPDATE concerts SET status = 'running', settled_at = NULL, pid = ? WHERE id = ?",
+					[process.pid, resumed],
+				),
+		});
+		await w.call(["prune", "--max-age", "5d", "--yes"], { hosts: [host] });
+		expect((await retentionRows(w)).sort()).toEqual([touring, resumed].sort());
+	});
+
+	test("a failed deletion that leaves no known size stops a size rule alone", async () => {
+		const w = await world();
+		const stuck = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		const fresh = idOf(await retentionPerform(w));
+		ageForRetention(w, [stuck, 10], [next, 5]);
+		sizeForRetention(w, [stuck, 1024], [next, 1024], [fresh, 1024]);
+		const host = hostOf(ECHO, {
+			usage: () => Promise.reject(new Error("usage unavailable")),
+			release: async (id: string) => {
+				if (id === stuck) throw new Error("release unavailable");
+			},
+		});
+		const prune = async (...limits: string[]) =>
+			w.call(["prune", ...limits, "--yes", "--json"], { hosts: [host] });
+		const bySize = await prune("--max-size", "2KiB");
+		expect(json(bySize)).toMatchObject({ pruned: [], unmet: ["maxSize"] });
+		expect(bySize.err).toContain("usage unavailable");
+		sizeForRetention(w, [stuck, 1024]);
+		const byBoth = await prune("--max-size", "2KiB", "--max-count", "2");
+		expect(json(byBoth)).toMatchObject({ pruned: [next], unmet: ["maxSize"] });
+		expect(byBoth.err.split(next)).toHaveLength(2);
+	});
+
+	test("a count rule still takes a concert whose tour became newer, after the older ones", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const touring = idOf(await retentionPerform(w, "--tour", "renewed"));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [first, 10], [touring, 8], [last, 6]);
+		const host = hostOf(ECHO, {
+			release: async (id: string) => {
+				if (id === first) await retentionPerform(w, "--tour", "renewed");
+			},
+		});
+		const args = ["prune", "--max-count", "1", "--yes", "--json"];
+		const result = await w.call(args, { hosts: [host] });
+		expect(json(result)).toMatchObject({
+			pruned: [first, last, touring],
+			unmet: [],
+		});
+	});
+
+	test("a rule stops when another prune removes a choice as the tour of the next one becomes newer", async () => {
+		const w = await world();
+		const touring = idOf(await retentionPerform(w, "--tour", "renewed"));
+		const pruned = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [touring, 10], [pruned, 8], [last, 6]);
+		unmeasured(w, touring);
+		const host = hostOf(ECHO, {
+			usage: async () => {
+				await retentionPerform(w, "--tour", "renewed");
+				await w.call(["prune", pruned, "--yes"], { hosts: [hostOf()] });
+				return 1;
+			},
+		});
+		const args = ["prune", "--max-age", "5d", "--yes", "--json"];
+		const result = await w.call(args, { hosts: [host] });
+		expect(json(result)).toMatchObject({ pruned: [] });
+		expect(await retentionRows(w)).toContain(last);
+	});
+
+	test("a rule stops when another prune removes a choice while the rule measures a renewed tour", async () => {
+		const w = await world();
+		const first = idOf(await retentionPerform(w));
+		const touring = idOf(await retentionPerform(w, "--tour", "renewed"));
+		const pruned = idOf(await retentionPerform(w));
+		const last = idOf(await retentionPerform(w));
+		ageForRetention(w, [first, 10], [touring, 9], [pruned, 8], [last, 6]);
+		const host = hostOf(ECHO, {
+			release: async () => {
+				const renewed = await retentionPerform(w, "--tour", "renewed");
+				unmeasured(w, idOf(renewed));
+			},
+			usage: async () => {
+				await w.call(["prune", pruned, "--yes"], { hosts: [hostOf()] });
+				return 1;
+			},
+		});
+		const limits = ["--max-age", "5d", "--max-size", "1GiB"];
+		const result = await w.call(["prune", ...limits, "--yes", "--json"], {
+			hosts: [host],
+		});
+		expect(result.code).toBe(1);
+		expect(json(result).pruned).toEqual([first]);
+		expect(result.err).toContain(pruned);
+		expect(await retentionRows(w)).toContain(last);
+	});
+
+	test("a concert that failed to delete is not tried again once a tour becomes newer", async () => {
+		const w = await world();
+		const stuck = idOf(await retentionPerform(w));
+		const touring = idOf(await retentionPerform(w, "--tour", "renewed"));
+		ageForRetention(w, [stuck, 10], [touring, 8]);
+		const host = hostOf(ECHO, {
+			release: async () => {
+				await retentionPerform(w, "--tour", "renewed");
+				throw new Error("release unavailable");
+			},
+		});
+		const args = ["prune", "--max-age", "5d", "--yes", "--json"];
+		const result = await w.call(args, { hosts: [host] });
+		expect(json(result).failures).toMatchObject([{ id: stuck }]);
+	});
+
+	test("an age limit that a failed and an unshown concert both hold up is unmet once", async () => {
+		const w = await world();
+		const stuck = idOf(await retentionPerform(w));
+		const unshown = idOf(await retentionPerform(w));
+		ageForRetention(w, [stuck, 10], [unshown, 8]);
+		await w.call(["keep", unshown]);
+		const result = await w.call(["prune", "--max-age", "5d", "--json"], {
+			hosts: [
+				hostOf(ECHO, { release: () => Promise.reject(new Error("busy")) }),
+			],
+			confirm: async () =>
+				(await w.call(["keep", "--clear", unshown])).code === 0 ? "yes" : "no",
+		});
+		expect(json(result)).toMatchObject({
+			failures: [{ id: stuck }],
+			unmet: ["maxAge"],
+		});
+	});
+
+	test("an unreadable graph keeps its concert and warns without stopping the age rule", async () => {
+		const w = await world();
+		const unreadable = idOf(await retentionPerform(w));
+		const eligible = idOf(await retentionPerform(w));
+		ageForRetention(w, [unreadable, 10], [eligible, 8]);
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET ir_zstd = x'00' WHERE id = ?", [unreadable]);
+		const result = await w.call(
+			["prune", "--max-age", "5d", "--yes", "--json"],
+			{
+				hosts: [hostOf()],
+			},
+		);
+		expect(result.err).toContain(unreadable);
+		expect(json(result).pruned).toEqual([eligible]);
+		const kept = await w.call(["prune", unreadable, "--dry-run", "--json"], {
+			hosts: [hostOf()],
+		});
+		expect(json(kept)).toMatchObject({ wouldPrune: [{ id: unreadable }] });
+	});
+
+	test("a chain of encores is as new as its last, and stays whole while that one must", async () => {
+		const w = await world();
+		const base = idOf(await retentionPerform(w));
+		const middle = await encoreOf(w, base);
+		const last = await encoreOf(w, middle);
+		ageForRetention(w, [base, 9], [middle, 8], [last, 2]);
+		const dry = async (...limit: string[]) =>
+			json(await w.call(["prune", ...limit, "--dry-run", "--json"]));
+		expect(await dry("--max-age", "5d")).toMatchObject({ wouldPrune: [] });
+		expect((await w.call(["keep", last])).code).toBe(0);
+		expect(await dry("--max-count", "2")).toMatchObject({
+			wouldPrune: [],
+			unmet: ["maxCount"],
+		});
+	});
+
+	test("a signal while a rule measures ends it before the next concert, and the size it found is kept", async () => {
+		const w = await world();
+		const ids = [await retentionPerform(w), await retentionPerform(w)].map(
+			idOf,
+		);
+		ageForRetention(w, ...ids.map((id): [string, number] => [id, 9]));
+		unmeasured(w, ...ids);
+		const host = hostOf(ECHO, {
+			usage: () => {
+				process.emit("SIGINT");
+				return 768;
+			},
+		});
+		const args = ["prune", "--max-size", "1KiB", "--yes", "--json"];
+		const stopped = await w.call(args, { hosts: [host] });
+		expect(stopped.code).toBe(130);
+		expect(json(stopped).unmet).toEqual(["maxSize"]);
+		const rows: { id: string; diskUse?: number }[] = json(
+			await w.call(["ls", "--json"]),
+		);
+		expect(rows.map(({ id }) => id).sort()).toEqual(ids.sort());
+		expect(rows.filter(({ diskUse }) => diskUse)).toHaveLength(1);
+
+		const [older = "", newer = ""] = ids;
+		sizeForRetention(w, [older, 768]);
+		unmeasured(w, newer);
+		const roomy = ["prune", "--max-size", "4KiB", "--yes", "--json"];
+		const known = await w.call(roomy, { hosts: [host] });
+		expect(known.code).toBe(130);
+		expect(json(known).unmet).toEqual([]);
+	});
+
+	test("a concert that stays and cannot be measured is named, and leaves a size limit unmet", async () => {
+		const w = await world();
+		const known = idOf(await retentionPerform(w));
+		const unknown = idOf(await retentionPerform(w));
+		ageForRetention(w, [known, 10], [unknown, 5]);
+		sizeForRetention(w, [known, 2048]);
+		unmeasured(w, unknown);
+		const host = hostOf(ECHO, {
+			usage: () => Promise.reject(new Error("usage unavailable")),
+		});
+		const prune = (...otherLimits: string[]) =>
+			w.call(
+				["prune", "--max-size", "1KiB", ...otherLimits, "--yes", "--json"],
+				{ hosts: [host] },
+			);
+		await w.call(["keep", unknown]);
+		const marked = await prune();
+		expect(marked.code).toBe(1);
+		expect(marked.err).toContain(unknown);
+		expect(marked.err).toContain("usage unavailable");
+		expect(json(marked).unmet).toEqual(["maxSize"]);
+		expect((await retentionRows(w)).sort()).toEqual([known, unknown].sort());
+		await w.call(["keep", "--clear", unknown]);
+		expect((await prune()).code).toBe(1);
+		expect((await retentionRows(w)).sort()).toEqual([known, unknown].sort());
+		expect((await prune("--max-age", "7d")).code).toBe(1);
+		expect(await retentionRows(w)).toEqual([unknown]);
+		const fresh = idOf(await retentionPerform(w));
+		sizeForRetention(w, [fresh, 512]);
+		const gone = await prune("--max-count", "1");
+		expect(gone.code).toBe(0);
+		expect(json(gone).unmet).toEqual([]);
+		expect(await retentionRows(w)).toEqual([fresh]);
+	});
+
+	test("a size limit that an unshown and an unmeasured concert both hold up is unmet once", async () => {
+		const w = await world();
+		const oldest = idOf(await retentionPerform(w));
+		const next = idOf(await retentionPerform(w));
+		const unknown = idOf(await retentionPerform(w));
+		ageForRetention(w, [oldest, 10], [next, 7], [unknown, 5]);
+		sizeForRetention(w, [oldest, 1024], [next, 1024]);
+		unmeasured(w, unknown);
+		const result = await w.call(["prune", "--max-size", "1KiB", "--json"], {
+			hosts: [
+				hostOf(ECHO, {
+					usage: () => Promise.reject(new Error("usage unavailable")),
+				}),
+			],
+			confirm: async () => {
+				await w.call(["keep", oldest]);
+				return "yes";
+			},
+		});
+		expect(json(result)).toMatchObject({ pruned: [], unmet: ["maxSize"] });
+		expect(result.err.match(/--max-size/g)).toHaveLength(1);
+	});
+
+	test("a running encore keeps its base whole and counts toward no limit", async () => {
+		const w = await world();
+		const base = idOf(await retentionPerform(w));
+		const encore = await encoreOf(w, base);
+		const other = idOf(await retentionPerform(w));
+		ageForRetention(w, [base, 10], [other, 9]);
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run(
+			"UPDATE concerts SET status = 'running', settled_at = NULL, pid = ? WHERE id = ?",
+			[process.pid, encore],
+		);
+		const dry = async (count: string) =>
+			json(await w.call(["prune", "--max-count", count, "-n", "--json"]));
+		expect(await dry("2")).toMatchObject({ wouldPrune: [], unmet: [] });
+		expect(await dry("1")).toMatchObject({
+			wouldPrune: [{ id: other }],
+			unmet: [],
+		});
+	});
+
+	test("a rule that fails midway or turns bad warns, and fails a prune but not a settle", async () => {
+		const w = await world();
+		const old = idOf(await retentionPerform(w));
+		ageForRetention(w, [old, 9]);
+		const performing = (rule: string) =>
+			fakeHost({
+				steps: {
+					first: () => {
+						writeFileSync(userRuleFile(w), rule);
+						return FIRST;
+					},
+					"echo/echo": [ECHO],
+				},
+			});
+		await mkdir(reportFile(w));
+		await Bun.write(userRuleFile(w), "");
+		const bad = await w.call(["perform", ...GREET], {
+			hosts: [performing("retention:\n  maxAge: soon\n")],
+		});
+		expect(bad.code).toBe(0);
+		expect(bad.err).toContain("config.yaml:2");
+
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		unmeasured(w, old);
+		const breaking = hostOf(ECHO, {
+			usage: () => {
+				db.run("ALTER TABLE concerts RENAME TO gone");
+				return 1;
+			},
+		});
+		const failed = await w.call(["prune", "--max-size", "1GiB", "--yes"], {
+			hosts: [breaking],
+		});
+		expect(failed.code).toBe(1);
+	});
+
+	test("prune by limits shows the concerts before it asks, and deletes none on a no", async () => {
+		const w = await world();
+		const old = idOf(await retentionPerform(w));
+		ageForRetention(w, [old, 9]);
+		const err: string[] = [];
+		let shown = false;
+		const declined = await w.call(["prune", "--max-age", "5d"], {
+			stderr: (line: string) => void err.push(line),
+			confirm: async () => {
+				shown = err.join("\n").includes(old);
+				return "no";
+			},
+		});
+		expect(shown).toBe(true);
+		expect(declined.code).toBe(0);
+		expect(await retentionRows(w)).toEqual([old]);
+		expect((await w.call(["prune", "--max-age", "90d"])).code).toBe(0);
+	});
+
+	test("a rule that sets no limit or an unknown one is refused with its key", async () => {
+		const w = await world();
+		for (const [rule, named] of [
+			["{}", "retention"],
+			["{ maxAge: 9d, maxDays: 9 }", "retention.maxDays"],
+			['{ maxCount: "2" }', "retention.maxCount"],
+		] as const) {
+			await Bun.write(userRuleFile(w), `retention: ${rule}\n`);
+			const refused = await retentionPerform(w);
+			expect(refused.code, rule).not.toBe(0);
+			expect(refused.err).toContain(named);
+		}
+	});
+
+	test("a concert whose snapshot sets params of a pack named retention is neither resumed nor encored", async () => {
+		const w = await world();
+		const flaky = { hosts: [hostOf({ outcome: "failed", reason: "flaky" })] };
+		const id = idOf(await w.call(["perform", ...GREET], flaky));
+		const path = join(w.env.XDG_DATA_HOME, "maestro/record.db");
+		using db = new Database(path);
+		const recorded = () => {
+			const record = openRecord(path);
+			try {
+				return record.find(id);
+			} finally {
+				record.close();
+			}
+		};
+		const layer = (text: string) =>
+			JSON.stringify({
+				layers: [{ text, from: { layer: "user", file: "/u/config.yaml" } }],
+			});
+		const [{ composition, ir_zstd }] = db
+			.query<{ composition: string; ir_zstd: Uint8Array }, []>(
+				"SELECT composition, ir_zstd FROM concerts",
+			)
+			.all() as [{ composition: string; ir_zstd: Uint8Array }];
+		const params = `packs: [${w.pack}]\nretention:\n  ${composition}:\n    name: x\n`;
+		const refuses = async (...args: string[]) => {
+			const before = recorded();
+			const refused = await w.call(args, { hosts: [hostOf()] });
+			expect(refused.code).toBe(1);
+			expect(refused.err).toContain(id);
+			expect(recorded()).toEqual(before);
+		};
+		db.run("UPDATE concerts SET pack = 'retention', snapshot = ?", [
+			layer(params),
+		]);
+		await refuses("resume", id);
+		await refuses("encore", id, "Improve it");
+
+		const ir = JSON.parse(Bun.zstdDecompressSync(ir_zstd).toString());
+		// An older IR names no pack in its scopes.
+		for (const pack of ["retention", undefined]) {
+			const scopes = ir.scopes.map((s: object) => ({ ...s, pack }));
+			db.run("UPDATE concerts SET pack = 'demo', ir_zstd = ?, snapshot = ?", [
+				Bun.zstdCompressSync(JSON.stringify({ ...ir, scopes })),
+				layer(
+					`packs: [${w.pack}]\nretention:\n  ${ir.scopes[0].composition}: { name: x }\n`,
+				),
+			]);
+			await refuses("resume", id);
+		}
+		const resumes = async (concert: string) =>
+			expect(
+				(await w.call(["resume", concert], { hosts: [hostOf()] })).code,
+			).toBe(0);
+		db.run("UPDATE concerts SET snapshot = ?", [
+			layer(`packs: [${w.pack}]\nretention:\n  maxCount: 2\n`),
+		]);
+		await resumes(id);
+
+		const other = idOf(await w.call(["perform", ...GREET], flaky));
+		db.run("UPDATE concerts SET snapshot = ? WHERE id = ?", [
+			layer(params),
+			other,
+		]);
+		await resumes(other);
+	});
+
+	test("a concert of a bare file named retention resumes with the params its snapshot sets", async () => {
+		const w = await world();
+		const file = join(w.cwd, "retention.ts");
+		await Bun.write(file, ONE_COMPOSITION);
+		const performed = await w.call(["perform", file], {
+			hosts: [
+				fakeHost({ steps: { write: [{ outcome: "failed", reason: "no" }] } }),
+			],
+		});
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		const text = "retention:\n  solo:\n    name: x\n";
+		db.run("UPDATE concerts SET snapshot = ?", [
+			JSON.stringify({
+				layers: [{ text, from: { layer: "user", file: "/u/config.yaml" } }],
+			}),
+		]);
+		const resumed = await w.call(["resume", idOf(performed)], {
+			hosts: [fakeHost({ steps: { write: [{ outcome: "ok", outputs: {} }] } })],
+		});
+		expect(resumed.code).toBe(0);
 	});
 });
 

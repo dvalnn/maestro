@@ -51,6 +51,7 @@ home; no repo doc links into them for its facts.
 | Precedence ladder, layers                  | architecture: Configuration    | requirements, rulings, sdk-spec |
 | Merge tags, presets and `-c` syntax        | CLI README: Config             | architecture, INSTALL           |
 | Core config keys                           | architecture: Configuration    | CLI README                      |
+| Machine setting: `retention`               | CLI README: Retention rule     | architecture, rulings, ADR 0030 |
 | Host config keys (`target`, `profiles`, …) | `packages/host-repo/README.md` | CLI README, INSTALL             |
 
 ### Authoring
@@ -87,6 +88,7 @@ home; no repo doc links into them for its facts.
 | Perform, detach, closing block              | `packages/cli/README.md` |                              |
 | Watch, ls, artifact, changeset, agent show  | `packages/cli/README.md` | render-text README           |
 | Kill, prune, tours, resume and encore flags | `packages/cli/README.md` | architecture                 |
+| Deleting old concerts by a retention rule   | `packages/cli/README.md` | architecture, glossary       |
 | Marks to keep a concert                     | `packages/cli/README.md` | architecture, glossary       |
 | Listing and ruling on approvals             | `packages/cli/README.md` | ADR 0021                     |
 | Short ids and naming instances              | `packages/cli/README.md` | glossary, render-text README |

@@ -207,7 +207,7 @@ type Live = Stoppable & {
  * @throws RangeError for a bad `concurrency` or `limits`.
  * @throws Error for a duplicate kind or unknown concert.
  * @throws Unresumable when it is running or `ok`.
- * @throws Unencorable when its chain is running.
+ * @throws Unencorable when its chain is running or being pruned.
  */
 export async function perform(options: PerformOptions): Promise<Concert> {
 	const { concurrency, recordPath } = options;

@@ -17,6 +17,7 @@ import {
 	type Source,
 	schemaErrors,
 	sourceOf,
+	splitLayer,
 	textDiagnostic,
 	valueAt,
 	valuesLayer,
@@ -32,6 +33,13 @@ import {
 import { packIdOf } from "./loader";
 import { CliError } from "./output";
 import { flagOf } from "./params";
+import {
+	LIMIT_NAMES,
+	LIMITS,
+	parseLimit,
+	type Rule,
+	ruleFrom,
+} from "./retention";
 
 const APP = "maestro";
 const WORKSPACE_DIR = ".maestro";
@@ -45,6 +53,9 @@ const DOTENV_FILE = ".env";
 
 const PACKS = "packs";
 const PACKS_DIR = "packs";
+
+/** The machine setting that only the user config file holds. No concert records it (ADR 0030). */
+export const RETENTION = "retention";
 
 export const CLI_CONFIG: Readonly<Record<string, JsonSchema>> = {
 	[PACKS]: { type: "array", items: { type: "string", minLength: 1 } },
@@ -190,6 +201,66 @@ const refused = (
 	hint: string,
 	source?: Source,
 ) => new ConfigError([configDiagnostic(code, source, message, hint)]);
+
+function limitIn(config: Composed, key: string, value: unknown) {
+	const source = sourceOf(config, [RETENTION, key]);
+	const limit = LIMIT_NAMES.find((name) => name === key);
+	if (!limit)
+		throw refused(
+			"CFG.unclaimed",
+			`config key '${RETENTION}.${key}' is claimed by nothing: the retention rule takes ${LIMIT_NAMES.join(", ")}`,
+			`Remove it, and rename any pack with the id '${RETENTION}'`,
+			source,
+		);
+	const written = typeof value === (limit === "maxCount" ? "number" : "string");
+	const parsed = written ? parseLimit(limit, String(value)) : undefined;
+	if (parsed !== undefined) return [limit, parsed] as const;
+	const { takes, example } = LIMITS[limit];
+	throw refused(
+		"CFG.schema",
+		`config '${RETENTION}.${limit}' takes ${takes}, not '${value}'`,
+		`Write it as ${example}`,
+		source,
+	);
+}
+
+// @throws ConfigError when the layer that holds the rule alone holds a bad one.
+function ruleOf(own: Layer): Rule {
+	const config = layered([own]);
+	const value = config.values[RETENTION];
+	const limits = isPlainObject(value) ? Object.entries(value) : [];
+	const rule = ruleFrom(
+		Object.fromEntries(limits.map((l) => limitIn(config, ...l))),
+	);
+	if (!rule)
+		throw refused(
+			"CFG.schema",
+			`config '${RETENTION}' sets no limit`,
+			`Set ${LIMIT_NAMES.join(", ")}, or remove '${RETENTION}'`,
+			sourceOf(config, [RETENTION]),
+		);
+	return rule;
+}
+
+async function userFile(env: Environment, paths: readonly KeyPath[]) {
+	const file = join(placesOf(env).userDir, CONFIG_FILE);
+	const found = Bun.file(file);
+	if (!(await found.exists())) return {};
+	const text = await found.text();
+	const { layer, own } = splitLayer(
+		text,
+		{ file, layer: "user", paths },
+		RETENTION,
+	);
+	return { layer, rule: own && ruleOf(own) };
+}
+
+/**
+ * The retention rule as the user config file holds it now.
+ * @throws ConfigError when the file does not parse, or its rule is not valid.
+ */
+export const userRule = async (env: Environment): Promise<Rule | undefined> =>
+	(await userFile(env, [])).rule;
 
 type PresetDir = { dir: string; base: string; moveFrom?: string };
 
@@ -395,7 +466,7 @@ export async function loadConfig({
 		{ dir: join(userDir, PRESETS_DIR), base: userDir },
 	];
 	const files = [
-		await fileLayer(join(userDir, CONFIG_FILE), "user", paths),
+		(await userFile(env, paths)).layer,
 		workspace &&
 			(await fileLayer(
 				join(workspace, WORKSPACE_DIR, CONFIG_FILE),
@@ -436,18 +507,16 @@ const defaultLayers = (env: Environment, name: string): Layer[] => [
 	valuesLayer({ [PACKS]: [] }, { layer: "default" }),
 ];
 
-const dataRootErrors = (layers: readonly Layer[]) =>
+const misplacedKey = (
+	layers: readonly Layer[],
+	key: string,
+	message: string,
+	hint: string,
+) =>
 	layers.flatMap((layer) => {
-		const set = layer.entries.get(DATA_ROOT);
+		const set = layer.entries.get(key);
 		return set
-			? [
-					textDiagnostic(
-						"CFG.unclaimed",
-						set.source,
-						`config key '${DATA_ROOT}' is claimed by nothing: the data root is $XDG_DATA_HOME/${APP}`,
-						`Remove '${DATA_ROOT}' from the config, and set $XDG_DATA_HOME to move the data root`,
-					),
-				]
+			? [textDiagnostic("CFG.unclaimed", set.source, message, hint)]
 			: [];
 	});
 
@@ -479,8 +548,21 @@ async function composedOf(
 		hosts: readonly Host[];
 	},
 ): Promise<LoadedConfig> {
-	const refusedRoot = dataRootErrors(layers);
-	if (refusedRoot.length) throw new ConfigError(refusedRoot);
+	const misplaced = [
+		...misplacedKey(
+			layers,
+			DATA_ROOT,
+			`config key '${DATA_ROOT}' is claimed by nothing: the data root is $XDG_DATA_HOME/${APP}`,
+			`Remove '${DATA_ROOT}' from the config, and set $XDG_DATA_HOME to move the data root`,
+		),
+		...misplacedKey(
+			layers,
+			RETENTION,
+			`config key '${RETENTION}' governs the whole data root, so only the user config file holds it`,
+			`Move '${RETENTION}' to ${join(placesOf(env).userDir, CONFIG_FILE)}`,
+		),
+	];
+	if (misplaced.length) throw new ConfigError(misplaced);
 	const all = [...defaultLayers(env, name), ...layers];
 	const composed = layered(all, deferredKeys(hosts));
 	const core = coreConfig(composed);
@@ -505,17 +587,47 @@ export type Recorded = {
 };
 
 const snapshotLayers = ({ snapshot, label }: Recorded) =>
-	snapshot.layers.map(({ text, from }) => ({
-		...parseLayer(text, {
+	snapshot.layers.map(({ text, from }) => {
+		const source = {
 			...from,
 			concert: label,
 			fix: {
 				value: `Set that key, or !delete it, with -c on a resume or encore of concert ${label}, or perform its composition anew`,
 				text: "Perform its composition anew with 'maestro perform'",
 			},
-		}),
-		parsed: { text, from },
-	}));
+		};
+		const { layer } = splitLayer(text, source, RETENTION);
+		return { ...layer, parsed: { text: layer.parsed?.text ?? text, from } };
+	});
+
+// The compositions the graph of a concert uses from the pack `retention`. An IR before 1.2 names no pack in a scope.
+function retentionPackUses({ pack, composition, file, ir }: ConcertRecord) {
+	const root = pack === RETENTION && file === undefined ? [composition] : [];
+	const scoped = ir.scopes.flatMap((s) =>
+		(s.pack ?? RETENTION) === RETENTION ? [s.composition] : [],
+	);
+	return [...root, ...scoped];
+}
+
+/**
+ * Refuses a concert whose snapshot sets params of a pack named `retention`: that key is the retention rule's now, so
+ * the concert would perform without them.
+ */
+export function requireNoRetentionPack(row: ConcertRecord) {
+	const { snapshot } = row;
+	if (!snapshot || snapshot === "unreadable") return;
+	const uses = retentionPackUses(row);
+	const setsParams = snapshot.layers.some(({ text, from }) => {
+		const params = splitLayer(text, from, RETENTION).own?.entries.get(
+			RETENTION,
+		);
+		return params?.kind === "map" && uses.some((n) => params.entries.has(n));
+	});
+	if (setsParams)
+		throw new CliError(
+			`concert ${row.id} ran with params of a pack named '${RETENTION}', a name now kept for the retention rule\nRename that pack, then perform its composition anew`,
+		);
+}
 
 type Tagged =
 	Layer | (Layer["entries"] extends ReadonlyMap<string, infer T> ? T : never);

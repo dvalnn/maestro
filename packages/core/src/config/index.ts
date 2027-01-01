@@ -22,6 +22,7 @@ import {
 	isScalar,
 	isSeq,
 	LineCounter,
+	type Pair,
 	parseDocument,
 	visit,
 	type YAMLMap,
@@ -430,6 +431,72 @@ export function parseLayer(text: string, from: LayerText): Layer {
 		);
 	const layer = rootMap(root, { doc, sourceAt }, source);
 	return { ...anchored(layer, from.paths ?? [], origin.base), parsed };
+}
+
+const BEFORE_KEY: readonly string[] = ["explicit-key-ind", "tag", "anchor"];
+
+// Where a pair starts, with the `?`, anchor or tag its key node leaves out.
+const pairOffset = ({ key, srcToken }: Pair) =>
+	srcToken?.start.find(({ type }) => BEFORE_KEY.includes(type))?.offset ??
+	offsetOf(key) ??
+	0;
+
+// The text of `key` in the root mapping of `text`, one span for each spelling of it. The spans are whole lines in a
+// block mapping.
+function spansOf(text: string, key: string) {
+	const doc = parseDocument(text, {
+		prettyErrors: false,
+		keepSourceTokens: true,
+	});
+	const root = doc.contents;
+	if (!isMap(root)) return [];
+	const reading = { doc, sourceAt: (): Source => ({ layer: "default" }) };
+	const lines = root.flow !== true;
+	const from = (pair: Pair) => {
+		const offset = pairOffset(pair);
+		return lines ? text.lastIndexOf("\n", offset - 1) + 1 : offset;
+	};
+	const end = (root.range?.[1] ?? text.length) - (lines ? 0 : 1);
+	return root.items.flatMap((pair, i) => {
+		if (keyOf(pair.key, reading, { layer: "default" }) !== key) return [];
+		const next = root.items[i + 1];
+		return [{ start: from(pair), end: next ? from(next) : end, lines }];
+	});
+}
+
+// `text` without `key`, each other key on its line. A comment takes the place of a line, as a blank one could still
+// belong to a block scalar above it.
+function textWithout(text: string, key: string) {
+	let rest = text;
+	for (const { start, end, lines } of spansOf(text, key).toReversed()) {
+		const gap = text.slice(start, end).replace(/[^\r\n]+/g, lines ? "#" : "");
+		rest = rest.slice(0, start) + gap + rest.slice(end);
+	}
+	return rest;
+}
+
+/**
+ * As `parseLayer`, with the root `key` apart: `own` holds that key alone, and `layer` and its text hold no trace of it.
+ * @throws ConfigError as `parseLayer` does, or when another key reads an anchor set inside `key`.
+ */
+export function splitLayer(
+	text: string,
+	from: LayerText,
+	key: string,
+): { layer: Layer; own?: Layer } {
+	const whole = parseLayer(text, from);
+	const tree = whole.entries.get(key);
+	if (!tree) return { layer: whole };
+	const own = { ...whole, entries: new Map([[key, tree]]), parsed: undefined };
+	try {
+		return { layer: parseLayer(textWithout(text, key), from), own };
+	} catch {
+		throw yamlError(
+			tree.source,
+			`another key reads an anchor set inside '${key}', which is read apart from the rest`,
+			"Write the value out in both places",
+		);
+	}
 }
 
 function treeOfValue(value: unknown, source: Source): Tagged {
