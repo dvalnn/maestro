@@ -118,7 +118,7 @@ test("a release the forge does not have is none, and one it has gives its id and
 	);
 	const api = forge(signedIn, send);
 	await withShims(async () => {
-		expect(await api.release("v0.9.0")).toBeUndefined();
+		expect(await api.release("v0.1.0")).toBeUndefined();
 		expect(await api.release("v1.0.0")).toEqual({
 			id: 4,
 			assets: [{ name: "a.gz", url: "u" }],
