@@ -121,8 +121,8 @@ flowchart TD
    several code slots free. `--route-only` does neither.
 6. Labels, the spec comment, any question comment and the closing line (Forge surfaces).
 7. Rules, Landing and PRs: Harness bumps. A bump takes no slot, and `--route-only` skips this step.
-8. Copy the page of a settled digest, then start a due one in a free second slot (Rules, Daily digest). `--route-only`
-   copies and starts none.
+8. Copy the page of a settled digest and push the copied pages, then start a due one in a free second slot (Rules, Daily
+   digest). `--route-only` copies and pushes, and starts none.
 
 The first step that starts a concert ends the pick; one that starts none passes on.
 
@@ -513,7 +513,7 @@ Each morning the tick draws the digest of the day before, as the page `<date>.ht
 `$XDG_DATA_HOME/maestro-factory/digests/`. `scripts/factory/digest.ts` owns it. The file `days.json` beside the pages
 holds the state of each day and its concert.
 
-Green: the page waits for the owner. Dotted: a fault, or no page.
+Green: the page waits for the owner, on the machine or in the pages repository. Dotted: a fault, or no page.
 
 ```mermaid
 flowchart TD
@@ -524,9 +524,11 @@ flowchart TD
     g -.->|"cut, none found ⁵"| n(["closed"])
     r -->|"page ⁶"| c(["copied"])
     r -.->|"no page ⁷"| n
+    c -->|"push ⁸"| p(["pushed"])
+    c -.->|"push failed ⁹"| c
 
     classDef done stroke:#57ab5a,stroke-width:3px
-    class c done
+    class c,p done
 ```
 
 1. Each tick that finds no halt marks its local day, even when it fails later or runs with `--route-only`. A day with no
@@ -542,6 +544,8 @@ flowchart TD
 6. The copy needs no free slot. A failed copy is logged, and the next tick tries again. The page outlives a prune of the
    concert.
 7. A quiet day, a pruned concert, or a `rejected` or `failed` settle. The log gives the reason once.
+8. Only where the pages settings are set (Pages repository). The push needs no free slot.
+9. Also when the time limit stops it. The tick logs the reason and goes on, and each later tick tries again.
 
 - **One per day.** A day never gets a second digest from the tick, whatever the milestone. A cut start can lose a day.
   The tick makes up no day older than the day before. The owner can make one by hand (The day file).
@@ -549,6 +553,14 @@ flowchart TD
   the owner mends or removes it. With no file, the tick starts with no days.
 - **Runtime.** The preset `.maestro/presets/digest.yaml` gives the digest's agent its model. The tick's own `--preset`
   flags apply after it.
+- **Pages repository.** With the pages settings set, each tick pushes the copied days to it, newest first, whatever
+  their age. `scripts/factory/README.md` (Pages repository) says how to set it up. With none set, the tick pushes
+  nothing and says nothing. With only some set, the push fails and the log names the missing ones.
+  - **Commit.** `scripts/push-page.ts` adds one commit to the branch as the forge has it then, and changes only
+    `site/maestro-<date>.html`. It never forces, so a commit that someone else pushes meanwhile makes the push fail. A
+    page that the branch already holds needs no commit and counts as pushed.
+  - **Limit.** All pushes of a tick share one minute. The days it does not reach wait for a later tick.
+  - **Served.** "Pushed" in the log does not say that the site shows the page, since the tick cannot read the site.
 
 ## Forge surfaces
 

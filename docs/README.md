@@ -112,7 +112,7 @@ home; no repo doc links into them for its facts.
 | Plain English for specs, PR bodies and docs                     | `.maestro/prompts/_plain.md`                    | Doc conventions                                 |
 | Forge comments the tick writes[^surfaces]                       | `docs/agents/factory.md`: Forge surfaces        | `scripts/factory/`                              |
 | Day file of the daily digest: what it gathers, exit codes       | `docs/agents/factory.md`: The day file          | issue-tracker                                   |
-| Daily digest: when the tick starts it, where its page is        | `docs/agents/factory.md`: Daily digest          | `scripts/factory/README.md`                     |
+| Daily digest: when the tick starts it, where its page goes      | `docs/agents/factory.md`: Daily digest          | `scripts/factory/README.md`                     |
 | Decision marker                                                 | `docs/agents/issue-tracker.md`                  | factory                                         |
 | Review depth tiers                                              | `packs/classics/`, `.maestro/presets/`          | factory                                         |
 | Tick install, `.env`, flags, exit codes                         | `scripts/factory/README.md`                     | factory                                         |

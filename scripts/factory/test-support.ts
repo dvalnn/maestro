@@ -1,4 +1,5 @@
-import { basename, join } from "node:path";
+import { cpSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 import type {
 	Comment,
 	Forge,
@@ -27,6 +28,125 @@ export const FIRST_PULL = 30;
 export const BOT = "forge-bot";
 
 export type Stored = Issue & { open: boolean; comments: Comment[] };
+
+/** Runs the real pages commands against a local Git remote and a fixed forge account. */
+export function pagesFixture(dir: string) {
+	const checkout = join(dir, "checkout");
+	const source = resolve(import.meta.dir, "../..");
+	mkdirSync(checkout);
+	for (const name of ["scripts", ".maestro"])
+		cpSync(join(source, name), join(checkout, name), {
+			recursive: true,
+			verbatimSymlinks: true,
+		});
+	for (const name of ["packages", "node_modules"])
+		symlinkSync(join(source, name), join(checkout, name));
+	const env = {
+		PATH: `${dir}:${process.env.PATH ?? ""}`,
+		HOME: dir,
+		XDG_CONFIG_HOME: join(dir, "config"),
+		XDG_DATA_HOME: dir,
+		XDG_RUNTIME_DIR: dir,
+		XDG_CACHE_HOME: dir,
+		MAESTRO_TM_TOKEN: "test-token",
+	};
+	const git = (...args: string[]) => {
+		const run = Bun.spawnSync(["git", ...args], { cwd: checkout, env });
+		if (run.exitCode !== 0) throw new Error(run.stderr.toString());
+		return run.stdout.toString().trimEnd();
+	};
+	const remote = join(dir, "pages.git");
+	const branch = "site-days";
+	const key = join(dir, "pages-key");
+	const generated = Bun.spawnSync(
+		["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", key],
+		{ env },
+	);
+	if (generated.exitCode !== 0) throw new Error(generated.stderr.toString());
+	git("init", "-q", "-b", branch);
+	git("remote", "add", "origin", "https://forge.example/owner/factory.git");
+	git("init", "-q", "--bare", remote);
+	const site = (...args: string[]) => git(`--git-dir=${remote}`, ...args);
+	const upstream = () => {
+		git("add", "--all");
+		git(
+			"-c",
+			"user.name=Another Author",
+			"-c",
+			"user.email=other@example.test",
+			"commit",
+			"-qm",
+			"Site maintenance",
+		);
+		git("push", "-q", remote, branch);
+		return site("rev-parse", branch);
+	};
+	writeFileSync(join(checkout, "index.html"), "the site index");
+	// Only add the site's files, not the copy of the scripts used to run the CLI.
+	writeFileSync(
+		join(checkout, ".git/info/exclude"),
+		"/scripts\n/.maestro\n/packages\n/node_modules\n",
+	);
+	upstream();
+	const preload = join(dir, "forge.ts");
+	const contacts = join(dir, "forge-contacts");
+	writeFileSync(
+		preload,
+		`import { appendFileSync } from "node:fs";
+globalThis.fetch = async (input) => {
+	appendFileSync(${JSON.stringify(contacts)}, "HTTP\\n");
+	const url = new URL(input);
+	const path = url.pathname;
+	if (path === "/api/v1/user") return Response.json({ login: "tour-bot", full_name: "Tour Manager", email: "tour@example.test" });
+	if (path.endsWith("/milestones")) return Response.json(url.searchParams.get("page") === "1" ? [{ id: 1, title: "test" }] : []);
+	if (path.endsWith("/branches/main")) return Response.json({ commit: { id: "sha-main" } });
+	if (path.endsWith("/issues")) return Response.json([]);
+	return new Response("Unexpected forge request", { status: 404 });
+};\n`,
+	);
+	const settings = {
+		MAESTRO_TM_PAGES_REPO: remote,
+		MAESTRO_TM_PAGES_BRANCH: branch,
+		MAESTRO_TM_PAGES_KEY: key,
+	};
+	const run = (
+		script: string,
+		args: string[],
+		pages: Record<string, string> = settings,
+	) => {
+		const child = Bun.spawnSync(
+			[
+				process.execPath,
+				"--no-env-file",
+				"--preload",
+				preload,
+				script,
+				...args,
+			],
+			{
+				cwd: checkout,
+				env: { ...env, ...pages },
+				timeout: 10_000,
+			},
+		);
+		return {
+			code: child.exitCode,
+			out: child.stdout.toString(),
+			err: child.stderr.toString(),
+		};
+	};
+	return {
+		checkout,
+		remote,
+		branch,
+		key,
+		contacts,
+		settings,
+		site,
+		upstream,
+		run,
+	};
+}
 
 const unused = async (): Promise<never> => {
 	throw new Error("forge: the factory makes no release call");

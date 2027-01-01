@@ -46,10 +46,12 @@ import {
 	MILESTONE,
 	MILESTONE_ID,
 	NO_REPORT,
+	pagesFixture,
 	type Recorded,
 	type Stored,
 	TINY_DIFF,
 } from "./test-support";
+import type { Deps } from "./tick";
 
 // Seam: the executable tick's exit, output and effects with maestro at the process boundary.
 async function tickWithVersion(
@@ -264,8 +266,10 @@ function setup(
 		landing = fakeLanding(),
 		milestone = MILESTONE,
 		now = () => 0,
+		pages,
 	}: {
 		now?: () => number;
+		pages?: Deps["pages"];
 		reports?: Record<string, Report>;
 		milestone?: string;
 		landing?: Pick<
@@ -310,6 +314,7 @@ function setup(
 				say: (l) => said.push(l),
 				now,
 				bumps: bumps.bumps,
+				pages,
 				warn,
 				has: (path) => files.includes(path),
 			},
@@ -4674,11 +4679,20 @@ describe("the daily digest", () => {
 			revision === "sha-main" ? main : tree(revision, root, keep);
 		const concerts: Recorded[] = [];
 		const results: Record<string, Result> = {};
+		const pushing = {
+			limit: new AbortController(),
+			push: async (file: string, _limit: AbortSignal) =>
+				`site/maestro-${basename(file)}`,
+		};
 		let time = new Date(2027, 0, 2, 12).getTime();
 		const t = setup(issues, concerts, results, undefined, {
 			milestone,
 			landing,
 			now: () => time,
+			pages: {
+				push: (file, limit) => pushing.push(file, limit),
+				limit: () => pushing.limit.signal,
+			},
 		});
 		dirs.push(t.options.snapshotDir);
 		t.options.workspaceCache = join(data, "cache");
@@ -4694,6 +4708,7 @@ describe("the daily digest", () => {
 			...t,
 			concerts,
 			results,
+			pushing,
 			advance,
 			main,
 			digests: join(data, "maestro-factory", "digests"),
@@ -4970,6 +4985,45 @@ describe("the daily digest", () => {
 		expect(t.starts).toEqual([]);
 	});
 
+	test("a push that outlasts the tick's limit is stopped, the other days wait for a later tick, and the tick goes on", async () => {
+		const issues: Stored[] = [];
+		const t = morning(issues);
+		const copied = { state: "copied", concert: "c" };
+		mkdirSync(t.digests, { recursive: true });
+		writeFileSync(
+			join(t.digests, "days.json"),
+			JSON.stringify({ "2026-12-30": copied, "2026-12-31": copied }),
+		);
+		issues.push(issue(7, "needs-triage"));
+		const { push } = t.pushing;
+		const tried: string[] = [];
+		t.pushing.push = async (file, limit) => {
+			tried.push(basename(file));
+			limit.throwIfAborted();
+			const { promise, reject } = Promise.withResolvers<never>();
+			limit.addEventListener("abort", () => reject(limit.reason));
+			t.pushing.limit.abort(new Error("the time ran out"));
+			return promise;
+		};
+		await t.run();
+		expect(tried).toEqual(["2026-12-31.html"]);
+		expect(t.said.join("\n")).toContain("the time ran out");
+		expect(t.starts.map(started)).toEqual(["perform triage.ts"]);
+
+		t.pushing.limit = new AbortController();
+		t.pushing.push = (file, limit) => {
+			tried.push(basename(file));
+			return push(file, limit);
+		};
+		await t.run();
+		expect(tried.slice(1).sort()).toEqual([
+			"2026-12-30.html",
+			"2026-12-31.html",
+		]);
+		await t.run();
+		expect(tried).toHaveLength(3);
+	});
+
 	test("the tick says what it did with a digest", async () => {
 		type Morning = ReturnType<typeof morning>;
 		const section = async (
@@ -5005,6 +5059,12 @@ describe("the daily digest", () => {
 					8,
 					settles({ status: "ok", outputs: {} }, "page.html"),
 				),
+				await section("the push of a page is refused", 8, (t) => {
+					settles({ status: "ok", outputs: {} }, "page.html")(t);
+					t.pushing.push = async () => {
+						throw new Error("Host key verification failed.");
+					};
+				}),
 				await section(
 					"a digest settles on a quiet day",
 					8,
@@ -5041,6 +5101,132 @@ describe("the daily digest", () => {
 				),
 			],
 		);
+	});
+});
+
+describe("the factory's pages repository", () => {
+	const dirs: string[] = [];
+	afterEach(() => {
+		for (const dir of dirs.splice(0))
+			rmSync(dir, { recursive: true, force: true });
+	});
+
+	function pagesTick(days: Record<string, { state: string; concert: string }>) {
+		const dir = mkdtempSync(join(tmpdir(), "factory-pages-"));
+		dirs.push(dir);
+		const fixture = pagesFixture(dir);
+		const digests = join(dir, "maestro-factory", "digests");
+		mkdirSync(digests, { recursive: true });
+		writeFileSync(join(digests, "days.json"), JSON.stringify(days));
+		writeFileSync(join(dir, "page.html"), "<p>The settled day</p>");
+		writeFileSync(
+			join(dir, "maestro"),
+			`#!${process.execPath}
+const [cmd, id] = process.argv.slice(2);
+if (cmd === "--version") console.log("maestro 0.4.0-rc.2");
+else if (cmd === "wait" && id === "settled") console.log(JSON.stringify({ status: "ok", artifacts: ${JSON.stringify(dir)}, outputs: { page: [{ path: "page.html" }] } }));
+else if (cmd === "ls") console.log("[]");
+else process.exit(2);
+`,
+			{ mode: 0o755 },
+		);
+		writeFileSync(
+			join(dir, "jj"),
+			'#!/bin/sh\ncase "$*" in *"git fetch --remote origin") exit 0;; esac\nexit 2\n',
+			{ mode: 0o755 },
+		);
+		const tick = (pages?: Record<string, string>) =>
+			fixture.run(
+				"scripts/factory/index.ts",
+				["--milestone", "test", "--route-only"],
+				pages,
+			);
+		return { ...fixture, digests, tick };
+	}
+
+	test("route-only pushes a freshly copied digest beside upstream work and leaves the day pushed", () => {
+		const t = pagesTick({
+			"2027-01-02": { state: "started", concert: "settled" },
+		});
+		writeFileSync(join(t.checkout, "other.html"), "another contributor's page");
+		const other = t.upstream();
+		const first = t.tick();
+		expect(first.code, first.err).toBe(0);
+		expect(readFileSync(join(t.digests, "2027-01-02.html"), "utf8")).toBe(
+			"<p>The settled day</p>",
+		);
+		expect(
+			t.site("ls-tree", "-r", "--name-only", t.branch).split("\n"),
+		).toContain("site/maestro-2027-01-02.html");
+		expect(t.site("show", `${t.branch}:site/maestro-2027-01-02.html`)).toBe(
+			"<p>The settled day</p>",
+		);
+		expect(t.site("rev-parse", `${t.branch}^`)).toBe(other);
+		expect(`${first.out}\n${first.err}`).toMatch(/\bpushed\b/i);
+
+		writeFileSync(join(t.digests, "2027-01-02.html"), "<p>A local edit</p>");
+		const pushed = t.site("rev-parse", t.branch);
+		const second = t.tick();
+		expect(second.code, second.err).toBe(0);
+		expect(t.site("rev-parse", t.branch)).toBe(pushed);
+	});
+
+	test("a refused old day does not hold up another day and is retried on a later tick", () => {
+		const t = pagesTick({
+			"2001-01-01": { state: "copied", concert: "old" },
+			"2001-01-02": { state: "copied", concert: "another" },
+		});
+		writeFileSync(join(t.digests, "2001-01-01.html"), "<p>Old day</p>");
+		writeFileSync(join(t.digests, "2001-01-02.html"), "<p>Another day</p>");
+		const hook = join(t.remote, "hooks/pre-receive");
+		writeFileSync(
+			hook,
+			`#!/bin/sh
+read -r old new ref
+if git diff --name-only "$old" "$new" | grep -Fxq site/maestro-2001-01-01.html; then
+	printf '%s\\n' 'Test forge refuses the old page' >&2
+	exit 1
+fi
+`,
+			{ mode: 0o755 },
+		);
+		const first = t.tick();
+		expect(first.code, first.err).toBe(0);
+		expect(`${first.out}\n${first.err}`).toContain(
+			"Test forge refuses the old page",
+		);
+		expect(first.out).toContain(
+			"route-only: routed and synced, started nothing",
+		);
+		expect(
+			t.site("ls-tree", "-r", "--name-only", t.branch).split("\n"),
+		).toEqual(["index.html", "site/maestro-2001-01-02.html"]);
+		rmSync(hook);
+		const second = t.tick();
+		expect(second.code, second.err).toBe(0);
+		expect(t.site("show", `${t.branch}:site/maestro-2001-01-01.html`)).toBe(
+			"<p>Old day</p>",
+		);
+	});
+
+	test("no pages settings leave a copied day alone, but partial settings name what is missing", () => {
+		const t = pagesTick({});
+		const upstream = t.site("rev-parse", t.branch);
+		const quiet = t.tick({});
+		expect(quiet.code, quiet.err).toBe(0);
+		writeFileSync(
+			join(t.digests, "days.json"),
+			'{"2027-01-02":{"state":"copied","concert":"settled"}}',
+		);
+		writeFileSync(join(t.digests, "2027-01-02.html"), "<p>A copied day</p>");
+		const unset = t.tick({});
+		expect(unset).toEqual(quiet);
+		const partial = t.tick({ MAESTRO_TM_PAGES_REPO: t.remote });
+		expect(partial.code, partial.err).toBe(0);
+		const reason = `${partial.out}\n${partial.err}`;
+		expect(reason).toMatch(/\bMAESTRO_TM_PAGES_BRANCH\b/);
+		expect(reason).toMatch(/\bMAESTRO_TM_PAGES_KEY\b/);
+		expect(t.site("rev-parse", t.branch)).toBe(upstream);
 	});
 });
 

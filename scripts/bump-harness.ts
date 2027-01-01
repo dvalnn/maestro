@@ -42,6 +42,8 @@ import {
 } from "./factory/bump-runs";
 import { message } from "./factory/text";
 import { type Run, tools } from "./factory/tools";
+import { type Env, type Git, gitIn } from "./git";
+import { limitOf } from "./limit";
 import {
 	credentialsOf,
 	fixturesOf,
@@ -76,23 +78,6 @@ type Running = Deps & {
 	step: Step;
 	secrets: Secrets;
 };
-
-type Env = Record<string, string | undefined>;
-
-type Git = (args: string[], env?: Env) => Promise<string>;
-
-const gitIn =
-	(tree: string, signal?: AbortSignal): Git =>
-	async (args, env = GIT_ENV) => {
-		const { out, err, code } = await capture(["git", ...args], {
-			cwd: tree,
-			env,
-			signal,
-		});
-		if (code !== 0)
-			throw new Error(`git ${args.join(" ")} exited ${code}: ${err.trim()}`);
-		return out.trim();
-	};
 
 // Everything the command makes on disk: a private `HOME`, a clone of main and a temporary folder under `root`.
 type Workspace = { root: string; home: string; tree: string; git: Git };
@@ -196,7 +181,7 @@ export async function isSigned(repo: string, commit: string) {
 	if (!key) return false;
 	const root = mkdtempSync(join(tmpdir(), "bump-signed-"));
 	try {
-		return await isSignedWith(resolve(key), { root, git: gitIn(repo) }, commit);
+		return await isSignedWith(key, { root, git: gitIn(repo) }, commit);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -583,7 +568,7 @@ async function bumpIn(
 
 function requiredKey() {
 	const key = signingKeyOf(process.env);
-	if (key) return resolve(key);
+	if (key) return key;
 	throw new Error(
 		`${SIGNING_KEY} is not set\nPoint it at the SSH key of the tour manager's account`,
 	);
@@ -651,14 +636,6 @@ export function startBump(run: RunFolder) {
 	closeSync(log);
 }
 
-function limitOf(ms: number) {
-	const limit = new AbortController();
-	const stop = () =>
-		limit.abort(new Error("the run reached its time limit, so it was stopped"));
-	const timer = setTimeout(stop, ms);
-	return { limit: limit.signal, clear: () => clearTimeout(timer) };
-}
-
 function stopOnSignal() {
 	const stop = new AbortController();
 	for (const name of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
@@ -676,12 +653,14 @@ async function bumpLocked(asked: Asked, deps: Deps) {
 		);
 		return 1;
 	}
-	const { limit, clear } = limitOf(LIMIT_MS);
+	const limit = limitOf(
+		LIMIT_MS,
+		"the run reached its time limit, so it was stopped",
+	);
 	const signal = AbortSignal.any([stopOnSignal(), limit]);
 	try {
 		return await bumpHarness(asked, { ...deps, signal, limit }, cache);
 	} finally {
-		clear();
 		free();
 	}
 }

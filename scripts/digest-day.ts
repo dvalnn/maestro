@@ -31,7 +31,8 @@ import {
 } from "./factory/route";
 import { message } from "./factory/text";
 
-const PROJECT = "maestro";
+/** The name the digest gives this repository. */
+export const PROJECT = "maestro";
 // The account agents write as (docs/agents/issue-tracker.md).
 const AGENT = "forge-bot";
 const EXIT_FAILED = 1;
@@ -79,6 +80,9 @@ function spanOf(date: string): Span | undefined {
 	const to = new Date(Number(y), Number(m) - 1, Number(d) + 1);
 	return { date, from: start.getTime(), to: to.getTime() };
 }
+
+/** Whether `text` is a calendar date, as YYYY-MM-DD. */
+export const isDate = (text: string) => spanOf(text) !== undefined;
 
 const within = ({ from, to }: Span, at: number | undefined) =>
 	at !== undefined && at >= from && at < to;

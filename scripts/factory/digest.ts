@@ -22,7 +22,9 @@ type Day =
 	// Written before the launch, so a tick cut during it never starts a second digest.
 	| { state: "starting" }
 	| { state: "started"; concert: string }
+	// Its page waits for a push, where the tick has a pages repository.
 	| { state: "copied"; concert: string }
+	| { state: "pushed"; concert: string }
 	// It gets no page.
 	| { state: "closed" };
 
@@ -52,7 +54,7 @@ function dayIn(value: unknown): Day | undefined {
 	if (state === "active" || state === "starting" || state === "closed")
 		return { state };
 	if (
-		(state === "started" || state === "copied") &&
+		(state === "started" || state === "copied" || state === "pushed") &&
 		typeof concert === "string"
 	)
 		return { state, concert };
@@ -138,6 +140,8 @@ async function pageOf({ maestro }: Tick, id: string) {
 		: { page };
 }
 
+const pageFile = ({ dir }: Days, date: string) => join(dir, `${date}.html`);
+
 async function settle(tick: Tick, days: Days, date: string, concert: string) {
 	if ((await tick.maestro.running()).some((c) => c.id === concert)) return;
 	const { page, why } = await pageOf(tick, concert);
@@ -145,13 +149,31 @@ async function settle(tick: Tick, days: Days, date: string, concert: string) {
 		days.set(date, { state: "closed" });
 		return tick.say(`the digest of ${date}, concert ${concert}, ${why}`);
 	}
-	const file = join(days.dir, `${date}.html`);
+	const file = pageFile(days, date);
 	replace(file, (to) => copyFileSync(page, to));
 	days.set(date, { state: "copied", concert });
 	tick.say(`the digest of ${date} is ${file}`);
 }
 
-/** Takes each digest already started one step on. The tick always goes on, since a digest is a report and not work. */
+// The newest day goes first, since the owner waits for it. One limit holds for all.
+async function pushCopied({ pages, say }: Tick, days: Days) {
+	if (!pages) return;
+	const limit = pages.limit();
+	const newestFirst = days.all().sort(([a], [b]) => b.localeCompare(a));
+	for (const [date, day] of newestFirst) {
+		if (day.state !== "copied") continue;
+		if (limit.aborted) return;
+		try {
+			const path = await pages.push(pageFile(days, date), limit);
+			days.set(date, { ...day, state: "pushed" });
+			say(`pushed the digest of ${date} as ${path}`);
+		} catch (error) {
+			say(`the push of the digest of ${date} failed: ${message(error)}`);
+		}
+	}
+}
+
+/** Takes each digest already started one step on, then pushes the copied days. The tick always goes on, since a digest is a report and not work. */
 export async function settleDigests(tick: Tick) {
 	const { days } = tick;
 	if (!days) return true;
@@ -163,6 +185,7 @@ export async function settleDigests(tick: Tick) {
 			tick.say(`the digest of ${date}: ${message(error)}`);
 		}
 	}
+	await pushCopied(tick, days);
 	return true;
 }
 

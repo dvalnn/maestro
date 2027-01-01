@@ -1,0 +1,68 @@
+## bun scripts/push-page.ts 2027-01-02.html
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+pushed site/maestro-2027-01-02.html
+
+## bun scripts/push-page.ts digest.html
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: digest.html is not named <date>.html
+Name it for its day, such as 2026-12-30.html
+
+## bun scripts/push-page.ts 2027-01-02.html 2027-01-03.html
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: it takes one file, got 2
+usage: bun scripts/push-page.ts <date>.html
+
+## bun scripts/push-page.ts 2027-01-02.html, with the repository alone set
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: not set: MAESTRO_TM_PAGES_BRANCH, MAESTRO_TM_PAGES_KEY
+Set them in /home/operator/.config/maestro/.env
+
+## bun scripts/push-page.ts 2027-01-02.html, with no key file
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: MAESTRO_TM_PAGES_KEY names no file: /nope/key
+Point it at the SSH key that may push to the pages repository
+
+## bun scripts/push-page.ts 2027-01-02.html, with a branch the forge lacks
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: MAESTRO_TM_PAGES_BRANCH names no branch of the pages repository: gone
+Set it to a branch that exists there
+
+## bun scripts/push-page.ts 2027-01-03.html
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: no such file: 2027-01-03.html
+Give the path of a day's page
+
+## bun scripts/push-page.ts 2027-01-02.html, with a host the machine does not know
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: this machine does not trust the host key of ssh://git@forge.example/pages.git
+Check the host's key, then put it in ~/.ssh/known_hosts
+
+## bun scripts/push-page.ts 2027-01-02.html, with a key the forge does not accept
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: ssh://git@forge.example/pages.git took no login with the key pages-key
+Check that the key MAESTRO_TM_PAGES_KEY names has write access there and no passphrase
+
+## bun scripts/push-page.ts 2027-01-02.html, with a key file that others can read
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: ssh cannot use the key pages-key: bad permissions
+Point MAESTRO_TM_PAGES_KEY at a private key that only its owner can read
+
+## bun scripts/push-page.ts 2027-01-02.html, with a forge that is away
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: ssh: connect to host forge.example port 22: Connection refused; fatal: Could not read from remote repository.
+Check that MAESTRO_TM_PAGES_REPO is right and that the key may push there
+
+## the reason when another commit reaches the branch first
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+another commit reached site-days during the push
+Push the page again
+
+## bun scripts/push-page.ts 2027-01-04.html, with another commit that lands while the forge takes the push
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: another commit reached site-days during the push
+Push the page again
+
+## bun scripts/push-page.ts 2027-01-04.html, with a forge whose hook refuses the push
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+push page: Not allowed to push to protected branch site-days; ! [remote rejected] HEAD -> site-days (pre-receive hook declined)
+Check that MAESTRO_TM_PAGES_REPO is right and that the key may push there

@@ -179,13 +179,14 @@ export type Forge = {
 	closeMilestone(id: number): Promise<void>;
 };
 
+/** The absolute path of the signing key, so that it holds in any folder git runs in. */
 export function signingKeyOf(env: Record<string, string | undefined>) {
 	const key = env[SIGNING_KEY] || undefined;
 	if (key && !existsSync(key))
 		throw new Error(
 			`${SIGNING_KEY} names no file: ${key}\nPoint it at the SSH key of the tour manager's account`,
 		);
-	return key;
+	return key && resolve(key);
 }
 
 /** Git's whole environment, so the operator's settings cannot change a commit and no forge token reaches git. */

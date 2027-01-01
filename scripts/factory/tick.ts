@@ -30,7 +30,7 @@ export type Options = {
 	milestone: string;
 	/** Layered last, in order, on each triage, build, masterclass and digest. */
 	presets: string[];
-	/** Only route settled concerts, sync and copy a digest's page; start no build, triage, masterclass or digest. */
+	/** Only route settled concerts, sync, and copy and push a digest's page; start no build, triage, masterclass or digest. */
 	routeOnly?: boolean;
 	/** How many code-slot concerts may run at once. */
 	codeSlots: number;
@@ -54,6 +54,13 @@ export type Deps = {
 		start: (run: Run) => void;
 		/** Whether the tour manager's key signed `commit`. */
 		signed: (commit: string) => Promise<boolean>;
+	};
+	/** Absent while none of the pages settings is set. */
+	pages?: {
+		/** Returns the path the page got in the pages repository, and throws the reason when it is not pushed. */
+		push: (file: string, signal: AbortSignal) => Promise<string>;
+		/** Starts the time that all pushes of one tick share. */
+		limit: () => AbortSignal;
 	};
 	/** Takes a diagnostic, for stderr. */
 	warn: (line: string) => void;

@@ -5,6 +5,13 @@ drawing the digest of 2027-01-02: concert started
 ## a digest settles with a page
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 the digest of 2027-01-02 is digests/2027-01-02.html
+pushed the digest of 2027-01-02 as site/maestro-2027-01-02.html
+nothing to triage
+
+## the push of a page is refused
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+the digest of 2027-01-02 is digests/2027-01-02.html
+the push of the digest of 2027-01-02 failed: Host key verification failed.
 nothing to triage
 
 ## a digest settles on a quiet day

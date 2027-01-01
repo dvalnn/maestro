@@ -6,7 +6,8 @@ authors (and, with a key, signs) the commits it lands. On a low-risk PR it arms 
 branch protection must require the `check` status for the merge to wait on CI.
 
 The tick imports from `.maestro/`, never the reverse: code a composition shares with it, such as the forge client
-`.maestro/forge.ts`, lives there.
+`.maestro/forge.ts`, lives there. A step that an operator also runs by hand, and no composition uses, is a script in
+`scripts/`, such as `scripts/digest-day.ts` and `scripts/push-page.ts`.
 
 It needs maestro `0.4.0-rc.2` or later on `PATH`, checked before it reads the forge: only from that version does
 `config <concert> --json` print the `moduleDir` the tree reader needs. It also calls `encore`, `artifact ls`, `ls --all`
@@ -20,12 +21,15 @@ open it. The tick then fails until the installed maestro is upgraded.
 It reads `$XDG_CONFIG_HOME/maestro/.env` (`~/.config` by default) if it exists, as maestro does; a variable already set
 wins over the file:
 
-| Key                      | Does                                                                                                                                            |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MAESTRO_TM_TOKEN`       | The `maestro-tm` account's API token; required, else it exits 1 naming it[^t]                                                                   |
-| `MAESTRO_TM_SIGNING_KEY` | Path of an SSH key that signs its commits; unset leaves them unsigned, a missing file exits 1[^k]                                               |
-| `MAESTRO_TM_MILESTONE`   | The milestone whose issues it triages and builds; required unless `--milestone` is passed, else it exits 1 naming it[^m]                        |
-| `MAESTRO_TM_NOTIFY_URL`  | URL that gets a plain-text POST when three ticks fail in a row and the forge cannot take the halt issue, such as an ntfy topic; unset only logs |
+| Key                       | Does                                                                                                                                            |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAESTRO_TM_TOKEN`        | The `maestro-tm` account's API token; required, else it exits 1 naming it[^t]                                                                   |
+| `MAESTRO_TM_SIGNING_KEY`  | Path of an SSH key that signs its commits; unset leaves them unsigned, a missing file exits 1[^k]                                               |
+| `MAESTRO_TM_MILESTONE`    | The milestone whose issues it triages and builds; required unless `--milestone` is passed, else it exits 1 naming it[^m]                        |
+| `MAESTRO_TM_NOTIFY_URL`   | URL that gets a plain-text POST when three ticks fail in a row and the forge cannot take the halt issue, such as an ntfy topic; unset only logs |
+| `MAESTRO_TM_PAGES_REPO`   | Git address of the repository that each day's digest is pushed to (Pages repository)[^g]                                                        |
+| `MAESTRO_TM_PAGES_BRANCH` | The branch the digest is pushed to; none is assumed[^g]                                                                                         |
+| `MAESTRO_TM_PAGES_KEY`    | Path of the SSH key that may push there, without a passphrase[^g]                                                                               |
 
 [^m]: Moving to the next release is editing this value.
 
@@ -33,6 +37,8 @@ wins over the file:
     `.maestro/release.ts` uses the same token: it reads the release's milestone, and after its approval it pushes
     `main`, creates the forge release and closes the milestone. `just bump-harness`, which the tick also starts, finds a
     harness's Renovate PR and pushes to it with this token.
+
+[^g]: All three or none. With none set, no digest is pushed.
 
 [^k]: `just bump-harness` signs its commit with the same key, and refuses to run without it.
 
@@ -46,12 +52,12 @@ systemd unit needs no new `Environment=`, since the keys live in the `.env`.
 bun scripts/factory/index.ts [--milestone v0.1.0] [--preset xscout]... [--route-only] [--code-slots 2]
 ```
 
-| Flag           | Does                                                                                                      |
-| -------------- | --------------------------------------------------------------------------------------------------------- |
-| `--milestone`  | The milestone whose issues it triages and builds; overrides `MAESTRO_TM_MILESTONE` for that tick          |
-| `--preset`     | A preset for each triage, build, masterclass and digest, such as `stub`; repeatable, in order[^p]         |
-| `--route-only` | Routes settled concerts, syncs and copies a digest's page; starts no build, triage, masterclass or digest |
-| `--code-slots` | How many code-slot concerts, such as builds, may run at once; a whole number of at least 1, default 1     |
+| Flag           | Does                                                                                                              |
+| -------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `--milestone`  | The milestone whose issues it triages and builds; overrides `MAESTRO_TM_MILESTONE` for that tick                  |
+| `--preset`     | A preset for each triage, build, masterclass and digest, such as `stub`; repeatable, in order[^p]                 |
+| `--route-only` | Routes settled concerts, syncs, copies and pushes a digest's page; starts no build, triage, masterclass or digest |
+| `--code-slots` | How many code-slot concerts, such as builds, may run at once; a whole number of at least 1, default 1             |
 
 [^p]:
     A build layers them last, after its risk's preset and its area's; a triage and a masterclass layer them after the
@@ -74,6 +80,26 @@ slice in a jj workspace under `$XDG_CACHE_HOME/maestro-factory/`, and performs e
 It keeps each day's digest as `<date>.html` in `$XDG_DATA_HOME/maestro-factory/digests/` (`~/.local/share` by default),
 and the state of the days beside them in `days.json` (`docs/agents/factory.md`, Rules, Daily digest). A day runs from
 midnight to midnight in the machine's time zone.
+
+## Pages repository
+
+For an operator who wants each day's digest in a git repository, such as one whose own workflow serves it as a site. A
+project that hosts its pages elsewhere leaves the settings out and takes the file.
+
+1. Give an SSH key without a passphrase write access to the repository. The push offers the forge this key alone, and
+   reads no SSH config or agent.
+2. Add the forge's host key to `~/.ssh/known_hosts` of the user that runs the tick, and compare its fingerprint with the
+   one the forge publishes. The push never accepts an unknown host.
+3. Set the three `MAESTRO_TM_PAGES_` keys in the `.env`.
+4. Push one page by hand, which prints the page's path in the repository:
+
+```sh
+bun scripts/push-page.ts ~/.local/share/maestro-factory/digests/2026-12-30.html
+```
+
+It refuses a file that is not named for its day. It exits 1 when the page is not pushed and 2 on a bad call. The tick
+then pushes every copied day, the older ones too (`docs/agents/factory.md`, Rules, Daily digest). Its commits are by the
+tour manager's account, signed where `MAESTRO_TM_SIGNING_KEY` is set.
 
 ## Seat report
 

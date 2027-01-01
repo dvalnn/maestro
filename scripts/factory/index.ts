@@ -16,6 +16,7 @@ import {
 } from "../../.maestro/forge";
 import { childBody, subjectType } from "../../.maestro/triage/spec-body";
 import { isSigned, startBump } from "../bump-harness";
+import { pushLimit, pushPage, wantsPages } from "../push-page";
 import { cacheOf } from "./bump-runs";
 import { followBumps, readBumpNotes } from "./bumps";
 import {
@@ -2286,6 +2287,13 @@ if (import.meta.main) {
 					start: startBump,
 					signed: (commit) => isSigned(REPO, commit),
 				},
+				pages: wantsPages(process.env)
+					? {
+							push: (file, signal) =>
+								pushPage(file, { env: process.env, forge: tm, signal }),
+							limit: pushLimit,
+						}
+					: undefined,
 				warn: console.error,
 				has: (path) => existsSync(join(REPO, path)),
 			},
