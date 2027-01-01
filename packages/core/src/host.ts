@@ -288,6 +288,12 @@ export interface HostText {
 	readonly bookkeeping?: readonly string[];
 }
 
+// Reads the facts of every recorded concert anew, by host name; `undefined` for a concert that has none.
+type RecordedFacts = () => readonly (
+	| Readonly<Record<string, Facts>>
+	| undefined
+)[];
+
 /** Each member gets `store`, the host's own directory as in `HostSetup.store`, and no config (ADR 0010). */
 export interface HostResources {
 	release(concert: string, store: string): Awaitable<void>;
@@ -298,4 +304,13 @@ export interface HostResources {
 	dropWork?(concert: string, store: string): Awaitable<void>;
 	/** The bytes the host holds on disk for `concert`. */
 	usage(concert: string, store: string): Awaitable<number>;
+	/**
+	 * Frees what no recorded concert needs, once after a prune has deleted concerts. An aborted `signal` stops it before
+	 * the next removal. Returns a warning for each part it could not free, with the fix as its `hint`.
+	 */
+	sweep?(
+		store: string,
+		recorded: RecordedFacts,
+		signal?: AbortSignal,
+	): Awaitable<readonly { message: string; hint?: string }[]>;
 }

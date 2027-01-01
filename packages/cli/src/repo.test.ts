@@ -24,7 +24,7 @@ import { openRecord } from "@maestro/core/perform";
 import { antigravityHarness } from "@maestro/harness-antigravity";
 import { claudeHarness } from "@maestro/harness-claude";
 import { piHarness } from "@maestro/harness-pi";
-import { findPartial, repoHost } from "@maestro/host-repo";
+import { findPartial, repoHost, targetGitDir } from "@maestro/host-repo";
 import { type Harness, stubHarness } from "@maestro/host-repo/harness";
 import { canonicalJson, parseIr } from "@maestro/ir";
 import { shellArg } from "@maestro/render-text/live";
@@ -209,6 +209,157 @@ test("prune frees a repo concert's artifacts, sessions and lane version refs wit
 	expect(existsSync(artifacts)).toBe(false);
 	expect(existsSync(sessions) ? readdirSync(sessions) : []).toEqual([]);
 	expect(refs()).toBe("");
+});
+
+type RepoWorld = Awaited<ReturnType<typeof repoWorld>>;
+
+function repositoryFolder(w: RepoWorld, target = w.target) {
+	const host = join(w.env.XDG_DATA_HOME, "maestro/hosts/repo");
+	const gitDir = targetGitDir(host, target);
+	if (gitDir === undefined) throw new Error(`no store for ${target}`);
+	return dirname(gitDir);
+}
+
+function ageStore(folder: string) {
+	const stamp = new Date(Date.now() - 2 * 86_400_000);
+	utimesSync(join(folder, "store.git/HEAD"), stamp, stamp);
+}
+
+async function markRepository(w: RepoWorld, target = w.target) {
+	const done = await w.call([
+		"perform",
+		join(REPO, "mark.ts"),
+		"-c",
+		`target.repo=${target}`,
+	]);
+	expect(done.code).toBe(0);
+	return idOf(done);
+}
+
+const pruneRepos = (w: RepoWorld, ...args: string[]) =>
+	w.call(["prune", ...args, "--yes", "--json"]);
+
+describe("prune repository folders", () => {
+	test("a whole prune clears both an older concert's store and an unused store left by an earlier prune", async () => {
+		const w = await repoWorld();
+		await markRepository(w);
+		const unused = repositoryFolder(w);
+		ageStore(unused);
+		await markRepository(w);
+		expect((await pruneRepos(w, "--all")).code).toBe(0);
+		expect(existsSync(unused)).toBe(true);
+		ageStore(unused);
+
+		const other = await toyTarget();
+		const legacy = await markRepository(w, other);
+		const current = await markRepository(w, other);
+		const older = repositoryFolder(w, other);
+		ageStore(older);
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET facts = NULL WHERE id = ?", [legacy]);
+
+		expect(json(await pruneRepos(w, current)).pruned).toEqual([current]);
+		expect(existsSync(unused)).toBe(true);
+		expect(json(await pruneRepos(w, "--all")).pruned).toEqual([legacy]);
+		expect([unused, older].filter(existsSync)).toEqual([]);
+	});
+
+	test("work-only and dry-run prunes leave an eligible repository folder alone", async () => {
+		const w = await repoWorld();
+		const first = await markRepository(w);
+		const unused = repositoryFolder(w);
+		expect(json(await pruneRepos(w, first)).pruned).toEqual([first]);
+		ageStore(unused);
+
+		const id = await markRepository(w, await toyTarget());
+		expect((await pruneRepos(w, "--dry-run", id)).code).toBe(0);
+		expect(existsSync(unused)).toBe(true);
+		expect((await pruneRepos(w, "--work", id)).code).toBe(0);
+		expect(existsSync(unused)).toBe(true);
+		expect(json(await pruneRepos(w, id)).pruned).toEqual([id]);
+		expect(existsSync(unused)).toBe(false);
+	});
+
+	test.each([
+		["ref", true],
+		["file beside the store", false],
+	] as const)(
+		"prune keeps a repository folder with a %s until it is gone",
+		async (_, isRef) => {
+			const w = await repoWorld();
+			const id = await markRepository(w);
+			const folder = repositoryFolder(w);
+			const git = (...args: string[]) =>
+				gitIn(folder, "--git-dir=store.git", ...args);
+			const ref = "refs/tags/keep";
+			const file = join(folder, "keep.txt");
+			if (!isRef) writeFileSync(file, "keep");
+			else {
+				const commit = git(
+					"for-each-ref",
+					"--count=1",
+					"--format=%(objectname)",
+				);
+				git("update-ref", ref, commit);
+			}
+			ageStore(folder);
+			const later = await markRepository(w, await toyTarget());
+			expect(json(await pruneRepos(w, id)).pruned).toEqual([id]);
+			expect(existsSync(folder)).toBe(true);
+			const kept = isRef
+				? git("for-each-ref", "--format=%(refname)")
+				: readFileSync(file, "utf8");
+			expect(kept).toBe(isRef ? ref : "keep");
+			if (isRef) git("update-ref", "-d", ref);
+			else rmSync(file);
+			ageStore(folder);
+			expect(json(await pruneRepos(w, later)).pruned).toEqual([later]);
+			expect(existsSync(folder)).toBe(false);
+		},
+	);
+
+	test("retention after a perform removes the unused repository of the concert it prunes", async () => {
+		const w = await repoWorld();
+		const old = await markRepository(w);
+		const folder = repositoryFolder(w);
+		ageStore(folder);
+		const settled = Date.now() - 2 * 86_400_000;
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET started_at = ?, settled_at = ? WHERE id = ?", [
+			settled - 1000,
+			settled,
+			old,
+		]);
+		const rule = join(w.env.XDG_CONFIG_HOME, "maestro/config.yaml");
+		await Bun.write(rule, "retention: { maxCount: 1 }\n");
+
+		const fresh = await markRepository(w, await toyTarget());
+		const rows = json(await w.call(["ls", "--all", "--json"]));
+		expect(rows.map((row: { id: string }) => row.id)).toEqual([fresh]);
+		expect(existsSync(folder)).toBe(false);
+	});
+
+	test.skipIf(process.getuid?.() === 0)(
+		"a blocked repository removal warns without undoing the concert prune and is retried later",
+		async () => {
+			const w = await repoWorld();
+			const id = await markRepository(w);
+			const folder = repositoryFolder(w);
+			ageStore(folder);
+			const later = await markRepository(w, await toyTarget());
+			chmodSync(folder, 0o555);
+			try {
+				const pruned = await pruneRepos(w, id);
+				expect(json(pruned).pruned).toEqual([id]);
+				expect(pruned.err).not.toBe("");
+				expect(existsSync(folder)).toBe(true);
+			} finally {
+				if (existsSync(folder)) chmodSync(folder, 0o755);
+			}
+			expect(json(await pruneRepos(w, later)).pruned).toEqual([later]);
+			expect(existsSync(folder)).toBe(false);
+		},
+	);
 });
 
 // Seams: compose's full JSON and saved IR, perform's exit and diagnostics, and the public record reader.
@@ -2870,6 +3021,56 @@ export const checked = composition("checked", { examples: [{}] }, () => {
 			err: expect.not.stringContaining("seeded"),
 		});
 		expect(a(w.target)).toBe("unrelated\n");
+	});
+
+	test("a changeset still shows its store-only base after the concert that made the lane is pruned", async () => {
+		const w = await repoWorld();
+		const lane = join(w.cwd, "lane.ts");
+		await Bun.write(
+			lane,
+			`
+import { check, fork, fresh } from "@maestro/host-repo-sdk";
+import { composition } from "@maestro/sdk";
+export const lane = composition("lane", { examples: [{}] }, () => {
+	const first = check(fresh(), { run: "echo only-in-store > a.txt" }, { label: "first" });
+	return check(fork(first.out.lane), { run: "echo changed > a.txt" }, { label: "second" });
+});
+`,
+		);
+		const staged = await w.call(["perform", lane]);
+		expect(staged.code).toBe(0);
+		const source = idOf(staged);
+		const save = join(w.cwd, "save.ts");
+		await Bun.write(
+			save,
+			`
+import { changeset } from "@maestro/host-repo-sdk";
+import { composition } from "@maestro/sdk";
+export const save = composition("save", { examples: [{}] }, () =>
+	changeset("${source}.second", { since: "${source}.first" }),
+);
+`,
+		);
+		const saved = await w.call(["perform", save]);
+		expect(saved.code).toBe(0);
+		const id = idOf(saved);
+		const show = () => w.call(["cs", "show", id], { env: GIT_ENV });
+		const before = await show();
+		expect(before.code).toBe(0);
+		expect(before.out).toContain("-only-in-store\n+changed");
+		const folder = repositoryFolder(w);
+		ageStore(folder);
+		const other = await toyTarget();
+		const disposable = await markRepository(w, other);
+		const unused = repositoryFolder(w, other);
+		ageStore(unused);
+
+		const pruned = json(await pruneRepos(w, source, disposable));
+		expect([...pruned.pruned].sort()).toEqual([source, disposable].sort());
+		expect(await show()).toMatchObject({ code: 0, out: before.out });
+		expect(json(await pruneRepos(w, id)).pruned).toEqual([id]);
+		expect(existsSync(folder)).toBe(true);
+		expect(existsSync(unused)).toBe(false);
 	});
 
 	test("a changeset whose base only the store holds is shown and counted, and the checkout stays as it was", async () => {

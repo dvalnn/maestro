@@ -67,17 +67,18 @@ home; no repo doc links into them for its facts.
 
 ### Repo host
 
-| Topic                                     | Home                                 | Links in from                    |
-| ----------------------------------------- | ------------------------------------ | -------------------------------- |
-| Agent node, staging, outbox, envelope     | `packages/host-repo/README.md` (new) | architecture, glossary, ADR 0012 |
-| Typed reply fields and their practice     | `packages/host-repo/README.md`       | sdk-spec, ADR 0017               |
-| Context policy, handoff, compaction       | `packages/host-repo/README.md`       | ADR 0014                         |
-| Lane mechanism and versions               | `packages/host-repo/README.md`       | requirements, sdk-spec           |
-| Changesets and apply                      | `packages/host-repo/README.md`       | CLI README                       |
-| Profiles: fields, lookup, limits, prompts | `packages/host-repo/README.md`       | sdk-spec, CLI README, ADR 0013   |
-| Sandbox and harness adapters              | `packages/host-repo/README.md`       | ADR 0001                         |
-| Checks, prepare, sparse                   | `packages/host-repo/README.md`       | CLI README                       |
-| Stub harness, `MAESTRO_STUB_*`            | `packages/host-repo/README.md`       | CLI README, INSTALL              |
+| Topic                                     | Home                                 | Links in from                      |
+| ----------------------------------------- | ------------------------------------ | ---------------------------------- |
+| Agent node, staging, outbox, envelope     | `packages/host-repo/README.md` (new) | architecture, glossary, ADR 0012   |
+| Typed reply fields and their practice     | `packages/host-repo/README.md`       | sdk-spec, ADR 0017                 |
+| Context policy, handoff, compaction       | `packages/host-repo/README.md`       | ADR 0014                           |
+| Lane mechanism and versions               | `packages/host-repo/README.md`       | requirements, sdk-spec             |
+| Unused repository folder and its removal  | `packages/host-repo/README.md`       | ADR 0005, architecture, CLI README |
+| Changesets and apply                      | `packages/host-repo/README.md`       | CLI README                         |
+| Profiles: fields, lookup, limits, prompts | `packages/host-repo/README.md`       | sdk-spec, CLI README, ADR 0013     |
+| Sandbox and harness adapters              | `packages/host-repo/README.md`       | ADR 0001                           |
+| Checks, prepare, sparse                   | `packages/host-repo/README.md`       | CLI README                         |
+| Stub harness, `MAESTRO_STUB_*`            | `packages/host-repo/README.md`       | CLI README, INSTALL                |
 
 ### Operating maestro
 

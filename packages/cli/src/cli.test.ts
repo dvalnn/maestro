@@ -7401,6 +7401,12 @@ describe("retention", () => {
 					if (id === stuck) throw new Error("the lane is busy");
 				},
 				usage: () => 1024,
+				sweep: () => [
+					{
+						message: "cannot remove the unused folder 7c1e: permission denied",
+						hint: "Check that it is writable",
+					},
+				],
 			});
 			const writes: string[] = [];
 			const write = (text: string) => void writes.push(text);
@@ -8288,9 +8294,14 @@ describe("retention", () => {
 		expect(stopped.code).toBe(143);
 		expect(await retentionRows(w)).toContain(first);
 
+		let stoppedAtSweep: boolean | undefined;
 		const host = hostOf(ECHO, {
 			release: async () => {
 				process.emit("SIGINT");
+			},
+			sweep: (_store: string, _recorded: unknown, signal?: AbortSignal) => {
+				stoppedAtSweep = signal?.aborted;
+				return [];
 			},
 		});
 		const settled = await w.call(["perform", ...GREET], { hosts: [host] });
@@ -8298,6 +8309,34 @@ describe("retention", () => {
 		expect(await retentionRows(w)).not.toContain(first);
 		expect(settled.err).not.toContain("maxAge");
 		expect(await retentionRows(w)).toContain(second);
+		expect(stoppedAtSweep).toBe(true);
+	});
+
+	test("a host's sweep runs once after a prune that deleted concerts, and its failure only warns", async () => {
+		const w = await world();
+		const ids = [
+			idOf(await retentionPerform(w)),
+			idOf(await retentionPerform(w)),
+		];
+		const failure = "the store is unreadable";
+		const pruneWith = (release: () => Promise<void>) =>
+			w.call(["prune", "--all", "--yes"], {
+				hosts: [
+					hostOf(ECHO, {
+						release,
+						sweep: () => {
+							throw new Error(failure);
+						},
+					}),
+				],
+			});
+		const none = await pruneWith(() => Promise.reject(new Error("busy")));
+		expect(none.code).toBe(1);
+		expect(none.err).not.toContain(failure);
+		const all = await pruneWith(async () => {});
+		expect(all.code).toBe(0);
+		expect(all.out.trim().split("\n").sort()).toEqual(ids.sort());
+		expect(all.err.split(failure)).toHaveLength(2);
 	});
 
 	test("limits hold together, and one that cannot be met stops no other", async () => {

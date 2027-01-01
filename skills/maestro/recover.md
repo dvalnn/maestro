@@ -85,6 +85,18 @@ filter. When it cannot measure all of a concert, its sizes read `at least` and `
 It deletes a concert whatever the state of its config snapshot, with all that the hosts hold for it. A concert that a
 host cannot free stays listed, and prune prints the reason and exits 1. Fix that, then prune it again.
 
+A prune or a rule that deleted a concert also removes each repository folder that nothing uses, with its `store.git`. A
+folder opened in the last 24 hours stays for a later prune, as does one that cannot be removed, with a warning. One
+concert without facts holds back every such removal, until you prune or resume it. Such a concert is older than the
+facts, or failed before its hosts gave them. So does one whose target path is missing or unreadable and leads to no
+folder in the host store. The removal can lose work in two cases:
+
+- A target path led to two repositories over time, as you changed a link in it or moved a repository. The store of one
+  may go, although a changeset or encore needs it. Before you prune, put a changed link back and mount the target's
+  disk.
+- You resumed a concert onto another repository, after it made a changeset from another concert's lane. Once that other
+  concert is pruned, a resume back to the first repository may no longer recover the changeset.
+
 `maestro keep <id>...` marks concerts to keep, such as the evidence behind a commit, and `--clear` takes the mark off.
 `maestro keep --tour <slug>` marks each concert now on that tour and the tours under it; a later one needs its own mark.
 A prune with `--all` or a filter leaves marked concerts out and says how many. A prune by id still deletes one, and

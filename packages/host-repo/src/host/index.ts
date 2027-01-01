@@ -46,6 +46,7 @@ import {
 	openTarget,
 	releaseConcert,
 	releaseExtensions,
+	removeUnused,
 } from "./store";
 import { repoText } from "./text";
 import { needsRepo, validateRepo } from "./validate";
@@ -316,6 +317,7 @@ export function repoHost({ harnesses }: RepoHostOptions): Host {
 			release: (concert, store) => releaseConcert(store, concert),
 			dropWork: (concert, store) => dropWork(store, concert),
 			usage: (concert, store) => concertUsage(store, concert),
+			sweep: removeUnused,
 		},
 	};
 }

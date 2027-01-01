@@ -86,5 +86,17 @@ For git inside a lane:
   does an instance that extends the same version again. Prepare makes its own ignored files again, and any other ignored
   file is gone.
 - A nested repository (a gitlink) is refused when the lane is sealed.
-- `prune` and `diskUse` count lane bytes only. `prune` does not gc the store, because concurrent concerts may be writing
-  objects that nothing references yet.
+- `prune` and `diskUse` count lane bytes only. `prune` does not gc a store in use, because concurrent concerts may be
+  writing objects that nothing references yet.
+- A whole store does go, with its folder, once
+  [nothing uses it](../../packages/host-repo/README.md#the-store-of-a-repository). The base of a changeset and the start
+  of an encore have no ref of their own, so only the recorded target path keeps them.
+- No lock covers the removal. A command that still uses a folder after 24 hours, with no recorded target path to it, can
+  fail. It loses no recorded work.
+- A changeset that the user copied out can lose a base that only `store.git` held.
+- The removal can lose work in two cases:
+  - A target path leads to two repositories over time, through a changed link or a moved repository. A prune may then
+    remove the store that a changeset or encore of one of them needs.
+  - A concert makes a changeset from another concert's lane, and a resume then moves it to another repository. Once that
+    other concert is pruned, the first store may go, with a base that the checkout lacks. The changeset is unreadable
+    after such a resume anyway. What goes is its recovery by a second resume, back to the first repository.

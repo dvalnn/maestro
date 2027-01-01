@@ -16,6 +16,8 @@ warning: cannot meet retention.maxCount without a marked or protected concert,
   Raise the limit, or take marks off with 'maestro keep --clear <concert>...'
 warning: cannot meet retention.maxAge without opxpxlyt, which the rule could not
   delete
+warning: cannot remove the unused folder 7c1e: permission denied
+  Check that it is writable
 
 ## maestro prune --max-age 5d -n
 ───────────────────────────────────────────────────────────────────────────────┐

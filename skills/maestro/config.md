@@ -64,6 +64,7 @@ deletes nothing by itself.
 - It belongs in `$XDG_CONFIG_HOME/maestro/config.yaml` alone, as it governs the concerts of every project. A workspace
   file, a preset or a `-c` that sets it is refused.
 - `maestro config` does not show it. Read the user's config file.
+- `maxSize` leaves out `record.db` and the `store.git` of each repository in use, so real disk use is higher.
 - What it spares, and how to try a rule first, is in [recover.md](recover.md#delete-old-concerts-by-a-rule).
 
 ## Checks

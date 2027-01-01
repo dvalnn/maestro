@@ -328,6 +328,27 @@ async function released(
 	return undefined;
 }
 
+// Frees what the hosts hold for no one concert, once the prune has deleted its own. It never throws, as those are gone.
+async function swept(
+	{ session, store }: Stored,
+	signal?: AbortSignal,
+): Promise<Warning[]> {
+	const recorded = () => store.concerts().map(({ facts }) => facts);
+	const warnings: Warning[] = [];
+	for (const host of session.deps.hosts) {
+		try {
+			const dir = storeOf(session, host);
+			const found = await host.resources?.sweep?.(dir, recorded, signal);
+			for (const { message, hint } of found ?? [])
+				warnings.push({ say: () => message, hint });
+		} catch (error) {
+			const message = `host '${host.name}' could not free what no concert uses: ${messageOf(error)}`;
+			warnings.push({ say: () => message });
+		}
+	}
+	return warnings;
+}
+
 // `undefined` when another prune has removed the concert.
 async function claimed<T>(
 	{ store }: Stored,
@@ -574,6 +595,14 @@ const sizedBy = (
 		concerts.map(async (concert) => ({ concert, size: await sizeOf(concert) })),
 	);
 
+// With `--json` too, as the document has no field for a folder that stays.
+async function sweptByHand(stored: Stored) {
+	const { deps } = stored.session;
+	const look = stderrLook(deps, stored.values);
+	for (const warning of await swept(stored))
+		deps.stderr(warningText(warning, look, whole));
+}
+
 async function prunedWhole(stored: Stored, { concerts, marked }: Chosen) {
 	if (marked && !stored.json)
 		stored.session.deps.stderr(
@@ -592,7 +621,9 @@ async function prunedWhole(stored: Stored, { concerts, marked }: Chosen) {
 	if (declined !== undefined) return declined;
 	const step: Step = async ({ concert, size }) =>
 		(await pruneOne(stored, concert)) ?? { freed: size };
-	return finished(stored, { ...(await pruneAll(targets, step)), marked });
+	const outcome = await pruneAll(targets, step);
+	if (outcome.pruned.length > 0) await sweptByHand(stored);
+	return finished(stored, { ...outcome, marked });
 }
 
 async function leanOne(
@@ -907,10 +938,12 @@ const applied = (stored: Stored, ruling: Ruling) =>
 		const pass = newPass();
 		const named = namedOnStderr(stored);
 		try {
-			await passOver(stored, ruling, pass, signal);
-		} catch (error) {
-			pass.cut = true;
-			pass.warnings.push(ruleFailed(error));
+			await passOver(stored, ruling, pass, signal).catch((error) => {
+				pass.cut = true;
+				pass.warnings.push(ruleFailed(error));
+			});
+			if (pass.pruned.length > 0)
+				pass.warnings.push(...(await swept(stored, signal)));
 		} finally {
 			await publish(stored, pass, named);
 			free();

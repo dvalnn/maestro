@@ -14,6 +14,7 @@ import {
 	utimesSync,
 	writeFileSync,
 } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
 import { isPlainObject } from "@maestro/ir";
@@ -398,16 +399,22 @@ function reasonOf(e: unknown, root: string) {
 	};
 }
 
+/** What a raw fs or git failure of `what` tells the user, or `undefined` for an error the lanes raised on purpose. */
+export function explainFailure(what: string, e: unknown, root: string) {
+	const r = reasonOf(e, root);
+	if (!r) return undefined;
+	const where = r.at ? ` at ${r.at}` : "";
+	return { message: `cannot ${what}${where}: ${r.why}`, hint: r.fix };
+}
+
 /** Rewrites a raw fs or git failure of `what` for the user; an error the lanes raised on purpose is returned as it is. */
 export function describeFailure(
 	what: string,
 	e: unknown,
 	root: string,
 ): unknown {
-	const r = reasonOf(e, root);
-	if (!r) return e;
-	const where = r.at ? ` at ${r.at}` : "";
-	return new Error(`cannot ${what}${where}: ${r.why}\n${r.fix}`);
+	const told = explainFailure(what, e, root);
+	return told ? new Error(`${told.message}\n${told.hint}`) : e;
 }
 
 type Names = Record<string, (args: unknown[]) => string>;
@@ -485,6 +492,119 @@ function parse(v: Version): { concert: string; node: string } {
 /** The git directory of the store at `root`, which exists once a lane has been cut in it. */
 export const gitDirOf = (root: string) => join(root, "store.git");
 
+// A store that a prune may delete, until it is marked or put back.
+const asideDirOf = (root: string) => join(root, "store.aside");
+
+// A store whose deletion may have begun, which nothing may use again.
+const markedDirOf = (root: string) => join(root, "store.marked");
+
+/** Every name the store at `root` can have. */
+export const storeDirsOf = (root: string) => [
+	gitDirOf(root),
+	asideDirOf(root),
+	markedDirOf(root),
+];
+
+/** Whether `root` holds a store under any name, one that a process is still making included. */
+export const holdsStore = (root: string) =>
+	readdirSync(root).some((name) => name.startsWith("store."));
+
+const OPEN_KEEPS_MS = 24 * 60 * 60_000;
+
+// git writes a store's `HEAD` only when it makes the store, so its modification time can say when the store was opened.
+const stampOf = (gitDir: string) => join(gitDir, "HEAD");
+
+// Whether the move happened. Each move of a store is one rename, so of two processes only one wins.
+function moved(from: string, to: string) {
+	try {
+		renameSync(from, to);
+		return true;
+	} catch (e) {
+		if (isLostRace(e)) return false;
+		throw e;
+	}
+}
+
+const LOST_RACE = new Set(["ENOENT", "ENOTEMPTY", "EEXIST"]);
+
+/** Whether a rename or a removal failed because another process moved, removed or filled the directory first. */
+export const isLostRace = (e: unknown) => isFsError(e) && LOST_RACE.has(e.code);
+
+function stamped(gitDir: string) {
+	const now = new Date();
+	try {
+		utimesSync(stampOf(gitDir), now, now);
+		return true;
+	} catch (e) {
+		if (isFsError(e) && e.code === "ENOENT") return false;
+		throw e;
+	}
+}
+
+/** Keeps the store at `root` from a removal for 24 hours, and puts back one that a removal moved aside. False when there is none. */
+export function enterStore(root: string): boolean {
+	const store = gitDirOf(root);
+	const aside = asideDirOf(root);
+	return (
+		stamped(store) ||
+		// Stamped before the move, so no other removal finds it in place and unused.
+		(stamped(aside) && moved(aside, store)) ||
+		// A removal can put it back between the two looks.
+		stamped(store)
+	);
+}
+
+function openedLately(gitDir: string) {
+	const stamp = statSync(stampOf(gitDir), { throwIfNoEntry: false });
+	return stamp !== undefined && Date.now() - stamp.mtimeMs < OPEN_KEEPS_MS;
+}
+
+async function holdsRef(gitDir: string) {
+	if (!existsSync(gitDir)) return false;
+	const args = [`--git-dir=${gitDir}`, "for-each-ref", "--count=1"];
+	const { out, err, code } = await spawnGit(args);
+	if (code === 0) return out !== "" || err !== ""; // git only warns of a broken ref
+	// Another process can move the store away meanwhile. The next rename then fails.
+	if (!existsSync(gitDir)) return false;
+	throw new GitError("for-each-ref", err.trim(), gitDir);
+}
+
+const deleteMarked = (root: string) =>
+	rm(markedDirOf(root), { recursive: true, force: true });
+
+async function markedUnused(root: string, needed: () => boolean) {
+	const aside = asideDirOf(root);
+	let unused = false;
+	try {
+		// The stamp first: an open after this read puts the store back, so the mark fails.
+		unused = !openedLately(aside) && !needed() && !(await holdsRef(aside));
+	} finally {
+		if (!unused) moved(aside, gitDirOf(root));
+	}
+	return unused && moved(aside, markedDirOf(root));
+}
+
+/**
+ * Deletes the store at `root` unless it holds a ref, was opened in the last 24 hours or is `needed`, which is asked again
+ * once the store is aside. Finishes a removal that was stopped. False when the store stays.
+ */
+export async function removeStore(
+	root: string,
+	needed: (last: boolean) => boolean,
+	signal?: AbortSignal,
+): Promise<boolean> {
+	const store = gitDirOf(root);
+	await deleteMarked(root);
+	if (!existsSync(asideDirOf(root))) {
+		if (needed(false) || (await holdsRef(store))) return false;
+		if (signal?.aborted || openedLately(store)) return false;
+		if (!moved(store, asideDirOf(root))) return !existsSync(store);
+	}
+	if (!(await markedUnused(root, () => needed(true)))) return false;
+	await deleteMarked(root);
+	return true;
+}
+
 /** Allocated (not apparent) bytes of a file tree. Links are not followed. */
 export function bytesOnDisk(p: string): number {
 	const s = lstatSync(p, { throwIfNoEntry: false });
@@ -534,9 +654,11 @@ export function openLanes(options: LanesOptions): Lanes {
 
 	// Created aside and renamed in, so concerts racing to create it all end up with the one store.
 	async function initStore() {
-		if (existsSync(store)) return;
+		if (enterStore(root) || existsSync(store)) return;
 		mkdirSync(root, { recursive: true });
-		const aside = mkdtempSync(join(root, "store.init-"));
+		const aside = join(root, `store.init-${crypto.randomUUID()}`);
+		// Recursive, as a prune can remove the empty `root` first.
+		mkdirSync(aside, { recursive: true, mode: 0o700 });
 		await git(["init", "-q", "--bare", "--template=", aside]);
 		try {
 			renameSync(aside, store);

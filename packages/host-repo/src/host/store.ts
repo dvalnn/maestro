@@ -6,20 +6,29 @@ import {
 	readlinkSync,
 	realpathSync,
 	renameSync,
+	rmdirSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { sha256Hex } from "@maestro/core";
-import { isPlainObject } from "@maestro/ir";
+import type { HostResources } from "@maestro/core/host";
+import { isPlainObject, messageOf } from "@maestro/ir";
 import {
 	bytesOnDisk,
+	enterStore,
+	explainFailure,
 	gitDirOf,
+	holdsStore,
+	isLostRace,
 	type Lanes,
 	openLanes,
+	removeStore,
 	type Sparse,
+	storeDirsOf,
 	type Version,
 } from "../lane/index";
+import { HOST_NAME } from "./config";
 
 // The leading hex digits of a target's realpath SHA-256 that name its directory under `<data root>/hosts/repo`.
 const TARGET_ID_LENGTH = 16;
@@ -91,11 +100,16 @@ function remainingRealPath(path: string): string {
 	return real;
 }
 
-/** The git directory of the store `repo` has, or `undefined` while it has none. It opens and creates nothing. */
-export function targetGitDir(store: string, repo: string): string | undefined {
-	const dir = gitDirOf(targetRoot(store, remainingRealPath(resolve(repo))));
-	return existsSync(dir) ? dir : undefined;
-}
+// The directory of the target that `repo` leads to now.
+const rootLedTo = (store: string, repo: string) =>
+	targetRoot(store, remainingRealPath(resolve(repo)));
+
+const enteredGitDir = (root: string) =>
+	enterStore(root) ? gitDirOf(root) : undefined;
+
+/** The git directory of the store `repo` has, kept from a prune for 24 hours, or `undefined` while it has none. */
+export const targetGitDir = (store: string, repo: string): string | undefined =>
+	enteredGitDir(rootLedTo(store, repo));
 
 export function openTarget(
 	store: string,
@@ -104,6 +118,7 @@ export function openTarget(
 ): TargetStore {
 	const target = realpathSync(resolve(repo));
 	const root = targetRoot(store, target);
+	enterStore(root);
 	return { target, root, lanes: openLanes({ target, root, sparse }) };
 }
 
@@ -136,6 +151,19 @@ export type Latest = {
 const latestDir = (root: string, concert: string) =>
 	join(root, LATEST, encodeURIComponent(concert));
 
+const WRITE_TRIES = 5;
+
+// A prune can remove a new directory until it holds a file, once for each prune that runs.
+function writeInNew(dir: string, name: string, text: string, tries = 1) {
+	try {
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, name), text);
+	} catch (error) {
+		if (tries === WRITE_TRIES) throw error;
+		writeInNew(dir, name, text, tries + 1);
+	}
+}
+
 export function keepLatest(
 	root: string,
 	concert: string,
@@ -143,11 +171,7 @@ export function keepLatest(
 	latest: Latest,
 ) {
 	const dir = latestDir(root, concert);
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(
-		join(dir, encodeURIComponent(instance)),
-		JSON.stringify(latest),
-	);
+	writeInNew(dir, encodeURIComponent(instance), JSON.stringify(latest));
 }
 
 const isLatest = (v: unknown): v is Latest =>
@@ -210,11 +234,10 @@ function wholePartials(root: string, v: Version) {
 		.map(({ name }) => ({ name, path: join(dir, name) }));
 }
 
-/** The git directory of the target's store that holds `path`, or `undefined` when none does. */
+/** The git directory of the target's store that holds `path`, kept from a prune for 24 hours, or `undefined` when none does. */
 export function holdingGitDir(store: string, path: string): string | undefined {
 	const root = targetRoots(store).find((r) => path.startsWith(`${r}${sep}`));
-	const dir = root && gitDirOf(root);
-	return dir && existsSync(dir) ? dir : undefined;
+	return root && enteredGitDir(root);
 }
 
 /** The newest complete partial any target's store keeps of `instance`, named as `ls` shows it. */
@@ -249,13 +272,12 @@ export function mintSession(
 	const home = homeOf(root, id);
 	rmSync(home, { recursive: true, force: true });
 	const dir = join(home, HARNESS_DIR);
-	mkdirSync(dir, { recursive: true });
 	const harnessId = crypto.randomUUID();
 	const recorded = { ...(extras !== undefined && { extras }) };
-	writeFileSync(
-		join(home, SESSION_FILE),
-		JSON.stringify({ harness, concert, harnessId, ...recorded }),
-	);
+	const record = { harness, concert, harnessId, ...recorded };
+	// The file first, as it keeps a prune from removing the directory beside it.
+	writeInNew(home, SESSION_FILE, JSON.stringify(record));
+	mkdirSync(dir);
 	return { id, harnessId, harness, home, dir, ...recorded };
 }
 
@@ -392,4 +414,87 @@ export async function releaseConcert(store: string, concert: string) {
 export async function releaseExtensions(store: string, concert: string) {
 	for (const root of targetRoots(store))
 		await lanesAt(root).releaseExtensions(concert);
+}
+
+type Sweep = NonNullable<HostResources["sweep"]>;
+export type RecordedFacts = Parameters<Sweep>[1];
+type SweepWarning = Awaited<ReturnType<Sweep>>[number];
+
+// The directories the recorded concerts' targets lead to, or `undefined` while one cannot be told: a concert has no
+// facts, or its target cannot be followed and the store has no directory for the path.
+function rootsInUse(store: string, recorded: RecordedFacts) {
+	const targets = new Set<string>();
+	for (const facts of recorded()) {
+		if (facts === undefined) return undefined;
+		const target = facts[HOST_NAME]?.target;
+		if (typeof target === "string") targets.add(target);
+	}
+	const roots = new Set<string>();
+	for (const target of targets) {
+		const root = rootLedTo(store, target);
+		if (!existsSync(resolve(target)) && !existsSync(root)) return undefined;
+		roots.add(root);
+	}
+	return roots;
+}
+
+const holdsFile = (dir: string, except: readonly string[] = []): boolean =>
+	readdirSync(dir, { withFileTypes: true }).some((entry) => {
+		const path = join(dir, entry.name);
+		if (except.includes(path)) return false;
+		return !entry.isDirectory() || holdsFile(path);
+	});
+
+// Another process can remove what the walk reads. A part of `root` then goes unseen, so it counts as holding a file.
+function mayHoldFile(root: string) {
+	try {
+		return holdsFile(root, storeDirsOf(root));
+	} catch (error) {
+		if (!isLostRace(error)) throw error;
+		return true;
+	}
+}
+
+// Every directory under `dir`, each after those in it.
+const dirsIn = (dir: string): string[] =>
+	readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+		const path = join(dir, entry.name);
+		return entry.isDirectory() ? [...dirsIn(path), path] : [];
+	});
+
+// A concert can open `root` meanwhile. The directories are listed before the check, so one made after a file or a store
+// is never removed.
+function removeEmpty(root: string) {
+	try {
+		const dirs = [...dirsIn(root), root];
+		if (holdsStore(root) || holdsFile(root)) return;
+		for (const dir of dirs) rmdirSync(dir);
+	} catch (error) {
+		if (!isLostRace(error)) throw error;
+	}
+}
+
+/** Removes the directory of each target that nothing uses. Returns a warning for each that it could not remove. */
+export async function removeUnused(
+	store: string,
+	recorded: RecordedFacts,
+	signal?: AbortSignal,
+): Promise<SweepWarning[]> {
+	const warnings: SweepWarning[] = [];
+	const atFirst = rootsInUse(store, recorded);
+	for (const root of targetRoots(store)) {
+		if (signal?.aborted) break;
+		const needed = (last: boolean) => {
+			const used = last ? rootsInUse(store, recorded) : atFirst;
+			return !used || used.has(root) || mayHoldFile(root);
+		};
+		try {
+			if (await removeStore(root, needed, signal)) removeEmpty(root);
+		} catch (error) {
+			const what = "remove an unused repository folder";
+			const told = explainFailure(what, error, root);
+			warnings.push(told ?? { message: messageOf(error) });
+		}
+	}
+	return warnings;
 }

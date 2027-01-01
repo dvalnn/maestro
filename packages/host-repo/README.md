@@ -394,6 +394,39 @@ earlier run left, its sealed version included. Before any instance runs, a resum
 earlier attempt holds, so a version stays extended at most once per attempt. Sealed versions stay, so a reused extender
 keeps its output. An extend of a version whose working copy is gone checks the version out from its sealed commit.
 
+### The store of a repository
+
+Each target repository has one folder in the host store, named by the real path of the repository. Its `store.git` holds
+the versions of every concert on that repository. After a prune or a retention rule has deleted a concert, the host
+removes each unused folder. A folder is unused when all of these hold:
+
+- Every recorded concert has facts, and the target path of none leads to the folder.
+- Each recorded target path that cannot be followed to something that exists leads to a folder in the host store.
+- Its store holds no ref, such as a lane version.
+- It holds no file beside the store, such as a session or a partial.
+- No step, encore or changeset command opened it in the last 24 hours. The modification time of the store's `HEAD` says
+  when one last did.
+
+The names are those the store has in its folder while a prune removes it. The dotted edge is the way back.
+
+```mermaid
+flowchart LR
+    use(["store.git"]) -->|unused| aside["store.aside"]
+    aside -->|still unused| marked["store.marked"]
+    marked -->|delete| gone(["gone"])
+    aside -.->|needed or opened| use
+```
+
+Each move is one rename, so a prune and a concert that opens the folder cannot both win. The host checks again once the
+store is aside. The concert puts an aside store back and goes on. A marked store may be half deleted, so nothing uses it
+again, and the concert makes a new one from the target.
+
+A removal that stopped midway is finished by the next prune that deletes a concert. Two kinds of leftovers keep a
+folder: scratch files of a killed process, and refs of a concert that the record no longer has. Delete them by hand.
+
+[ADR 0005](../../docs/adr/0005-lanes-live-in-a-maestro-owned-store.md#consequences) names the two cases that can lose
+work.
+
 ### Nested repositories
 
 A new nested repository is a git repository inside a lane that its target does not track and git does not ignore. The

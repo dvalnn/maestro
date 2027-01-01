@@ -13,9 +13,10 @@ maestro wait <concert> --timeout 15m
 ## Conventions
 
 - The common flags may come before the command, as in `maestro --preset stub compose <composition>`.
-- Every command but `changeset` takes `--json`: one JSON document on stdout, no `warning:` lines on stderr, never
-  colored. The document is indented on a terminal and compact on one line when piped. Primary output goes to stdout,
-  messages to stderr. An unexpected error prints `error: unexpected:` and exits 1.
+- Every command but `changeset` takes `--json`: one JSON document on stdout, never colored. It prints no `warning:`
+  lines on stderr, except those of a retention rule and of a folder that [a prune](#pruning) cannot remove. The document
+  is indented on a terminal and compact on one line when piped. Primary output goes to stdout, messages to stderr. An
+  unexpected error prints `error: unexpected:` and exits 1.
 - A path that the system refuses prints `error: cannot use <path>:` with the reason, and exits 1. The codes are
   `EACCES`, `EPERM`, `ENOTDIR`, `EISDIR`, `EEXIST` and `EROFS`. An unhandled error, one that maestro has no message of
   its own for, is unexpected when it has another code or no path.
@@ -540,6 +541,11 @@ unknown. The concert still counts as pruned, and the exit code stays the same, e
 
 An `encore` is refused while a prune has its concert, or an earlier one that this concert builds on.
 
+Once `prune` or a retention rule has deleted a concert, each host frees what no concert needs. The repo host removes
+each [unused repository folder](../host-repo/README.md#the-store-of-a-repository). `--work` and `--dry-run` remove none.
+When a folder cannot be removed, maestro warns on stderr, with `--json` too. The concert still counts as pruned, the
+exit code stays the same, and a later prune tries again. The sizes that `prune` prints count concerts alone.
+
 ### Retention rule
 
 A **retention rule** deletes old concerts by age, count and size. It sets one or more of three limits, in the user's
@@ -629,7 +635,10 @@ It takes no concert ids, filters, `--all` or `--work` beside them.
 - A trace or a lane ref into a deleted concert stops working, and that can happen whenever a concert settles.
 - A settle takes longer while the rule deletes.
 - `maxCount` can cut a tour midway. A small check counts as much as a slice.
-- `maxSize` counts neither `record.db` nor the host's `store.git`, so real disk use can be about twice as much.
+- `maxSize` counts neither `record.db` nor the `store.git` of a repository in use, so real disk use is higher.
+- The `store.git` of an unused repository goes with a prune. One concert without facts holds back every such removal,
+  until you prune it or a resume gives it facts. Such a concert is older than the facts, or failed before its hosts gave
+  them. So does a concert whose target path is missing or unreadable and leads to no folder in the host store.
 - The recorded size of a concert further up an encore chain can be a little old.
 - A clock that jumps forward defeats both `maxAge` and the 24 hours.
 - The rule does not check whether a param of a running concert names another concert. The 24 hours cover the usual case.

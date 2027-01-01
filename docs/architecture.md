@@ -168,6 +168,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `resources?.release`  | CLI, for `prune` or a retention rule, on a settled concert.             | Nothing.                              |
 | `resources?.usage`    | Core, at a settle and its encore's; CLI, for a prune or a rule.[^usage] | Bytes on disk.                        |
 | `resources?.dropWork` | Core, as a concert settles, before `usage`; CLI, for `prune --work`.    | Nothing; a throw keeps the outcome.   |
+| `resources?.sweep`    | CLI, once after a prune or a retention rule has deleted concerts.       | Warnings; a throw only warns.         |
 | `text?.*`             | CLI, for `watch`, `ls`, `ls --json`, `ls --help`.                       | Words, actor, notes, report, details. |
 | `text?.notes`         | Core too, as a concert settles, to keep the counts `ls` lists.          | Notes; a throw keeps the outcome.     |
 
@@ -181,8 +182,8 @@ below and records what they return, never inspecting a host's types or rules (AD
     It gets the events of the current attempt and only reads. The CLI passes the host's own fields on unread, except a
     name the row already has. Ctrl-C, SIGTERM or SIGHUP aborts `sig`, and the CLI waits for the read to clean up.
 
-The `resources` hooks get the concert's id and the host's store, not a setup. `HostSetup`, `HostContext` and the naming
-rule are in the `Host` TSDoc.
+The `resources` hooks get the host's store, not a setup. `sweep` also gets a way to read the facts of every recorded
+concert, and the others get the concert's id. `HostSetup`, `HostContext` and the naming rule are in the `Host` TSDoc.
 
 Refs: CORE-10, CORE-12, CORE-19, D-23, ADR 0007.
 
@@ -558,6 +559,9 @@ latest approval request of each approval instance, with its ruling, and the requ
   While that process lives, a resume, another prune and an encore that builds on the concert are refused. The files go
   with no lock on the record held, and the record goes last. A dead process's claim counts for nothing, unless another
   program reused its pid.
+- **Sweep.** After its last deletion, a prune asks each host to free what no concert needs. The repo host removes
+  [unused repository folders](../packages/host-repo/README.md#the-store-of-a-repository). A retention rule does so under
+  its lock and before its report, which holds the warnings.
 - **Retention.** A [retention rule](../packages/cli/README.md#retention-rule) deletes concerts by the same steps, one at
   a time. Its claim also checks, in the same write, that nothing protects the concert, no encore builds on it and its
   tour became no newer. The process that applies a rule holds a file lock in the data root, which the kernel frees when

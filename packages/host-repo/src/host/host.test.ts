@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import * as fs from "node:fs";
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	readdirSync,
 	readFileSync,
+	renameSync,
+	rmSync,
+	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
@@ -32,8 +38,13 @@ import {
 import { carrying } from "@maestro/ir/fixtures/matchers";
 import { until } from "@maestro/transcript";
 import { type HarnessRequest, OUTBOX, type StubStep } from "../harness/index";
-import { patchFiles, repoHost } from "./index";
-import { openSession, openTarget } from "./store";
+import { patchFiles, repoHost, targetGitDir } from "./index";
+import {
+	mintSession,
+	openSession,
+	openTarget,
+	type RecordedFacts,
+} from "./store";
 import {
 	APPROVED,
 	agentOn,
@@ -3415,5 +3426,407 @@ test("the read of a running instance ends when a pipe in its lane keeps git wait
 	expect(read).toMatchObject({
 		fields: { lane: null },
 		text: "lane  could not be read",
+	});
+});
+
+describe("sweep", () => {
+	const HOUR = 3_600_000;
+	const sweep = async (
+		store: string,
+		recorded: RecordedFacts,
+		signal?: AbortSignal,
+	) => repoHost({ harnesses: [] }).resources?.sweep?.(store, recorded, signal);
+
+	const age = (gitDir: string, hours = 25) => {
+		const at = new Date(Date.now() - hours * HOUR);
+		utimesSync(join(gitDir, "HEAD"), at, at);
+	};
+
+	// A target's folder that nothing uses, with an object only its store holds.
+	async function unusedFolder(store?: string) {
+		const target = toyTarget();
+		const config = configOf(target);
+		const at = store ?? setupOf(config).store;
+		const { root, lanes } = openTarget(at, target);
+		await lanes.fresh("main", "gone.x");
+		await lanes.drop("gone");
+		const gitDir = join(root, "store.git");
+		const only = join(gitDir, "only-here");
+		writeFileSync(only, "");
+		age(gitDir);
+		return { target, config, store: at, root, gitDir, only };
+	}
+
+	type Folder = Awaited<ReturnType<typeof unusedFolder>>;
+
+	test.each<[string, (f: Folder) => ReturnType<RecordedFacts>]>([
+		["is recorded without facts", () => [{}, undefined]],
+		[
+			"is recorded with a target that leads to it",
+			({ target }) => [{ repo: { target } }],
+		],
+		[
+			"opens it",
+			({ store, target }) => {
+				openTarget(store, target);
+				return [];
+			},
+		],
+		[
+			"leaves a session in it",
+			({ root }) => {
+				mkdirSync(join(root, "sessions/late"), { recursive: true });
+				writeFileSync(join(root, "sessions/late/session.json"), "{}");
+				return [];
+			},
+		],
+	])(
+		"a folder stays whole when a concert %s after its store moved aside",
+		async (_, happens) => {
+			const f = await unusedFolder();
+			const recorded = () => (existsSync(f.gitDir) ? [] : happens(f));
+			expect(await sweep(f.store, recorded)).toEqual([]);
+			expect(existsSync(f.only)).toBe(true);
+		},
+	);
+
+	test("a store opened less than 24 hours ago stays, and no target or one with no folder holds none back", async () => {
+		const f = await unusedFolder();
+		age(f.gitDir, 23);
+		await sweep(f.store, () => [{ repo: {} }]);
+		expect(existsSync(f.only)).toBe(true);
+		age(f.gitDir);
+		const unopened = { repo: { target: toyTarget() } };
+		await sweep(f.store, () => [{ repo: {} }, unopened]);
+		expect(existsSync(f.root)).toBe(false);
+	});
+
+	// A recorded target that is a link below `priv`, which `hide` then closes to a reader.
+	async function keptBehind(hide: (priv: string) => void) {
+		const f = await unusedFolder();
+		const priv = join(toyTarget(), "priv");
+		mkdirSync(priv);
+		const link = join(priv, "link");
+		symlinkSync(f.target, link);
+		hide(priv);
+		try {
+			expect(await sweep(f.store, () => [{ repo: { target: link } }])).toEqual(
+				[],
+			);
+			expect(existsSync(f.only)).toBe(true);
+		} finally {
+			if (existsSync(priv)) chmodSync(priv, 0o755);
+		}
+	}
+
+	test.skipIf(process.getuid?.() === 0)(
+		"a store whose recorded target is behind an unreadable directory stays",
+		() => keptBehind((priv) => chmodSync(priv, 0o000)),
+	);
+
+	test("a store whose recorded target is behind a missing directory stays", () =>
+		keptBehind((priv) => renameSync(priv, `${priv}.away`)));
+
+	test("a missing target whose folder the store has keeps that folder alone", async () => {
+		const gone = await unusedFolder();
+		const other = await unusedFolder(gone.store);
+		rmSync(gone.target, { recursive: true });
+		await sweep(gone.store, () => [{ repo: { target: gone.target } }]);
+		expect(existsSync(gone.only)).toBe(true);
+		expect(existsSync(other.root)).toBe(false);
+	});
+
+	const holdRef = ({ gitDir, target }: Folder) => {
+		const { stdout } = Bun.spawnSync(["git", "rev-parse", "main"], {
+			cwd: target,
+		});
+		mkdirSync(join(gitDir, "refs/heads"), { recursive: true });
+		writeFileSync(join(gitDir, "refs/heads/kept"), stdout);
+	};
+
+	// A running lane reads the objects of the store, so even a short move would break it.
+	test
+		.skipIf(process.getuid?.() === 0)
+		.each<[string, boolean, (f: Folder) => void]>([
+			["a recorded target", true, () => {}],
+			["a ref", false, holdRef],
+			["a recent open", false, ({ gitDir }) => age(gitDir, 1)],
+		])("a store in use by %s is never moved", async (_, led, use) => {
+		const f = await unusedFolder();
+		use(f);
+		const facts = led ? [{ repo: { target: f.target } }] : [];
+		chmodSync(f.root, 0o555);
+		try {
+			expect(await sweep(f.store, () => facts)).toEqual([]);
+		} finally {
+			chmodSync(f.root, 0o755);
+		}
+	});
+
+	test("a store that git cannot read stays, with a warning that keeps the fix apart from git's words", async () => {
+		const f = await unusedFolder();
+		writeFileSync(join(f.gitDir, "HEAD"), "");
+		age(f.gitDir);
+		expect(await sweep(f.store, () => [])).toEqual([
+			{
+				message: expect.stringContaining(f.gitDir),
+				hint: expect.stringContaining(f.gitDir),
+			},
+		]);
+		expect(existsSync(f.only)).toBe(true);
+	});
+
+	test.each<[string, (f: Folder) => void]>([
+		[
+			"a broken ref",
+			({ gitDir }) => {
+				mkdirSync(join(gitDir, "refs/heads"), { recursive: true });
+				writeFileSync(join(gitDir, "refs/heads/broken"), "HEAD");
+			},
+		],
+		["a ref", holdRef],
+		["a recent open", ({ gitDir }) => age(gitDir, 1)],
+	])("a stopped removal puts back a store with %s", async (_, use) => {
+		const f = await unusedFolder();
+		use(f);
+		renameSync(f.gitDir, join(f.root, "store.aside"));
+		await sweep(f.store, () => []);
+		expect(existsSync(f.only)).toBe(true);
+	});
+
+	test.each([
+		["is aside", "store.aside", true],
+		["has begun to be deleted", "store.marked", false],
+	])(
+		"a concert whose store %s performs, and only a whole store comes back",
+		async (_, name, back) => {
+			const f = await unusedFolder();
+			renameSync(f.gitDir, join(f.root, name));
+			if (!back) rmSync(join(f.root, name, "HEAD"));
+			const { host } = stubHost(() => [OK]);
+			const ir = irOf(
+				host,
+				[
+					{
+						id: "x",
+						kind: "agent",
+						config: agentOn(fresh),
+						literals: { prompt: "go" },
+					},
+				],
+				"x",
+			);
+			expect((await performed(host, ir, f.config)).result.outcome).toBe("ok");
+			expect(targetGitDir(f.store, f.target)).toBe(f.gitDir);
+			expect(existsSync(f.only)).toBe(back);
+		},
+	);
+
+	test.each(["store.aside", "store.marked"])(
+		"a removal stopped with its store at %s is finished",
+		async (name) => {
+			const f = await unusedFolder();
+			renameSync(f.gitDir, join(f.root, name));
+			await sweep(f.store, () => []);
+			expect(existsSync(f.root)).toBe(false);
+		},
+	);
+
+	test("a changeset command that opens an aside store once keeps it from the next prune", async () => {
+		const f = await unusedFolder();
+		renameSync(f.gitDir, join(f.root, "store.aside"));
+		expect(targetGitDir(f.store, f.target)).toBe(f.gitDir);
+		await sweep(f.store, () => []);
+		expect(existsSync(f.only)).toBe(true);
+	});
+
+	test("a folder in which a concert is making a new store stays", async () => {
+		const f = await unusedFolder();
+		rmSync(f.gitDir, { recursive: true });
+		const refs = join(f.root, "store.init-x/refs");
+		mkdirSync(refs, { recursive: true });
+		expect(await sweep(f.store, () => [])).toEqual([]);
+		expect(existsSync(refs)).toBe(true);
+	});
+
+	test("a session is made although a prune removes its directory before its record is written", async () => {
+		const { root } = await unusedFolder();
+		const write = fs.writeFileSync;
+		const pruned = spyOn(fs, "writeFileSync").mockImplementationOnce(
+			(path, ...rest) => {
+				rmSync(root, { recursive: true });
+				write(path, ...rest);
+			},
+		);
+		try {
+			const { dir } = mintSession(root, "stub", "new", "x");
+			expect(openSession(root, "new.x").dir).toBe(dir);
+			expect(existsSync(dir)).toBe(true);
+		} finally {
+			pruned.mockRestore();
+		}
+	});
+
+	// Each runs `open` at one moment of the removal of the empty directories.
+	type Moment = (f: Folder, open: () => void) => { mockRestore: () => void };
+
+	const atFirstRemoval: Moment = (_, open) => {
+		const remove = fs.rmdirSync;
+		return spyOn(fs, "rmdirSync").mockImplementationOnce((path) => {
+			open();
+			remove(path);
+		});
+	};
+
+	// Runs `before` ahead of each read of a directory.
+	const onRead = (before: (path: string) => void) => {
+		const read = fs.readdirSync;
+		return spyOn(fs, "readdirSync").mockImplementation(((
+			...args: Parameters<typeof read>
+		) => {
+			before(String(args[0]));
+			return read(...args);
+		}) as typeof read);
+	};
+
+	// The third read of the folder once its store is gone comes after its directories are listed.
+	const atThirdRead: Moment = ({ root, gitDir }, open) => {
+		const aside = ["store.aside", "store.marked"].map((n) => join(root, n));
+		let reads = 0;
+		return onRead((path) => {
+			if (path !== root || [gitDir, ...aside].some(existsSync)) return;
+			reads += 1;
+			if (reads === 3) open();
+		});
+	};
+
+	test.each<[string, Moment]>([
+		["at the first removal", atFirstRemoval],
+		["before the check", atThirdRead],
+	])(
+		"a session made %s of the empty directories stays, without a warning",
+		async (_, moment) => {
+			const f = await unusedFolder();
+			mkdirSync(join(f.root, "sessions"));
+			const opened = moment(f, () => mintSession(f.root, "stub", "new", "x"));
+			try {
+				expect(await sweep(f.store, () => [])).toEqual([]);
+				expect(existsSync(openSession(f.root, "new.x").dir)).toBe(true);
+			} finally {
+				opened.mockRestore();
+			}
+		},
+	);
+
+	test.skipIf(process.getuid?.() === 0)(
+		"a session that cannot be written fails with the file system's reason",
+		async () => {
+			const { root } = await unusedFolder();
+			chmodSync(root, 0o555);
+			try {
+				expect(() => mintSession(root, "stub", "new", "x")).toThrow(
+					expect.objectContaining({ code: "EACCES" }),
+				);
+			} finally {
+				chmodSync(root, 0o755);
+			}
+		},
+	);
+
+	test("a folder that another prune removes meanwhile gets no warning", async () => {
+		const first = await unusedFolder();
+		const folders = [first, await unusedFolder(first.store)];
+		// At the last check of one removal, the folder whose store is still in place goes.
+		const recorded = () => {
+			const waiting = folders.filter(({ gitDir }) => existsSync(gitDir));
+			if (waiting.length === 1)
+				rmSync(waiting[0]?.root ?? "", { recursive: true });
+			return [];
+		};
+		expect(await sweep(first.store, recorded)).toEqual([]);
+	});
+
+	test("a directory that goes while a folder is searched keeps the folder, without a warning", async () => {
+		const { root, store, only } = await unusedFolder();
+		const gone = join(root, "sessions");
+		mkdirSync(gone);
+		const searched = onRead((path) => {
+			if (path === gone) rmSync(gone, { recursive: true, force: true });
+		});
+		try {
+			expect(await sweep(store, () => [])).toEqual([]);
+			expect(existsSync(only)).toBe(true);
+		} finally {
+			searched.mockRestore();
+		}
+	});
+
+	test.skipIf(process.getuid?.() === 0)(
+		"a folder that cannot be searched stays, with a warning",
+		async () => {
+			const { root, store, only } = await unusedFolder();
+			const closed = join(root, "sessions");
+			mkdirSync(closed, { mode: 0o000 });
+			try {
+				expect(await sweep(store, () => [])).toHaveLength(1);
+				expect(existsSync(only)).toBe(true);
+			} finally {
+				chmodSync(closed, 0o755);
+			}
+		},
+	);
+
+	test("a session made after the last check of a removal stays whole", async () => {
+		const { root, store, gitDir } = await unusedFolder();
+		const recorded = () => {
+			if (!existsSync(gitDir))
+				queueMicrotask(() => mintSession(root, "stub", "new", "x"));
+			return [];
+		};
+		expect(await sweep(store, recorded)).toEqual([]);
+		expect(existsSync(gitDir)).toBe(false);
+		expect(existsSync(openSession(root, "new.x").dir)).toBe(true);
+	});
+
+	test.skipIf(process.getuid?.() === 0)(
+		"an empty folder that cannot be removed gets a warning",
+		async () => {
+			const { root, store } = await unusedFolder();
+			chmodSync(store, 0o555);
+			try {
+				expect(await sweep(store, () => [])).toHaveLength(1);
+				expect(existsSync(root)).toBe(true);
+			} finally {
+				chmodSync(store, 0o755);
+			}
+		},
+	);
+
+	test("a signal lets the removal under way end and starts no other", async () => {
+		const first = await unusedFolder();
+		const second = await unusedFolder(first.store);
+		const folders = [first, second];
+		const left = () => folders.filter(({ root }) => existsSync(root));
+		const stop = new AbortController();
+		const recorded = () => {
+			if (!folders.every(({ gitDir }) => existsSync(gitDir))) stop.abort();
+			return [];
+		};
+		await sweep(first.store, recorded, stop.signal);
+		expect(left()).toHaveLength(1);
+
+		const during = new AbortController();
+		const late = () => {
+			queueMicrotask(() => during.abort());
+			return [];
+		};
+		await sweep(first.store, late, during.signal);
+		expect(left()).toHaveLength(1);
+
+		const [kept = first] = left();
+		const marked = join(kept.root, "store.marked");
+		renameSync(kept.gitDir, marked);
+		await sweep(first.store, () => [], AbortSignal.abort());
+		expect(existsSync(marked)).toBe(true);
 	});
 });

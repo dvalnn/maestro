@@ -13,14 +13,20 @@ The shape is:
 - **Required members stay flat.** `name`, `kinds`, `types`, `config`, `validate`, `bounds` and `environment` sit on the
   host. Every host has them, and core calls each at a fixed stage, so grouping them by stage would add a level to read
   past without telling the reader anything.
-- **`resources` is optional and holds `release`, `usage` and an optional `dropWork`.** All act on the disk a host keeps
-  for a concert. A host that keeps none has no `resources`, so `release` and `usage` are present together or not at all.
+- **`resources` is optional and holds `release`, `usage`, and the optional `dropWork` and `sweep`.** All act on the disk
+  a host keeps for concerts. A host that keeps none has no `resources`, so `release` and `usage` are present together or
+  not at all.
   - `dropWork` frees what the host can make again for a settled concert, such as its lane directories. It is optional,
     since a host may hold nothing it can make again.
   - Core calls `dropWork` as a concert settles, before it measures the disk use, and a throw keeps the outcome.
     `maestro prune --work` calls it for older concerts.
-  - All three get the concert's id and the host's store, never a setup. Freeing a concert then cannot depend on its
-    config, which may be missing or no longer compose. A host keeps in its store whatever it needs to free one.
+  - `sweep` frees what the host keeps for no one concert, such as the store of a repository. The CLI calls it once,
+    after a prune or a retention rule has deleted its concerts.
+  - `sweep` gets a way to read the facts of every recorded concert, anew at each call. Core and the CLI do not interpret
+    them, as only the host knows which of them lead to what it keeps.
+  - The other three get the concert's id. All four get the host's store, never a setup. Freeing a concert then cannot
+    depend on its config, which may be missing or no longer compose. A host keeps in its store whatever it needs to free
+    one.
 - **`text` is optional and holds `progress`, `actor`, `notes`, `report`, `actorFields`, `details`, `detailLines`,
   `reportFields`, `summary` and `bookkeeping`.** They word one of the host's progress events, as a word and a detail,
   name who ran an instance, give an instance's notes as headed lists of one-line entries, such as an agent's obstacles

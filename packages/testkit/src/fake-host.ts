@@ -44,6 +44,8 @@ export type FakeScript = {
 	usage?: HostResources["usage"];
 	/** Called with the concert and the host's store when its concert settles. Drops nothing by default. */
 	dropWork?: HostResources["dropWork"];
+	/** Called once after a prune has deleted concerts. Frees nothing and warns of nothing by default. */
+	sweep?: HostResources["sweep"];
 };
 
 /**
@@ -63,6 +65,7 @@ export function fakeHost(script: FakeScript = {}): Host {
 			release: script.release ?? (() => {}),
 			usage: script.usage ?? (() => 0),
 			dropWork: script.dropWork ?? (() => {}),
+			sweep: script.sweep,
 		},
 		param: (type, text) => {
 			const match = type === FAKE_HANDLE ? HANDLE.exec(text) : null;
