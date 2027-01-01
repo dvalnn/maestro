@@ -12,7 +12,8 @@ import {
 	type Settled,
 	type ValueOf,
 } from "@maestro/sdk";
-import type { Day } from "./digest";
+import type { Day, Reply } from "./digest";
+import { isQuiet } from "./digest-lay";
 import { pageOf } from "./digest-page";
 import type { Masterclass, Promotion } from "./masterclass";
 import { linesOf } from "./patch";
@@ -187,14 +188,21 @@ function faultsOf({ date, asOf, items }: Day): string[] {
 	return faults;
 }
 
-/** The day's page as one file, or no file for a day with no change and no decision. */
-export function digestOf(
-	{ day }: { day: Day },
-	ctx: CodeContext,
-): { page: string[] } | Rejection<{ page: string[] }> {
+type Checked = { day: Day; busy: boolean };
+
+/** The day as read, with whether it has anything to draw. Rejects a day its schema cannot fault. */
+export function checkDay({ day }: { day: Day }): Checked | Rejection<Checked> {
 	const faults = faultsOf(day);
 	if (faults.length) return reject(`the day file: ${faults.join("; ")}`);
-	const html = pageOf(day);
+	return { day, busy: !isQuiet(day) };
+}
+
+/** The day's page as one file, or no file for a quiet day. `words` holds the agent's reply, however it settled. */
+export function digestOf(
+	{ day, words: [words] }: { day: Day; words: Settled<Reply>[] },
+	ctx: CodeContext,
+): { page: string[] } {
+	const html = pageOf(day, words?.outcome === "ok" ? words.value : undefined);
 	if (html === undefined) return { page: [] };
 	const file = join(ctx.scratch, `digest-${day.date}.html`);
 	writeFileSync(file, html);

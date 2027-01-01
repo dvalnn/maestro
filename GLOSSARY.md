@@ -302,8 +302,8 @@ agent, an outcome. [Home](packages/host-repo/README.md#envelope)
 **Call**: A decision asked of a person as one typed value: the question, its options with their effects, a
 recommendation and its context. Unlike a Seat call, it runs no agent. [Home](packs/classics/README.md#a-call)
 
-**Digest**: One HTML page of a day's changes, claimed decisions and open questions, drawn from a day file with no agent.
-[Home](packs/classics/README.md#the-daily-digest)
+**Digest**: One HTML page of a day's changes, claimed decisions and open questions, drawn from a day file. One agent
+words it. [Home](packs/classics/README.md#the-daily-digest)
 
 **Day file**: The JSON file of one day's facts, each with its sources, that a project gathers for a digest.
 [Home](packs/classics/README.md#the-daily-digest)

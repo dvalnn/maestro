@@ -36,7 +36,7 @@ and the pack itself is built from `src/pack.ts`, which exports both.
 | `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                              |
 | `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                 |
 | `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                    | `planner`                                                                            |
-| `digest`            | Draws one HTML page of a day's changes, decisions and open questions from a JSON file, with no agent        | none                                                                                 |
+| `digest`            | Draws one HTML page of a day's changes, decisions and open questions from a JSON file, worded by one agent  | `agent`                                                                              |
 
 ¹ Under `classics.build.testFirst`, unless the entry's `tests` is false. ² `builder-untested` when the entry's `tests`
 is false.
@@ -136,7 +136,7 @@ maestro perform classics.masterclass --lessons lessons.md --reports reports.md -
 ### The daily digest
 
 `digest` draws a page on which an owner can check each line of a day at its source. A project gathers the facts into one
-JSON file, the day file, and the entry draws them as they stand:
+JSON file, the day file, and the entry draws the page from it:
 
 ```sh
 maestro perform classics.digest --day day.json
@@ -146,6 +146,24 @@ maestro artifact show <concert> page --path
 The `page` output is a list of one HTML file. It is empty on a quiet day, one with no shipped, moved or decided item. A
 file that breaks the form below settles `rejected`, and its reason names the item and the fault. A file that is not JSON
 is refused before the concert starts.
+
+On any other day one `agent` seat reads the day file in a read lane on the target's base. So the entry needs a `target`
+and a runtime for `classics/agent`, as `task` does. A quiet day or a refused file starts no agent.
+
+The agent groups the changes into topics and words them and the decisions, and the page lays its reply over the facts:
+
+- A topic has the agent's title and text. One line may cover several items, and then shows the sources of each, and the
+  tag of each decision. A line that cites a `note` shows its sources too.
+- A row or topic the agent worded is marked as claimed. Links, tags, counts, times and states come from the day file
+  alone, and the agent's text is plain text, but for backticks. Open questions keep their sources' words.
+- A change stays in the first topic that names it, or one that shares a ticket or a drawn line with it. A change no
+  topic names falls into the topic of its `group`, in its source's words.
+- A line is left out, and counted in the front part, when it names an unknown item or one of another kind, or notes
+  alone. What it names keeps its source's words.
+- A line that names an item an earlier line took is left out too. Its other items keep their source's words, and the
+  front part counts it when it has any.
+- When the agent fails, the concert still settles `ok`. The page holds the facts alone, and its front part says that no
+  agent worded the day.
 
 | Day field | Holds                                                              |
 | --------- | ------------------------------------------------------------------ |
@@ -173,7 +191,7 @@ is refused before the concert starts.
 | `moved`   | Worked on, not landed    | `state`                                                               |
 | `decided` | A decision, as claimed   | `undo`, optional                                                      |
 | `waits`   | A question for the owner | `replied`, `options`, and the optional `name`, `text` and `recommend` |
-| `note`    | A fact for reference     | None. The page leaves it out, as no line cites it                     |
+| `note`    | A fact for reference     | None. The page shows its sources only beside a line that cites it     |
 
 - **Times** are ISO 8601 with the project's own offset. The page and the copied text show their hours and minutes in
   that offset, such as `21:05`. A time on another date than the day's own has that date before it: `1 January, 07:00`.
@@ -185,7 +203,8 @@ is refused before the concert starts.
   `why`.
 - **`name`** is what the ticket calls the question, such as `Q2`. It opens the copied answer.
 - **Topics** hold the shipped and moved items. Changes that share a ticket, directly or through others, stay in one
-  topic, that of the first `group` among them. A change with no `group` to take falls into `Other`.
+  topic, that of the first `group` among them. A change with no `group` to take falls into `Other`. This is the topic of
+  a change the agent leaves out.
 - **Tags** number the open questions `A1`, `A2` and the decisions `D1`, `D2`. The copied text uses them.
 
 The page loads nothing from outside its file, and shows every fact with scripts off. Its look is in `src/digest/`.
@@ -391,12 +410,12 @@ sightings to pass on, and the `consolidator` seat. Given `consolidators`, that s
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
 `toMarkdown`, `briefOf`, `settle`, `callText` and `callMarkdown` are code-node functions for a composition's own nodes,
-in both exports. In `@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `concertOf`,
-`copyMarkdown`, `digestOf`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf`
-and `tieredOf`, and `groupPorts`, which names the two ports a group of `heldOf` takes. `classOf` tells a test path from
-a source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern a
-proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's task,
-`ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1.
+in both exports. In `@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `checkDay`,
+`concertOf`, `copyMarkdown`, `digestOf`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`,
+`tallyOf` and `tieredOf`, and `groupPorts`, which names the two ports a group of `heldOf` takes. `classOf` tells a test
+path from a source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern
+a proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's
+task, `ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1.
 `maxRepairs` and `maxFixes` are the params of those names, for a composition built on the pack to reuse.
 
 ### A call

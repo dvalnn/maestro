@@ -83,6 +83,7 @@ const ofKind = (nodes: unknown[], kind: string) =>
 test("the main export holds none of the functions that only the pack's own steps run", () => {
 	const inner = [
 		"answerOf",
+		"checkDay",
 		"concertOf",
 		"copyMarkdown",
 		"digestOf",

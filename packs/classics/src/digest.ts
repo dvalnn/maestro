@@ -1,4 +1,7 @@
+import { read } from "@maestro/host-repo-sdk";
 import {
+	allSettled,
+	Bool,
 	code,
 	composition,
 	File,
@@ -8,7 +11,10 @@ import {
 	literal,
 	readJson,
 } from "@maestro/sdk";
-import { digestOf } from "./code";
+import { checkDay, digestOf } from "./code";
+import { sealedBase } from "./moves";
+import WORDING from "./prompts/digest.md" with { type: "text" };
+import { agent } from "./seats";
 import { PACK } from "./types";
 
 export type Source = { label: string; url?: string };
@@ -142,11 +148,59 @@ const Day = Json<Day>(
 	),
 );
 
+/** Words for one row of the page, over the items `of` names. A field left out keeps the source's words. */
+export type Line = {
+	of: string | string[];
+	title?: string;
+	text?: string;
+	was?: string;
+	now?: string;
+	pairs?: [string, string][];
+	/** Its first row is the header. */
+	table?: string[][];
+};
+export type Reply = {
+	/** A bare id in `has` keeps the source's words. */
+	topics: {
+		name: string;
+		title: string;
+		text: string;
+		has: (string | Line)[];
+	}[];
+	decided?: Line[];
+};
+
+const texts = { type: "array", items: text };
+const ids = { anyOf: [name, { type: "array", items: name, minItems: 1 }] };
+const line = record(
+	{ of: ids },
+	{
+		title: text,
+		text,
+		was: text,
+		now: text,
+		pairs: { type: "array", items: { ...texts, minItems: 2, maxItems: 2 } },
+		table: { type: "array", items: texts },
+	},
+);
+const topic = record({
+	name,
+	title: name,
+	text,
+	has: { type: "array", items: { anyOf: [name, line] } },
+});
+const Reply = Json<Reply>(
+	record(
+		{ topics: { type: "array", items: topic } },
+		{ decided: { type: "array", items: line } },
+	),
+);
+
 export const digest = composition(
 	"digest",
 	{
 		pack: PACK,
-		doc: "Draw one HTML page of a day's changes, decisions and open questions from a JSON file of its facts, with no agent. Gives the page as a list of one file, or an empty list when the day holds no change and no decision. Rejects a file that breaks its form.",
+		doc: "Draw one HTML page of a day's changes, decisions and open questions from a JSON file of its facts. One read-only agent groups and words the changes and decisions, and the page takes no fact from it. Gives the page as a list of one file, or an empty list, with no agent, when the day holds no change and no decision. Rejects a file that breaks its form.",
 		params: {
 			day: JsonFile(Day, {
 				description: "The day's facts, in the form the pack's README gives",
@@ -154,10 +208,31 @@ export const digest = composition(
 		},
 		examples: [{}],
 	},
-	({ day }) =>
-		code(digestOf, {
-			in: { day: readJson(literal(day, JsonFile(Day)), { label: "facts" }) },
+	({ day }) => {
+		const file = literal(day, JsonFile(Day));
+		const checked = code(checkDay, {
+			in: { day: readJson(file, { label: "facts" }) },
+			out: { day: Day, busy: Bool() },
+			label: "checked",
+		});
+		const worded = agent({
+			label: "agent",
+			task: WORDING,
+			lane: read(sealedBase()),
+			when: checked.out.busy,
+			attachments: {
+				day: { artifact: file, hint: "first, for the day's items" },
+			},
+			reply: { words: Reply },
+		});
+		return code(digestOf, {
+			in: {
+				day: checked.out.day,
+				// Settled, so that a failed agent reaches the page as a fact and does not skip it.
+				words: allSettled([worded.out.words], { label: "words" }),
+			},
 			out: { page: List(File()) },
 			label: "page",
-		}),
+		});
+	},
 );

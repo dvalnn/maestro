@@ -3,11 +3,10 @@ import type {
 	Day,
 	Decided,
 	Item,
-	Moved,
 	Open,
 	Option,
 	Replied,
-	Shipped,
+	Reply,
 	Source,
 	Waits,
 } from "./digest";
@@ -16,13 +15,18 @@ import LICENCE from "./digest/cantarell-OFL.txt" with { type: "text" };
 import COPY from "./digest/copy.js" with { type: "text" };
 import STYLE from "./digest/page.css" with { type: "text" };
 import START from "./digest/start.js" with { type: "text" };
+import {
+	type Change,
+	isQuiet,
+	layOut,
+	type Row,
+	type Tagged,
+	type Topic,
+	tagged,
+} from "./digest-lay";
 
-export type Change = Shipped | Moved;
-export type Topic = { name: string; changes: Change[] };
-type Tagged<T> = { tag: string; item: T };
 type Named = { id: string; topic: Topic };
 
-const OTHER = "Other";
 const LISTED = 3;
 const SEATS_PER_ROW = 6;
 
@@ -37,36 +41,8 @@ const attribute = (name: string, value?: string) =>
 	value ? ` ${name}="${esc(value)}"` : "";
 const paragraph = (text?: string) => maybe(text, (html) => `<p>${html}</p>`);
 
-const isChange = (item: Item): item is Change =>
-	item.kind === "shipped" || item.kind === "moved";
 const isShipped = (change: Change) => change.kind === "shipped";
-
-const shareTicket = (a: Change, b: Change) =>
-	a.about.some((ticket) => b.about.includes(ticket));
-
-// The changes that share a ticket with this one, directly or through others, in the day file's order.
-function chainOf(change: Change, changes: Change[]): Change[] {
-	let chain = [change];
-	let size = 0;
-	while (chain.length > size) {
-		size = chain.length;
-		const known = chain;
-		chain = changes.filter((c) =>
-			known.some((k) => k === c || shareTicket(k, c)),
-		);
-	}
-	return chain;
-}
-
-function topicsOf(changes: Change[]): Topic[] {
-	const nameOf = (change: Change) =>
-		chainOf(change, changes).find((c) => c.group)?.group ?? OTHER;
-	const topics = Map.groupBy(changes, nameOf);
-	return [...topics].map(([name, changes]) => ({ name, changes }));
-}
-
-const tagged = <T>(letter: string, items: T[]): Tagged<T>[] =>
-	items.map((item, i) => ({ tag: `${letter}${i + 1}`, item }));
+const changesOf = ({ rows }: Topic) => rows.flatMap((row) => row.items);
 
 function longDate(date: string) {
 	const parts = new Intl.DateTimeFormat("en-GB", {
@@ -104,10 +80,13 @@ const sourceLine = (sources: readonly Source[]) =>
 const stamp = ({ at }: Item, today: LongDate) =>
 	`<p class="dim">${at === null ? "Its source gives no time" : timeOn(today, at)}</p>`;
 
-const details = (rows: [term: string, html: string][]) =>
+const list = (rows: [term: string, html: string][]) =>
 	rows.length
-		? `<div class="side"><dl>${each(rows, ([term, html]) => `<div><dt>${term}</dt><dd>${html}</dd></div>`)}</dl></div>`
+		? `<dl>${each(rows, ([term, html]) => `<div><dt>${term}</dt><dd>${html}</dd></div>`)}</dl>`
 		: "";
+
+const details = (rows: [term: string, html: string][], table = "") =>
+	rows.length || table ? `<div class="side">${table}${list(rows)}</div>` : "";
 
 // Strings: a landed change swings, and one that has not landed is a ring on a still string.
 
@@ -132,7 +111,8 @@ function swing(count: number, width: number, height: number) {
 	return `M0 50${bows.join("")}`;
 }
 
-function stringOf({ changes }: Topic, longest: number, height: number) {
+function stringOf(topic: Topic, longest: number, height: number) {
+	const changes = changesOf(topic);
 	const width = LENGTH / longest;
 	const landed = changes.filter(isShipped).length;
 	const end = (width * changes.length).toFixed(1);
@@ -178,37 +158,98 @@ function countsOf(changes: Change[]) {
 	].join(", ");
 }
 
-function changeFacts(change: Change): [string, string][] {
-	if (change.kind === "moved") return [["State", prose(change.state)]];
-	const { was, now } = change;
+const isWorded = ({ words }: Row<unknown>) =>
+	Object.values(words).some((value) => value?.length);
+
+const CLAIMED = '<p class="dim">Claimed: an agent’s words</p>';
+const claim = (row: Row<unknown>) => (isWorded(row) ? CLAIMED : "");
+
+const titleOf = ({ words }: Row<unknown>, items: readonly Item[]) =>
+	words.title
+		? prose(words.title)
+		: items.map(({ title }) => prose(title)).join("; ");
+
+const bodyOf = ({ words }: Row<unknown>, items: readonly Item[]) =>
+	words.text
+		? paragraph(words.text)
+		: each(items, ({ body }) => paragraph(body));
+
+const stampsOf = (items: readonly Item[], today: LongDate) =>
+	[...new Set(items.map((item) => stamp(item, today)))].join("");
+
+const sourcesOf = ({ cited }: Row<unknown>, items: readonly Item[]) => {
+	const all = [...items.flatMap((item) => item.sources), ...cited];
+	const unique = new Map(all.map((s) => [JSON.stringify([s.label, s.url]), s]));
+	return sourceLine([...unique.values()]);
+};
+
+const fact = (term: string, words: (string | undefined)[]) =>
+	words.flatMap((w): [string, string][] => (w ? [[term, prose(w)]] : []));
+
+function factsOf({ words }: Row<unknown>, items: readonly Change[]) {
+	const shipped = items.filter((c) => c.kind === "shipped");
+	const moved = items.filter((c) => c.kind === "moved");
+	const pairs = words.pairs ?? [];
 	return [
-		...(was ? [["Before", prose(was)] as [string, string]] : []),
-		...(now ? [["After", prose(now)] as [string, string]] : []),
+		...fact(
+			"State",
+			moved.map((c) => c.state),
+		),
+		...fact("Before", words.was ? [words.was] : shipped.map((c) => c.was)),
+		...fact("After", words.now ? [words.now] : shipped.map((c) => c.now)),
+		...pairs.map(([term, value]): [string, string] => [
+			prose(term),
+			prose(value),
+		]),
 	];
 }
 
+const cells = (tag: "th" | "td", row: string[]) =>
+	`<tr>${each(row, (cell) => `<${tag}>${prose(cell)}</${tag}>`)}</tr>`;
+
+function tableOf({ words }: Row<unknown>) {
+	const [head, ...rest] = words.table ?? [];
+	return head
+		? `<table><thead>${cells("th", head)}</thead><tbody>${each(rest, (row) => cells("td", row))}</tbody></table>`
+		: "";
+}
+
+const marksOf = (changes: readonly Change[]) =>
+	each(
+		[...new Map(changes.map((c) => [stateOf(c), c]))],
+		([state, c]) => `${cord(isShipped(c))}<span class="hid">${state}</span>`,
+	);
+
 const changeRow =
-	(topicId: string, today: LongDate) => (change: Change, i: number) =>
-		`<li id="${topicId}-${i + 1}"><div class="mark">${cord(isShipped(change))}<span class="hid">${stateOf(change)}</span></div><div class="t"><h2>${prose(change.title)}</h2>${paragraph(change.body)}${stamp(change, today)}${sourceLine(change.sources)}</div>${details(changeFacts(change))}</li>`;
+	(topicId: string, today: LongDate) => (row: Row<Change>, i: number) => {
+		const { items } = row;
+		const words = `<h2>${titleOf(row, items)}</h2>${bodyOf(row, items)}${claim(row)}${stampsOf(items, today)}${sourcesOf(row, items)}`;
+		return `<li id="${topicId}-${i + 1}"><div class="mark">${marksOf(items)}</div><div class="t">${words}</div>${details(factsOf(row, items), tableOf(row))}</li>`;
+	};
+
+const sayOf = ({ name, said }: Topic) =>
+	said
+		? `<h1>${prose(said.title)}</h1>${maybe(said.text, (t) => `<p class="say">${t}</p>`)}${CLAIMED}`
+		: `<h1>${prose(name)}</h1>`;
 
 const topicSection =
 	(today: LongDate, longest: number) =>
 	({ id, topic }: Named) =>
-		`<main class="page topic" id="${id}"><header class="hall"><div class="w"><p class="bar"><a href="#b${id}">${today.weekday}, ${today.day}</a>${THEME}</p><h1>${prose(topic.name)}</h1>${stringOf(topic, longest, 25.9)}<p class="key">${countsOf(topic.changes)}</p></div></header>
-<div class="w"><ul class="rows">${each(topic.changes, changeRow(id, today))}</ul></div></main>`;
+		`<main class="page topic" id="${id}"><header class="hall"><div class="w"><p class="bar"><a href="#b${id}">${today.weekday}, ${today.day}</a>${THEME}</p>${sayOf(topic)}${stringOf(topic, longest, 25.9)}<p class="key">${countsOf(changesOf(topic))}</p></div></header>
+<div class="w"><ul class="rows">${each(topic.rows, changeRow(id, today))}</ul></div></main>`;
 
-const changeLink = (topicId: string) => (change: Change, i: number) =>
-	`<li>${cord(isShipped(change))}<a href="#${topicId}-${i + 1}">${prose(change.title)}</a></li>`;
+const changeLink = (topicId: string) => (row: Row<Change>, i: number) =>
+	`<li>${cord(row.items.every(isShipped))}<a href="#${topicId}-${i + 1}">${titleOf(row, row.items)}</a>${isWorded(row) ? '<small class="dim">claimed</small>' : ""}</li>`;
 
 const restLink = (id: string, rest: number) =>
 	rest > 0 ? `<li><span></span><a href="#${id}">and ${rest} more</a></li>` : "";
 
-const topicRow = ({ id, topic: { name, changes } }: Named) =>
-	`<li id="b${id}"><div class="mark">${countsOf(changes)}</div><div class="t"><h3><a href="#${id}">${prose(name)}</a></h3></div><div class="side"><ul class="names">${each(changes.slice(0, LISTED), changeLink(id))}${restLink(id, changes.length - LISTED)}</ul></div></li>`;
+const topicRow = ({ id, topic }: Named) =>
+	`<li id="b${id}"><div class="mark">${countsOf(changesOf(topic))}</div><div class="t"><h3><a href="#${id}">${prose(topic.name)}</a></h3>${topic.said ? CLAIMED : ""}</div><div class="side"><ul class="names">${each(topic.rows.slice(0, LISTED), changeLink(id))}${restLink(id, topic.rows.length - LISTED)}</ul></div></li>`;
 
 const changedSection = (topics: Named[]) =>
 	topics.length
-		? `<section><h2>What changed</h2><details class="index"><summary>Every change by name</summary><ul>${each(topics, ({ id, topic }) => each(topic.changes, changeLink(id)))}</ul></details><ul class="rows">${each(topics, topicRow)}</ul></section>`
+		? `<section><h2>What changed</h2><details class="index"><summary>Every change by name</summary><ul>${each(topics, ({ id, topic }) => each(topic.rows, changeLink(id)))}</ul></details><ul class="rows">${each(topics, topicRow)}</ul></section>`
 		: "";
 
 const topicStrings = (topics: Named[], longest: number) =>
@@ -216,7 +257,7 @@ const topicStrings = (topics: Named[], longest: number) =>
 		? `<ul class="strings" style="--n:${topics.length}" aria-label="The day’s topics, a string for each">${each(
 				topics,
 				({ id, topic }) =>
-					`<li><a href="#${id}" aria-label="${esc(topic.name)}: ${countsOf(topic.changes)}"><span class="name">${prose(topic.name)}</span>${stringOf(topic, longest, 20.3)}</a></li>`,
+					`<li><a href="#${id}" aria-label="${esc(topic.name)}: ${countsOf(changesOf(topic))}"><span class="name">${prose(topic.name)}</span>${stringOf(topic, longest, 20.3)}</a></li>`,
 			)}</ul>`
 		: "";
 
@@ -294,15 +335,36 @@ const repliedSection = (replied: Replied[], today: LongDate) =>
 		? `<section><h2>Questions with a reply</h2><p class="dim">A reply may not settle its question. Answer at the source if it does not.</p><ul class="rows">${each(replied, repliedRow(today))}</ul></section>`
 		: "";
 
-const decisionRow =
-	(today: LongDate) =>
-	({ tag, item }: Tagged<Decided>) =>
-		`<li><div class="mark"><span class="tag">${tag}</span></div><div class="t"><h3>${prose(item.title)}</h3>${paragraph(item.body)}${stamp(item, today)}${sourceLine(item.sources)}</div>${maybe(item.undo, (undo) => `<div class="side"><p class="undo">To undo</p><p>${undo}</p></div>`)}</li>`;
+const undoOf = (items: readonly Decided[]) =>
+	each(items, ({ undo }) => maybe(undo, (u) => `<p>${u}</p>`));
 
-const decidedSection = (decisions: Tagged<Decided>[], today: LongDate) =>
+const decisionSide = (row: Row<unknown>, items: readonly Decided[]) => {
+	const undo = undoOf(items);
+	const undone = undo && `<p class="undo">To undo</p>${undo}`;
+	const side = `${undone}${tableOf(row)}${list(factsOf(row, []))}`;
+	return side ? `<div class="side">${side}</div>` : "";
+};
+
+const decisionRow = (today: LongDate) => (row: Row<Tagged<Decided>>) => {
+	const items = row.items.map((d) => d.item);
+	const tags = each(row.items, ({ tag }) => `<span class="tag">${tag}</span> `);
+	const words = `<h3>${titleOf(row, items)}</h3>${bodyOf(row, items)}${claim(row)}${stampsOf(items, today)}${sourcesOf(row, items)}`;
+	return `<li><div class="mark">${tags}</div><div class="t">${words}</div>${decisionSide(row, items)}</li>`;
+};
+
+const decidedSection = (decisions: Row<Tagged<Decided>>[], today: LongDate) =>
 	decisions.length
 		? `<section class="decided"><div class="w"><h2>Claimed as decided without you</h2><p class="dim">Each rests on an agent’s word, so check it at its source. To overrule one, tell an agent “${today.day}, D1” and what you want.</p><ul class="rows">${each(decisions, decisionRow(today))}</ul></div></section>`
 		: "";
+
+const lossOf = (reply: Reply | undefined, refused: number) => {
+	if (!reply)
+		return '<p class="key">No agent worded this day: it stands in its sources’ words.</p>';
+	const lines = refused === 1 ? "line" : "lines";
+	return refused
+		? `<p class="key">${refused} ${lines} of the agent’s left out, for naming what they could not word.</p>`
+		: "";
+};
 
 const total = (landed: boolean, count: number, words: string) =>
 	count
@@ -321,12 +383,12 @@ ${LICENCE}*/
 @font-face{font-family:Cant;font-weight:100 800;src:url(data:font/woff2;base64,${Buffer.from(FONT).toString("base64")})}
 ${STYLE}</style></head>`;
 
-/** The whole page, or `undefined` for a day with no change and no decision. */
-export function pageOf(day: Day): string | undefined {
+/** The whole page, or `undefined` for a quiet day. Without a `reply`, the facts stand alone. */
+export function pageOf(day: Day, reply?: Reply): string | undefined {
+	if (isQuiet(day)) return undefined;
 	const { items, project, mention, asOf, foot } = day;
-	const changes = items.filter(isChange);
-	const decided = items.filter((i) => i.kind === "decided");
-	if (!changes.length && !decided.length) return undefined;
+	const laid = layOut(day, reply);
+	const changes = laid.topics.flatMap(changesOf);
 
 	const date = longDate(day.date);
 	const readAt = timeOn(date, asOf);
@@ -336,11 +398,11 @@ export function pageOf(day: Day): string | undefined {
 		questions.filter((q) => q.replied === null),
 	);
 	const replied = questions.filter((q) => q.replied !== null);
-	const topics = topicsOf(changes).map((topic, i) => ({
+	const topics = laid.topics.map((topic, i) => ({
 		id: `t-${i + 1}`,
 		topic,
 	}));
-	const longest = Math.max(...topics.map((t) => t.topic.changes.length));
+	const longest = Math.max(...laid.topics.map((t) => changesOf(t).length));
 
 	const data = [
 		attribute("data-project", project),
@@ -351,9 +413,9 @@ export function pageOf(day: Day): string | undefined {
 	const waiting = open.length
 		? `<a href="#waits">${open.length} question${open.length === 1 ? "" : "s"} for you</a>`
 		: "";
-	const hero = `<div class="hero"><p class="bar"><span><b>${prose(project)}</b> daily digest</span></p><h1>${date.weekday}, <span>${date.day} ${date.year}</span></h1><p class="key">${totals(changes)}${waiting}</p>${topicStrings(topics, longest)}<p class="key">Facts read at ${readAt}</p></div>`;
+	const hero = `<div class="hero"><p class="bar"><span><b>${prose(project)}</b> daily digest</span></p><h1>${date.weekday}, <span>${date.day} ${date.year}</span></h1><p class="key">${totals(changes)}${waiting}</p>${topicStrings(topics, longest)}<p class="key">Facts read at ${readAt}</p>${lossOf(reply, laid.refused)}</div>`;
 	const front = `<main class="page${open.length > SEATS_PER_ROW ? " many" : ""}" id="index"><header class="hall"><div class="w cols">${THEME}${hero}${openSection(open, day, date)}</div></header>
-<div class="w">${repliedSection(replied, date)}${changedSection(topics)}</div>${decidedSection(tagged("D", decided), date)}
+<div class="w">${repliedSection(replied, date)}${changedSection(topics)}</div>${decidedSection(laid.decisions, date)}
 <div class="w"><footer>${prose(foot ?? "")}</footer></div></main>`;
 	return `<!doctype html><html lang="en"${data}>${headOf(day, date)}<body>${CORDS}${each(topics, topicSection(date, longest))}${front}<script>${COPY}</script></body></html>
 `;
