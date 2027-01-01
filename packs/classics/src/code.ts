@@ -199,12 +199,16 @@ export function checkDay({ day }: { day: Day }): Checked | Rejection<Checked> {
 	return { day, busy: isWordable(day) };
 }
 
-/** The day's page as one file, or no file for a quiet day. `words` holds the agent's reply, however it settled. */
+// An empty reply words nothing and, unlike a missing one, reports no loss.
+const UNASKED: Settled<Reply> = { outcome: "ok", value: { topics: [] } };
+
+/** The day's page as one file, or none for a quiet day. `words` holds the agent's settled reply, if one was asked. */
 export function digestOf(
-	{ day, words: [words] }: { day: Day; words: Settled<Reply>[] },
+	{ day, words = [UNASKED] }: { day: Day; words?: Settled<Reply>[] },
 	ctx: CodeContext,
 ): { page: string[] } {
-	const html = pageOf(day, words?.outcome === "ok" ? words.value : undefined);
+	const [reply] = words;
+	const html = pageOf(day, reply?.outcome === "ok" ? reply.value : undefined);
 	if (html === undefined) return { page: [] };
 	const file = join(ctx.scratch, `digest-${day.date}.html`);
 	writeFileSync(file, html);

@@ -26,17 +26,17 @@ and the pack itself is built from `src/pack.ts`, which exports both.
 
 ## Entries
 
-| Entry               | What it does                                                                                                | Profiles                                                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `build_then_repair` | Builds the request in a fresh lane, repairs until the checks pass, leaves a patch series                    | `builder`², `tester`¹                                                                |
-| `build_then_review` | Builds the request, then repairs and reviews by tiered review, fixing what it upholds                       | `builder`², `tester`¹, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
-| `fix_findings`      | Fixes the findings in a file on a fork of a recorded lane, repairs until the checks pass, with no review    | `builder`²                                                                           |
-| `panel_review`      | Rules on a change through each lens, a skeptic over each lens's findings, then tallies                      | `lens`, `skeptic`, `consolidator`                                                    |
-| `review_change`     | Rules on a change through the lenses its size picks, on a checklist from the paths it touches, then tallies | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`                        |
-| `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                              |
-| `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                 |
-| `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                    | `planner`                                                                            |
-| `digest`            | Draws one HTML page of a day's changes, decisions and open questions from a JSON file, worded by one agent  | `agent`                                                                              |
+| Entry               | What it does                                                                                                       | Profiles                                                                             |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `build_then_repair` | Builds the request in a fresh lane, repairs until the checks pass, leaves a patch series                           | `builder`², `tester`¹                                                                |
+| `build_then_review` | Builds the request, then repairs and reviews by tiered review, fixing what it upholds                              | `builder`², `tester`¹, `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator` |
+| `fix_findings`      | Fixes the findings in a file on a fork of a recorded lane, repairs until the checks pass, with no review           | `builder`²                                                                           |
+| `panel_review`      | Rules on a change through each lens, a skeptic over each lens's findings, then tallies                             | `lens`, `skeptic`, `consolidator`                                                    |
+| `review_change`     | Rules on a change through the lenses its size picks, on a checklist from the paths it touches, then tallies        | `lens`, `deep-lens`, `top-lens`, `cross-lens`, `consolidator`                        |
+| `task`              | Runs one agent on the prompt, with no gate, repair or review                                                       | `agent`                                                                              |
+| `check`             | Runs every check of `target.checks`, with no agent                                                                 | none                                                                                 |
+| `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                           | `planner`                                                                            |
+| `digest`            | Draws one HTML page of a day's changes, decisions and open questions from a JSON file, worded by one agent or none | `agent`                                                                              |
 
 ¹ Under `classics.build.testFirst`, unless the entry's `tests` is false. ² `builder-untested` when the entry's `tests`
 is false.
@@ -150,6 +150,9 @@ before the concert starts.
 On a day with a shipped, moved or decided item, one `agent` seat reads the day file in a read lane on the target's base.
 So the entry needs a `target` and a runtime for `classics/agent`, as `task` does. Any other day, or a refused file,
 starts no agent.
+
+With `--no-words` the graph holds no agent, so the entry needs no runtime and no profile. The page holds the facts
+alone, and the same day file draws the same page.
 
 The agent groups the changes into topics and words them and the decisions, and the page lays its reply over the facts:
 

@@ -2,6 +2,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import {
 	array,
+	configure,
 	field,
 	maestro,
 	root,
@@ -51,6 +52,7 @@ async function performDay(
 	items: readonly unknown[],
 	over = {},
 	reply?: object | string,
+	flags = ["--preset", "stub"],
 ) {
 	const path = join(root, "day.json");
 	await Bun.write(
@@ -65,7 +67,7 @@ async function performDay(
 		}),
 	);
 	const ran = await maestro(
-		["perform", "classics.digest", "--day", path, "--preset", "stub", "--json"],
+		["perform", "classics.digest", "--day", path, ...flags, "--json"],
 		reply === undefined
 			? {}
 			: {
@@ -77,8 +79,13 @@ async function performDay(
 	return result;
 }
 
-async function pageOf(items: unknown[], over = {}, reply?: object | string) {
-	const result = await performDay(items, over, reply);
+async function pageOf(
+	items: unknown[],
+	over = {},
+	reply?: object | string,
+	flags?: string[],
+) {
+	const result = await performDay(items, over, reply, flags);
 	expect(result).toMatchObject({ status: "ok" });
 	expect(field(field(result, "outputs"), "page")).toHaveLength(1);
 	const shown = await maestro([
@@ -770,6 +777,13 @@ test("settles ok with the facts alone, and says so, when the one agent fails", a
 	expect(documentText(failed, "#index")).toContain("No agent worded");
 	const worded = await pageOf([shipped], {}, { topics: [] });
 	expect(documentText(worded, "#index")).not.toContain("No agent worded");
+});
+
+test("with --no-words draws the facts alone, with no agent, runtime or profile", async () => {
+	const unworded = await pageOf([shipped], {}, { topics: [] });
+	await configure({ profiles: {}, target: undefined });
+	const page = await pageOf([shipped], {}, undefined, ["--no-words"]);
+	expect(page).toBe(unworded);
 });
 
 test("one agent reads a day of decisions alone", async () => {

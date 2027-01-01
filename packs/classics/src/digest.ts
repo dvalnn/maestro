@@ -205,31 +205,38 @@ export const digest = composition(
 			day: JsonFile(Day, {
 				description: "The day's facts, in the form the pack's README gives",
 			}),
+			words: Bool({
+				default: true,
+				description:
+					"An agent groups and words the page; false runs no agent, and the page holds the facts alone",
+			}),
 		},
 		examples: [{}],
 	},
-	({ day }) => {
+	({ day, words }) => {
 		const file = literal(day, JsonFile(Day));
 		const checked = code(checkDay, {
 			in: { day: readJson(file, { label: "facts" }) },
 			out: { day: Day, busy: Bool() },
 			label: "checked",
 		});
-		const worded = agent({
-			label: "agent",
-			task: WORDING,
-			lane: read(sealedBase()),
-			when: checked.out.busy,
-			attachments: {
-				day: { artifact: file, hint: "first, for the day's items" },
-			},
-			reply: { words: Reply },
-		});
+		const worded = words
+			? agent({
+					label: "agent",
+					task: WORDING,
+					lane: read(sealedBase()),
+					when: checked.out.busy,
+					attachments: {
+						day: { artifact: file, hint: "first, for the day's items" },
+					},
+					reply: { words: Reply },
+				})
+			: undefined;
 		return code(digestOf, {
 			in: {
 				day: checked.out.day,
 				// Settled, so that a failed agent reaches the page as a fact and does not skip it.
-				words: allSettled([worded.out.words], { label: "words" }),
+				words: worded && allSettled([worded.out.words], { label: "words" }),
 			},
 			out: { page: List(File()) },
 			label: "page",
