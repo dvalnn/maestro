@@ -28,6 +28,7 @@
 		score = document.querySelector(".score");
 	const calm = matchMedia("(prefers-reduced-motion:reduce)"),
 		given = (i) => !!(said[i].pick || said[i].own.trim()),
+		drawn = (pick) => pick?.firstChild.innerHTML, // its label as the page draws it, already escaped
 		an = (n) => `${n} answer${n > 1 ? "s" : ""}`;
 	const text = () => {
 		const done = qs.filter((_, i) => given(i)),
@@ -42,7 +43,7 @@
 		};
 		return [
 			done,
-			`${alone && page.mention ? `${page.mention} ` : ""}My answers to maestro's daily digest of ${page.day}. The questions were open at ${page.asof} that day; if one was settled since, tell me before you act on my answer.\n\n` +
+			`${alone && page.mention ? `${page.mention} ` : ""}My answers to the daily digest of ${page.project} for ${page.day}. The questions were open at ${page.asof}; if one was settled since, tell me before you act on my answer.\n\n` +
 				done
 					.map(
 						(q) =>
@@ -56,8 +57,7 @@
 	const markSeat = (i, tag, pick, words) => {
 		const yes = given(i);
 		seats[i].classList.toggle("done", yes);
-		seats[i].querySelector("b").textContent =
-			pick?.value || (words ? "“…”" : "");
+		seats[i].querySelector("b").innerHTML = drawn(pick) || (words ? "“…”" : "");
 		seats[i].setAttribute(
 			"aria-label",
 			tag +
@@ -67,7 +67,7 @@
 	const markRow = (i, pick, words) => {
 		const yes = given(i);
 		rows[i].classList.toggle("wait", !yes);
-		rows[i].querySelector("b").textContent = yes ? pick?.value || "" : "Open";
+		rows[i].querySelector("b").innerHTML = yes ? drawn(pick) || "" : "Open";
 		rows[i].querySelector(".words").textContent = words && `“${words}”`;
 	};
 	const show = () => {
@@ -226,7 +226,9 @@
 			fields[now].focus();
 			return true;
 		}
-		const k = opts[now].filter((k) => k.value[0].toLowerCase() === letter);
+		const k = opts[now].filter(
+			(k) => k.firstChild.textContent[0].toLowerCase() === letter,
+		);
 		if (k.length !== 1) return false;
 		pick(k[0]);
 		return true;

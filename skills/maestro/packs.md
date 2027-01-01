@@ -75,7 +75,7 @@ it loads, so your entry adds `export * from "@maestro/classics/code"`, or compos
 
 - Entries, performed as `classics.<id>`: `buildThenRepair` (`build_then_repair`), `buildThenReview`
   (`build_then_review`), `fixFindings` (`fix_findings`), `panelReview` (`panel_review`), `reviewChange`
-  (`review_change`), `agentTask` (`task`), `targetChecks` (`check`), `masterclass`.
+  (`review_change`), `agentTask` (`task`), `targetChecks` (`check`), `masterclass`, `digest`.
 - Patterns, which a composition `use`s: `repairUntilGreen` (`repair_until_green`), `panel`, `tieredReview`
   (`tiered_review`), `fixUntilClean` (`fix_until_clean`), `testFirst` (`test_first`), `buildChange` (`build`).
   `fixUntilCleanWith(gate)` returns a `fix_until_clean` that runs `gate`, a composition with the ports of
@@ -89,10 +89,10 @@ it loads, so your entry adds `export * from "@maestro/classics/code"`, or compos
   makes a lens and its skeptic one member, counting the lens's sightings when the skeptic stands down.
 - Contracts: `Finding`, `Findings`, `Rulings`, `Verdict`, `Upheld`, `Tally`, `TestMap`, `Brief`, `Sighting`,
   `Sightings`, `Passed`, `Owed`, `Excused`, `Overrule`, `Overrules`, `Answers`, `Call`, `Promotion`, `Masterclass`, with
-  `KINDS` and `TARGET`.
+  `KINDS` and `TARGET`. `Day` is the type of the file `digest` draws.
 - Code-node functions for your own nodes: `toMarkdown`, `briefOf`, `settle`, `callText` and `callMarkdown`. From
-  `@maestro/classics/code` alone, those its own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `gateOf`, `heldOf`,
-  `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`.
+  `@maestro/classics/code` alone, those its own steps run: `answerOf`, `concertOf`, `copyMarkdown`, `digestOf`,
+  `gateOf`, `heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and `tieredOf`.
 - Also: `fill` for prompt placeholders ([prompts.md](prompts.md)); `LENSES` and `lensLead`, a lens's task; `ROLES` and
   `LENS_CHECKLISTS`, a lens's role and checklist; params `maxRepairs`, `maxFixes`, `gated` and `atLeastOne`.
 - To ask the owner for a decision, have a seat reply with a `Call`. `callText` draws its `text` and `labels` for

@@ -85,6 +85,7 @@ test("the main export holds none of the functions that only the pack's own steps
 		"answerOf",
 		"concertOf",
 		"copyMarkdown",
+		"digestOf",
 		"gateOf",
 		"heldOf",
 		"passedOf",

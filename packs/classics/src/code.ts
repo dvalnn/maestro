@@ -12,6 +12,8 @@ import {
 	type Settled,
 	type ValueOf,
 } from "@maestro/sdk";
+import type { Day } from "./digest";
+import { pageOf } from "./digest-page";
 import type { Masterclass, Promotion } from "./masterclass";
 import { linesOf } from "./patch";
 import { task } from "./prompt";
@@ -150,6 +152,53 @@ export function proposalsOf(
 		return file;
 	});
 	return { files, masterclass: { proposals } };
+}
+
+const namesNoDay = (date: string) => {
+	// A day past its month's end, such as 31 February, rolls over instead of failing.
+	const at = new Date(date);
+	return Number.isNaN(at.getTime()) || at.toISOString().slice(0, 10) !== date;
+};
+
+const timeFaults = (name: string, time: string | null) =>
+	time !== null && namesNoDay(time.slice(0, "2026-12-25".length))
+		? [`${name} ${time} is on no day`]
+		: [];
+
+function faultsOf({ date, asOf, items }: Day): string[] {
+	const seen = new Set<string>();
+	const faults = [
+		...(namesNoDay(date) ? [`'date' ${date} is no day`] : []),
+		...timeFaults("'asOf'", asOf),
+	];
+	items.forEach((item, i) => {
+		const name = `'items.${i}' ('${item.id}')`;
+		if (seen.has(item.id))
+			faults.push(`${name} repeats the id of an earlier item`);
+		seen.add(item.id);
+		faults.push(...timeFaults(`${name} 'at'`, item.at));
+		if (item.kind !== "waits" || !item.recommend) return;
+		const { label } = item.recommend;
+		if (!item.options.some((o) => o.label === label))
+			faults.push(
+				`${name} recommends '${label}', which is none of its options`,
+			);
+	});
+	return faults;
+}
+
+/** The day's page as one file, or no file for a day with no change and no decision. */
+export function digestOf(
+	{ day }: { day: Day },
+	ctx: CodeContext,
+): { page: string[] } | Rejection<{ page: string[] }> {
+	const faults = faultsOf(day);
+	if (faults.length) return reject(`the day file: ${faults.join("; ")}`);
+	const html = pageOf(day);
+	if (html === undefined) return { page: [] };
+	const file = join(ctx.scratch, `digest-${day.date}.html`);
+	writeFileSync(file, html);
+	return { page: [file] };
 }
 
 export function specOf(

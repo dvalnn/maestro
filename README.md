@@ -30,7 +30,8 @@ model call, performs it in isolated lanes, and hands back a changeset you decide
   challenge a reviewer from another family.
 - **Ready-made compositions.** The `classics` pack ships `build_then_repair`, `build_then_review`, `fix_findings`,
   `panel_review`, `review_change`, `task` and `check`, one agent on one prompt or the target's checks alone, and
-  `masterclass`, which turns lessons into proposal files.
+  `masterclass`, which turns lessons into proposal files. `digest` draws a page of a day's changes and open questions
+  from a JSON file, with no agent.
 - **Agents can drive it.** A release installs a `maestro` skill for Claude Code, Codex and pi.
 
 ## Install

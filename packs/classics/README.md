@@ -36,6 +36,7 @@ and the pack itself is built from `src/pack.ts`, which exports both.
 | `task`              | Runs one agent on the prompt, with no gate, repair or review                                                | `agent`                                                                              |
 | `check`             | Runs every check of `target.checks`, with no agent                                                          | none                                                                                 |
 | `masterclass`       | Merges concerts' lessons, obstacles and sightings into proposals, one Markdown file each                    | `planner`                                                                            |
+| `digest`            | Draws one HTML page of a day's changes, decisions and open questions from a JSON file, with no agent        | none                                                                                 |
 
 ¹ Under `classics.build.testFirst`, unless the entry's `tests` is false. ² `builder-untested` when the entry's `tests`
 is false.
@@ -131,6 +132,63 @@ maestro perform classics.task --prompt "Explain this diff" --revs HEAD^! --attac
 maestro perform classics.check --revs main..feature
 maestro perform classics.masterclass --lessons lessons.md --reports reports.md --backlog backlog.md
 ```
+
+### The daily digest
+
+`digest` draws a page on which an owner can check each line of a day at its source. A project gathers the facts into one
+JSON file, the day file, and the entry draws them as they stand:
+
+```sh
+maestro perform classics.digest --day day.json
+maestro artifact show <concert> page --path
+```
+
+The `page` output is a list of one HTML file. It is empty on a quiet day, one with no shipped, moved or decided item. A
+file that breaks the form below settles `rejected`, and its reason names the item and the fault. A file that is not JSON
+is refused before the concert starts.
+
+| Day field | Holds                                                              |
+| --------- | ------------------------------------------------------------------ |
+| `project` | The project's name                                                 |
+| `date`    | The day in the project's own time zone, such as `2026-12-25`       |
+| `asOf`    | When the facts were read                                           |
+| `items`   | The facts, in the order the page numbers and lists them            |
+| `mention` | Optional: opens a copied text whose answers are all for one ticket |
+| `foot`    | Optional: one line for the foot of the front part                  |
+
+| Item field | Holds                                                               |
+| ---------- | ------------------------------------------------------------------- |
+| `id`       | A name unique in the file, which the page never shows               |
+| `kind`     | One of the kinds below                                              |
+| `at`       | When it happened, or `null` when the source gives no time           |
+| `about`    | The tickets it belongs to, or `[]` when no source states one        |
+| `sources`  | One or more, each a `label` and an optional `http` or `https` `url` |
+| `title`    | Its headline                                                        |
+| `body`     | Optional: more text                                                 |
+| `group`    | Optional: its topic                                                 |
+
+| Kind      | Means                    | Own fields                                                            |
+| --------- | ------------------------ | --------------------------------------------------------------------- |
+| `shipped` | A change that landed     | `was` and `now`, both optional                                        |
+| `moved`   | Worked on, not landed    | `state`                                                               |
+| `decided` | A decision, as claimed   | `undo`, optional                                                      |
+| `waits`   | A question for the owner | `replied`, `options`, and the optional `name`, `text` and `recommend` |
+| `note`    | A fact for reference     | None. The page leaves it out, as no line cites it                     |
+
+- **Times** are ISO 8601 with the project's own offset. The page and the copied text show their hours and minutes in
+  that offset, such as `21:05`. A time on another date than the day's own has that date before it: `1 January, 07:00`.
+- **Backticks** in a pair show the text between them as code on the page. No other Markdown is drawn.
+- **`about`** sets an item's topic and the ticket of a copied answer. The page names a ticket only through `sources`.
+- **`replied`** says who replied and when, or is `null` when no reply was found. A reply may not settle its question, so
+  the page lists such a question apart, whole and with no answer field.
+- **`options`** each have a `label`, a `text` and an optional `effect`. `recommend` has the `label` of one of them and a
+  `why`.
+- **`name`** is what the ticket calls the question, such as `Q2`. It opens the copied answer.
+- **Topics** hold the shipped and moved items. Changes that share a ticket, directly or through others, stay in one
+  topic, that of the first `group` among them. A change with no `group` to take falls into `Other`.
+- **Tags** number the open questions `A1`, `A2` and the decisions `D1`, `D2`. The copied text uses them.
+
+The page loads nothing from outside its file, and shows every fact with scripts off. Its look is in `src/digest/`.
 
 ## Patterns
 
@@ -328,17 +386,18 @@ sightings to pass on, and the `consolidator` seat. Given `consolidators`, that s
 | `Answers`                  | A scout's answer per question: `grounded`, or `unsure` with what is `missing`                                                                                                                                                                                                                                                                                                                                |
 | `Promotion`, `Masterclass` | A proposal: `target, title, body, kind, lessons, reports, concerts, after`. A `Masterclass` holds `proposals`, which `settle` trims to concerts the reports and lessons name, dropping one with none or only those marked `· read`.                                                                                                                                                                          |
 | `Call`                     | A decision asked of a person: `ask`, one to four `options`, each with `label`, `text`, `effect` and `reversible`, an optional `recommend` with `label` and `why`, and `context`, a list of `topic` and `text`                                                                                                                                                                                                |
+| `Day`                      | The facts of one day, which `digest` draws; a type alone. See [The daily digest](#the-daily-digest)                                                                                                                                                                                                                                                                                                          |
 
 Read an agent's reply fields with `maestro ls <id> <instance> --json | jq .outputs`.
 
 `toMarkdown`, `briefOf`, `settle`, `callText` and `callMarkdown` are code-node functions for a composition's own nodes,
 in both exports. In `@maestro/classics/code` alone are those the pack's own steps run: `answerOf`, `concertOf`,
-`copyMarkdown`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf` and
-`tieredOf`, and `groupPorts`, which names the two ports a group of `heldOf` takes. `classOf` tells a test path from a
-source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern a proposal's
-`target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's task, `ROLES`
-and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1. `maxRepairs` and
-`maxFixes` are the params of those names, for a composition built on the pack to reuse.
+`copyMarkdown`, `digestOf`, `gateOf`, `heldOf`, `passedOf`, `proposalsOf`, `resultOf`, `ruledOf`, `specOf`, `tallyOf`
+and `tieredOf`, and `groupPorts`, which names the two ports a group of `heldOf` takes. `classOf` tells a test path from
+a source path, `lensLead` opens a lens's task, and `gated` is the param of that name. `TARGET` is the pattern a
+proposal's `target` matches, and `KINDS` its `kind`s. `fill` fills prompt placeholders, `LENSES` holds each lens's task,
+`ROLES` and `LENS_CHECKLISTS` its role and its checklist, and `atLeastOne` is an integer param of at least 1.
+`maxRepairs` and `maxFixes` are the params of those names, for a composition built on the pack to reuse.
 
 ### A call
 

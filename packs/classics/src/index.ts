@@ -3,6 +3,7 @@ export { buildThenReview } from "./build-then-review";
 export { Call, callMarkdown, callText } from "./call";
 export { targetChecks } from "./check";
 export { briefOf, settle, toMarkdown } from "./code";
+export { type Day, digest } from "./digest";
 export { fixFindings } from "./fix-findings";
 export { fixUntilClean, fixUntilCleanWith, maxFixes } from "./fix-until-clean";
 export {
