@@ -19,6 +19,8 @@ maestro wait <concert> --timeout 15m
 - A path that the system refuses prints `error: cannot use <path>:` with the reason, and exits 1. The codes are
   `EACCES`, `EPERM`, `ENOTDIR`, `EISDIR`, `EEXIST` and `EROFS`. An unhandled error, one that maestro has no message of
   its own for, is unexpected when it has another code or no path.
+- Ctrl+C or Ctrl+D at a question counts as a "no", and the command prints what it prints for one, under `--json` too.
+  Ctrl+C exits 130 and Ctrl+D exits 0.
 - When an older maestro refuses a record that a newer one upgraded, upgrade the older one:
   [Upgrade](../../INSTALL.md#5-upgrade).
 - `compose <composition> --help` and `perform <composition> --help` add the composition's params.

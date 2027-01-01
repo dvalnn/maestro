@@ -14,6 +14,7 @@ import { duration, stateWord } from "@maestro/render-text/live";
 import {
 	type Command,
 	colorOf,
+	declinedExit,
 	FILTER_OPTIONS,
 	filterOf,
 	isSet,
@@ -275,20 +276,6 @@ const pruneOne = (stored: Stored, id: string): Promise<Failure | undefined> =>
 		return undefined;
 	});
 
-async function confirmed(
-	session: Located,
-	yes: boolean,
-	question: string,
-): Promise<boolean> {
-	if (yes) return true;
-	if (!session.deps.confirm)
-		throw usageError(
-			"prune asks before it deletes, and there is no terminal to ask on",
-			"Pass --yes",
-		);
-	return session.deps.confirm(question);
-}
-
 // `freed` is undefined when not even a least size is known.
 type Freed = { freed: DiskUse | undefined };
 
@@ -399,20 +386,21 @@ function rehearsed(
 	return EXIT.ok;
 }
 
-async function proceeds(
-	{ session, values }: Stored,
+async function declinedPrune(
+	{ session: { deps }, values, json }: Stored,
 	count: number,
-	question: string,
-): Promise<boolean> {
-	return (
-		count === 0 || (await confirmed(session, isSet(values, "yes"), question))
-	);
-}
-
-function declined({ session: { deps }, json }: Stored) {
-	if (json) deps.stdout(jsonOf({ pruned: [], freed: 0, failures: [] }, deps));
-	else deps.stderr("nothing pruned");
-	return EXIT.ok;
+	text: string,
+): Promise<number | undefined> {
+	if (count === 0) return undefined;
+	return declinedExit(deps, values, {
+		text,
+		reason: "prune asks before it deletes",
+		declined: () => {
+			if (json)
+				deps.stdout(jsonOf({ pruned: [], freed: 0, failures: [] }, deps));
+			else deps.stderr("nothing pruned");
+		},
+	});
 }
 
 function finished(stored: Stored, outcome: Outcome) {
@@ -433,8 +421,8 @@ async function prunedWhole(stored: Stored, concerts: readonly ConcertRecord[]) {
 	const total = totalOf(targets.map(({ size }) => size));
 	if (isSet(stored.values, "dry-run")) return rehearsed(stored, targets, total);
 	const question = `Prune ${concertsWord(targets.length)}, freeing ${sizeText(total)}?`;
-	if (!(await proceeds(stored, targets.length, question)))
-		return declined(stored);
+	const declined = await declinedPrune(stored, targets.length, question);
+	if (declined !== undefined) return declined;
 	const whole: Step = async ({ concert, size }) =>
 		(await pruneOne(stored, concert.id)) ?? { freed: size };
 	return finished(stored, await pruneAll(targets, whole));
@@ -457,8 +445,8 @@ async function prunedWork(stored: Stored, concerts: readonly ConcertRecord[]) {
 	if (isSet(stored.values, "dry-run"))
 		return rehearsed(stored, targets, undefined);
 	const question = `Delete the working copies of ${concertsWord(targets.length)}?`;
-	if (!(await proceeds(stored, targets.length, question)))
-		return declined(stored);
+	const declined = await declinedPrune(stored, targets.length, question);
+	if (declined !== undefined) return declined;
 	const lean: Step = (target) => leanOne(stored, target);
 	return finished(stored, await pruneAll(targets, lean));
 }

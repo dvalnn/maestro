@@ -1,9 +1,10 @@
 #!/usr/bin/env bun
 import { writeSync } from "node:fs";
-import { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline";
 import { isatty } from "node:tty";
 import { messageOf } from "@maestro/ir";
 import { main } from "./cli";
+import type { Answer } from "./command";
 import { loadDotenv } from "./config";
 import { builtinHosts } from "./hosts";
 import { EXIT } from "./output";
@@ -20,7 +21,8 @@ const UNSIZED_TERMINAL = { columns: 80, rows: 24 };
 const PAUSE = new Int32Array(new SharedArrayBuffer(4));
 const FULL_PIPE_WAIT_MS = 1;
 
-// Waits synchronously while a non-blocking pipe is full; a reader that has gone away ends the process quietly.
+// Waits synchronously while a non-blocking pipe is full; a reader that has gone away ends the process quietly,
+// with `process.exitCode` or 0.
 function emit(fd: number, data: string | Uint8Array): void {
 	let rest = typeof data === "string" ? Buffer.from(data) : data;
 	try {
@@ -34,20 +36,37 @@ function emit(fd: number, data: string | Uint8Array): void {
 		}
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
-		process.exit(EXIT.ok);
+		process.exit();
 	}
 }
 
-async function confirm(question: string): Promise<boolean> {
-	const lines = createInterface({
-		input: process.stdin,
-		output: process.stderr,
-	});
-	try {
-		return /^y/i.test(await lines.question(`${question} [y/N] `));
-	} finally {
-		lines.close();
-	}
+// The terminal echoes a Ctrl+C itself while stderr is redirected, so its line is ended on stdout too.
+function endQuestionLine(): void {
+	emit(STDERR_FD, "\n");
+	if (!isatty(STDERR_FD) && isatty(STDOUT_FD)) emit(STDOUT_FD, "\n");
+}
+
+// readline reads the keys itself only when stderr is a terminal. Otherwise Ctrl+C arrives as a SIGINT to the process.
+async function confirm(question: string): Promise<Answer> {
+	const { stdin, stderr } = process;
+	const lines = createInterface({ input: stdin, output: stderr });
+	const { promise, resolve } = Promise.withResolvers<Answer | "ended">();
+	const interrupt = () => {
+		process.exitCode = EXIT.interrupted;
+		resolve("interrupted");
+	};
+	lines.once("SIGINT", interrupt);
+	process.once("SIGINT", interrupt);
+	lines.once("close", () => resolve("ended"));
+	lines.question(`${question} [y/N] `, (text) =>
+		resolve(/^y/i.test(text) ? "yes" : "no"),
+	);
+	const answer = await promise;
+	process.off("SIGINT", interrupt);
+	lines.close();
+	if (answer === "yes" || answer === "no") return answer;
+	endQuestionLine();
+	return answer === "ended" ? "no" : answer;
 }
 
 // The release binary is built not to autoload a `.env` from the cwd; a run through `bun` still does.

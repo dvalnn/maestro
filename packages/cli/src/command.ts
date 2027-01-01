@@ -7,6 +7,7 @@ import type { Environment } from "./config";
 import {
 	ArgumentError,
 	compositionOf,
+	EXIT,
 	paint,
 	parseTour,
 	renderWarning,
@@ -17,6 +18,9 @@ import {
 	type WarningMore,
 	wrapping,
 } from "./output";
+
+/** `interrupted` is Ctrl+C; input that ends, as with Ctrl+D, is a `no`. */
+export type Answer = "yes" | "no" | "interrupted";
 
 export type Deps = {
 	hosts: readonly Host[];
@@ -29,7 +33,7 @@ export type Deps = {
 	stderrBytes(bytes: Uint8Array): void;
 	stderr(line: string): void;
 	/** Absent when stdin is not a terminal. */
-	confirm?(question: string): Promise<boolean>;
+	confirm?(question: string): Promise<Answer>;
 	/** Absent when stdout is not a terminal. */
 	terminal?(): { columns: number; rows: number };
 	/** Absent when stderr is not a terminal. */
@@ -250,6 +254,32 @@ export const textsOf = (values: Values, name: string) =>
 	[values[name] ?? []].flat().filter((v) => typeof v === "string");
 
 export const isSet = (values: Values, name: string) => values[name] === true;
+
+type Question = {
+	text: string;
+	/** Why the command asks, such as `prune asks before it deletes`. */
+	reason: string;
+	/** Prints the command's words for a no. */
+	declined(): void;
+};
+
+/** The exit code of a question not answered with a yes; `undefined` when the command may go on. */
+export async function declinedExit(
+	deps: Deps,
+	values: Values,
+	{ text, reason, declined }: Question,
+): Promise<number | undefined> {
+	if (isSet(values, "yes")) return undefined;
+	if (!deps.confirm)
+		throw usageError(
+			`${reason}, and there is no terminal to ask on`,
+			"Pass --yes",
+		);
+	const answer = await deps.confirm(text);
+	if (answer === "yes") return undefined;
+	declined();
+	return answer === "interrupted" ? EXIT.interrupted : EXIT.ok;
+}
 
 export function only(
 	positionals: readonly string[],

@@ -32,6 +32,7 @@ import {
 	type Command,
 	colorOf,
 	type Deps,
+	declinedExit,
 	isSet,
 	type Options,
 	only,
@@ -747,16 +748,6 @@ async function applied(stored: Stored, prefix: string) {
 	return EXIT.ok;
 }
 
-async function confirmed(deps: Deps, yes: boolean, repo: string) {
-	if (yes) return true;
-	if (!deps.confirm)
-		throw usageError(
-			"drop asks before it resets, and there is no terminal to ask on",
-			"Pass --yes",
-		);
-	return deps.confirm(`Drop the uncommitted changes in ${repo}?`);
-}
-
 async function dropped(deps: Deps, values: Values) {
 	const checkout = await checkoutOf(deps, values);
 	if (!dirty(checkout)) {
@@ -764,10 +755,12 @@ async function dropped(deps: Deps, values: Values) {
 		return EXIT.ok;
 	}
 	deps.stderr(git(checkout, ["diff", "HEAD", "--stat"]));
-	if (!(await confirmed(deps, isSet(values, "yes"), checkout.repo))) {
-		deps.stderr("nothing dropped");
-		return EXIT.ok;
-	}
+	const declined = await declinedExit(deps, values, {
+		text: `Drop the uncommitted changes in ${checkout.repo}?`,
+		reason: "drop asks before it resets",
+		declined: () => deps.stderr("nothing dropped"),
+	});
+	if (declined !== undefined) return declined;
 	git(checkout, ["reset", "-q", "--hard"]);
 	deps.stderr(`dropped the uncommitted changes in ${checkout.repo}`);
 	return EXIT.ok;

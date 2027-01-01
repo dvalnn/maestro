@@ -1,12 +1,14 @@
 import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
-import { readFileSync, realpathSync } from "node:fs";
-import { cp, rm } from "node:fs/promises";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { cp, mkdir, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import type { Host } from "@maestro/core/host";
 import { fakeHost } from "@maestro/testkit";
 import { transcript, until } from "@maestro/transcript";
 import { cleanup, demoSource, packOf, scratch } from "./fixtures/packs";
+import { GIT_ENV, gitIn, repoWorld } from "./fixtures/repo-world";
 import {
 	closingOf,
 	configValues,
@@ -929,7 +931,187 @@ describe("a concert in another process", () => {
 	}, 30_000);
 });
 
+const REDIRECTS = {
+	stdout: '>"$CAPTURE"',
+	stderr: '2>"$CAPTURE"',
+	both: '>"$CAPTURE" 2>&1',
+	// Stderr goes to a reader that is gone once the question is in the file.
+	gone: '2> >(dd bs=4096 count=1 status=none of="$CAPTURE.part"; exec <&-; mv "$CAPTURE.part" "$CAPTURE")',
+};
+const ON_SCREEN: readonly string[] = ["neither", "stdout"];
+const QUESTION_COLUMNS = 100;
+
+async function answerQuestion(
+	w: Awaited<ReturnType<typeof world>>,
+	args: string[],
+	answer: string,
+	redirect: keyof typeof REDIRECTS | "neither" = "neither",
+) {
+	const file = join(await scratch(), "redirected");
+	await Bun.write(file, "");
+	const maestro = [
+		process.execPath,
+		join(import.meta.dir, "maestro.ts"),
+		...args,
+	];
+	const command =
+		redirect === "neither"
+			? maestro
+			: ["bash", "-c", `exec "$@" ${REDIRECTS[redirect]}`, "bash", ...maestro];
+	const decoder = new TextDecoder();
+	let screen = "";
+	const child = Bun.spawn(command, {
+		cwd: w.cwd,
+		env: { ...process.env, ...GIT_ENV, ...w.env, CAPTURE: file },
+		terminal: {
+			cols: QUESTION_COLUMNS,
+			data: (_, chunk) => {
+				screen += decoder.decode(chunk, { stream: true });
+			},
+		},
+	});
+	const shown = () =>
+		ON_SCREEN.includes(redirect) ? screen : Bun.file(file).text();
+	const prompt = "[y/N] ";
+	try {
+		await until(async () => (await shown()).includes(prompt), WAIT_LIMIT_MS);
+		child.terminal?.write(answer);
+		await until(
+			() => child.exitCode !== null || child.signalCode !== null,
+			WAIT_LIMIT_MS,
+		);
+		const code = await child.exited;
+		const after = stripVTControlCharacters(
+			(await shown()).split(prompt)[1] ?? "",
+		);
+		const lines = after.split(/\r?\n/).slice(1);
+		const out = await Bun.file(file).text();
+		return { code, lines, out, screen: stripVTControlCharacters(screen) };
+	} finally {
+		child.kill("SIGKILL");
+		await child.exited;
+		child.terminal?.close();
+	}
+}
+
+async function stageDraft(repo: string) {
+	await Bun.write(join(repo, "draft.txt"), "staged draft\n");
+	gitIn(repo, "add", "draft.txt");
+}
+
+// The question names the checkout, so its directory is fixed. Runs that overlap share it: a rename puts it there whole,
+// and it is never removed.
+async function sharedCheckout(repo: string) {
+	const whole = `${repo}.${crypto.randomUUID()}`;
+	try {
+		await mkdir(whole);
+		gitIn(whole, "init", "-q", "-b", "main");
+		gitIn(whole, "commit", "-q", "--allow-empty", "-m", "one");
+		await stageDraft(whole);
+		await rename(whole, repo);
+	} catch (error) {
+		const { code } = error as NodeJS.ErrnoException;
+		if (code !== "ENOTEMPTY" && code !== "EEXIST") throw error;
+	} finally {
+		await rm(whole, { recursive: true, force: true });
+	}
+	// A run whose `drop` wrongly reset the checkout must not fail every later run.
+	if (!existsSync(join(repo, "draft.txt"))) await stageDraft(repo);
+	return repo;
+}
+
+const END_QUESTION = [
+	{ key: "Ctrl+C", input: "\x03", code: 130 },
+	{ key: "Ctrl+D", input: "\x04", code: 0 },
+];
+
 describe("the real maestro.ts", () => {
+	test.each(END_QUESTION)(
+		"prune treats $key as no without deleting the concert",
+		async ({ input, code }) => {
+			const w = await world();
+			const id = idOf(
+				await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
+			);
+			const args = ["prune", "--all"];
+			const no = await answerQuestion(w, args, "n\n");
+			expect(no.code).toBe(0);
+			const stopped = await answerQuestion(w, args, input);
+			const redirected = await answerQuestion(w, args, input, "stderr");
+			const gone = await answerQuestion(w, args, input, "gone");
+			expect([stopped.code, redirected.code, gone.code]).toEqual([
+				code,
+				code,
+				code,
+			]);
+			expect(json(await w.call(["ls", "--json"]))).toMatchObject([{ id }]);
+		},
+		15_000,
+	);
+
+	test.each(END_QUESTION)(
+		"changeset drop treats $key as no without resetting the checkout",
+		async ({ input, code }) => {
+			const w = await repoWorld();
+			const file = join(w.target, "draft.txt");
+			await Bun.write(file, "staged draft\n");
+			gitIn(w.target, "add", "draft.txt");
+			const args = ["changeset", "drop"];
+			const no = await answerQuestion(w, args, "n\n");
+			expect(no.code).toBe(0);
+			const stopped = await answerQuestion(w, args, input);
+			expect(stopped.code).toBe(code);
+			expect(await Bun.file(file).text()).toBe("staged draft\n");
+			expect(gitIn(w.target, "diff", "--cached", "--name-only")).toBe(
+				"draft.txt",
+			);
+		},
+		15_000,
+	);
+
+	test.each(END_QUESTION)(
+		"prune --json prints the document for no after $key",
+		async ({ input, code }) => {
+			const w = await world();
+			await w.call(["perform", ...GREET], { hosts: [hostOf()] });
+			const args = ["prune", "--all", "--json"];
+			const no = await answerQuestion(w, args, "n\n", "stdout");
+			expect(no.code).toBe(0);
+			const stopped = await answerQuestion(w, args, input, "stdout");
+			expect(stopped.code).toBe(code);
+			expect(JSON.parse(stopped.out)).toEqual(JSON.parse(no.out));
+			const redirected = await answerQuestion(w, args, input, "stderr");
+			expect(redirected.screen.split(/\r?\n/)).toContain("{");
+			const captured = await answerQuestion(w, args, input, "both");
+			expect(captured.lines[0]).toBe(no.out.trim());
+		},
+		15_000,
+	);
+
+	test("a question ended by a key prints as transcripts/question-ended.txt shows", async () => {
+		const w = await world();
+		await w.call(["perform", ...GREET], { hosts: [hostOf()] });
+		const repo = await sharedCheckout("/tmp/maestro-question-ended");
+		const sections = [];
+		for (const args of [
+			["prune", "--all"],
+			["prune", "--all", "--json"],
+			["changeset", "drop", "-C", repo],
+		])
+			for (const { key, input } of END_QUESTION) {
+				const { screen } = await answerQuestion(w, args, input);
+				sections.push({
+					name: `maestro ${args.join(" ")}, ${key} at its question`,
+					columns: QUESTION_COLUMNS,
+					shown: screen.replaceAll("\r\n", "\n").trimEnd(),
+				});
+			}
+		await transcript(
+			new URL("./transcripts/question-ended.txt", import.meta.url),
+			sections,
+		);
+	}, 15_000);
+
 	test("delivers a whole output through a slow non-blocking stdout", async () => {
 		const w = await world();
 		const text = "aé🦜z".repeat(200_000);

@@ -1,0 +1,41 @@
+## maestro prune --all, Ctrl+C at its question
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Prune 1 concert, freeing 0 B? [y/N] 
+nothing pruned
+
+## maestro prune --all, Ctrl+D at its question
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Prune 1 concert, freeing 0 B? [y/N] 
+nothing pruned
+
+## maestro prune --all --json, Ctrl+C at its question
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Prune 1 concert, freeing 0 B? [y/N] 
+{
+  "pruned": [],
+  "freed": 0,
+  "failures": []
+}
+
+## maestro prune --all --json, Ctrl+D at its question
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+Prune 1 concert, freeing 0 B? [y/N] 
+{
+  "pruned": [],
+  "freed": 0,
+  "failures": []
+}
+
+## maestro changeset drop -C /tmp/maestro-question-ended, Ctrl+C at its question
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+ draft.txt | 1 +
+ 1 file changed, 1 insertion(+)
+Drop the uncommitted changes in /tmp/maestro-question-ended? [y/N] 
+nothing dropped
+
+## maestro changeset drop -C /tmp/maestro-question-ended, Ctrl+D at its question
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+ draft.txt | 1 +
+ 1 file changed, 1 insertion(+)
+Drop the uncommitted changes in /tmp/maestro-question-ended? [y/N] 
+nothing dropped

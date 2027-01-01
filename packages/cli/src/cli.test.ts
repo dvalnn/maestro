@@ -13,7 +13,7 @@ import { SDK_VERSION, STDLIB_HASH } from "@maestro/sdk/loader";
 import { fakeHost } from "@maestro/testkit";
 import { fixedRun, type Section, transcript, until } from "@maestro/transcript";
 import pkg from "../package.json";
-import type { Look } from "./command";
+import type { Answer, Look } from "./command";
 import {
 	cleanup,
 	demoSource,
@@ -7036,7 +7036,7 @@ describe("prune", () => {
 		const declined = await w.call(["prune", "--all"], {
 			confirm: async (question) => {
 				asked.push(question);
-				return false;
+				return "no";
 			},
 		});
 		expect(declined.code).toBe(0);
@@ -7044,11 +7044,12 @@ describe("prune", () => {
 		expect(asked[0]).not.toBe("");
 		expect(json(await w.call(["ls", "--json"]))).toMatchObject([{ id }]);
 		const accepted = await w.call(["prune", "--all"], {
-			confirm: async () => true,
+			confirm: async () => "yes",
 		});
 		expect(accepted.code).toBe(0);
 		expect(accepted.out).toBe(id);
 		expect(json(await w.call(["ls", "--json"]))).toEqual([]);
+		expect(await w.call(["prune", "--all"])).toMatchObject({ code: 0 });
 	});
 
 	test("prune --all --yes reports an unreleasable concert as kept and deletes the others", async () => {
@@ -7091,11 +7092,11 @@ describe("prune", () => {
 		await Bun.write(join(dir, "artifacts/a.txt"), "x".repeat(10));
 		unmeasured(w, a);
 		const asked: string[] = [];
-		const answer = (yes: boolean) => ({
+		const answer = (given: Answer) => ({
 			hosts: [host],
 			confirm: async (question: string) => {
 				asked.push(question);
-				return yes;
+				return given;
 			},
 		});
 
@@ -7103,18 +7104,18 @@ describe("prune", () => {
 			code: 2,
 			err: expect.stringMatching(/no terminal to ask on\n {2}Pass --yes/),
 		});
-		expect(await w.call(["prune", a], answer(false))).toMatchObject({
+		expect(await w.call(["prune", a], answer("no"))).toMatchObject({
 			code: 0,
 			err: "nothing pruned",
 		});
 		expect(await ids(w)).toEqual([b, a]);
-		expect(json(await w.call(["prune", a, "--json"], answer(false)))).toEqual({
+		expect(json(await w.call(["prune", a, "--json"], answer("no")))).toEqual({
 			pruned: [],
 			freed: 0,
 			failures: [],
 		});
 
-		const pruned = await w.call(["prune", a], answer(true));
+		const pruned = await w.call(["prune", a], answer("yes"));
 		expect(asked).toEqual(Array(3).fill("Prune 1 concert, freeing 10 B?"));
 		expect(pruned).toMatchObject({
 			code: 0,
@@ -7509,7 +7510,7 @@ describe("prune", () => {
 			],
 			confirm: async (question: string) => {
 				asked.push(question);
-				return true;
+				return "yes" as const;
 			},
 		};
 
@@ -7560,7 +7561,7 @@ describe("prune", () => {
 				confirm: async () => {
 					const other = await w.call(["prune", removed, "--yes"], { hosts });
 					expect(other.code).toBe(0);
-					return true;
+					return "yes" as const;
 				},
 			},
 		);
@@ -7607,7 +7608,7 @@ describe("prune", () => {
 					);
 					db.run("UPDATE concerts SET status = 'running' WHERE id = ?", [kept]);
 					db.close();
-					return true;
+					return "yes" as const;
 				},
 			},
 		);
@@ -7665,7 +7666,7 @@ describe("prune", () => {
 				hosts: [dropper],
 				confirm: async (question) => {
 					asked.push(question);
-					return true;
+					return "yes" as const;
 				},
 			});
 			expect(dropped.code).toBe(1);
