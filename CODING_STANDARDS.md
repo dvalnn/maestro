@@ -151,3 +151,5 @@ The rule of what a test must earn, for all code:
   project owns.
 - A test never restates config. The value a config file or preset sets, such as a seat's model or a flag, is no
   behaviour. A test pins what the code does with a value, never which value the file holds.
+- A change to what any command prints, factory scripts included, moves a transcript (`packages/transcript/README.md`).
+  How output looks goes there, never in an assertion.

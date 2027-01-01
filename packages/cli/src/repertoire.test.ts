@@ -238,18 +238,15 @@ describe("repertoire", () => {
 			join(w.cwd, ".maestro/config.yaml"),
 			`packs: [${w.staffed}]\n`,
 		);
-		const terminal = () => ({ columns: 60, rows: 24 });
-		const env = { HOME: w.root, TERM: "xterm" };
-		const on = await w.call(["repertoire", "staffed"], { terminal, env });
+		const listed = await w.section(
+			"maestro repertoire staffed, 60 columns, a listed pack",
+			60,
+			["repertoire", "staffed"],
+			{ env: { HOME: w.root, TERM: "xterm" } },
+		);
 		await transcript(
 			new URL("./transcripts/pack-header.txt", import.meta.url),
-			[
-				{
-					name: "maestro repertoire staffed, 60 columns, a listed pack",
-					columns: 60,
-					shown: on.out,
-				},
-			],
+			[listed],
 		);
 	});
 
@@ -324,18 +321,14 @@ export const lists = composition(
 	() => hostNode("fake.task", { label: "check" }),
 );
 `);
-		const terminal = () => ({ columns: 100, rows: 40 });
-		const shown = await w.call(["repertoire", "staffed.lists"], { terminal });
+		const shown = await w.section("maestro repertoire staffed.lists", 100, [
+			"repertoire",
+			"staffed.lists",
+		]);
 		expect(shown.code).toBe(0);
 		await transcript(
 			new URL("./transcripts/list-defaults-repertoire.txt", import.meta.url),
-			[
-				{
-					name: "maestro repertoire staffed.lists",
-					columns: 100,
-					shown: shown.out,
-				},
-			],
+			[shown],
 		);
 		const data = json(await w.call(["repertoire", "staffed.lists", "--json"]));
 		expect(data.packs[0].compositions[0].params).toEqual([

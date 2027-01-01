@@ -1,14 +1,10 @@
 ## maestro perform, the rule deletes two concerts, keeps one and cannot meet a limit
 ───────────────────────────────────────────────────────────────────────────────┐
-text       done
-Details: maestro ls pululyys --json
 concert 01a154df-b99f-715c-8a5e-5e117f4b7332
 Follow it: maestro watch pululyys
-● demo.greet  pululyys   running  0.0s
-now   between nodes
-last  no failure yet
-
 concert    pululyys  ok  0.0s
+text       done
+Details: maestro ls pululyys --json
 the retention rule deleted 2 concerts, freed 2.0 KiB
   rrsrssxk
   upzpzqwo
@@ -102,13 +98,13 @@ would prune 0 concerts, freeing 0 B
 
 ## maestro prune --max-age 3d --yes, 40 columns, another prune takes a concert first
 ───────────────────────────────────────┐
-01a154df-b99f-77ae-8ba2-a2e1655d6527
 the retention rule deleted 1 concert,
   freed 1.0 KiB
   opxpxlyt
 warning: another prune took concert
   qsysyqkz, so the retention rule
   stopped
+01a154df-b99f-77ae-8ba2-a2e1655d6527
 
 ## maestro encore <concert>, while a prune has the concert
 ───────────────────────────────────────────────────────────────────────────────┐

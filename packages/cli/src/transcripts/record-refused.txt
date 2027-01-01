@@ -1,9 +1,11 @@
 ## maestro ls on a newer maestro's record
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-error: record store '/tmp/maestro-record-newer/maestro/record.db' has schema version 99, which a newer maestro wrote, and this maestro reads version 16
+error: record store '/tmp/maestro-record-newer/maestro/record.db' has schema version 99, which a
+  newer maestro wrote, and this maestro reads version 16
   Upgrade maestro
 
 ## maestro ls on a record too old to upgrade
 ───────────────────────────────────────────────────────────────────────────────────────────────────┐
-error: record store '/tmp/maestro-record-older/maestro/record.db' has schema version 3, and this maestro reads version 16
+error: record store '/tmp/maestro-record-older/maestro/record.db' has schema version 3, and this
+  maestro reads version 16
   Use a record store this maestro made, or move '/tmp/maestro-record-older/maestro/record.db' aside

@@ -33,6 +33,7 @@ import {
 	idOf,
 	json,
 	shortOf,
+	terminals,
 	world,
 } from "./fixtures/world";
 import { codeHashOf } from "./loader";
@@ -253,17 +254,13 @@ describe("compose and config", () => {
 			`mode: { token: ${value} }\n`,
 		);
 		await Bun.write(join(w.cwd, "solo.ts"), ONE_COMPOSITION);
-		const shown = await w.call(["config", "solo.ts", "--color"], {
-			hosts: [host],
-			env: { ...env, XDG_DATA_HOME: "/proc/none" },
-			terminal: () => ({ columns: 70, rows: 24 }),
-		});
 		await transcript(new URL("./transcripts/config-cut.txt", import.meta.url), [
-			{
-				name: "maestro config solo.ts, 70 columns, a long value",
-				columns: 70,
-				shown: [shown.err, shown.out].filter(Boolean).join("\n"),
-			},
+			await w.section(
+				"maestro config solo.ts, 70 columns, a long value",
+				70,
+				["config", "solo.ts"],
+				{ hosts: [host], env: { ...env, XDG_DATA_HOME: "/proc/none" } },
+			),
 		]);
 	});
 
@@ -932,11 +929,9 @@ export const planControl = composition("plan_control", { examples: [{}] }, () =>
 		const broken = join(dir, "broken.ts");
 		const draft = join(dir, "draft.ts");
 		const thrown = async (file: string, name: string) => {
-			const shown = await w.call(["compose", file], {
-				stderrTerminal: () => ({ columns: 100 }),
-			});
-			expect(shown.code).toBe(1);
-			return { name, columns: 100, shown: shown.err };
+			const drawn = await w.section(name, 100, ["compose", file]);
+			expect(drawn.code).toBe(1);
+			return drawn;
 		};
 		await place(broken, THROWS_AT_LOAD);
 		await place(
@@ -994,11 +989,11 @@ export const draft = composition("draft", { examples: [{}] }, () => {
 			db.exec(`PRAGMA user_version = ${version}`);
 			db.close();
 			await rename(whole, record);
-			const shown = await w.call(["ls", "--color"], {
+			const drawn = await w.section(name, 100, ["ls"], {
 				env: { XDG_DATA_HOME: data },
 			});
-			expect(shown.code).toBe(1);
-			return { name, columns: 100, shown: shown.err };
+			expect(drawn.code).toBe(1);
+			return drawn;
 		};
 		await transcript(
 			new URL("./transcripts/record-refused.txt", import.meta.url),
@@ -1527,13 +1522,12 @@ export const listFlags = composition(
 		// The output names the file, so the directory is fixed.
 		const dir = "/tmp/maestro-outside-bundle";
 		const { file } = await compositionWithFont(dir);
-		const refused = async (command: string) => {
-			const shown = await w.call([command, file, "--color"], {
-				stderrTerminal: () => ({ columns: 100 }),
-			});
-			const name = `maestro ${command} print.ts, which imports a font by path`;
-			return { name, columns: 100, shown: shown.err };
-		};
+		const refused = (command: string) =>
+			w.section(
+				`maestro ${command} print.ts, which imports a font by path`,
+				100,
+				[command, file],
+			);
 		// Bun names an import relative to the process's directory, which would follow the checkout.
 		const original = process.cwd();
 		process.chdir(dir);
@@ -1809,11 +1803,6 @@ const RUNNING_READ = {
 	text: "files  12 changed",
 };
 
-const terminals = (columns: number) => {
-	const terminal = () => ({ columns, rows: 40 });
-	return { terminal, stderrTerminal: terminal };
-};
-
 async function judgedSections(): Promise<Section[]> {
 	const w = await world();
 	const env = { HOME: w.root, PAGER: "" };
@@ -1834,10 +1823,9 @@ async function judgedSections(): Promise<Section[]> {
 		const hosts = [{ ...live.host, running: () => read }];
 		run.at(94_000);
 		const shown = async (name: string, columns: number, ...args: string[]) => {
-			const over = { hosts, env, ...terminals(columns) };
-			const result = await w.call(args, over);
-			expect(result.code).toBe(0);
-			return { name, columns, shown: result.out || result.err };
+			const drawn = await w.section(name, columns, args, { hosts, env });
+			expect(drawn.code).toBe(0);
+			return drawn;
 		};
 		const [{ id }] = json(await w.call(["ls", "--json"], { hosts }));
 		const running = json(await w.call(["ls", id, "--json"], { hosts }));
@@ -1921,16 +1909,15 @@ async function loopSection(): Promise<Section> {
 		await Promise.race([started.promise, performing]);
 		run.at(5_000);
 		const [{ id }] = json(await w.call(["ls", "--json"], { hosts }));
-		const env = { PAGER: "" };
-		const over = { hosts, env, ...terminals(80) };
-		const { out } = await w.call(["ls", id], over);
+		const drawn = await w.section(
+			"maestro ls <concert> of a running loop, whose groups have no block of their own",
+			80,
+			["ls", id],
+			{ hosts, env: { PAGER: "" } },
+		);
 		step.resolve(ECHO);
 		await performing;
-		return {
-			name: "maestro ls <concert> of a running loop, whose groups have no block of their own",
-			columns: 80,
-			shown: out,
-		};
+		return drawn;
 	});
 }
 
@@ -1956,13 +1943,13 @@ async function ranOnSections(): Promise<Section[]> {
 	return fixed(async () => {
 		const id = idOf(await w.call(["perform", ...GREET], { hosts }));
 		const args = ["ls", id, "echo/echo"];
-		const shown = async (columns: number) => ({
-			name: `maestro ls <concert> <instance> of a settled agent, ${columns} columns`,
-			columns,
-			shown: (
-				await w.call(args, { hosts, env: { PAGER: "" }, ...terminals(columns) })
-			).out,
-		});
+		const shown = (columns: number) =>
+			w.section(
+				`maestro ls <concert> <instance> of a settled agent, ${columns} columns`,
+				columns,
+				args,
+				{ hosts, env: { PAGER: "" } },
+			);
 		return [
 			await shown(100),
 			await shown(50),
@@ -2006,13 +1993,12 @@ async function keptSections(): Promise<Section[]> {
 		const { id, stop } = await performKept(w, START);
 		const env = { HOME: w.root, PAGER: "" };
 		const shown = async (name: string, ...args: string[]) => {
-			const over = { env, ...terminals(100) };
-			const { code, out, err } = await w.call(args, over);
-			expect(code).toBe(0);
-			return { name, columns: 100, shown: out || err };
+			const drawn = await w.section(name, 100, args, { env });
+			expect(drawn.code).toBe(0);
+			return drawn;
 		};
 		try {
-			const sections = [
+			const sections: Section[] = [
 				await shown("maestro ls <concert> of a running agent", "ls", id),
 				await unreadable(w, id, () =>
 					shown(
@@ -3139,13 +3125,8 @@ export const choice = composition(
 	({ words }) => code(copy, { in: { words }, out: { words: Bool() } }),
 );`,
 		);
-		const drawn = async (name: string, ...args: string[]) => {
-			const columns = 100;
-			const { err } = await w.call([...args, "--color"], {
-				stderrTerminal: () => ({ columns }),
-			});
-			return { name, columns, shown: err };
-		};
+		const drawn = (name: string, ...args: string[]) =>
+			w.section(name, 100, args);
 		await transcript(
 			new URL("./transcripts/left-over-word.txt", import.meta.url),
 			[
@@ -3787,15 +3768,12 @@ export const choice = composition(
 
 	test("prints the help of maestro and of each command, at 100 columns and the wrapped help at 40", async () => {
 		const w = await world();
-		const help = async (columns: number, ...args: string[]) => ({
-			name: `${["maestro", ...args, "--help"].join(" ")}${columns === 100 ? "" : `, ${columns} columns`}`,
-			columns,
-			shown: (
-				await w.call([...args, "--help"], {
-					terminal: () => ({ columns, rows: 40 }),
-				})
-			).out,
-		});
+		const help = (columns: number, ...args: string[]) =>
+			w.section(
+				`${["maestro", ...args, "--help"].join(" ")}${columns === 100 ? "" : `, ${columns} columns`}`,
+				columns,
+				[...args, "--help"],
+			);
 		const root = await help(100);
 		const sections = [root];
 		for (const verb of verbsOf(stripVTControlCharacters(root.shown)))
@@ -3807,16 +3785,14 @@ export const choice = composition(
 			...hostOf(),
 			text: { reportFields: { summary: "What the step did" } },
 		};
-		sections.push({
-			name: "maestro ls --help, with a host that declares report fields",
-			columns: 100,
-			shown: (
-				await w.call(["ls", "--help"], {
-					hosts: [reporting],
-					terminal: () => ({ columns: 100, rows: 40 }),
-				})
-			).out,
-		});
+		sections.push(
+			await w.section(
+				"maestro ls --help, with a host that declares report fields",
+				100,
+				["ls", "--help"],
+				{ hosts: [reporting] },
+			),
+		);
 		await transcript(
 			new URL("./transcripts/help.txt", import.meta.url),
 			sections,
@@ -4119,11 +4095,8 @@ export const lists = composition(
 `,
 		);
 		const terminal = () => ({ columns: 100, rows: 40 });
-		const shown = async (verb: string) => ({
-			name: `maestro ${verb} lists.ts --help`,
-			columns: 100,
-			shown: (await w.call([verb, file, "--help"], { terminal })).out,
-		});
+		const shown = (verb: string) =>
+			w.section(`maestro ${verb} lists.ts --help`, 100, [verb, file, "--help"]);
 		await transcript(
 			new URL("./transcripts/list-defaults.txt", import.meta.url),
 			[await shown("compose"), await shown("perform")],
@@ -4685,17 +4658,13 @@ describe("the record", () => {
 	test("tour prints its list as transcripts/tour.txt shows", async () => {
 		const w = await world();
 		const draw = async (run: ReturnType<typeof fixedRun>) => {
-			const shown = async (columns: number, ...flags: string[]) => {
-				const { out, err } = await w.call(["tour", ...flags], {
-					env: { PAGER: "" },
-					...terminals(columns),
-				});
-				return {
-					name: `${["maestro tour", ...flags].join(" ")}, ${columns} columns`,
+			const shown = (columns: number, ...flags: string[]) =>
+				w.section(
+					`${["maestro tour", ...flags].join(" ")}, ${columns} columns`,
 					columns,
-					shown: out || err,
-				};
-			};
+					["tour", ...flags],
+					{ env: { PAGER: "" } },
+				);
 			const none = {
 				...(await shown(100)),
 				name: "maestro tour, no concert on a tour",
@@ -4874,10 +4843,12 @@ describe("the record", () => {
 			id = idOf(await w.call(["perform", ...GREET], { hosts: [host] }));
 		});
 		const terminal = () => ({ columns: 80, rows: 24 });
-		const on = await w.call(["ls", id], {
-			terminal,
-			hosts: [host],
-		});
+		const on = await w.section(
+			"maestro ls <concert>, 80 columns, a long agent text and a long reason",
+			80,
+			["ls", id],
+			{ hosts: [host] },
+		);
 		expect(on.code).toBe(0);
 		const piped = await w.call(["ls", id], { hosts: [host] });
 		expect(piped.out).toContain(actor);
@@ -4891,13 +4862,7 @@ describe("the record", () => {
 		).toBe(true);
 		await transcript(
 			new URL("./transcripts/shared-room.txt", import.meta.url),
-			[
-				{
-					name: "maestro ls <concert>, 80 columns, a long agent text and a long reason",
-					columns: 80,
-					shown: on.out,
-				},
-			],
+			[on],
 		);
 	});
 
@@ -5724,14 +5689,9 @@ export const differingReasons = composition(
 		const sections = await fixed(async () => {
 			const drawn: Section[] = [];
 			const show = async (moment: string, columns: number, id: string) => {
-				const { out, err } = await w.call(["ls", id, "--trace"], {
-					env: { HOME: w.root },
-					hosts,
-					...terminals(columns),
-				});
-				const shown = [err, out].filter(Boolean).join("\n");
 				const name = `maestro ls <concert> --trace, ${moment}, ${columns} columns`;
-				drawn.push({ name, columns, shown });
+				const over = { env: { HOME: w.root }, hosts };
+				drawn.push(await w.section(name, columns, ["ls", id, "--trace"], over));
 			};
 			const reason =
 				"Two upheld findings are fixed on main first, then ask again";
@@ -7024,27 +6984,22 @@ export const differingReasons = composition(
 				},
 			},
 		};
-		const shown = async (columns: number) => ({
-			name: `maestro ls --report findings --tour epic, ${columns} columns`,
-			columns,
-			shown: (
-				await w.call(["ls", "--report", "findings", "--tour", "epic"], {
-					hosts: [host],
-					terminal: () => ({ columns, rows: 24 }),
-				})
-			).out,
-		});
+		const shown = (columns: number) =>
+			w.section(
+				`maestro ls --report findings --tour epic, ${columns} columns`,
+				columns,
+				["ls", "--report", "findings", "--tour", "epic"],
+				{ hosts: [host] },
+			);
 		const sections = await fixed(async () => {
 			await w.call(["perform", ...GREET, "--tour", "epic"], { hosts: [host] });
-			const none = async (field: string, args: string[]) => ({
-				name: `maestro ls --report ${[field, ...args].join(" ")}, none held`,
-				columns: 80,
-				shown: (
-					await w.call(["ls", "--report", field, ...args], {
-						hosts: [host],
-					})
-				).err,
-			});
+			const none = (field: string, args: string[]) =>
+				w.section(
+					`maestro ls --report ${[field, ...args].join(" ")}, none held`,
+					80,
+					["ls", "--report", field, ...args],
+					{ hosts: [host] },
+				);
 			const drawn = [
 				await shown(120),
 				await shown(60),
@@ -7166,23 +7121,21 @@ describe("keep", () => {
 	test("prints a mark, its concert and what a broad prune left out as transcripts/keep.txt shows", async () => {
 		await fixed(async () => {
 			const w = await world();
-			const deps = { hosts: [hostOf()], ...terminals(80) };
+			const deps = { hosts: [hostOf()] };
 			const perform = async () =>
 				idOf(await w.call(["perform", ...GREET], { hosts: [hostOf()] }));
 			const [a, b] = [await perform(), await perform()];
-			const narrow = await w.call(["keep", a, b, "--color"], terminals(30));
+			const narrow = await w.section(
+				"maestro keep <concert> <concert>, 30 columns",
+				30,
+				["keep", a, b],
+			);
 			expect(narrow.err).toContain(shortIds([a, b]).label(b, true));
 			await w.call(["keep", "--clear", a, b]);
-			const shown = async (name: string, ...args: string[]) => {
-				const { out, err } = await w.call(args, deps);
-				return { name, columns: 80, shown: err || out };
-			};
+			const shown = (name: string, ...args: string[]) =>
+				w.section(name, 80, args, deps);
 			await transcript(new URL("./transcripts/keep.txt", import.meta.url), [
-				{
-					name: "maestro keep <concert> <concert>, 30 columns",
-					columns: 30,
-					shown: narrow.err,
-				},
+				narrow,
 				await shown("maestro keep <concert>", "keep", a),
 				await shown("maestro ls <concert> of a marked concert", "ls", a),
 				await shown(
@@ -7191,12 +7144,16 @@ describe("keep", () => {
 					a,
 					"first",
 				),
-				await shown(
-					"maestro prune --all -n, on stderr",
-					"prune",
-					"--all",
-					"-n",
-				),
+				{
+					name: "maestro prune --all -n, on stderr",
+					columns: 80,
+					shown: (
+						await w.call(["prune", "--all", "-n"], {
+							...deps,
+							...terminals(80),
+						})
+					).err,
+				},
 				await shown("maestro keep --clear <concert>", "keep", "--clear", a, b),
 				await shown(
 					"maestro keep --tour, no concert on the tour",
@@ -7370,22 +7327,12 @@ describe("retention", () => {
 	test("prints what a rule did, asks and refuses as transcripts/retention.txt shows", async () => {
 		await fixed(async () => {
 			const w = await world();
-			const drawn = async (
+			const drawn = (
 				name: string,
 				args: string[],
 				deps: Parameters<typeof w.call>[1] = {},
 				columns = 80,
-			) => {
-				const size = () => ({ columns, rows: 24 });
-				const { out, err } = await w.call([...args, "--color"], {
-					hosts: [hostOf()],
-					terminal: size,
-					stderrTerminal: size,
-					...deps,
-				});
-				const shown = [out, err].filter(Boolean).join("\n");
-				return { name, columns, shown };
-			};
+			) => w.section(name, columns, args, { hosts: [hostOf()], ...deps });
 			const aged = async (days: number) => {
 				const id = idOf(await retentionPerform(w));
 				ageForRetention(w, [id, days]);
@@ -7407,11 +7354,19 @@ describe("retention", () => {
 				},
 				usage: () => 1024,
 			});
-			const settled = await drawn(
-				"maestro perform, the rule deletes two concerts, keeps one and cannot meet a limit",
-				["perform", ...GREET],
-				{ hosts: [busy] },
-			);
+			const writes: string[] = [];
+			const write = (text: string) => void writes.push(text);
+			await w.call(["perform", ...GREET], {
+				hosts: [busy],
+				...terminals(80),
+				stdout: write,
+				stderr: write,
+			});
+			const settled = {
+				name: "maestro perform, the rule deletes two concerts, keeps one and cannot meet a limit",
+				columns: 80,
+				shown: screenOf(writes).trimEnd(),
+			};
 			await Bun.write(userRuleFile(w), "");
 
 			const age = ["prune", "--max-age", "5d"];
@@ -9985,13 +9940,13 @@ describe("exit codes and error states", () => {
 		// The output names the path, so the directory is fixed.
 		const data = "/tmp/maestro-refused";
 		await Bun.write(join(data, "maestro"), "");
-		const refused = async (command: string) => {
-			const shown = await w.call([command, "--color"], {
-				env: { XDG_DATA_HOME: data },
-			});
-			const name = `maestro ${command} with a file as the data root`;
-			return { name, columns: 100, shown: shown.err };
-		};
+		const refused = (command: string) =>
+			w.section(
+				`maestro ${command} with a file as the data root`,
+				100,
+				[command],
+				{ env: { XDG_DATA_HOME: data } },
+			);
 		await transcript(
 			new URL("./transcripts/path-refused.txt", import.meta.url),
 			[await refused("repertoire"), await refused("ls")],
@@ -10920,22 +10875,17 @@ describe("approval", () => {
 
 	test("approval lists and rules as transcripts/approval.txt shows, exiting 0, 2 on a bad selector and 1 on a refusal", async () => {
 		const w = await world();
-		const env = { HOME: w.root, PAGER: "", NO_COLOR: "1" };
+		const env = { HOME: w.root, PAGER: "" };
 		const sections: Section[] = [];
-		const met = { env: { HOME: w.root, PAGER: "" }, ...terminals(80) };
 		const shown = async (
 			name: string,
 			args: string[],
 			code: number,
-			deps: Partial<typeof met> = {},
+			columns = 80,
 		) => {
-			const result = await w.call(args, { env, ...deps });
-			expect(result.code).toBe(code);
-			sections.push({
-				name,
-				columns: deps.terminal?.().columns ?? 80,
-				shown: result.out || result.err,
-			});
+			const drawn = await w.section(name, columns, args, { env });
+			expect(drawn.code).toBe(code);
+			sections.push(drawn);
 		};
 		await fixed(async (run) => {
 			await shown("maestro approval, none open", ["approval"], 0);
@@ -10944,9 +10894,7 @@ describe("approval", () => {
 			run.at(3_800);
 			await shown("maestro approval, two open for 3s", ["approval"], 0);
 			run.at(12 * 60_000 + 3_800);
-			await shown("maestro ap at 24 columns, 12 minutes on", ["ap"], 0, {
-				terminal: () => ({ columns: 24, rows: 40 }),
-			});
+			await shown("maestro ap at 24 columns, 12 minutes on", ["ap"], 0, 24);
 			await shown(
 				"maestro approval <id> ok, two open",
 				["approval", short, "ok"],
@@ -10966,7 +10914,6 @@ describe("approval", () => {
 				"maestro approval <id> ok --instance go, ruled already",
 				["approval", short, "ok", "--instance", "go"],
 				1,
-				met,
 			);
 			const rejected = await w.call([
 				"approval",
@@ -10993,7 +10940,6 @@ describe("approval", () => {
 				"maestro approval <id> ok --instance publish, ruled rejected and settled",
 				["approval", short, "ok", "--instance", "fan[eu]/publish"],
 				1,
-				met,
 			);
 			await shown(
 				"maestro approval <id> ok, the concert settled rejected",
@@ -11032,7 +10978,6 @@ describe("approval", () => {
 				"maestro approval <id> ok, the concert settled ok",
 				["approval", running, "ok"],
 				1,
-				met,
 			);
 			const lost = await holding(w);
 			process.emit("SIGTERM");
@@ -11042,7 +10987,6 @@ describe("approval", () => {
 				"maestro kill <id>, two open with no process",
 				["kill", shortOf(lost.id)],
 				0,
-				met,
 			);
 			const record = openRecord(join(w.root, "data/maestro/record.db"));
 			await record.pruning(lost.id, () =>
@@ -11050,7 +10994,6 @@ describe("approval", () => {
 					"maestro approval <id> ok --instance go, a prune has the concert",
 					["approval", shortOf(lost.id), "ok", "--instance", "go"],
 					1,
-					met,
 				),
 			);
 			record.close();
@@ -11063,7 +11006,6 @@ describe("approval", () => {
 				"maestro approval <id> ok --instance go, ruled already with no process",
 				["approval", shortOf(lost.id), "ok", "--instance", "go"],
 				1,
-				met,
 			);
 			const file = join(w.cwd, "many.ts");
 			await Bun.write(
@@ -11086,7 +11028,6 @@ describe("approval", () => {
 				"maestro wait <id>, six open",
 				["wait", shortOf(six[0]?.concert ?? "")],
 				4,
-				met,
 			);
 			process.emit("SIGTERM");
 			await wide;
@@ -11094,13 +11035,11 @@ describe("approval", () => {
 				"maestro kill <id>, six open with no process",
 				["kill", shortOf(six[0]?.concert ?? "")],
 				0,
-				met,
 			);
 			await shown(
 				"maestro kill <id>, one ruled and one open",
 				["kill", shortOf(lost.id)],
 				0,
-				met,
 			);
 			const other = await world();
 			const asking = join(other.cwd, "ask.ts");
@@ -11119,25 +11058,26 @@ describe("approval", () => {
 				asked = json(await other.call(["approval", "--json"]));
 				return asked.length === 1;
 			}, 5000);
-			const listed = await other.call(["approval"], met);
-			sections.push({
-				name: "maestro approval, one input shown by the prompt and one not",
-				columns: 80,
-				shown: listed.out,
-			});
+			sections.push(
+				await other.section(
+					"maestro approval, one input shown by the prompt and one not",
+					80,
+					["approval"],
+					{ env },
+				),
+			);
 			await other.call(["approval", asked[0]?.concert ?? "", "ok"]);
 			expect((await answered).code).toBe(0);
 			const filed = await world();
 			const review = await holdingWithFileParams(filed);
-			const files = await filed.call(["approval"], {
-				...met,
-				env: { HOME: filed.root, PAGER: "" },
-			});
-			sections.push({
-				name: "maestro approval, a file param fed directly, in a list and in an object",
-				columns: 80,
-				shown: files.out,
-			});
+			sections.push(
+				await filed.section(
+					"maestro approval, a file param fed directly, in a list and in an object",
+					80,
+					["approval"],
+					{ env: { HOME: filed.root, PAGER: "" } },
+				),
+			);
 			await filed.call(["approval", review.request.concert, "ok"]);
 			expect((await review.performing).code).toBe(0);
 		});
@@ -11149,21 +11089,18 @@ describe("approval", () => {
 
 	test("typed approvals list, hold and refuse as transcripts/typed-approval.txt shows beside a plain one, and take each printed command as pasted", async () => {
 		const w = await world();
-		const env = { HOME: w.root, PAGER: "", NO_COLOR: "1" };
+		const env = { HOME: w.root, PAGER: "" };
 		const sections: Section[] = [];
-		const met = { env: { HOME: w.root, PAGER: "" }, ...terminals(80) };
 		const shown = async (
 			name: string,
 			args: string[],
 			code: number,
 			columns = 80,
-			deps: Partial<typeof met> = {},
 		) => {
-			const terminal = () => ({ columns, rows: 100 });
-			const result = await w.call(args, { env, terminal, ...deps });
-			expect(result.code).toBe(code);
-			sections.push({ name, columns, shown: result.out || result.err });
-			return result.err;
+			const drawn = await w.section(name, columns, args, { env });
+			expect(drawn.code).toBe(code);
+			sections.push(drawn);
+			return stripVTControlCharacters(drawn.err);
 		};
 		await fixed(async (run) => {
 			const performing = w.call(
@@ -11240,15 +11177,11 @@ describe("approval", () => {
 				"maestro approval <id> ok <answer> --instance=-title, ruled already",
 				title,
 				1,
-				80,
-				met,
 			);
 			await shown(
 				"maestro kill <id>, typed approvals left open",
 				["kill", gone],
 				0,
-				80,
-				met,
 			);
 			for (const ruling of [
 				["reject", "too bold", "--instance", "fan[eu]/pick"],
@@ -11260,15 +11193,11 @@ describe("approval", () => {
 				"maestro watch <id> --events, three rulings with no process",
 				watched,
 				1,
-				80,
-				met,
 			);
 			await shown(
 				"maestro watch <id> --instance=-title, ruled with no process",
 				["watch", gone, "--instance=-title"],
 				1,
-				80,
-				met,
 			);
 			const { out } = await w.call([...watched, "--json"]);
 			const rulings = out
@@ -11286,8 +11215,6 @@ describe("approval", () => {
 				"maestro kill <id>, its process in another pid namespace",
 				["kill", gone],
 				0,
-				80,
-				met,
 			);
 		});
 		await transcript(

@@ -50,22 +50,28 @@ Rule on any other with 'maestro approval rrsrssxk ok --instance <name>' or 'maes
 
 ## maestro approval <id> ok --instance 'fan[eu]/pick'
 ───────────────────────────────────────────────────────────────────────────────┐
-error: approval 'fan[eu]/pick' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes one of these answers: 'it's plain', '-wide', 'bold, with a margin wider than the terminal', got no answer
+error: approval 'fan[eu]/pick' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e'
+  takes one of these answers: 'it's plain', '-wide', 'bold, with a margin wider
+  than the terminal', got no answer
   Rule on it with: maestro approval rrsrssxk ok --instance 'fan[eu]/pick' -- "<answer>"
 
 ## maestro approval <id> ok round --instance 'fan[eu]/pick'
 ───────────────────────────────────────────────────────────────────────────────┐
-error: approval 'fan[eu]/pick' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes one of these answers: 'it's plain', '-wide', 'bold, with a margin wider than the terminal', got 'round'
+error: approval 'fan[eu]/pick' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e'
+  takes one of these answers: 'it's plain', '-wide', 'bold, with a margin wider
+  than the terminal', got 'round'
   Rule on it with: maestro approval rrsrssxk ok --instance 'fan[eu]/pick' -- "<answer>"
 
 ## maestro approval <id> ok ' ' --instance=-title
 ───────────────────────────────────────────────────────────────────────────────┐
-error: approval '-title' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes a text that is not blank as its answer, got ' '
+error: approval '-title' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes
+  a text that is not blank as its answer, got ' '
   Rule on it with: maestro approval rrsrssxk ok --instance=-title -- "<answer>"
 
 ## maestro approval <id> ok bold --instance go
 ───────────────────────────────────────────────────────────────────────────────┐
-error: approval 'go' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes a plain ok, got 'bold'
+error: approval 'go' of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' takes a
+  plain ok, got 'bold'
   Rule on it with: maestro approval rrsrssxk ok --instance go
 
 ## maestro approval <id> ok <answer> --instance=-title, ruled already
@@ -107,6 +113,7 @@ Go on from its settled steps and their sealed lane versions: maestro resume upzp
   +0.0s  -title         ruled     ok Notes …
   +0.0s  fan[eu]/pick   ruled     rejected too bold
   +0.0s  go             ruled     ok
+concert    upzpzqwo  failed  0.0s
 
 ## maestro watch <id> --instance=-title, ruled with no process
 ───────────────────────────────────────────────────────────────────────────────┐
@@ -114,6 +121,7 @@ Go on from its settled steps and their sealed lane versions: maestro resume upzp
   +0.0s  -title         awaiting
   +0.0s  -title         failed    the concert was cancelled
   +0.0s  -title         ruled     ok Notes …
+concert    upzpzqwo  failed  0.0s
 
 ## the shape of the ruled events of maestro watch <id> --events --json
 ───────────────────────────────────────────────────────────────────────────────┐

@@ -115,7 +115,7 @@ home; no repo doc links into them for its facts.
 | Tick install, `.env`, flags, exit codes                         | `scripts/factory/README.md`                     | factory                                         |
 | Seat report: columns, what it reads, exit codes                 | `scripts/factory/README.md`                     |                                                 |
 | Issue shape, brief and report                                   | `docs/agents/issue-tracker.md`                  |                                                 |
-| Transcripts: output held in committed files, and their pictures | `packages/transcript/README.md`                 | architecture, `.maestro/areas/cli.md`           |
+| Transcripts: output held in committed files, and their pictures | `packages/transcript/README.md`                 | architecture, CODING_STANDARDS                  |
 | Replay bench: tickets, arms, metrics, the owner's call          | `docs/agents/bench.md`                          |                                                 |
 | Commit messages                                                 | `CLAUDE.md`                                     | jj skill                                        |
 | Owner calls: what an agent derives and what it raises           | `CLAUDE.md`                                     | issue-tracker, `.claude/hooks/after-compact.sh` |

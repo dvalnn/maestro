@@ -12,13 +12,12 @@ which test to delete, or which existing test takes its case. It blocks too when 
 otherwise, or pins wording that is no contract, such as an error message or a prompt. Piped stdout, --json output and a
 line something parses are contracts.
 
-A transcript pins how terminal output looks, once (`packages/transcript/README.md`). A test the change adds blocks when
-it asserts a look that a transcript holds or could hold. An assertion left on the look of output the change alters
-blocks too, though the change leaves that test alone: it moves into the transcript. Color, a rule over every input and
-what is not output stay assertions.
+A test the change adds blocks when it asserts a look that a transcript holds or could hold. An assertion left on the
+look of output the change alters blocks too, though the change leaves that test alone: it moves into the transcript.
+Color, a rule over every input and what is not output stay assertions.
 
-A change that alters what a command prints, to a terminal or to a pipe, and moves no transcript blocks. The owner
-reviews the change by the transcript that moved. Name the command and the output that changed.
+A change that alters what a command prints, to a terminal or to a pipe, and moves no transcript blocks. Name the command
+and the output that changed.
 
 Never raise a missing test for a one-liner, an unconditional line, config, wiring, or a spec decision's implementation
 detail.

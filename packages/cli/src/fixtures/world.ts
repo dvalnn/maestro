@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Host } from "@maestro/core/host";
 import { shortId } from "@maestro/render-text/live";
 import { fakeHost } from "@maestro/testkit";
+import type { Section } from "@maestro/transcript";
 import { main } from "../cli";
 import type { Deps } from "../command";
 import { DEMO, packOf, scratch } from "./packs";
@@ -11,6 +12,30 @@ const MAESTRO = join(import.meta.dir, "../maestro.ts");
 const FINAL_NEWLINE = /\n$/;
 
 export type Outcome = { code: number; out: string; err: string };
+type Over = Partial<Deps> & { env?: Record<string, string> };
+type CallRaw = (
+	args: string[],
+	over?: Over,
+) => Promise<Outcome & { shown: string }>;
+
+export const terminals = (columns: number) => {
+	const terminal = () => ({ columns, rows: 40 });
+	return { terminal, stderrTerminal: terminal };
+};
+
+/** Draws a transcript section as a terminal of `columns` shows it: both streams in the order written, with their color. */
+export const sectionBy =
+	(callRaw: CallRaw) =>
+	async (
+		name: string,
+		columns: number,
+		args: string[],
+		over: Over = {},
+	): Promise<Section & Outcome> => {
+		const run = await callRaw(args, { ...over, ...terminals(columns) });
+		const shown = run.shown.replace(FINAL_NEWLINE, "");
+		return { ...run, name, columns, shown };
+	};
 
 export async function world() {
 	const root = await scratch();
@@ -28,7 +53,7 @@ export async function world() {
 	};
 	const callRaw = async (
 		args: string[],
-		over: Partial<Deps> & { env?: Record<string, string> } = {},
+		over: Over = {},
 	): Promise<Outcome & { errBytes: Buffer; shown: string }> => {
 		const out: string[] = [];
 		const shown: string[] = [];
@@ -79,7 +104,8 @@ export async function world() {
 			stdout: "pipe",
 			stderr: "pipe",
 		});
-	return { root, pack, cwd, env, call, callRaw, spawn };
+	const section = sectionBy(callRaw);
+	return { root, pack, cwd, env, call, callRaw, section, spawn };
 }
 
 export const idOf = ({ err }: Outcome) =>

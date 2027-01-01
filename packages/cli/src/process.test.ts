@@ -737,30 +737,23 @@ describe("a concert in another process", () => {
 	test("a detached start shows its warning before the id, as the transcript holds", async () => {
 		const w = await world();
 		const script = await detachedWriter();
-		const terminal = {
-			terminal: () => ({ columns: 80, rows: 24 }),
-			stderrTerminal: () => ({ columns: 80 }),
-			selfCommand: [process.execPath, script],
-		};
-		const shown = async (...args: string[]) => {
-			const run = await w.callRaw([...args, "--detach", "--color"], terminal);
-			return { code: run.code, text: run.shown };
-		};
-		const started = await shown("perform", "warn-text");
-		const refused = await shown("perform", "refuse-text");
+		const shown = (name: string, file: string) =>
+			w.section(name, 80, ["perform", file, "--detach"], {
+				selfCommand: [process.execPath, script],
+			});
+		const started = await shown(
+			"maestro perform --detach, after a warning",
+			"warn-text",
+		);
+		const refused = await shown(
+			"maestro perform --detach, refused",
+			"refuse-text",
+		);
 		expect(started.code).toBe(0);
 		expect(refused.code).toBe(2);
 		await transcript(new URL("./transcripts/detach.txt", import.meta.url), [
-			{
-				name: "maestro perform --detach, after a warning",
-				columns: 80,
-				shown: started.text,
-			},
-			{
-				name: "maestro perform --detach, refused",
-				columns: 80,
-				shown: refused.text,
-			},
+			started,
+			refused,
 		]);
 	});
 	test("a detached perform refusal stays compact on a terminal before any concert is announced", async () => {
@@ -2211,16 +2204,14 @@ export const docs = composition("docs", { pack: "demo", examples: [{}], params: 
 		await Bun.write(join(w.cwd, "a.md"), "v1");
 		const out = join(w.cwd, "fan.json");
 		await w.call(["compose", FILES, "--docs", "a.md", "--out", out]);
-		const refused = await w.callRaw(["perform", "fan.json", "--color"], {
-			stderrTerminal: () => ({ columns: 80 }),
-		});
+		const refused = await w.section(
+			"maestro perform, a saved IR whose group items hold a param's file",
+			80,
+			["perform", "fan.json"],
+		);
 		expect(refused.code).toBe(2);
 		await transcript(new URL("./transcripts/saved-ir.txt", import.meta.url), [
-			{
-				name: "maestro perform, a saved IR whose group items hold a param's file",
-				columns: 80,
-				shown: refused.shown,
-			},
+			refused,
 		]);
 	});
 

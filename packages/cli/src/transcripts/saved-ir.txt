@@ -3,4 +3,3 @@
 error: fan.json feeds input 'items' of node 'fan' the file param 'a.md', which
   an IR file cannot stage
   Perform the composition file instead, passing the file to its param
-

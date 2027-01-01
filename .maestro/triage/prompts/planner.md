@@ -40,6 +40,7 @@ Give the `plan` reply field in exactly this shape: `spec` only for `ready-for-ag
 
 - `verdict`: `ready-for-agent` when one change builds the issue as asked, `split` when it needs several.
 - `touches`: every repo-relative path the change creates or edits, whatever the verdict; empty when you cannot tell.
+  When the change alters what a command prints, that includes the transcript it moves (`packages/transcript/README.md`).
 - `contract`: the one-way door the change sets or changes, named in a few words, or "" when it sets none. A one-way door
   cannot change after release without breaking a user: an IR field, a public CLI flag or exit code, a key of the user's
   config, an id or path format users type, or the pack manifest. This repo's own tooling is not, since no user reaches

@@ -245,6 +245,11 @@ what code cannot say.
   The owner merges by fast-forward: `main` takes signed commits only. A split's batch PR arms only once its stack review
   passes.
 
+- **Reads and cut ticks.** A ticket or PR can change between two reads, and a tick can be cut after any write. So take
+  the facts of a build from one read, and record every start before making it. The tick falls short of this in places,
+  which are no licence for new work:
+  - a triage, a publish, a stack review, a restack, a landing check and a masterclass start with no record made first;
+  - an encore of a PR in review takes its facts from two reads of the PRs.
 - **Slots.** A code slot holds a slice, its encore, a stack fix, a stack review or a restack. `--code-slots` sets how
   many there are: one by default, two in the factory's unit. The one second slot holds a publish, a notes read, a
   triage, its encore or a masterclass. A concert holds its slot while it runs. With every code slot busy the tick skips
@@ -374,10 +379,10 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
     fed, so not again after a refused publish. It is told no old conflict.
   - A child with a last build and no recorded `head` counts as moved while its batch PR is open.
   - A rebase or restack that finds the head moved leaves the PR to a later tick.
-- **Cut start.** Before a build's slice starts, the tick records in `starting` the data that the build will have. A tick
-  cut before it records the start routes the slice with that data once it settles, with no question. This holds in
-  `in-review`, `in-progress` and `ready-for-agent`. Applying its parked result uses `starting` too. With no slice, the
-  next tick computes the build afresh.
+- **Cut start.** A build's record is `starting`, the data that the build will have. A tick cut before it records the
+  start routes the slice with that data once it settles, with no question. This holds in `in-review`, `in-progress` and
+  `ready-for-agent`. Applying its parked result uses `starting` too. With no slice, the next tick computes the build
+  afresh.
 - **Batch publish.** A settle pushes or lands a commit built on the batch PR's head as it stands. A revision, rebase or
   rebuild made in between would cost that build. So the batch waits while a settle is pending. That is a code-slot
   concert on the epic's or a child's tour, or a recorded child publish or stack fix. Until then it takes no build,
@@ -463,9 +468,8 @@ Routes, the spec format and the bug diagnosis are in `.maestro/triage/prompts/`.
     file in `$XDG_CACHE_HOME/maestro-factory/bump-notes/` keeps the PR, the release, the read's own tour and its concert
     id until the read is posted. So a read is posted on its PR even after the PR moves to another release. With no valid
     read, the PR says so.
-  - The file is written before the start, so a tick cut during the start leaves no concert id. The next tick then looks
-    for the concert on the read's tour. It starts the read anew only when it finds none and no live process performs on
-    that tour.
+  - A tick cut during the start leaves the file with no concert id. The next tick then looks for the concert on the
+    read's tour. It starts the read anew only when it finds none and no live process performs on that tour.
   - The tick starts `just bump-harness` once on each commit that Renovate pushes, in a process that outlives the tick.
     The release must be at least 3 days old by the date `mise` gives. With no date, no bump starts.
   - Each run has a folder, `$XDG_CACHE_HOME/maestro-factory/bumps/<harness>-<commit>/`, with its start time, last step

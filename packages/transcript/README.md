@@ -29,7 +29,12 @@ field with its type. Its values vary between runs, so the document itself cannot
 
 ## Writing one
 
-A test draws each section through the code's real entry point and passes them to `transcript(file, sections)`.
+A test draws each section through the code's real entry point and passes them to `transcript(file, sections)`. Where no
+section holds the changed output yet, as with the layout of a `--json` document, add one.
+
+For the CLI, `section` of the `world` and `repoWorld` fixtures (`packages/cli/src/fixtures/`) draws one. It takes the
+width once and shows both streams as a terminal of that width does, with color. Build a section by hand when it holds
+something else: a `--json` shape, one chosen stream or part of the output, or a live screen.
 
 - **Show what a user would.** A section is a command, or a view, at a width and a moment a user meets. Name it in those
   words.
@@ -55,6 +60,7 @@ Pin a behaviour once.
 - What is not output stays an assertion: an exit code, the record, a signal, a pipe.
 
 A change to an output that fragment assertions describe (`toContain` on a row) moves them into a transcript section.
+Leave the tests of output the change does not alter as they are.
 
 ## Changing one
 

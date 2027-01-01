@@ -350,65 +350,50 @@ test("perform loads saved shared plan IR and its inline twin with the same recor
 test("compose prints the plan, its graph and its flow, and refuses a param in a seat input, a bad `writes` pattern and config off its schema", async () => {
 	const w = await repoWorld();
 	const view = async (flag: string) => {
-		const shown = await w.call(["compose", join(REPO, "mark.ts"), flag]);
+		const shown = await w.section(`maestro compose mark.ts ${flag}`, 100, [
+			"compose",
+			join(REPO, "mark.ts"),
+			flag,
+		]);
 		expect(shown.code).toBe(0);
 		expect(shown.err).toBe("");
-		return {
-			name: `maestro compose mark.ts ${flag}`,
-			columns: 100,
-			shown: shown.out,
-		};
+		return shown;
 	};
-	const refused = async (given: keyof typeof SEAT_INPUTS) => {
-		const shown = await w.call(await refusedCompose(w, SEAT_INPUTS[given]));
-		return {
-			name: `maestro compose refused.ts --request request.md, the param given as ${given}`,
-			columns: 100,
-			shown: shown.err,
-		};
-	};
-	const badWrites = await w.call(
+	const refused = async (given: keyof typeof SEAT_INPUTS) =>
+		w.section(
+			`maestro compose refused.ts --request request.md, the param given as ${given}`,
+			100,
+			await refusedCompose(w, SEAT_INPUTS[given]),
+		);
+	const badWrites = await w.section(
+		"maestro compose refused.ts --request request.md, a `writes` pattern with a `..` segment",
+		100,
 		await refusedCompose(w, 'writes: ["docs/../README.md"]'),
 	);
-	const offSchema = async (values: string, sets: string[]) => {
-		const shown = await w.call([
+	const offSchema = (values: string, sets: string[]) =>
+		w.section(`maestro compose mark.ts, with ${values}`, 100, [
 			"compose",
 			join(REPO, "mark.ts"),
 			...sets.flatMap((set) => ["-c", set]),
 		]);
-		return {
-			name: `maestro compose mark.ts, with ${values}`,
-			columns: 100,
-			shown: shown.err,
-		};
-	};
-	const unclaimed = async () => {
-		const shown = await w.call(
+	const unclaimed = () =>
+		w.section(
+			"maestro compose mark.ts, with a key nobody claims, 40 columns",
+			40,
 			[
 				"compose",
 				join(REPO, "mark.ts"),
 				"-c",
 				"nonsense_top_level_key_that_nobody_owns=1",
 			],
-			{ stderrTerminal: () => ({ columns: 40 }) },
 		);
-		return {
-			name: "maestro compose mark.ts, with a key nobody claims, 40 columns",
-			columns: 40,
-			shown: shown.err,
-		};
-	};
 	await transcript(new URL("./transcripts/compose.txt", import.meta.url), [
 		await view("--plan"),
 		await view("--graph"),
 		await view("--flow"),
 		await refused("relay"),
 		await refused("attachments"),
-		{
-			name: "maestro compose refused.ts --request request.md, a `writes` pattern with a `..` segment",
-			columns: 100,
-			shown: badWrites.err,
-		},
+		badWrites,
 		await offSchema(
 			"-c values and keys off the schemas of `profiles` and `seats`",
 			[
@@ -2477,23 +2462,19 @@ export const checked = composition("checked", { examples: [{}] }, () => {
 			);
 			const id = idOf(await w.call(["perform", file]));
 			rmSync(w.target, { recursive: true });
-			const columns = 100;
 			const sections = [];
 			for (const [name, command] of [
 				["maestro changeset show", ["cs", "show", id]],
 				["maestro wait", ["wait", id]],
 			] as const) {
-				const done = await w.callRaw([...command], {
-					env: GIT_ENV,
-					terminal: () => ({ columns, rows: 24 }),
-					stderrTerminal: () => ({ columns }),
-				});
+				const done = await w.section(
+					`${name}, with the checkout gone`,
+					100,
+					[...command],
+					{ env: GIT_ENV },
+				);
 				expect(done.code).toBe(0);
-				sections.push({
-					name: `${name}, with the checkout gone`,
-					columns,
-					shown: done.shown.trimEnd(),
-				});
+				sections.push(done);
 			}
 			await transcript(
 				new URL("./transcripts/gone-checkout.txt", import.meta.url),
@@ -3150,22 +3131,17 @@ export const expanded = composition("expanded", { examples: [{}] }, () =>
 		try {
 			const w = await failed(undefined, ({ target }) => fixDates(target));
 			await resumedOk(w);
-			const columns = 100;
 			const sections = [];
 			for (const action of ["show", "apply"]) {
 				const command = ["cs", action, w.id, "--node", "build", "--partial"];
-				const done = await w.callRaw(command, {
-					hosts: [failer],
-					env: GIT_ENV,
-					terminal: () => ({ columns, rows: 24 }),
-					stderrTerminal: () => ({ columns }),
-				});
+				const done = await w.section(
+					`maestro changeset ${action} --partial, after a resume`,
+					100,
+					command,
+					{ hosts: [failer], env: GIT_ENV },
+				);
 				expect(done.code).toBe(0);
-				sections.push({
-					name: `maestro changeset ${action} --partial, after a resume`,
-					columns,
-					shown: done.shown.trimEnd(),
-				});
+				sections.push(done);
 			}
 			await transcript(
 				new URL("./transcripts/partial-resumed.txt", import.meta.url),

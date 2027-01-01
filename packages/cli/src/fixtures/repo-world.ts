@@ -4,7 +4,7 @@ import type { StubStep } from "@maestro/host-repo/harness";
 import { until } from "@maestro/transcript";
 import { builtinHosts } from "../hosts";
 import { scratch } from "./packs";
-import { json, world } from "./world";
+import { json, sectionBy, world } from "./world";
 
 export const GIT_ENV = {
 	PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -57,7 +57,10 @@ export async function repoWorld(extra = "", env: Record<string, string> = {}) {
 	const stubbed = builtinHosts({ ...process.env, ...env });
 	const call = (args: string[], over: Parameters<typeof w.call>[1] = {}) =>
 		w.call(args, { hosts: stubbed, ...over });
-	return { ...w, call, target };
+	const section = sectionBy((args, over) =>
+		w.callRaw(args, { hosts: stubbed, ...over }),
+	);
+	return { ...w, call, section, target };
 }
 
 const KEPT = `import { changeset, check, fresh, seat } from "@maestro/host-repo-sdk";
