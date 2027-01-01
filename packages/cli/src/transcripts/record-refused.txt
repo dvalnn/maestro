@@ -9,3 +9,9 @@ error: record store '/tmp/maestro-record-newer/maestro/record.db' has schema ver
 error: record store '/tmp/maestro-record-older/maestro/record.db' has schema version 3, and this
   maestro reads version 17
   Use a record store this maestro made, or move '/tmp/maestro-record-older/maestro/record.db' aside
+
+## maestro config <concert>, its stored params are damaged
+───────────────────────────────────────────────────────────────────────────────────────────────────┐
+error: the params of concert '01a154df-b99f-7ad8-8887-8772f0ceca8e' cannot be read: JSON Parse
+  error: Expected '}'
+  Delete the concert with 'maestro prune 01a154df-b99f-7ad8-8887-8772f0ceca8e'

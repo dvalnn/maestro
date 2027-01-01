@@ -163,7 +163,7 @@ below and records what they return, never inspecting a host's types or rules (AD
 | `bounds(node)`        | Core, at compose, per node of the host's kinds.                         | Named counts per instance.            |
 | `environment(s)`      | Core, at perform start, once per concert.                               | Facts for code nodes' `env`.          |
 | `resume?(concert, s)` | Core, as a concert resumes, after `environment`, before any instance.   | Nothing; a throw fails the concert.   |
-| `running?(i, s, sig)` | CLI, for `ls <concert>`, per running instance.[^running]                | Usage, limits, repeats, own fields.   |
+| `running?(i, d, sig)` | CLI, for `ls <concert>`, per running instance.[^running]                | Usage, limits, repeats, own fields.   |
 | `param?(type, text)`  | CLI: reads a param of one of the host's `types`.                        | A value, or diagnostics.              |
 | `resources?.release`  | CLI, for `prune` or a retention rule, on a settled concert.             | Nothing.                              |
 | `resources?.usage`    | Core, at a settle and its encore's; CLI, for a prune or a rule.[^usage] | Bytes on disk.                        |
@@ -179,11 +179,13 @@ below and records what they return, never inspecting a host's types or rules (AD
 [^usage]: When the record holds no size for the concert, at each `prune --work`, and after each deletion that failed.
 
 [^running]:
-    It gets the events of the current attempt and only reads. The CLI passes the host's own fields on unread, except a
-    name the row already has. Ctrl-C, SIGTERM or SIGHUP aborts `sig`, and the CLI waits for the read to clean up.
+    It gets the events of the current attempt and `d`, the host's store, and only reads. The CLI passes the host's own
+    fields on unread, except a name the row already has. Ctrl-C, SIGTERM or SIGHUP aborts `sig`, and the CLI waits for
+    the read to clean up.
 
-The `resources` hooks get the host's store, not a setup. `sweep` also gets a way to read the facts of every recorded
-concert, and the others get the concert's id. `HostSetup`, `HostContext` and the naming rule are in the `Host` TSDoc.
+The `resources` hooks and `running` get the host's store, not a setup. `sweep` also gets a way to read the facts of
+every recorded concert, and the others get the concert's id. `HostSetup`, `HostContext` and the naming rule are in the
+`Host` TSDoc.
 
 Refs: CORE-10, CORE-12, CORE-19, D-23, ADR 0007.
 

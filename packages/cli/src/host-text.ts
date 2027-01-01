@@ -1,5 +1,5 @@
 import { instanceKey } from "@maestro/core";
-import type { Host, HostSetup, Metrics } from "@maestro/core/host";
+import type { Host, Metrics } from "@maestro/core/host";
 import type { InstanceRecord, TextLookup } from "@maestro/core/perform";
 import type { ConcertEvent, Enrichment, Ir } from "@maestro/ir";
 import {
@@ -112,13 +112,13 @@ type Asked = {
 	events: readonly ConcertEvent[];
 	hosts: readonly Host[];
 	hostText: TextLookup;
-	setupOf: (host: Host) => HostSetup;
+	storeOf: (host: Host) => string;
 	signal: AbortSignal;
 };
 
 export async function activityOf(
 	instance: Running,
-	{ concert, events, hosts, hostText, setupOf, signal }: Asked,
+	{ concert, events, hosts, hostText, storeOf, signal }: Asked,
 ): Promise<Activity> {
 	const attempt = attemptOf(events, instance);
 	const [state] = seen(new Map(), annotated(attempt, hostText)).values();
@@ -126,7 +126,7 @@ export async function activityOf(
 		hosts.map((host) =>
 			host.running?.(
 				{ concert, id: instance.name, events: attempt },
-				setupOf(host),
+				storeOf(host),
 				signal,
 			),
 		),

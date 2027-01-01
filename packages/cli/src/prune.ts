@@ -2,7 +2,7 @@ import { rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { takeLock } from "@maestro/core";
 import { ConfigError } from "@maestro/core/config";
-import { type Host, hostStore } from "@maestro/core/host";
+import type { Host } from "@maestro/core/host";
 import {
 	type ConcertFilter,
 	type ConcertRecord,
@@ -60,7 +60,7 @@ import {
 	shortsOf,
 	tourTimes,
 } from "./retention";
-import { concertsOf, type Located, type Stored, withStore } from "./session";
+import { concertsOf, type Stored, storeOf, withStore } from "./session";
 import { stoppable } from "./signals";
 
 const SETTLED = STATUSES.filter((s) => s !== "running");
@@ -228,10 +228,6 @@ const unmeasuredText = (id: string, failure: Unmeasured) =>
 	failure.part === "host"
 		? `host '${failure.host}' cannot measure concert ${id}: ${messageOf(failure.error)}`
 		: `cannot measure the directory of concert ${id}: ${messageOf(failure.error)}`;
-
-// From the data root alone: a concert is freed whatever the state of its config (ADR 0010).
-const storeOf = ({ dataPaths }: Located, host: Host) =>
-	hostStore(dataPaths.root, host.name);
 
 const measure = ({ session }: Stored, { id }: ConcertRecord) =>
 	diskUseOf(session.dataPaths.concerts, id, session.deps.hosts, (host) =>

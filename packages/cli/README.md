@@ -277,6 +277,9 @@ the fields of `ranOn`, which are `null` then:
   snapshot, so a concert whose snapshot is unreadable is still listed.
 - A concert whose stored graph cannot be read is still listed, with `held` as `null` and no open approval. `ls`,
   `approval` and `tour` warn of it once and name `maestro prune <id>`. A command on that concert alone exits 1.
+- Damage in the stored params, config, presets or limits of a concert changes no listing and gives no warning. A command
+  that needs the value, such as `config <concert>`, exits 1 and names the value and `maestro prune <id>`. Damaged note
+  counts are counted again from the instances.
 - `heldMs` and `stoppedMs` are the exact parts of `elapsedMs` in which the concert was held and stopped, `0` included.
   Working time is `elapsedMs - heldMs - stoppedMs`. Both are left out where the record cannot tell the split, for a
   concert resumed before the record kept it. Both are also left out where a concert asked an approval and its graph

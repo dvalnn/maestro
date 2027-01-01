@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { tildeOf } from "@maestro/core";
+import type { Host } from "@maestro/core/host";
 import {
 	type ApprovalRequest,
 	type ConcertFilter,
@@ -118,10 +119,9 @@ import {
 	concertsOf,
 	instancesInOrder,
 	isMaestro,
-	openRecorded,
 	readInOrder,
 	type Stored,
-	setupsOf,
+	storeOf,
 	withStore,
 } from "./session";
 import { stoppable } from "./signals";
@@ -1007,7 +1007,7 @@ function traced({ session, store, values, json }: Stored, prefix: string) {
 }
 
 async function withActivity(
-	{ session, store }: Stored,
+	{ session }: Stored,
 	row: ConcertRecord,
 	{ instances, events }: ReturnType<typeof readInOrder>,
 	chosen: string | undefined,
@@ -1022,7 +1022,7 @@ async function withActivity(
 		events,
 		hosts,
 		hostText: hostTextOf(hosts, row.ir),
-		setupOf: await setupsOf(session, openRecorded(session, store, row)),
+		storeOf: (host: Host) => storeOf(session, host),
 		signal,
 	};
 	return Promise.all(

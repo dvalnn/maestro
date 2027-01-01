@@ -228,12 +228,12 @@ export interface Host {
 	 */
 	resume?(concert: string, setup: HostSetup): Awaitable<void>;
 	/**
-	 * What `ls <concert>` shows of a running instance, of any kind, beyond the record. It only reads, and a host catches
-	 * its own failure. Once `signal` aborts, it ends its processes, removes its temporary files, then settles.
+	 * What `ls <concert>` shows of a running instance, of any kind, beyond the record. It only reads `store`, and a host
+	 * catches its own failure. Once `signal` aborts, it ends its processes, removes its temporary files, then settles.
 	 */
 	running?(
 		instance: RunningInstance,
-		setup: HostSetup,
+		store: string,
 		signal: AbortSignal,
 	): Awaitable<RunningRead>;
 	readonly resources?: HostResources;

@@ -2973,7 +2973,7 @@ test("the read of a running instance sums its usage and context spend, gives the
 					})),
 				],
 			},
-			setupOf(configOf(tmp("target"))),
+			tmp("store"),
 			new AbortController().signal,
 		);
 	const usage = { kind: "usage", metrics: { tokens_in: 10, tokens_out: 2 } };
@@ -3402,8 +3402,8 @@ test("param reads a lane ref and refuses other text", () => {
 
 test("the read of a running instance ends when a pipe in its lane keeps git waiting, and says the lane could not be read", async () => {
 	const config = configOf(toyTarget());
-	const setup = setupOf(config);
-	const { lanes } = openTarget(setup.store, config.values.target.repo);
+	const { store } = setupOf(config);
+	const { lanes } = openTarget(store, config.values.target.repo);
 	const { dir } = await lanes.fresh("main", "c1.build");
 	expect(Bun.spawnSync(["mkfifo", join(dir, ".gitignore")]).exitCode).toBe(0);
 	const { timeout } = AbortSignal;
@@ -3419,7 +3419,7 @@ test("the read of a running instance ends when a pipe in its lane keeps git wait
 				{ seq: 1, at: 0, node: "build", expansion: "", type: "running" },
 			],
 		},
-		setup,
+		store,
 		new AbortController().signal,
 	);
 

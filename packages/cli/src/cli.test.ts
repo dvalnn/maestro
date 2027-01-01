@@ -982,7 +982,7 @@ export const draft = composition("draft", { examples: [{}] }, () => {
 		]);
 	});
 
-	test("ls refuses a record of another schema version as transcripts/record-refused.txt shows, exiting 1", async () => {
+	test("a record of another schema version and a damaged stored value are refused as transcripts/record-refused.txt shows, exiting 1", async () => {
 		const w = await world();
 		const refused = async (age: string, version: number, name: string) => {
 			// The output names the record, so the directory is fixed. Runs that overlap share it, and a rename puts the
@@ -1001,11 +1001,25 @@ export const draft = composition("draft", { examples: [{}] }, () => {
 			expect(drawn.code).toBe(1);
 			return drawn;
 		};
+		const damaged = await fixed(async () => {
+			const id = idOf(
+				await w.call(["perform", ...GREET], { hosts: [hostOf()] }),
+			);
+			using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			db.run("UPDATE concerts SET params = '{' WHERE id = ?", [id]);
+			return w.section(
+				"maestro config <concert>, its stored params are damaged",
+				100,
+				["config", id],
+			);
+		});
+		expect(damaged.code).toBe(1);
 		await transcript(
 			new URL("./transcripts/record-refused.txt", import.meta.url),
 			[
 				await refused("newer", 99, "maestro ls on a newer maestro's record"),
 				await refused("older", 3, "maestro ls on a record too old to upgrade"),
+				damaged,
 			],
 		);
 	});
@@ -1410,6 +1424,27 @@ export const listFlags = composition(
 		).toMatchObject({ code: 0 });
 		expect(json(await w.call(["ls", "--json"]))).toEqual([]);
 	});
+
+	test.each(["params", "config", "presets", "limits"])(
+		"config --json refuses damaged stored %s and names the concert and prune command",
+		async (value) => {
+			const w = await world();
+			const deps = { hosts: [hostOf()] };
+			const id = idOf(await w.call(["perform", ...GREET], deps));
+			using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			db.run(`UPDATE concerts SET ${value} = ? WHERE id = ?`, ["{", id]);
+
+			const refused = await w.call(["config", id, "--json"], deps);
+			expect(refused.code).toBe(1);
+			const { error } = json(refused);
+			expect(error.split(/[^\w-]+/)).toContain(value);
+			const target = /\bmaestro prune ([\w-]+)/.exec(error)?.[1] ?? "";
+			expect(target).not.toBe("");
+			expect([id, shortId(id)].some((name) => name.startsWith(target))).toBe(
+				true,
+			);
+		},
+	);
 
 	test("config refuses a concert with a missing or unreadable snapshot", async () => {
 		const w = await world();
@@ -4529,6 +4564,25 @@ describe("the record", () => {
 		expect(shown.err).toContain("snapshot");
 	});
 
+	test.each(["params", "config", "presets", "limits"])(
+		"ls lists both concerts when one has damaged stored %s",
+		async (value) => {
+			const w = await world();
+			const deps = { hosts: [hostOf()] };
+			const damaged = idOf(await w.call(["perform", ...GREET], deps));
+			const healthy = idOf(await w.call(["perform", ...GREET], deps));
+			using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+			db.run(`UPDATE concerts SET ${value} = ? WHERE id = ?`, ["{", damaged]);
+			const listed = await w.call(["ls", "--json"], deps);
+			expect(listed.code).toBe(0);
+			expect(
+				json(listed)
+					.map((row: { id: string }) => row.id)
+					.sort(),
+			).toEqual([damaged, healthy].sort());
+		},
+	);
+
 	test("tour lists exact slugs newest first with their concert totals", async () => {
 		const w = await world();
 		const parent = "release-recorded-before-the-new-season";
@@ -5326,6 +5380,27 @@ describe("the record", () => {
 				"tokens",
 			].sort(),
 		);
+	});
+
+	test("ls counts notes from instances when the stored note counts are damaged", async () => {
+		const w = await world();
+		const host: Host = {
+			...hostOf({
+				...ECHO,
+				enrichment: { report: { summary: "full report" } },
+			}),
+			text: {
+				notes: () => ({ Lessons: ["check the inputs", "keep the result"] }),
+			},
+		};
+		const deps = { hosts: [host] };
+		const id = idOf(await w.call(["perform", ...GREET], deps));
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run("UPDATE concerts SET notes = ? WHERE id = ?", ["{", id]);
+
+		const listed = await w.call(["ls", "--json"], deps);
+		expect(listed.code).toBe(0);
+		expect(json(listed)).toMatchObject([{ id, notes: { Lessons: 2 } }]);
 	});
 
 	test("ls --json and ls <concert> --json give a failed or rejected concert its reason and resultNode, and null while running or when ok", async () => {
@@ -6167,6 +6242,31 @@ export const differingReasons = composition(
 			row("rounds[0]/fan[lens]/worker", 15),
 			row("rounds[0]/fan[risk]/worker", 0),
 		]);
+	});
+
+	test("ls shows live activity when the installed packs folder cannot be listed", async () => {
+		const w = await world();
+		const live = await held(w, ["perform", ...GREET], { block: false });
+		const hosts = [{ ...live.host, running: () => RUNNING_READ }];
+		const packs = join(w.env.XDG_DATA_HOME, "maestro/packs");
+		try {
+			const [{ id }] = json(await w.call(["ls", "--json"], { hosts }));
+			await rm(packs, { force: true, recursive: true });
+			await Bun.write(packs, "not a directory");
+			const listed = await w.call(["ls", id, "--json"], { hosts });
+			expect(listed.code).toBe(0);
+			expect(json(listed).instances).toContainEqual(
+				expect.objectContaining({
+					name: "first",
+					status: "running",
+					files: 12,
+				}),
+			);
+		} finally {
+			await rm(packs, { force: true, recursive: true });
+			live.finish();
+			await live.running;
+		}
 	});
 
 	test("ls JSON drops actor fields reserved for either instance document even when absent", async () => {
@@ -8602,6 +8702,25 @@ describe("retention", () => {
 		});
 	});
 
+	test("an age rule still deletes an eligible concert with damaged stored values", async () => {
+		const w = await world();
+		const old = idOf(await retentionPerform(w));
+		const recent = idOf(await retentionPerform(w));
+		ageForRetention(w, [old, 10], [recent, 1]);
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run(
+			"UPDATE concerts SET params = '{', config = '{', presets = '{', limits = '{', notes = '{' WHERE id = ?",
+			[old],
+		);
+
+		const result = await w.call(
+			["prune", "--max-age", "5d", "--yes", "--json"],
+			{ hosts: [hostOf()] },
+		);
+		expect(result.code).toBe(0);
+		expect(await retentionRows(w)).toEqual([recent]);
+	});
+
 	test("an unreadable graph keeps its concert and warns without stopping the age rule", async () => {
 		const w = await world();
 		const unreadable = idOf(await retentionPerform(w));
@@ -9210,6 +9329,22 @@ describe("prune", () => {
 			freed: 0,
 			failures: [],
 		});
+	});
+
+	test("prune by id deletes a settled concert with damaged stored values", async () => {
+		const w = await world();
+		const deps = { hosts: [hostOf()] };
+		const id = idOf(await w.call(["perform", ...GREET], deps));
+		using db = new Database(join(w.env.XDG_DATA_HOME, "maestro/record.db"));
+		db.run(
+			"UPDATE concerts SET params = '{', config = '{', presets = '{', limits = '{', notes = '{' WHERE id = ?",
+			[id],
+		);
+
+		expect((await w.call(["prune", id, "--yes"], deps)).code).toBe(0);
+		const listed = await w.call(["ls", "--json"], deps);
+		expect(listed.code).toBe(0);
+		expect(json(listed)).toEqual([]);
 	});
 
 	test("prune deletes a settled concert when the installed packs folder cannot be listed", async () => {

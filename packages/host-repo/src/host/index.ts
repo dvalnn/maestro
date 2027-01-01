@@ -237,7 +237,7 @@ const changeText = (lane: LaneChange | typeof UNREADABLE) => {
 
 const running: NonNullable<Host["running"]> = async (
 	{ concert, id, events },
-	{ store },
+	store,
 	signal,
 ) => {
 	const progress = events.flatMap((e) =>

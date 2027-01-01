@@ -2,8 +2,7 @@ import { readFileSync, readlinkSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, extname, join, resolve } from "node:path";
 import { type Composed, ConfigError } from "@maestro/core/config";
-import type { Host } from "@maestro/core/host";
-import { hostSetup } from "@maestro/core/host";
+import { type Host, hostSetup, hostStore } from "@maestro/core/host";
 import {
 	type ConcertRecord,
 	concertDirs,
@@ -35,7 +34,6 @@ import {
 	type RecordedConfig,
 	recordedConfig,
 	shownConfig,
-	shownRoots,
 } from "./config";
 import { CliError, listedOf, usageError } from "./output";
 
@@ -303,10 +301,6 @@ export async function withStore<T>(
 export const setupOf = (session: Session, host: Host) =>
 	hostSetup(host, session.config.composed, session.config.roots);
 
-export async function setupsOf(
-	session: Located,
-	{ composed, workspace }: Opened,
-): Promise<(host: Host) => ReturnType<typeof hostSetup>> {
-	const roots = await shownRoots(composed, session.deps.env, workspace);
-	return (host) => hostSetup(host, composed, roots);
-}
+// From the data root alone, so that it needs no config of a concert (ADR 0010).
+export const storeOf = ({ dataPaths }: Located, host: Host) =>
+	hostStore(dataPaths.root, host.name);

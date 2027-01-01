@@ -28,6 +28,7 @@ import {
 	RefusedRecord,
 	Unkeepable,
 	Unprunable,
+	UnreadableConcert,
 	Unrulable,
 	unrulable,
 } from "./record";
@@ -2390,6 +2391,24 @@ test.each([
 		}
 	},
 );
+
+test("a stored value of an unknown shape is refused as it is read, and note counts of one read as none", async () => {
+	dir = await mkdtemp(join(tmpdir(), "maestro-record-"));
+	const path = join(dir, "record.db");
+	const writer = openWriter(path);
+	writer.begin({ id: "c", ir: await fixtureIr(), startedAt: 1 });
+	writer.close();
+	using db = new Database(path);
+	db.exec(
+		`UPDATE concerts SET params = '[]', config = '[1]', presets = '"fast"', limits = '{"tokens":"5"}', notes = '{"Lessons":["a"]}'`,
+	);
+	const reader = openRecord(path);
+	const found = reader.find("c");
+	reader.close();
+	for (const value of ["params", "config", "presets", "limits"] as const)
+		expect(() => found?.[value]).toThrow(UnreadableConcert);
+	expect(found?.notes).toBeUndefined();
+});
 
 const HOLD = { node: "hold", expansion: "" };
 const HOLD_REQUEST = { key: "k", prompt: "Go?", inputs: {} };

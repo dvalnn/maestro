@@ -22,6 +22,7 @@ import { mayLive, ownIdentity, presenceOf, processExists } from "./process";
 import {
 	type Attempt,
 	keptOf,
+	memo,
 	type OrderedEvent,
 	openHoldsOf,
 	type Step,
@@ -676,7 +677,7 @@ function irOf({ id, ir_zstd }: ConcertRow): Ir {
 	try {
 		return JSON.parse(Bun.zstdDecompressSync(ir_zstd).toString());
 	} catch (error) {
-		throw new UnreadableConcert(id, error);
+		throw new UnreadableConcert(id, "graph", error);
 	}
 }
 
@@ -1646,16 +1647,16 @@ function writerOf(db: Database, look: Lookup): RecordWriter {
 	};
 }
 
-/** The stored graph of a concert cannot be decompressed or parsed. */
+/** A stored value of a concert, such as its graph, cannot be read. */
 export class UnreadableConcert extends Error {
 	override readonly name = "UnreadableConcert";
 	readonly concert: string;
 	readonly reason: string;
 
-	constructor(concert: string, cause: unknown) {
+	constructor(concert: string, value: "graph" | RefusedColumn, cause: unknown) {
 		const reason = cause instanceof Error ? cause.message : String(cause);
 		super(
-			`the graph of concert '${concert}' cannot be read: ${reason}\nDelete the concert with 'maestro prune ${concert}'`,
+			`the ${value} of concert '${concert}' cannot be read: ${reason}\nDelete the concert with 'maestro prune ${concert}'`,
 		);
 		this.concert = concert;
 		this.reason = reason;
@@ -1995,16 +1996,52 @@ export function unresumable({
 		: undefined;
 }
 
+type RefusedColumn = "params" | "config" | "presets" | "limits";
+
+// @throws Error when `text` is not JSON of the shape `isShape` tells.
+function shaped<T>(text: string, isShape: (value: unknown) => value is T): T {
+	const value: unknown = JSON.parse(text);
+	if (!isShape(value)) throw new Error("its JSON has an unknown shape");
+	return value;
+}
+
+const isCounts = (value: unknown): value is Record<string, number> =>
+	isRecord(value) && Object.values(value).every((n) => typeof n === "number");
+
+// Damaged counts read as none, since a reader counts the notes of a concert that stored none.
+function noteCountsIn(text: string): Record<string, number> | undefined {
+	try {
+		return shaped(text, isCounts);
+	} catch {
+		return undefined;
+	}
+}
+
+// Adds the value of `column` where the row holds one. It is read on first use, so that a listing neither parses what it
+// does not show nor stops at damage in it.
+function addColumn<K extends RefusedColumn | "notes" | "snapshot">(
+	concert: ConcertRecord,
+	row: ConcertRow,
+	column: K,
+	read: (text: string) => ConcertRecord[K],
+): void {
+	const text = row[column];
+	if (text === null) return;
+	const value = memo(read);
+	Object.defineProperty(concert, column, {
+		enumerable: true,
+		get: () => value(text),
+	});
+}
+
 function concertOf(row: ConcertRow): ConcertRecord {
-	let ir: Ir | undefined;
-	return {
+	const ir = memo(irOf);
+	const concert: ConcertRecord = {
 		id: row.id,
 		composition: row.composition,
 		pack: row.pack,
-		// Read on first use, as a listing uses none.
 		get ir() {
-			ir ??= irOf(row);
-			return ir;
+			return ir(row);
 		},
 		pid: row.pid,
 		status: row.status,
@@ -2016,23 +2053,35 @@ function concertOf(row: ConcertRow): ConcertRecord {
 		...(row.settled_at !== null && { settledAt: row.settled_at }),
 		...(row.tour !== null && { tour: row.tour }),
 		...(row.title !== null && { title: row.title }),
-		...(row.presets !== null && { presets: JSON.parse(row.presets) }),
-		...(row.config !== null && { config: JSON.parse(row.config) }),
-		...(row.params !== null && { params: JSON.parse(row.params) }),
 		...laterColumns(row),
 	};
+	const addRefused = <K extends RefusedColumn>(
+		column: K,
+		isShape: (value: unknown) => value is NonNullable<ConcertRecord[K]>,
+	) =>
+		addColumn(concert, row, column, (text) => {
+			try {
+				return shaped(text, isShape);
+			} catch (error) {
+				throw new UnreadableConcert(row.id, column, error);
+			}
+		});
+	addRefused("presets", isStrings);
+	addRefused("config", isStrings);
+	addRefused("params", isRecord);
+	addRefused("limits", isCounts);
+	addColumn(concert, row, "notes", noteCountsIn);
+	addColumn(concert, row, "snapshot", snapshotOf);
+	return concert;
 }
 
 // The columns of `row` that upgrade steps added, each left out where it is NULL.
 function laterColumns(row: ConcertRow): Partial<ConcertRecord> {
 	return {
 		...(row.encore_of !== null && { encoreOf: row.encore_of }),
-		...(row.limits !== null && { limits: JSON.parse(row.limits) }),
 		...(row.disk_use !== null && { diskUse: row.disk_use }),
-		...(row.notes !== null && { notes: JSON.parse(row.notes) }),
 		...(row.reason !== null && { reason: row.reason }),
 		...(row.result_node !== null && { resultNode: row.result_node }),
-		...(row.snapshot !== null && { snapshot: snapshotOf(row.snapshot) }),
 		...(row.facts !== null && factsOf(row.facts)),
 	};
 }
