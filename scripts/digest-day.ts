@@ -249,15 +249,25 @@ async function marked(read: Read) {
 	return (await Promise.all(theirs.map((c) => markedIn(read, c)))).flat();
 }
 
+// What `read` gives, or undefined, once said: an old or hand-edited record of one ticket must not cost the day its page.
+function readable<T>({ err }: Read, what: string, read: () => T) {
+	try {
+		return read();
+	} catch (error) {
+		err(`digest day: ${what} cannot be read: ${message(error)}`);
+		return undefined;
+	}
+}
+
 // The spec comment is edited in place, so it is evidence only while it still shows the decision. Otherwise the
 // concert's record is, which has no URL, so the ticket carries the link.
 function evidenceOf(
+	shown: readonly Point[],
 	decision: Point,
 	comment: Posted | undefined,
 	[ticket]: Source[],
 	concert: string,
 ): Item["sources"] | undefined {
-	const shown = dataOf(comment?.body ?? "").result?.spec?.decisions ?? [];
 	if (comment && shown.some((d) => Bun.deepEquals(d, decision)))
 		return [{ label: `#${comment.issue} spec`, url: comment.url }];
 	return ticket && [ticket, { label: `triage concert \`${concert}\`` }];
@@ -269,12 +279,19 @@ async function ruledBy(
 	[number, concert]: [number, Concert],
 ): Promise<Of<"decided">[]> {
 	const { outputs } = await read.maestro.result(concert.id);
-	const { verdict, kept, spec } = parseTriage(outputs.triage);
-	if (verdict !== "ready-for-agent" || kept || !spec) return [];
+	const ruling = readable(read, `the triage of concert ${concert.id}`, () =>
+		parseTriage(outputs.triage),
+	);
+	if (ruling?.verdict !== "ready-for-agent" || ruling.kept || !ruling.spec)
+		return [];
 	const comment = specCommentOf(await read.forge.commentsSince(0, number));
+	const data = readable(read, `the spec comment of #${number}`, () =>
+		dataOf(comment?.body ?? ""),
+	);
+	const shown = data?.result?.spec?.decisions ?? [];
 	const { links, ...shared } = await about(read, [number]);
-	return spec.decisions.flatMap((decision, i) => {
-		const sources = evidenceOf(decision, comment, links, concert.id);
+	return ruling.spec.decisions.flatMap((decision, i) => {
+		const sources = evidenceOf(shown, decision, comment, links, concert.id);
 		if (!sources) return [];
 		return [
 			{
@@ -387,13 +404,7 @@ function asksOf(
 ): Of<"waits">[] {
 	const asked = waitingQuestion(comments, login);
 	if (!asked?.questions.length)
-		return [
-			titleItem(
-				waiting,
-				{ label: `#${waiting.number}`, url: issue.url },
-				undefined,
-			),
-		];
+		return [titleItem(waiting, linkTo(issue), undefined)];
 	const later = comments.filter(
 		(c) => c.id > asked.comment.id && c.author !== login && !isAsking(c.body),
 	);
@@ -426,9 +437,12 @@ async function waitingOn(read: Read, issue: Issue): Promise<Of<"waits">[]> {
 	const comments = await read.forge.commentsSince(0, number);
 	const { links: _, ...shared } = await about(read, [number]);
 	const waiting = { number, title, ...shared };
-	return issue.labels.includes("state/needs-approval")
-		? [approvalOf(waiting, issue, comments)]
-		: asksOf(waiting, issue, comments, read.login);
+	if (issue.labels.includes("state/needs-approval"))
+		return [approvalOf(waiting, issue, comments)];
+	const asks = readable(read, `the spec comment of #${number}`, () =>
+		asksOf(waiting, issue, comments, read.login),
+	);
+	return asks ?? [titleItem(waiting, linkTo(issue), undefined)];
 }
 
 async function waits(read: Read) {

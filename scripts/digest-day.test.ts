@@ -688,6 +688,43 @@ test.each(["2030-02-30", "tomorrow"])(
 	},
 );
 
+// Triage wrote such a split before its children had specs.
+const outdated = {
+	...triageOf(),
+	children: [{ title: "Rig", body: "Mend it" }],
+};
+
+test("a ticket whose spec comment cannot be read waits under its title, and the rest of the day stands", async () => {
+	const broken = `<!-- maestro-tm-data ${JSON.stringify({ result: outdated })} -->`;
+	const { code, items, errors } = await gather({
+		issues: [ticket(4, ["state/needs-info"]), ticket(7, ["state/needs-info"])],
+		comments: [
+			posted(1, 4, `<!-- maestro-tm -->\n\n${broken}`),
+			posted(2, 7, asking),
+		],
+	});
+	expect(code).toBe(0);
+	expect(
+		items("waits")
+			.map((w) => w.about[0])
+			.sort(),
+	).toEqual(["#4", "#7", "#7"]);
+	expect(errors.join()).toContain("#4");
+});
+
+test("a triage whose result cannot be read costs only its own decisions", async () => {
+	const { code, items, errors } = await gather({
+		issues: [ticket(4), ticket(5)],
+		concerts: [concert("t1", "triage", 4), concert("t2", "triage", 5)],
+		results: { t1: outdated, t2: triageOf() },
+	});
+	expect(code).toBe(0);
+	expect(new Set(items("decided").map((d) => d.about[0]))).toEqual(
+		new Set(["#5"]),
+	);
+	expect(errors.join()).toContain("t1");
+});
+
 test("the gatherer prints a day file, or says why it cannot", async () => {
 	const command = "bun scripts/digest-day.ts";
 	const { day } = await gather({

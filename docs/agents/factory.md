@@ -634,7 +634,8 @@ bun scripts/digest-day.ts --date 2026-12-30 > day.json
 
 Without `--date` it takes the day before today. It reads the forge as `maestro-tm`, with the tick's token, and maestro's
 record. A day and its times are in the machine's time zone. A failed read prints no file and exits 1, and a value that
-is no calendar date exits 2.
+is no calendar date exits 2. A ticket's record that cannot be read, such as one of an older format, is named on stderr.
+It costs only its own decisions, and a ticket that waits is then listed by its title.
 
 - **Shipped.** One item per commit that landed on `main` on the date. A commit in a merged PR landed when the PR merged,
   any other at its committer time.
